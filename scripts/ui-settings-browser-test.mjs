@@ -67,10 +67,10 @@ async function checkNotesToggle(page,engine) {
  const trigger=page.getByRole('button',{name:'Stundennotizen',exact:true});
  const notes=page.getByRole('dialog',{name:'Stundennotizen'});
  let reads=0;
- const count=request=>{if(request.url().endsWith('/student-notes')&&request.method()==='GET')reads++;};
+ const count=request=>{if(request.url().endsWith('/lesson-notes')&&request.method()==='GET')reads++;};
  page.on('request',count);
  await trigger.click();
- await notes.getByRole('button',{name:'Namen hinterlegen'}).waitFor();
+ await notes.getByRole('textbox',{name:'Stundennotizen'}).waitFor();
  const initial=reads;
  assert.ok(initial>0);
  await trigger.locator('svg').click();
@@ -84,7 +84,7 @@ async function checkNotesToggle(page,engine) {
  await notes.waitFor({state:'detached'});
  assert.ok(await trigger.evaluate(el=>el===document.activeElement));
  await trigger.click();
- await notes.getByRole('button',{name:'Namen hinterlegen'}).waitFor();
+ await notes.getByRole('textbox',{name:'Stundennotizen'}).waitFor();
  await page.mouse.click(5,5);
  await notes.waitFor({state:'detached'});
 }

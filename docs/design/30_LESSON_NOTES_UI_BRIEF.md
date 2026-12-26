@@ -5,7 +5,7 @@ privates Popover mit genau einem mehrzeiligen Freitextfeld. Die Lehrkraft
 kann sofort schreiben und Namen bei Bedarf selbst in den Text setzen.
 Die geöffnete Stunde bestimmt den Inhalt, auch bei anderer Kursauswahl.
 
-Automatisch speichern. Schließen per Kreuz, Escape oder Außenklick.
+Automatisch speichern. Schließen per erneutem Klick auf den Notizbutton, Kreuz, Escape oder Außenklick.
 Bei Fehlern den Entwurf behalten und erneutes Speichern anbieten.
 Bei Konflikten vor dem Ersetzen den Archivtext zeigen.
 Kein Eintrag im Kursmenü, keine Personenauswahl, keine Ausgabe auf der Tafel.

@@ -24,7 +24,11 @@ function Popup({ anchor, title, onClose, children }: { anchor: NotesAnchor; titl
         maxHeight: anchor.dock==="bottom"?maxHeight:Math.min(maxHeight,window.innerHeight-top-12) });
     };
     place(); window.addEventListener('resize', place);
-    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) closeRef.current(); };
+    const outside = (e: PointerEvent) => {
+      // The trigger toggles on click. Closing on pointerdown would reopen it.
+      if (e.target instanceof Element && e.target.closest('.lesson-notes-trigger[aria-expanded="true"]')) return;
+      if (!root.current?.contains(e.target as Node)) closeRef.current();
+    };
     // Opening pointer must finish before installing the outside-click handler.
     const timer = setTimeout(() => document.addEventListener('pointerdown', outside), 0);
     root.current?.focus();

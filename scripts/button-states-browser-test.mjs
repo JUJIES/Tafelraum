@@ -54,6 +54,21 @@ try{
   browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:1280,height:1000}});
   await context.route('**/*',route=>route.request().url().startsWith(origin)||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());
   const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));
+  if(engineName==='chromium'){
+   await page.emulateMedia({forcedColors:'active'});
+   await page.goto(origin+'/audit.html?kind=shortcuts');
+   const trigger=page.getByRole('button',{name:'Tastenkürzel',exact:true});
+   await trigger.waitFor();
+   await page.keyboard.press('Tab');
+   assert.ok(await trigger.evaluate(el=>el.matches(':focus-visible')));
+   assert.equal((await state(trigger)).outline,'solid','System colors need a visible focus outline');
+   await page.keyboard.press('Enter');
+   const close=page.getByRole('button',{name:'Tastenkürzel schließen'});
+   await close.waitFor();
+   assert.ok(await close.evaluate(el=>el.matches(':focus-visible')));
+   assert.equal((await state(close)).outline,'solid');
+   await page.emulateMedia({forcedColors:'none'});
+  }
   for(const theme of ['light','dark'])for(const kind of ['document','recovery','capture','notes','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
    await page.goto(origin+'/audit.html?kind='+kind);await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    if(kind==='shortcuts')await page.getByRole('button',{name:'Tastenkürzel',exact:true}).click();
