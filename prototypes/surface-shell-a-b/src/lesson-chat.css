@@ -9,17 +9,45 @@
 .lesson-chat-account > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .lesson-chat-settings .lesson-chat-account small { color: var(--text-muted); font-weight: 400; }
 .lesson-chat-account:disabled { cursor: default; }
+.lesson-chat-access.chat-login {
+  width: min(516px, calc(100vw - 32px));
+  padding: 24px 24px 12px;
+  max-height: calc(100dvh - 32px);
+  text-align: center;
+  font-size: 15px;
+}
+.chat-login #chat-login-title { padding: 0; color: var(--text); font-size: 19px; }
+.chat-login-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+.chat-login button { color: inherit; border-radius: 10px; cursor: pointer; }
+.chat-login-options button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 10px;
+  background: var(--toolbar);
+  border: 1px solid var(--line);
+}
+.chat-login svg { color: var(--accent); margin-bottom: 6px; }
+.chat-login small { color: var(--text-muted); font-size: 13px; line-height: 1.4; text-wrap: balance; }
+.chat-login button:disabled { opacity: .6; cursor: default; }
+.chat-login-cancel { margin-top: 10px; padding: 0 20px; min-height: 48px; border: 0; background: transparent; }
 .lesson-chat-device {
   display: grid;
-  gap: 6px;
-  padding: 8px 12px;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 20px;
   overflow-wrap: anywhere;
-  font-size: 13px;
   line-height: 1.4;
+  text-wrap: balance;
   user-select: text;
 }
-.lesson-chat-device strong { font-size: 12px; font-weight: 600; }
-.lesson-chat-device code { font-size: 20px; font-weight: 600; letter-spacing: .08em; }
+.lesson-chat-device img { width: min(185px, 42vh, 100%); height: auto; border-radius: 8px; }
+.lesson-chat-device a { color: var(--text); text-underline-offset: 3px; }
+.lesson-chat-device code { font-size: 26px; font-weight: 600; letter-spacing: .08em; }
+@media (max-width: 500px) {
+  .chat-login-options { grid-template-columns: 1fr; }
+}
 .lesson-chat-settings .settings-option small, .lesson-chat-unavailable small {
   display: block;
   margin-top: 2px;

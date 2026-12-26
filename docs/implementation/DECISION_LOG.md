@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-26 · Choose a sign-in method in teacher settings
+
+Start sign-in only after the teacher chooses browser or device code. The local
+QR encodes only the validated OpenAI URL. Keep the one-time code separate
+and remove it with the attempt. Practice mode exposes neither login method.
+
 ## 2026-12-26 · Continue after an acknowledged teacher stop
 
 Preserve the validated native checkpoint after an explicit teacher interrupt

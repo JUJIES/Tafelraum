@@ -19,7 +19,8 @@ async function checkOfflineChat(ui) {
   const account = ui.getByRole('switch', { name: 'ChatGPT verbinden' });
   assert.equal(await account.isDisabled(), true);
   assert.equal(await account.isChecked(), false);
-  assert.equal(await button(ui, 'Mit Gerätecode anmelden').isDisabled(), true);
+  assert.equal(await button(ui, 'Mit Gerätecode anmelden').count(), 0);
+  assert.equal(await ui.locator('dialog.chat-login, .lesson-chat-device').count(), 0);
   await settings.click();
   await button(ui, 'Assistent öffnen').click();
   await ui.getByText('Im Übungsmodus ist die Anmeldung deaktiviert.', { exact: true }).waitFor();
