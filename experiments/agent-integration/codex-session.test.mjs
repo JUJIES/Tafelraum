@@ -1,3 +1,4 @@
+import {openNativeMemory} from './native-memory.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
@@ -242,11 +243,11 @@ async function isolated(t) {
   const directory = join(root, 'account');
   const opened = [];
   let unavailable = false;
-  function host(initial = true, overrides = {}) {
+  function host(initial = true, overrides = {}, retained = []) {
     const f = fixture(overrides, {initial, persistentAccountDir: directory, openAccount: async ({profileDir}) => {
       if (unavailable) throw Error('SYNTHETIC_OFFLINE');
       opened.push(profileDir);
-      assert.deepEqual(await readdir(profileDir), []);
+      assert.deepEqual((await readdir(profileDir)).sort(), retained);
       await writeFile(join(profileDir, 'mock-rollout.jsonl'), 'SYNTHETIC_HISTORY');
       return f.rpc;
     }});
@@ -455,4 +456,20 @@ test('a failed scratch journal write does not block the next personal restore', 
   const retry = host();
   await retry.session.restore();
   assert.equal(retry.session.status().phase, 'connected');
+});
+
+test('personal memory survives restart under the same verified login and ends on disconnect', mac, async t => {
+  const {loginOnce, host, opened, directory} = await isolated(t);
+  const a = await loginOnce();
+  const memory = await openNativeMemory({profile: opened[0]}, a.grants[0].recipient);
+  await memory.setEnabled(true);
+  await mkdir(join(opened[0], 'sessions'));
+  await a.session.close();
+  const b = host(true, {}, ['sessions', 'tafelraum-memory.json']);
+  await b.session.restore();
+  assert.equal(b.session.status().phase, 'connected');
+  assert.equal(opened[1], opened[0]);
+  assert.equal((await openNativeMemory({profile: opened[1]}, b.grants[0].recipient)).enabled, true);
+  await b.session.disconnect();
+  assert.deepEqual(await readdir(directory), []);
 });

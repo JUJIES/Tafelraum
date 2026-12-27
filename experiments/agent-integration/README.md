@@ -12,7 +12,9 @@ Use a dedicated runtime directory. Never run npm install through a symlink
 into an installed application. Personal desktop staging requires the same
 0.180.0 macOS ARM64 package. The personal Mac host and live QA use
 [Codex sign-in](LESSON_CHAT.md#chatgpt-account-continuity). Only the personal
-build can restore the connection from the macOS Keychain.
+build can restore the connection from the macOS Keychain. Its brain button
+opens [optional native memory](LESSON_CHAT.md#optional-native-memory).
+Memory starts off. Test with synthetic conversations only.
 
 ```sh
 npm --prefix prototypes/surface-shell-a-b ci

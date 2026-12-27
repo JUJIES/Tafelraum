@@ -845,3 +845,22 @@ div.chat-activity, .chat-activity summary {
 .lesson-chat-list .lesson-chat-rename input { flex-basis: 100%; }
 .lesson-chat-row[draggable="true"] { cursor: grab; }
 .lesson-chat-row[draggable="true"]:active { cursor: grabbing; }
+
+.chat-memory-button[data-enabled="true"] { color: var(--accent); }
+.lesson-chat-access.chat-memory {
+  width: min(410px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  text-align: left;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.chat-memory h2 { display: flex; align-items: center; gap: 8px; }
+.chat-memory h3 { margin: 16px 0 4px; font-size: 14px; }
+.chat-memory p { margin: 6px 0; color: var(--text-muted); font-size: 13px; }
+.chat-memory ul { margin: 8px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.chat-memory li + li { margin-top: 6px; }
+.chat-memory .settings-option { margin-top: 8px; width: 100%; }
+.chat-memory .chat-memory-reset { margin-top: 8px; color: var(--danger); }

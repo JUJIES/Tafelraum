@@ -57,6 +57,7 @@ export function LessonChatSettings({chat, onAgentRights}: {
       if (action === 'cancel') {
         await chatAction('login-cancel', {attemptId: chat.status?.attemptId});
       } else if (action === 'disconnect') {
+        if (chat.status?.memoryConfigured && !window.confirm(t('ChatGPT trennen und die lokalen Codex-Erinnerungen löschen? Deine Gespräche bleiben erhalten.'))) return;
         await chatAction('logout', {}, chat.connected ? chat.connectionId : undefined);
       } else {
         if (personal && phase === 'disabled') await chatAction('enable');

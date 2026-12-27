@@ -223,7 +223,8 @@ async function newConnectedPage(browser, origin, viewport) {
   return {page, issues, fixture};
 }
 
-async function connectedFixture(page, origin) {
+async function connectedFixture(page, origin, memoryEnabled) {
+  let configured = false;
   let selected = 'current';
   let suggestionTurnId;
   let chatVersion = 0;
@@ -280,11 +281,18 @@ async function connectedFixture(page, origin) {
     if (url.pathname.endsWith('/rain/index.html')) return route.fulfill({contentType: 'text/html',
       body: '<!doctype html><body style="background:#eff9fc;color:#114968;font:28px system-ui;padding:40px"><h1>Wassertropfen</h1><p>Wann entsteht Tau?</p><button>Start</button></body>'});
     if (!url.pathname.startsWith('/_agent-experiment/')) return route.continue();
+    if (url.pathname.endsWith('/memory')) {
+      const {op, confirmed} = route.request().postDataJSON();
+      if (op === 'enable') memoryEnabled = configured = true;
+      if (op === 'pause') memoryEnabled = false;
+      if (op === 'reset' && confirmed) memoryEnabled = configured = false;
+      return route.fulfill({json: {enabled: memoryEnabled, configured, preferences: configured ? ['Kurze Einstiege'] : []}});
+    }
     if (url.pathname.endsWith('/state')) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, email: connectionId + '@example.invalid'},
+        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, memoryEnabled, email: connectionId + '@example.invalid'},
         busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages, context,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
@@ -610,6 +618,26 @@ try {
   for (const [engine, lang, workspace] of [[chromium, 'de', true], [webkit, 'en', false]]) {
     const browser = await engine.launch();
     try {
+      const memory = await newChatPage(browser, {viewport: {width: 960, height: 720}});
+      await connectedFixture(memory.page, origin, false);
+      await memory.page.goto(origin + '/?lang=' + lang + (workspace ? '&workspace' : ''));
+      const brain = memory.page.locator('.chat-memory-button');
+      await brain.click();
+      const memoryView = memory.page.locator('.chat-memory');
+      const learning = memoryView.getByRole('switch');
+      await learning.click();
+      await memoryView.getByText('Kurze Einstiege').waitFor();
+      assert.equal(await learning.getAttribute('aria-checked'), 'true');
+      await learning.click();
+      await memoryView.locator('[aria-checked="false"]').waitFor();
+      assert.equal(await memoryView.locator('li').count(), 1);
+      memory.page.once('dialog', dialog => dialog.accept());
+      await memoryView.locator('.chat-memory-reset').click();
+      await memoryView.locator('.chat-memory-reset').waitFor({state: 'detached'});
+      await memory.page.keyboard.press('Escape');
+      await memoryView.waitFor({state: 'hidden'});
+      assert.deepEqual(memory.issues, []);
+      await memory.page.close();
       await checkTeamwork(browser, origin, lang, workspace);
       await checkBackgroundDraft(browser, origin, lang, workspace);
       await checkTouchShortcut(browser, origin, lang);

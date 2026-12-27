@@ -1,3 +1,4 @@
+import {memoryConfig} from './native-memory.mjs';
 import {fileURLToPath} from 'node:url';
 import {packaged, vendor, mediaRuntime, appVersion} from './host-layout.mjs';
 import {restoreRollout, saveRollout} from './native-history.mjs';
@@ -240,7 +241,7 @@ export async function openCodexAccount({binary, workspace, modelEndpoint, profil
       // A malformed profile can cause startup with defaults. Check the
       // effective configuration before ever requesting a login.
       const {config} = await rpc.request('config/read', {});
-      if (config.cli_auth_credentials_store !== credentials || config.web_search !== 'disabled'
+      if (config.features?.memories !== false || config.cli_auth_credentials_store !== credentials || config.web_search !== 'disabled'
         || config.agents?.enabled !== false || config.features?.image_generation !== false
         || config.default_permissions !== 'tafelraum_search') throw Error();
     } catch {
@@ -256,7 +257,7 @@ export async function openCodexAccount({binary, workspace, modelEndpoint, profil
   }
 }
 
-// A persistent thread has its own verified snapshot in the archive. Remove
+// A non-learning persistent thread has its own verified snapshot in the archive. Remove
 // only its transient working copy from the private login process. Unsubscribing
 // alone leaves a live runtime that could rejoin the old sandbox on resume.
 async function unloadThread(rpc, threadId, persistent = false) {
@@ -300,7 +301,7 @@ export async function openIsolatedThread(grant, signal) {
   };
 }
 
-export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, checkAccess, mediaEnabled = false, imageApproval = false, imageInput = false, audioInput = false, browserEnabled = false, searchEnabled = false, nativeSearch = false, persistent = false, resumeThread, canvasCapture = false, labCanvas = false}) {
+export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, checkAccess, mediaEnabled = false, imageApproval = false, imageInput = false, audioInput = false, browserEnabled = false, searchEnabled = false, nativeSearch = false, persistent = false, learn = false, resumeThread, canvasCapture = false, labCanvas = false}) {
   const index = navigation ? await kitIndex(kit) : undefined;
   const skillRoot = await index?.verifiedSkillRoot();
   const mediaDir = packaged && authoring && navigation ? fileURLToPath(vendor('media')) : undefined;
@@ -319,17 +320,20 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
   }
   const nativeImages = Boolean(managed && personal && navigation && authoring && imageInput && imageApproval);
   const delegate = Boolean(managed && authoring && navigation);
+  if (learn && !(managed && personal && persistent && navigation && authoring)) throw Error('Ungültiger Lernmodus.');
   const settings = managed ? {
     modelProvider: provider, allowProviderModelFallback: false,
     config: {...lessonConfig(workspace, kit, shellPath, mediaDir, images ? await imageGuides(rpc.profile) : []),
-      agents: {enabled: delegate, max_depth: 1}, features: {multi_agent_v2: delegate, ...(nativeImages && {image_generation:true})}, web_search: nativeSearch ? 'live' : 'disabled'},
+      agents: {enabled: delegate, max_depth: 1},
+      memories: learn ? memoryConfig : {generate_memories: false, use_memories: false},
+      features: {memories: learn, multi_agent_v2: delegate, ...(nativeImages && {image_generation:true})}, web_search: nativeSearch ? 'live' : 'disabled'},
   } : {};
   let currentThread;
   let closing;
   const close = () => {
     if (closing) return closing;
     if (!managed || rpc.activeTurn) return closing = rpc.close();
-    closing = currentThread ? unloadThread(rpc, currentThread.id, persistent && Boolean(currentThread.path)) : Promise.resolve();
+    closing = currentThread ? unloadThread(rpc, currentThread.id, !learn && persistent && Boolean(currentThread.path)) : Promise.resolve();
     return closing;
   };
   const {request, send, events} = rpc;
@@ -342,6 +346,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ...(navigation && authoring && !skillRoot ? ['Agent Kit (nativ lesbar): ' + JSON.stringify(kit.root)] : []),
       personal ? 'Du arbeitest im aktiven Tafelraum-Archiv.' : 'Du arbeitest im synthetischen Tafelraum-Archiv.',
       'Nutze aktive Freigaben ohne Rückfrage. Kläre unklare Aufträge. Keine Wiederholung bei unklaren Kosten.',
+      ...(learn ? ['Erinnerungen sind Hinweise. Aktuelle Anweisungen haben Vorrang. Prüfe Archivquellen bei Bedarf mit den aktuellen Freigaben.'] : []),
       ...((mediaEnabled || nativeImages) ? ['automation.media.enabled erlaubt beauftragte Bilder, Sprache nur ohne imageOnly. Beachte needsDecision.'] : []),
       ...(searchEnabled ? ['automation.search.enabled erlaubt Websuche.'] : []),
       'Code Mode: result.isError prüfen, result.structuredContent selektiv lesen, Bilder aus images mit image(url) ansehen, nie als Text ausgeben.',
@@ -363,6 +368,11 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     });
     // The host replaces this whole generation (including scratch) when the
     // conversation or its authorization changes. Navigation has no such effect.
+    // Unsubscribing can leave the old sandbox loaded. Never resume it in place.
+    if (learn && resumeThread) {
+      const loaded = await request('thread/loaded/list', {});
+      if (loaded.nextCursor || loaded.data.includes(resumeThread)) throw Error('Gespräch noch geladen.');
+    }
     const opened = resumeThread ? await request('thread/resume', {
       threadId: resumeThread, cwd: workspace, model: chatgpt?.model ?? defaultModel,
       modelProvider: provider, ...settings,

@@ -1,3 +1,4 @@
+import {ChatMemory} from './ChatMemory';
 import {RenameActions} from './RenameActions';
 import {memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
@@ -824,7 +825,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   }
 
   const editedRow = rename?.row && chat.conversations.find(item => item.id === rename.id && item.status !== 'trash');
-  const compactHeader = conversationLayout && !!conversation && !workspace && width < 330;
+  const showMemory = chat.connected && chat.status?.memoryEnabled !== undefined;
+  const compactHeader = conversationLayout && !!conversation && !workspace && width < (showMemory ? 378 : 330);
   const newChat = <button type="button" className={compactHeader ? 'action-button' : 'action-button icon-only'}
     aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
     disabled={chat.changing || !chat.status || chat.status.phase === 'disabled' || chat.status.phase === 'unavailable'}
@@ -942,6 +944,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         </div> : <h2><Bot size={19} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span></h2>}
         {workspaceLesson && <span className="chat-lesson-name" title={workspaceLesson}>{workspaceLesson}</span>}
         {workspace && <ChatZoom {...zoom}/>}
+        {showMemory && <ChatMemory key={chat.connectionId} chat={chat}/>}
         {!compactHeader && newChat}
         {workspace
           ? <button ref={backButton} type="button" className="action-button lesson-chat-back" onClick={() => showWorkspace(false)}>

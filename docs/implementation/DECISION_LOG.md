@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-27 · Opt in to native lesson memory on personal Macs
+
+Keep memory content in the verified Tafelraum Codex profile. The brain
+button shows summarized preferences on demand. Permanent chat deletion
+removes its own native threads. Reserve global reset for a separate
+confirmation. See [lifecycle and checks](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-memory).
+
 ## 2026-12-27 · Request native teamwork for one lesson chat message
 
 The robot control previews a second robot on hover or keyboard focus.

@@ -1567,7 +1567,7 @@ Each conversation gets a fresh scratch directory. Start and resume specify
 This also applies to rollouts created under the old `tafelraum_fixture`
 permission name. The loopback provider still uses that name. Individually approved
 searches keep the separate `tafelraum_search` profile.
-Store the verified durable rollout by atomic replacement. Drop its temporary
+Store the verified durable rollout by atomic replacement. With learning off, drop its temporary
 working copy with `thread/delete` on release, since `thread/unsubscribe` alone
 can leave a runtime loaded. Restore only a matching archive snapshot into
 the isolated profile. Ephemeral threads are never resumed. They can remain
@@ -1630,6 +1630,42 @@ stay in the originating conversation and reference their actual targets.
 Private student notes have no chat tool. Drafts and conversations live in
 `_private/lesson-agent/conversations`. Saved context stays with its lesson.
 The personal host omits QA run logs. Speech uses a separate credential.
+
+### Optional native memory
+
+The brain button in the personal assistant opens a connection-bound view.
+Only the verified persistent account can opt in. The default profile and
+temporary workers keep memories off. On durable lesson threads the host
+overrides both the feature and generation flag. Codex 0.180.0 otherwise
+records an enabled memory mode even when the feature is off. A change of
+mode or reset rotates the checkpoint binding. If a learning thread is still
+loaded after unsubscribe, use a fresh thread and the standard checked
+history fallback. Never resume its old sandbox.
+
+The account lock protects a retained login directory. Recreate config and
+scratch on launch. Keep only the allowlisted native rollout, memory and
+database files and the host's settings and thread-to-chat IDs in
+`tafelraum-memory.json`. Codex owns extraction, consolidation and recall.
+The UI reads only the preference bullets from
+`memories_v2/memory_summary.md` and the file modification time on request.
+It cannot attest to use in a reply. The format is runtime-specific.
+
+A later eligible turn can start processing after at least one idle hour.
+Up to three rollouts are selected per startup. Consolidation can take
+additional hours. There is no host timer. Archiving and reversible trash
+keep sources. Permanent purge sends `thread/delete` for the mapped threads,
+including while paused. Retry from durable tombstones on reconnect and
+before opening a new learning thread. Existing summaries can lag. Only
+confirmed reset pauses learning, removes all tracked native source threads
+and calls `memory/reset`. Tafelraum conversations remain available.
+
+Run `node --test experiments/agent-integration/native-memory.test.mjs`
+with the bundled Mac runtime. The loopback test uses a fixed read probe.
+To check actual learning separately, use an isolated personal test login,
+enable learning, give a synthetic recurring preference in different chats,
+restart after idle time and send a fresh request. Reopen the overview after
+consolidation. Compare a new neutral task with learning on and paused.
+Never count a seeded summary or a plausible answer as proof of extraction.
 
 ### Reusing an unchanged worksheet
 

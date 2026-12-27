@@ -1,3 +1,4 @@
+import {retainMemoryProfile} from './native-memory.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {lstat, mkdir, open, realpath, rename, rm, rmdir, writeFile} from 'node:fs/promises';
@@ -115,6 +116,7 @@ async function openBinding(directory) {
         if (current.mode & 0o077n) throw Error(loginFailed);
         await rename(path, join(directory, 'recovered-' + randomUUID()));
       } else {
+        if (saved?.id === record.id && await retainMemoryProfile(path)) return;
         await rm(path, {recursive: true, force: true});
       }
     }
@@ -123,9 +125,9 @@ async function openBinding(directory) {
   try {
     const stat = await lock.stat();
     if (stat.uid !== process.getuid() || (stat.mode & 0o077)) throw Error(loginFailed);
-    await cleanup();
     saved = await readRecord(file);
     if (saved && (typeof saved.recipient !== 'string' || !/^[a-f0-9]{64}$/.test(saved.recipient))) throw Error(loginFailed);
+    await cleanup();
   } catch (error) {
     await lock.close();
     throw error;
@@ -134,8 +136,14 @@ async function openBinding(directory) {
     get saved() { return saved; },
     cleanup,
     async profile(id) {
-      if (await readRecord(journal)) throw Error(loginFailed);
       const profileDir = join(directory, 'login-' + id);
+      const entry = await readRecord(journal);
+      if (entry) {
+        if (saved?.id !== id || entry.id !== id) throw Error(loginFailed);
+        await cleanup();
+        if (!await readRecord(journal)) throw Error(loginFailed);
+        return {profileDir, lockFd: lock.fd};
+      }
       await mkdir(profileDir, {mode: 0o700});
       try {
         const {dev, ino, birthtimeNs} = await lstat(profileDir, {bigint: true});

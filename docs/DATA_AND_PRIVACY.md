@@ -256,6 +256,24 @@ Codex files are cleaned up separately. Credentials stay outside archive
 backups. Permissions and protected offers from the previous login system
 do not transfer automatically.
 
+The brain button in the personal Mac assistant offers **Aus meiner Arbeit
+lernen**. It starts off. Opting in retains native conversations, tool results
+and derived memories in the private Tafelraum login profile outside the
+archive. This is separate from the personal Codex app. ChatGPT can process
+those records and receive summaries in later chats, increasing usage. This
+can include sensitive details from previously shared materials. No additional
+archive access is granted. Revoking source access cannot retract previously
+learned details. The overview shows only summarized preferences.
+
+Switching off stops new learning and recall requests. Existing records stay
+on disk and work already submitted may finish. Permanent deletion removes
+the associated native threads. Other sources remain and the shared summary
+can take hours to change. Reset removes tracked sources and native memories
+and turns learning off. Continuing a saved conversation can supply old
+context again. The profile survives normal restarts while the verified login
+is retained. Disconnecting, disabling the service or losing the login
+binding removes that profile. Archive conversations remain intact.
+
 After an interrupted session, a legacy scratch folder whose identity cannot
 be fully verified after a Mac volume number change may remain in the private
 account folder as `recovered-<uuid>`. Treat it as sensitive local chat data.

@@ -1,3 +1,4 @@
+import {openNativeMemory} from './native-memory.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
@@ -389,12 +390,17 @@ export async function createLessonChatHost({
             : live ? () => current === connection && current.login === login && !closing : undefined,
         };
         if (durable) {
+          if (account.memory?.enabled) {
+            await account.memory.purge(chats.purgedIds());
+            options.learn = true;
+          }
           const binding = digest(['tafelraum/codex-thread/v1', account.recipient, account.chatgpt?.model,
-            lessons.kit.revision, nativeToolVersion(options)]);
+            lessons.kit.revision, nativeToolVersion(options), ...(account.memory?.epoch ? [account.memory.epoch] : [])]);
           const [[, persisted] = []] = await files.readConversations([conversationId]);
           const last = persisted?.messages?.at(-1);
           const checkpoint = last?.nativeThread;
           if (checkpoint?.binding === binding && uuid.test(checkpoint.id)
+            && (!options.learn || account.memory.owns(conversationId, checkpoint.id))
             && eligibleCheckpoint(last, {collection, recipient: account.recipient})
             && await verifyRecallSources(last.dependencies, await visibleCatalog())) {
             try {
@@ -425,7 +431,8 @@ export async function createLessonChatHost({
             }
           }
         }
-        if (!current.agent && current === connection) current.agent = await openAgent(options);
+        if (options.learn && current.agent) await account.memory.track(conversationId, current.agent.persistentThreadId);
+        if (!current.agent && current === connection) current.agent = await openAgent({...options, learn: false});
         if (current !== connection) throw Error('Der Stundenchat wurde getrennt.');
         return current.agent;
       })();
@@ -449,7 +456,10 @@ export async function createLessonChatHost({
         endAutomation();
         grant.openIsolated = signal => openIsolatedThread(grant, signal);
         await login?.browser?.close();
-        login = {chatgpt: grant, recipient, id: randomUUID(),
+        const memory = nativeHistory && persistentAccountDir && grant.rpc.profile
+          ? await openNativeMemory(grant.rpc, recipient) : undefined;
+        await memory?.purge(chats.purgedIds()).catch(() => {}); // Retry before learning.
+        login = {chatgpt: grant, memory, recipient, id: randomUUID(),
           browser: personal && navigation && authoring && recipient ? createWebBrowser(undefined,
             persistentAccountDir && searchApproval?.website
               ? websiteStore(dirname(persistentAccountDir), recipient, searchApproval) : undefined) : undefined};
@@ -501,7 +511,7 @@ export async function createLessonChatHost({
     const model = login?.chatgpt?.model;
     const effort = login?.effort ?? status.models?.find(item => item.slug === model)?.defaultEffort;
     return {...status, model, effort, ...(status.phase === 'connected' && {
-      searchAvailable,
+      searchAvailable, memoryEnabled: login?.memory?.enabled, memoryConfigured: Boolean(login?.memory?.epoch),
     })};
   }
 
@@ -1085,6 +1095,36 @@ export async function createLessonChatHost({
     return account === login && status.phase === 'connected' && !closing;
   }
 
+  async function handleMemory({req, json}) {
+    const account = login;
+    const body = await readJson(req, 1024);
+    if (!account?.memory || !isCurrentAccount(account)) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+    const op = body?.op;
+    if (!['read', 'enable', 'pause', 'reset'].includes(op) || (op === 'reset' && body.confirmed !== true)) {
+      return json(400, {error: 'Ungültige Aktion.'});
+    }
+    const change = op !== 'read';
+    if (change && (busy || enabling || conversationChange || turnReservation)) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+    if (change) busy = true;
+    try {
+      await account.chatgpt.verifyAccount();
+      if (change) {
+        retire(connection);
+        await Promise.all(retired.keys());
+        if (!isCurrentAccount(account)) throw Error();
+        if (op === 'reset') await account.memory.reset();
+        else await account.memory.setEnabled(op === 'enable');
+      }
+      const result = await account.memory.overview();
+      if (!isCurrentAccount(account)) throw Error();
+      return json(200, result);
+    } catch {
+      return json(409, {error: 'Erinnerungen sind gerade nicht verfügbar.'});
+    } finally {
+      if (change) { busy = false; chatVersion++; }
+    }
+  }
+
   async function handleModel({req, json}) {
     if (!session) return json(404, {error: 'Seite nicht gefunden.'});
     const account = login;
@@ -1251,6 +1291,7 @@ export async function createLessonChatHost({
           await Promise.all([...retired].filter(([, id]) => id === conversationId).map(([done]) => done));
           await nativeHistory?.prune(conversationId);
           await materialResults?.purge(conversationId);
+          await login?.memory?.purge([conversationId]);
         }
         const detail = chats.get(op === 'create' || op === 'purge' || op === 'order' ? chats.selectedId : conversationId);
         return json(200, {conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion});
@@ -2069,6 +2110,7 @@ export async function createLessonChatHost({
   // actions without a connection header. Always check the current login at dispatch.
   const hasSession = Boolean(session);
   const postActions = {
+    memory: {run: handleMemory, bound: true},
     conversation: {run: handleConversation, bound: false},
     lesson: {run: handleLesson, bound: false},
     turn: {run: handleTurn, bound: hasSession},
