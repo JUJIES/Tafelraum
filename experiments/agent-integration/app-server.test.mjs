@@ -415,6 +415,7 @@ test('native delegation keeps effects, questions and replies on the writing thre
   const events = new EventEmitter();
   const turn = {id:'turn',status:'completed'};
   const rejected = [];
+  const inputs = [];
   const rpc = {events, provider:'openai', send(response) { rejected.push(response); },
     async request(method, params) {
       if (method === 'thread/start') {
@@ -429,6 +430,7 @@ test('native delegation keeps effects, questions and replies on the writing thre
           activePermissionProfile:{id:'tafelraum_lesson'},sandbox:{type:'workspaceWrite',networkAccess:false}};
       }
       if (method === 'turn/start') {
+        inputs.push(params.input);
         assert.equal(params.additionalContext.mode.kind, 'application');
         assert.equal(params.additionalContext.active.kind, 'untrusted');
         assert.equal(Object.hasOwn(params.additionalContext, 'review'), false);
@@ -449,11 +451,15 @@ test('native delegation keeps effects, questions and replies on the writing thre
     }};
   const agent = await connectAppServer({workspace, kit:{root:workspace,revision:'test'}, navigation:true,
     chatgpt:{rpc,model:'test',async verifyAccount() {}}, checkAccess:async () => true});
-  const result = await agent.turn({conversationId:'test',context:{active:{id:'lesson'}},text:'Test',
+  const run = teamwork => agent.turn({teamwork,conversationId:'test',context:{active:{id:'lesson'}},text:'Test',
     liveTurn:createLiveTurn('test','test',[]),author:{evidence(){},close(){},call(){assert.fail();}}});
+  const result = await run(true);
   assert.equal(result.text,'Fertig');
   assert.equal(rejected.length,2);
   assert.ok(rejected.every(reply => reply.error));
+  await run(false);
+  assert.match(inputs[0][0].text, /^Test\n\nNur für diesen Auftrag: Nutze native Subagenten/);
+  assert.deepEqual(inputs[1], [{type:'text', text:'Test'}]);
   await agent.close();
 });
 

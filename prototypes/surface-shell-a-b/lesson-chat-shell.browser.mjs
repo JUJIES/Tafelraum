@@ -585,6 +585,15 @@ try {
       const frame = page.frameLocator('.chat-side iframe');
       await frame.getByRole('button', {name: 'Auflösen'}).click();
       const input = page.locator('.lesson-chat-composer textarea');
+      const team = button('Teamarbeit für diesen Auftrag');
+      await team.click();
+      await page.mouse.move(0,0);
+      if (evidence) {
+        const {x,y,width,height} = await page.locator('.lesson-chat-composer').boundingBox();
+        await page.screenshot({path:join(evidence,'Teamarbeit-' + engine.name() + '.png'), animations:'disabled',
+          clip:{x:x-12,y:y-12,width:width+24,height:height+24}});
+      }
+      await team.click();
       await input.fill('Gib mir eine Transferfrage.');
       await input.press('Meta+=');
       assert.equal(await font(), '19px');

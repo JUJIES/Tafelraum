@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-27 · Request native teamwork for one lesson chat message
+
+The robot control previews a second robot on hover or keyboard focus.
+Selecting it asks the assistant to delegate this message, respecting the
+teacher’s choice of roles, count and order. The request travels with the
+send attempt. Chat history, default delegation and Studio permissions stay
+unchanged. See [native delegation](../../experiments/agent-integration/LESSON_CHAT.md#native-delegation).
+
 ## 2026-12-26 · Evaluate skill discovery outside the app
 
 Use an opt-in CLI suite with paired requests, negative controls and offline

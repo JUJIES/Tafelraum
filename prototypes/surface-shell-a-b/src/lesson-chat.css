@@ -459,6 +459,78 @@ div.chat-activity, .chat-activity summary {
   background: color-mix(in srgb, var(--text), var(--surface) 18%);
 }
 .lesson-chat-actions .lesson-chat-send.icon-only > svg { width: 16px; height: 16px; }
+/* Teamwork belongs to the next message. Keep the 48px button and input geometry. */
+.lesson-chat-actions:has(.chat-team) > .agent-rights-quick { margin-inline-end: 0; }
+.lesson-chat-actions .chat-team {
+  margin-inline-end: auto;
+  --button-hover-bg: transparent;
+}
+.chat-team > span { display: grid; }
+.chat-team[aria-pressed=true] > span { color: var(--team-accent); }
+.lesson-chat-actions .chat-team > span > svg {
+  grid-area: 1 / 1;
+  width: 20px;
+  height: 20px;
+}
+.lesson-chat-composer { --team-accent: #7141d7; }
+[data-theme=dark] .lesson-chat-composer { --team-accent: #c4a4ff; }
+.chat-team svg:last-child {
+  color: var(--team-accent);
+  opacity: 0;
+  transform: translate(6px, -5px) scale(.25);
+  /* Keep the rear robot clear of the front robot's outline. */
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 30% 100%, 30% 54%, 0 54%);
+}
+.chat-team:is([aria-pressed=true], :enabled:hover, :enabled:focus-visible) svg:first-child { transform: translate(-5px, 2px) scale(.93); }
+.chat-team:is([aria-pressed=true], :enabled:hover, :enabled:focus-visible) svg:last-child {
+  opacity: 1;
+  transform: translate(7px, -4px) scale(.76);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-team svg { transition: opacity 150ms ease, transform 180ms ease-out; }
+}
+.lesson-chat-composer[data-teamwork] {
+  --team-surface: color-mix(in srgb, #9865ff 6%, var(--surface));
+  --highlight: var(--team-accent);
+  position: relative;
+  background: var(--team-surface);
+  border-color: transparent;
+  caret-color: var(--team-accent);
+}
+[data-theme=dark] .lesson-chat-composer[data-teamwork] {
+  --team-surface: color-mix(in srgb, #985cff 11%, var(--surface));
+}
+.app-shell .lesson-chat-composer[data-teamwork] {
+  box-shadow: 0 0 0 3px #9350ff1a, 0 3px 16px #8338ff29;
+}
+.app-shell .lesson-chat-composer[data-teamwork]:focus-within {
+  box-shadow: 0 0 0 3px #995cff29, 0 3px 18px #863aff40;
+}
+.lesson-chat-composer[data-teamwork]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(110deg, #8552ee, #ac6bff 18%, #ecbcff 26%, #9260fa 35%, #7056ed 49%,
+    #ba76ff 67%, #eebaff 74%, #9161fa 83%, #8552ee) 55% 0 / 220% 100%;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-chat-composer[data-teamwork]::before { animation: team-light 1.65s ease-out; }
+}
+@keyframes team-light { from { background-position: 100% 0; } }
+.lesson-chat-composer[data-teamwork] textarea::placeholder { color: var(--text-muted); opacity: 1; }
+.lesson-chat-composer[data-teamwork] .lesson-chat-actions .lesson-chat-send { color: white; }
+.lesson-chat-composer[data-teamwork] .lesson-chat-actions .lesson-chat-send::before { background: #7943df; }
+.lesson-chat-composer[data-teamwork] .lesson-chat-actions .lesson-chat-send:enabled:hover::before { background: #6230cb; }
+@container (max-width: 480px) {
+  .lesson-chat-composer[data-teamwork] textarea:placeholder-shown {
+    min-height: calc(2lh + var(--input-padding));
+  }
+}
 .chat-model-choice { min-width: 48px; }
 .chat-model-name, .chat-model-trigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-model-name, .lesson-chat-actions .chat-model-trigger {
@@ -502,6 +574,16 @@ div.chat-activity, .chat-activity summary {
 @container (max-width: 235px) {
   .chat-model-trigger > svg:first-child { display: block; }
   .chat-model-trigger span, .chat-model-trigger > svg:last-child { display: none; }
+}
+/* Keep the robot beside permissions. Reserve a full target for each action. */
+@container (width < 328px) {
+  .lesson-chat-actions:has(.chat-team):has(.chat-dictation) .chat-model-trigger > svg:first-child { display: block; }
+  .lesson-chat-actions:has(.chat-team):has(.chat-dictation) .chat-model-trigger :is(span, svg:last-child) { display: none; }
+}
+@container (width < 288px) {
+  .lesson-chat-actions:has(.chat-team):has(.agent-rights-quick):has(.chat-dictation) :is(.chat-model-choice, .chat-model-name) {
+    display: none;
+  }
 }
 .chat-file-name { display: flex; min-width: 0; white-space: nowrap; }
 .chat-file-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

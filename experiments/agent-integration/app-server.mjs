@@ -24,6 +24,13 @@ export const defaultModel = 'gpt-6.3-astra';
 const lessonPermissions = 'tafelraum_lesson';
 
 // Only local lookups that cannot prompt, mutate or incur charges may be repeated.
+// A teacher-selected instruction for this input only. Never change the shared thread configuration.
+const teamworkRequest = [
+  'Nur für diesen Auftrag: Nutze native Subagenten. Halte dich an meine Vorgaben zu Anzahl, Rollen und Reihenfolge.',
+  'Wo ich nichts vorgebe, verteile eigenständige Arbeitspakete möglichst parallel. Nutze bei Bedarf unabhängige Lösungsansätze oder Qualitätsprüfungen.',
+  'Arbeite an deinem eigenen Teil weiter. Führe die Beiträge zusammen und prüfe das Gesamtergebnis fachlich und gestalterisch.',
+].join(' ');
+
 const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status', 'measure_speech']);
 function repeatableLookup({tool, arguments: args}) {
   // Worksheet proofs depend on lesson rights and mutable draft state.
@@ -392,7 +399,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ...(managed && persistent && {save: () => saveRollout(home, rpc.profile, thread)}),
       ...(persistent && {persistentThreadId: thread.id}), get stopped() { return rpc.stopped; }, close};
 
-    async function turn({effort, conversationId, text, context, place, author = fixture?.author(place), progress, log, diagnostics, liveTurn, attachments = []}) {
+    async function turn({effort, conversationId, text, teamwork = false, context, place, author = fixture?.author(place), progress, log, diagnostics, liveTurn, attachments = []}) {
       if (closing || rpc.stopped || rpc.activeTurn) throw Error('Ein Auftrag läuft bereits.');
       if (typeof conversationId !== 'string' || !conversationId || (owner && owner !== conversationId)) {
         throw Error('Diese Laufzeit gehört nicht zum gewählten Gespräch.');
@@ -643,7 +650,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           cwd: workspace,
           additionalContext: lessonFragments(turnContext, navigation),
           input: [
-            {type: 'text', text},
+            {type: 'text', text: teamwork && delegate ? text + '\n\n' + teamworkRequest : text},
             ...attachments.map(item => item.type === 'inputImage' ? {type: 'image', url: item.imageUrl} : {type: 'text', text: item.text}),
           ],
         });

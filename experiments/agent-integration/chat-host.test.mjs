@@ -1013,7 +1013,8 @@ async function exerciseFirstAccount(t) {
           agent.stopped = true;
           await closingGate;
         },
-        async turn({text, context, attachments, liveTurn, author}) {
+        async turn({text, teamwork, context, attachments, liveTurn, author}) {
+          if (text === 'SYNTHETIC_TURN_OF_A') assert.equal(teamwork, true);
           const {recall, ...rest} = context;
           if (text === 'context awaiting revocation' || text === 'context awaiting mode change') {
             assert.equal(context.workMode, 'prepare');
@@ -1108,7 +1109,7 @@ async function exerciseFirstAccount(t) {
   assert.equal(selectedMode.workMode, 'prepare');
   assert.equal(selectedMode.collection, false);
   assert.equal(first.status.email, 'a@example.test');
-  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra'};
+  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra', teamwork:true};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
     turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)]);
   for (const response of sameTurn) {
@@ -1158,6 +1159,8 @@ async function exerciseFirstAccount(t) {
   assert.equal(previewBody.data, png);
   assert.equal(await oldAgent.checkAccess(), false);
   assert.equal(agents.length, 2);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, teamwork:false})).status, 409);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, teamwork:'yes'})).status, 400);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 200);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, model: 'gpt-6.1-terra'})).status, 409);
   assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.3-astra'})).status, 409);

@@ -510,8 +510,15 @@ They are loaded on demand, with no automatic review step.
 
 Codex 0.180.0 owns delegation. The account defaults to agents off. Only
 managed lesson authoring threads enable agents and multi_agent_v2, to one
-level. The assistant decides whether to split work. No review setting,
-per-turn flag, separate reviewer service or automatic second opinion.
+level. By default the assistant decides whether to split work. The composer shows
+one robot by default. Hover or keyboard focus previews a second robot in
+violet. Click to request teamwork for one message (both robots stay violet),
+or click again to cancel before sending. The active state replaces suggestions with a non-submittable placeholder.
+The optional `teamwork: true` belongs to the send attempt and request hash,
+including retries. The app server appends an explicit user instruction to
+that turn's model input only. Stored chat text stays unchanged. The request
+respects user-specified counts and roles without enforcing a worker count,
+changing permissions or creating a separate reviewer service.
 Old device preferences are inert. A changed tool fingerprint uses checked
 text restoration on the next turn.
 

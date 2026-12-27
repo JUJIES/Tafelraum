@@ -514,6 +514,78 @@ async function connectedFixture(page, origin) {
   };
 }
 
+async function checkTeamwork(browser, origin, lang, workspace) {
+  const {page, issues, fixture} = await newConnectedPage(browser, origin, {width:1190, height:760});
+  const de = lang === 'de';
+  await page.goto(origin + '/?website&lang=' + lang + (workspace ? '&workspace' : ''));
+  const composer = page.locator('form.lesson-chat-composer');
+  const field = composer.locator('textarea');
+  const toggle = composer.getByRole('button', {name:de ? 'Teamarbeit für diesen Auftrag' : 'Teamwork for this request'});
+  await composer.locator('.chat-draft-files summary').click();
+  await composer.getByRole('button', {name:/Probe.txt/}).last().click();
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-native-chat-dictation', '');
+    document.dispatchEvent(new Event('tafelraum:native-chat-dictation-ready'));
+  });
+  const capture = async name => {
+    const path = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
+    if (path) await composer.screenshot({animations:'disabled', path:join(path, name + '-' + lang + '.png')});
+    assert.ok(await composer.evaluate(el => el.scrollWidth <= el.clientWidth));
+  };
+  assert.ok(await composer.evaluate(el => {
+    const rights = el.querySelector('.agent-rights-quick').getBoundingClientRect();
+    const robot = el.querySelector('.chat-team').getBoundingClientRect();
+    return Math.abs(rights.right - robot.left) < 1 && Math.abs(rights.top - robot.top) < 1;
+  }));
+  assert.equal(await composer.locator('.chat-model-trigger').isVisible(), workspace);
+  const checkRobots = async count => {
+    const visible = await toggle.locator('svg.lucide-bot').evaluateAll(async icons => {
+      await Promise.all(icons.flatMap(icon => icon.getAnimations().map(animation => animation.finished)));
+      return icons.filter(icon => getComputedStyle(icon).opacity === '1').length;
+    });
+    assert.equal(visible, count);
+  };
+  await capture('Robot');
+  await checkRobots(1);
+  await toggle.hover();
+  await capture('Hover');
+  await checkRobots(2);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await toggle.click();
+  await page.mouse.move(0,0);
+  await capture('Team');
+  await checkRobots(2);
+  assert.equal(await composer.locator('.lesson-chat-actions').evaluate(el => el.offsetHeight), 48);
+  assert.ok(await field.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+  assert.ok(await toggle.evaluate(el => el.offsetWidth >= 48 && el.offsetHeight >= 48));
+  assert.equal(await field.inputValue(), '');
+  assert.equal(await field.getAttribute('placeholder'), de ? 'Beschreibe, was deine Subagenten tun sollen …' : 'Describe what your subagents should do …');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  await field.press('Enter');
+  assert.equal(fixture.turns.length, 0);
+  await field.fill('Drei Ideen');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await page.mouse.move(0,0);
+  await checkRobots(1);
+  assert.equal(await field.inputValue(), 'Drei Ideen');
+  await toggle.click();
+  await capture('TeamText');
+  await field.press('Enter');
+  await page.locator('textarea[data-suggestion]').waitFor();
+  assert.equal(fixture.turns[0].teamwork, true);
+  assert.equal(fixture.turns[0].text, 'Drei Ideen');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await toggle.click();
+  assert.equal(await field.getAttribute('data-suggestion'), null);
+  await toggle.click();
+  await field.fill('Weiter');
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/turn')), field.press('Enter')]);
+  assert.equal('teamwork' in fixture.turns[1], false);
+  assert.deepEqual(issues, []);
+  await page.close();
+}
+
 async function checkTouchShortcut(browser, origin, lang) {
   const {page, issues} = await newChatPage(browser, {viewport: {width: 800, height: 760}, hasTouch: true});
   const fixture = await connectedFixture(page, origin);
@@ -538,6 +610,7 @@ try {
   for (const [engine, lang, workspace] of [[chromium, 'de', true], [webkit, 'en', false]]) {
     const browser = await engine.launch();
     try {
+      await checkTeamwork(browser, origin, lang, workspace);
       await checkBackgroundDraft(browser, origin, lang, workspace);
       await checkTouchShortcut(browser, origin, lang);
       const de = lang === 'de';

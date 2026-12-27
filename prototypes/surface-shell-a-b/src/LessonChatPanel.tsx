@@ -4,7 +4,7 @@ import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, M
 import {ChatConversationList} from './ChatConversationList';
 import {t, useUiLocale} from './i18n';
 import {navigateMenu} from './menu-navigation';
-import {chatAction, chatWebSources, type Conversation, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
+import {chatAction, chatWebSources, lessonChatMode, type Conversation, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
 import {transcriptName, youtubeLink} from '../youtube-link.mjs';
 import {ChatTranscript, draftVideo} from './ChatTranscript';
 import {ChatDictation} from './ChatDictation';
@@ -368,8 +368,8 @@ function firstVisibleExchange(node: HTMLElement, top: number) {
   return rows[low];
 }
 
-function MessageInput({input, text, editing, canSend, suggestion, onText, onTranscript, addFiles}: {
-  input: ReturnType<typeof useChatInput>; text: string; editing: boolean; canSend: boolean;
+function MessageInput({input, text, placeholder, editing, canSend, suggestion, onText, onTranscript, addFiles}: {
+  input: ReturnType<typeof useChatInput>; text: string; placeholder: string; editing: boolean; canSend: boolean;
   suggestion: ReturnType<typeof useChatSuggestion>; onText(text: string): void; onTranscript(text: string): void;
   addFiles(files: File[]): void;
 }) {
@@ -395,7 +395,7 @@ function MessageInput({input, text, editing, canSend, suggestion, onText, onTran
       event.preventDefault();
       void addFiles(files);
     }}
-    aria-label={t('Nachricht')} placeholder={suggestion.text || t('Nachricht …')}
+    aria-label={t('Nachricht')} placeholder={placeholder}
     aria-description={suggestion.text ? t('Vorschlag mit Enter übernehmen') : undefined}
     data-suggestion={suggestion.text ? 'true' : undefined}
     onChange={event => onText(event.target.value)}
@@ -540,15 +540,20 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
   }, 0);
   const composerReady = draftReady && chat.connected && !chat.switchingModel && !chat.draftError && !reading;
+  const [teamSelected, setTeamSelected] = useState(false);
+  useLayoutEffect(() => { setTeamSelected(false); }, [conversationId, lessonId, chat.connectionId, draft.clientTurnId]);
+  const canTeam = chat.connected && (lessonChatMode === 'personal' || lessonChatMode === 'chatgpt') && !chat.practiceModels;
+  const teamwork = canTeam && (draft.clientTurnId ? chat.retryTeamwork : teamSelected);
   const suggestion = useChatSuggestion(
     JSON.stringify([conversationId, lessonId, chat.connectionId, chat.status?.model, chat.workMode, chat.collection]),
-    showConversation && chat.suggestions && composerReady && !draft.clientTurnId && !draft.text && !fileCount && !chat.recall.length,
+    showConversation && !teamwork && chat.suggestions && composerReady && !draft.clientTurnId && !draft.text && !fileCount && !chat.recall.length,
     !chat.busy && !chat.pending && !running, chat.suggestionTurnId, conversationId, chat.connectionId);
   // The guide owns this read-only display value. It never enters the draft or send path.
   const source = chat.practicePrompt ?? noPracticePrompt;
   const prompt = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const showComposer = !!chat.practiceModels || prompt !== undefined || (conversation?.status === 'active' && !active);
-  const input = useChatInput(prompt ?? (draft.text || suggestion.text), showComposer, workspace ? zoom.size : undefined);
+  const placeholder = teamwork ? t('Beschreibe, was deine Subagenten tun sollen …') : suggestion.text || t('Nachricht …');
+  const input = useChatInput(prompt ?? (draft.text || placeholder), showComposer, workspace ? zoom.size : undefined);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();
   const canSend = composerReady && !chat.busy && !chat.pending && !!draft.text.trim() && recallSize <= 16000
@@ -702,7 +707,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     followEnd.current = true;
     suggestion.dismiss();
     try {
-      const turnId = await chat.send();
+      const turnId = await chat.send(teamwork);
       if (turnId && chat.isCurrent(conversationId, chat.connectionId, lessonId)) suggestion.request(turnId);
     }
     catch (reason) { fail(reason); }
@@ -1062,7 +1067,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         </div>
         <ChatSteering key={chat.connectionId} fontSize={workspace ? zoom.size : undefined} chat={chat} stopping={stopping} active={active} rights={hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>} onStop={stop}
           onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>
-        {showComposer && <form inert={!!chat.practiceModels} className="lesson-chat-composer" data-ui="chat-composer" onSubmit={submit}>
+        {showComposer && <form inert={!!chat.practiceModels} className="lesson-chat-composer" data-ui="chat-composer" data-teamwork={teamwork || undefined} onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
             onClick={() => {
               clearError();
@@ -1078,7 +1083,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             actions={materialActions} focusInput={() => input.current?.focus()}/>}
           {videoUrl && editing && !draft.attachments.some(file => file.name === transcriptName(youtubeLink(videoUrl).videoId)) &&
             <button type="button" className="action-button" onClick={() => setTranscript('')}>{t('Transkript einfügen')}</button>}
-          <MessageInput input={input} text={prompt ?? draft.text} editing={editing} canSend={canSend} suggestion={suggestion}
+          <MessageInput input={input} placeholder={placeholder} text={prompt ?? draft.text} editing={editing} canSend={canSend} suggestion={suggestion}
             onText={text => edit({text})} onTranscript={setTranscript} addFiles={addFiles}/>
           <div className="lesson-chat-actions">
             <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
@@ -1088,6 +1093,14 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button className="action-button icon-only chat-attach" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
               disabled={!editing} onClick={attach}><Plus size={18} aria-hidden="true"/></button>
             {(hasRights || chat.practiceModels) && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
+            {canTeam && <button type="button" className="action-button icon-only chat-team" disabled={!editing}
+              aria-pressed={teamwork} aria-label={t('Teamarbeit für diesen Auftrag')} title={t('Teamarbeit für diesen Auftrag')}
+              onClick={() => {
+                setTeamSelected(!teamwork);
+                input.current?.focus({preventScroll: true});
+              }}>
+              <span aria-hidden="true"><Bot size={20}/><Bot size={20} strokeWidth={2.5}/></span>
+            </button>}
             <ChatModelChoice chat={chat} disabled={!editing}/>
             <div className="chat-composer-end">
               <ChatDictation input={input} disabled={!editing} preview={!!chat.practiceModels}/>

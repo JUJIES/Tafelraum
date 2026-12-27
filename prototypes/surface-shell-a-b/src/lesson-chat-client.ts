@@ -99,6 +99,7 @@ type ConversationChange =
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type TurnReply = {conversationId: string; turnId: string; canSuggest?: boolean};
 type SendAttempt = {
+  teamwork: boolean;
   draft: ChatDraft; model?: string; effort?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
@@ -543,7 +544,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     }
   }
 
-  async function send() {
+  async function send(teamwork = false) {
     const id = selected;
     const draft = readDraft();
     if (!id || !edit || edits.current.get(id) !== edit || switchingModel || pendingRef.current
@@ -554,7 +555,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
     const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
-    const attempt = {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
+    const attempt = {teamwork: draft.clientTurnId ? attempts.current.get(clientTurnId)?.teamwork === true : teamwork,
+      draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
     const {text, attachments, saved, contextLessonId} = turnDraft;
     const hasLessonContext = saved.length > 0;
     pendingRef.current = id;
@@ -578,7 +580,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       const request = chatAction<TurnReply>('turn', {
         ...(lessonChatMode === 'personal' && embeddedApps.length
           ? {browserApps: embeddedApps.map(({name, directUrl}) => ({name, directUrl}))} : {}),
-        conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
+        conversationId: id, text: text.trim(), clientTurnId, ...(attempt.teamwork && {teamwork: true}), ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);
@@ -637,6 +639,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       const item = edits.current.get(id);
       if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});
     },
+    retryTeamwork: !!edit?.value.clientTurnId && attempts.current.get(edit.value.clientTurnId)?.teamwork === true,
     retryDraft, resetSend, send, refresh, switchingModel, changeModel,
     isCurrent: (id: string | undefined, connectionId: string | undefined, sourceLesson?: string) =>
       recipient.current?.id === id && recipient.current?.connectionId === connectionId

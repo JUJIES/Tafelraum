@@ -1506,9 +1506,12 @@ export async function createLessonChatHost({
 
   function parseTurnRequest(action, body) {
     const {
-      conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
+      conversationId, clientTurnId, text, teamwork = false, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
       test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
     } = body ?? {};
+    if (typeof teamwork !== 'boolean' || (teamwork && !(live && navigation && authoring && action === 'turn'))) {
+      return {error: 'Teamarbeit ist für diesen Auftrag nicht verfügbar.'};
+    }
     if (canvasRevision !== undefined) return {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'};
     if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
       return {error: 'Ungültige Stunde.'};
@@ -1532,8 +1535,9 @@ export async function createLessonChatHost({
     const turnId = clientTurnId.toLowerCase();
     const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
       saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
-      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort])]);
-    return {conversationId, turnId, requestHash, text, lessonId, contextLessonId, revision, recall,
+      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort]),
+      ...(teamwork ? [{teamwork}] : [])]);
+    return {conversationId, turnId, requestHash, text, teamwork, lessonId, contextLessonId, revision, recall,
       legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep};
   }
 
@@ -1564,7 +1568,7 @@ export async function createLessonChatHost({
     const startingLogin = login;
     const request = parseTurnRequest(action, await readJson(req, 12 * 1024 * 1024));
     if (request.error) return json(400, request);
-    const {conversationId, turnId, requestHash, text, lessonId, contextLessonId, revision, recall,
+    const {conversationId, turnId, requestHash, text, teamwork, lessonId, contextLessonId, revision, recall,
       legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep} = request;
     if (!startingLogin || !isCurrentAccount(startingLogin)) {
       return json(409, {error: 'Verbinde zuerst den Stundenchat.'});
@@ -1953,7 +1957,7 @@ export async function createLessonChatHost({
           progress: text => progress.push(text),
         })}
         : await current.agent.turn({
-          effort: connectionStatus().effort, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
+          effort: connectionStatus().effort, conversationId, text, teamwork, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
           place: (revision, signal) => scopedLessons.place({revision, signal, progress: reportProgress}),
         });
       } catch (error) {
