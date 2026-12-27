@@ -267,12 +267,16 @@ export function richTextFont(style: RichTextStyle) {
 
 export function paintRichText(context: CanvasRenderingContext2D, layout: RichTextLayout, lineHeight: number): void {
   context.textBaseline = "top";
+  let paintedStyle: RichTextStyle | undefined;
   for (const line of layout.lines) {
     let x = line.x;
     for (const char of line.chars) {
       const { style } = char;
-      context.font = richTextFont(style);
-      context.fillStyle = style.color;
+      if (paintedStyle !== style) {
+        context.font = richTextFont(style);
+        context.fillStyle = style.color;
+        paintedStyle = style;
+      }
       context.fillText(char.value, x, line.y + (line.height - style.fontSize * lineHeight) / 2);
       if (style.underline || style.strike) {
         const thickness = Math.max(1, style.fontSize / 16);
@@ -288,6 +292,10 @@ export function paintRichText(context: CanvasRenderingContext2D, layout: RichTex
 export function layoutRichText(richText: RichText, width: number, wrap: boolean, lineHeight: number): RichTextLayout {
   const measure = document.createElement("canvas").getContext("2d");
   if (!measure) throw new Error("Textdarstellung ist nicht verfügbar.");
+  // Widths are for individual code points. Keep them local to this layout
+  // so font loading or a later edit cannot reuse stale measurements.
+  let measuredStyle: RichTextStyle | undefined;
+  const widths = new Map<string, number>();
   const nominalWidth = Math.max(1, Math.min(4096, width));
   const lines: RichTextLayoutLine[] = [];
   const bulletBlocks: { lines: RichTextLayoutLine[]; indent: number }[] = [];
@@ -306,8 +314,17 @@ export function layoutRichText(richText: RichText, width: number, wrap: boolean,
     const paragraphChars: RichTextLayoutChar[] = [];
     for (const value of rawParagraph) {
       const style = styleAt(richText, offset);
-      measure.font = richTextFont(style);
-      paragraphChars.push({ value, style, width: measure.measureText(value).width, start: offset, end: offset + value.length });
+      if (measuredStyle !== style) {
+        measure.font = richTextFont(style);
+        measuredStyle = style;
+        widths.clear();
+      }
+      let advance = widths.get(value);
+      if (advance === undefined) {
+        advance = measure.measureText(value).width;
+        widths.set(value, advance);
+      }
+      paragraphChars.push({ value, style, width: advance, start: offset, end: offset + value.length });
       offset += value.length;
     }
     const bulletPrefix = bulletedParagraphPrefix(rawParagraph);

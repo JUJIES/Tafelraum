@@ -14,6 +14,19 @@ const count = Number(process.env.LESSONS ?? 88);
 const visible = Number(process.env.VISIBLE ?? count);
 assert.ok(Number.isInteger(count) && count >= 2 && Number.isInteger(visible) && visible >= 2 && visible <= count);
 const acrossSeries = process.env.ACROSS_SERIES === '1';
+const richCount = Number(process.env.RICH_TEXTS ?? 0);
+assert.ok(Number.isInteger(richCount) && richCount >= 0 && richCount <= 12);
+const textWidth = 390;
+function textFixture(id, i) {
+  const text = 'Aufgabe ' + i + ' · ' + id + ' Vergleiche die beiden Beispiele und begründe deine Entscheidung.';
+  const style = {fontFamily:6, fontSize:20, color:'#204582', underline:false, strike:false};
+  return {type:'text', text, originalText:text, fontFamily:6, fontSize:20, lineHeight:1.25,
+    width:textWidth, height:75, x:(i%3)*400, y:Math.floor(i/3)*102, textAlign:'left',
+    verticalAlign:'top', autoResize:false, containerId:null, strokeColor:'transparent',
+    customData:{richText:{version:1, text, paragraphs:[{start:0,align:'left'}], runs:[
+      {start:0,end:10,style:{...style,underline:true}}, {start:10,end:text.length,style},
+    ]}}};
+}
 const dense = process.env.DENSE === '1';
 const resources = process.argv[2] && resolve(process.argv[2]);
 const webRoot = resources ? join(resources, 'web') : join(import.meta.dirname, 'dist');
@@ -75,6 +88,7 @@ try {
       headers: {"Content-Type": "application/json", "If-None-Match": "*"},
       body: JSON.stringify({schemaVersion: 1, elements: Array.from({length: dense ? 480 : 24}, (_, i) => ({
         ...marker, id: marker.id + '-' + i, x: (i % 6) * 112, y: Math.floor(i / 6) * 105,
+        ...(i < richCount ? textFixture(id, i) : {}),
       })), viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}}),
     });
     assert.equal(response.status, 200);
@@ -136,7 +150,28 @@ try {
   assert.equal((await sync).status(), 200);
   console.log('launch through catalog sync ms', Math.round(performance.now()-start));
   fullReads = unboundReads = 0;
-  const metrics = await page.evaluate(async ({switchesOnly, rounds}) => {
+  const metrics = await page.evaluate(async ({switchesOnly, rounds, richCount, textWidth}) => {
+    // The fixture only contains rectangles and distinct wrapped texts.
+    // Count their two-times PNGs and first draw into the engine bitmap.
+    let sample;
+    if (richCount) {
+      const encode = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function(...args) {
+        if (sample && this.width === textWidth * 2 && args[0] === 'image/png') sample.encodes++;
+        return encode.apply(this, args);
+      };
+      const draw = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function(image, ...args) {
+        const result = draw.call(this, image, ...args);
+        if (sample && !sample.source.isConnected && image instanceof HTMLImageElement
+          && image.naturalWidth === textWidth * 2 && image.src.startsWith('data:image/png')
+          && !sample.images.has(image.src)) {
+          sample.images.add(image.src);
+          sample.drawn = performance.now() - sample.start;
+        }
+        return result;
+      };
+    }
     const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(500);
@@ -161,6 +196,7 @@ try {
         let previous = initial, first, last, feedback, worst = 0, changes = 0;
         const start = await frame();
         let now = start;
+        sample = richCount && action === 'lesson' ? {source:canvas, start, images:new Set(), encodes:0} : null;
         button.click();
         do {
           const next = await frame();
@@ -178,11 +214,13 @@ try {
           }
         } while (now - start < 510);
         if (!changes || (action === 'lesson' && !button.matches('[aria-current=page]'))) throw Error('No change: ' + action);
-        if (run) results.push({action, feedback, first, last, worst, changes});
+        if (sample && sample.images.size !== richCount) throw Error('Drawn text images: ' + sample.images.size);
+        if (run) results.push({action, feedback, first, last, worst, changes, encodes:sample?.encodes, drawn:sample?.drawn});
+        sample = null;
       }
     }
     return results;
-  }, {switchesOnly, rounds});
+  }, {switchesOnly, rounds, richCount, textWidth});
   // Wait for the next desktop diagnostic sample, including the final ready event.
   await page.waitForTimeout(2200);
   await page.emulateMedia({reducedMotion: 'reduce'});
@@ -202,7 +240,7 @@ try {
   }));
   console.log({fullReads, unboundReads, boardWrites, snapshotWrites, warmWrites});
   assert.ok(boardWrites >= warmSwitches + 2, 'Every departure still requires archive confirmation');
-  if (!resources) {
+  if (!resources && !richCount) {
     // All warm departures need a draft and acknowledgement each. Merely mounting
     // an already confirmed board must not enqueue another copy.
     assert.equal(warmWrites, warmSwitches * 2, 'Unexpected cache writes after warm-up');
@@ -233,7 +271,15 @@ try {
     const response = await fetch(origin + '/api/archive/lessons/' + id + '/board');
     assert.equal(response.status, 200);
     const {elements} = await response.json();
-    assert.deepEqual(elements.map(e => e.id), Array.from({length: dense ? 480 : 24}, (_, i) => 'marker-' + id + '-' + i));
+    const images = elements.filter(e => e.customData?.role === 'rich-text-rendition-v1');
+    assert.equal(images.length, richCount);
+    const sources = elements.filter(e => e.type === 'text');
+    assert.equal(sources.length, richCount);
+    for (const [i, source] of sources.entries()) {
+      assert.deepEqual(source.customData.richText, textFixture(id,i).customData.richText);
+      assert.equal(images[i].customData.richTextSourceId, source.id);
+    }
+    assert.deepEqual(elements.filter(e => !images.includes(e)).map(e => e.id), Array.from({length: dense ? 480 : 24}, (_, i) => 'marker-' + id + '-' + i));
   }
   const switches = phases.filter(e => e.phase === 'switch');
   assert.equal(switches.length, warmSwitches + 2);
@@ -249,6 +295,11 @@ try {
   };
   console.log('switch through ready (median/max ms)', stats(ready));
   console.log('switch through ready p95 ms', Math.round(ready[Math.ceil(ready.length * .95) - 1]));
+  if (richCount) {
+    const rows = metrics.filter(m => m.action === 'lesson');
+    console.log('switch through text draw (median/max ms)', stats(rows.map(r => r.drawn)));
+    console.log('warm text PNG encodes', rows.reduce((sum, r) => sum + r.encodes, 0));
+  }
   const feedback = metrics.filter(m => m.action === 'lesson').map(m => m.feedback);
   assert.ok(feedback.every(Number.isFinite));
   console.log('first frame with busy or selected row (median/max ms)', stats(feedback));

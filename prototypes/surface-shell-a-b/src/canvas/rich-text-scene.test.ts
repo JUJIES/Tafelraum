@@ -107,3 +107,27 @@ test('unchanged text survives a scene larger than the shared raster cache', () =
   assert.equal(rasterizations, before + 1 + sources.length);
   assert.notEqual(refreshed.files[0].id, resized.files[0].id);
 });
+
+test('fresh editors share rasters only while the loaded faces and text match', async () => {
+  const {syncRichTextFonts} = await import('./rich-text-scene.ts');
+  const face = {family:'"Nunito"', status:'loaded'} as FontFace;
+  const other = {family:'Unrelated', status:'loaded'} as FontFace;
+  const late = {family:'Excalifont', status:'unloaded'} as FontFace;
+  const open = () => reconcileRichTextScene([{...source, customData:{richText:rich.richTextFromNative(source)}}]);
+  syncRichTextFonts([face, late]);
+  const first = open();
+  const before = rasterizations;
+  assert.equal(syncRichTextFonts([other, late, face]), false);
+  assert.equal(open().files[0].id, first.files[0].id);
+  assert.equal(rasterizations, before);
+  assert.equal(syncRichTextFonts([face, {...late, status:'loaded'} as FontFace]), true);
+  assert.notEqual(open().files[0].id, first.files[0].id);
+  assert.equal(rasterizations, before + 1);
+  assert.equal(syncRichTextFonts([face]), true);
+  assert.equal(syncRichTextFonts([{...face} as FontFace]), true);
+  const reopened = open();
+  const changed = {...source, text:'Neu', originalText:'Neu'};
+  const edited = reconcileRichTextScene([{...changed, customData:{richText:rich.richTextFromNative(changed)}}]);
+  assert.notEqual(edited.files[0].id, reopened.files[0].id);
+  assert.equal(rasterizations, before + 3);
+});

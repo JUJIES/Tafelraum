@@ -197,7 +197,7 @@ import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences";
 import { automaticTextColor, canvasBackgroundAtPoint, isNeutralTextColor } from "./text-background-color";
 import { getShapeColor, getShapeFillMode, isBasicShapeElement, shapeTextColor } from "./shape-colors";
 import { layoutRichText, rebaseRichText, richTextFromNative } from "./rich-text";
-import { applyRichTextScene, clearRichTextRasterCache, reconcileRichTextScene, richTextOf, richTextImageSourceId } from "./rich-text-scene";
+import { applyRichTextScene, syncRichTextFonts, reconcileRichTextScene, richTextOf, richTextImageSourceId } from "./rich-text-scene";
 import { RichTextSelectionOverlay } from "./RichTextSelectionOverlay";
 import { richTextOffsetAtPoint, richTextParagraphRange, richTextWordRange } from "./rich-text-selection";
 import {
@@ -2284,16 +2284,12 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     let cancelled = false;
     const refreshRenditions = () => {
       if (cancelled) return;
-      clearRichTextRasterCache();
+      if (!syncRichTextFonts(document.fonts) && richFontsReady.current) return;
       richFontsReady.current = true;
       setRichFontRevision(revision => revision + 1);
       const editingId = api.getAppState().editingTextElement?.id;
       const scene = reconcileRichTextScene(api.getSceneElements(), richPreviewPaintedId.current === editingId ? editingId : null);
       applyRichTextScene(api,scene,CaptureUpdateAction.NEVER);
-    };
-    const onFontsLoaded = (event: Event) => {
-      const faces = (event as FontFaceSetLoadEvent).fontfaces;
-      if (faces?.some(face => /^(Nunito|Excalifont|Comic Shanns)$/i.test(face.family.replaceAll('"', "")))) refreshRenditions();
     };
     // Excalidraw registers its faces after the lesson scene arrives. Loading
     // before that point silently succeeds with a fallback canvas font.
@@ -2306,14 +2302,14 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       ]));
       await document.fonts.ready;
       refreshRenditions();
-      document.fonts.addEventListener("loadingdone", onFontsLoaded);
+      document.fonts.addEventListener("loadingdone", refreshRenditions);
     })().catch(error => {
       if (!cancelled) setCanvasActionError(error instanceof Error ? error.message : "Schrift konnte nicht geladen werden.");
     });
     return () => {
       cancelled = true;
       richFontsReady.current = false;
-      document.fonts.removeEventListener("loadingdone", onFontsLoaded);
+      document.fonts.removeEventListener("loadingdone", refreshRenditions);
     };
   }, [api, richFontSourcesSeen]);
 

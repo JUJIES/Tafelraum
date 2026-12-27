@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-27 · Keep derived text images across editor mounts
+
+An editor belongs to one lesson. The loaded fonts belong to its document.
+Keep the existing bounded raster cache when a new editor sees the same
+loaded faces. Invalidate both raster caches and advance the file generation
+when the relevant faces change, including between mounts. The semantic text
+remains authoritative. Measure the [draw after scene readiness](../DESKTOP_PERFORMANCE.md#formatted-text-on-return-visits)
+separately. No scene, undo stack, agent handle or archive read is shared.
+
 ## 2026-12-27 · Preserve the editor boundary on lesson switches
 
 Keep a separate editor lifetime per lesson. In an isolated test, resetting

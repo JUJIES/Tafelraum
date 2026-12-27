@@ -233,3 +233,45 @@ The two updated runs with 100 warm departures under concurrent browser
 test load had medians of 40 and 56 ms, p95 of 62 and 126 ms. Background
 load varied. These observations support reducing work and acknowledging
 a pending selection. They do not establish a consistent end-to-end speedup.
+
+## Formatted text on return visits
+
+Build the app and run from its directory. Set `RICH_TEXTS` to 1–12 to
+replace that many of the 24 rectangles on each board with styled sources.
+
+```sh
+ROUNDS=8 SWITCHES_ONLY=1 RICH_TEXTS=6 node navigation-performance.browser.mjs
+ENGINE=chromium ROUNDS=8 SWITCHES_ONLY=1 RICH_TEXTS=6 node navigation-performance.browser.mjs
+```
+
+The first round trip primes the two boards. Subsequent switches record
+the first draw of each distinct text PNG into the engine bitmap after
+the previous canvas detaches. The reported duration ends with the last
+of those draws. This can follow the editor's ready event and precedes
+screen presentation. Identification uses the fixture's known width and
+2× raster scale. Keep both in sync when changing the fixture. The script
+also counts encodes and checks the saved source text, styles, IDs and
+rendition links. The strict two-write cache check covers plain boards.
+Rebuilt rendition metadata can cause additional writes on styled boards.
+
+Cache reuse is limited to 64 recent rasters plus entries associated with
+live source objects. First visits, changed fonts, edits and evictions can
+still require a new bitmap. Rerun the plain control with `RICH_TEXTS=0`.
+
+Production browser comparison with `d078582fd75c2fd342ec110208956e43cd9207a5`,
+88 synthetic lessons and six styled texts per target. WebKit ran 16
+measured switches per build in each order. Across 32 switches per build,
+median ready time moved from 40 to 38 ms and median last text draw from
+68 to 51 ms (p95 81 to 66 ms). Repeated PNG encodes dropped from 192 to
+zero. Chromium recorded 55.5 to 44.4 ms for the last draw in a single
+12-switch comparison. Other functional tests ran concurrently. These
+are sample results for repeated visits with stable fonts. Measure the
+installed WebView separately before estimating classroom latency.
+
+Two more WebKit comparisons without concurrent functional tests (12
+switches per build in each order) gave last-draw medians of 66 → 70 ms
+and 67.5 → 59.5 ms. Across all 56 WebKit switches per build with six
+texts the median was 68 → 55.5 ms. From the first animation callback
+observing the old canvas detached to the final text draw it was 41 → 26 ms.
+Ready time was 40 → 42 ms. Do not infer a general reduction in switch
+latency from the text optimization alone.

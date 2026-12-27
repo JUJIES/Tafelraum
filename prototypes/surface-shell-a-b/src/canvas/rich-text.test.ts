@@ -169,3 +169,30 @@ test("removing pasted bullets with nonbreaking spaces preserves each item's form
   assert.equal(result.text, "Alpha\nBeta");
   assert.equal(result.runs.find(run => run.style.underline)?.start, 1);
 });
+
+test('repeated glyphs share width inside one style and respect font changes and UTF-16 offsets', () => {
+  const previous = globalThis.document;
+  const measured: string[] = [];
+  const context = {
+    font: '',
+    measureText(value: string) {
+      measured.push(value);
+      return {width: this.font.includes('42px') ? 20 : 10};
+    },
+  };
+  Object.defineProperty(globalThis, 'document', {configurable:true, value:{
+    createElement: () => ({getContext: () => context}),
+  }});
+  try {
+    const text = 'aa😀😀aa';
+    const rich = richTextFromNative({...source, text, originalText:text} as ExcalidrawTextElement);
+    const styled = styleRichText(rich, 6, 8, {fontSize:42});
+    const line = layoutRichText(styled, 500, true, 1.2).lines[0];
+    assert.deepEqual(measured, ['a', '😀', 'a']);
+    assert.deepEqual(line.chars.map(c => c.width), [10,10,10,10,20,20]);
+    assert.deepEqual(line.chars.map(c => c.start), [0,1,2,4,6,7]);
+  } finally {
+    if (previous === undefined) delete (globalThis as {document?: Document}).document;
+    else Object.defineProperty(globalThis, 'document', {configurable:true, value:previous});
+  }
+});

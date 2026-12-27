@@ -37,6 +37,21 @@ export function clearRichTextRasterCache() {
   rasterGeneration += 1;
 }
 
+const richFontFamily = /^(Nunito|Excalifont|Comic Shanns)$/i;
+let loadedFaces: Set<FontFace> | undefined;
+
+// The editor remounts on every lesson change, but its fonts belong to the
+// document. Compare actual faces, including late loads between two mounts.
+export function syncRichTextFonts(fonts: Iterable<FontFace>) {
+  const next = new Set(Array.from(fonts).filter(face =>
+    face.status === "loaded" && richFontFamily.test(face.family.replaceAll('"', ""))));
+  const previous = loadedFaces;
+  if (previous && next.size === previous.size && [...next].every(face => previous.has(face))) return false;
+  loadedFaces = next;
+  clearRichTextRasterCache();
+  return true;
+}
+
 export { richTextOf } from "./rich-text.ts";
 
 export function richTextImageSourceId(element: ExcalidrawElement): string | null {
