@@ -121,7 +121,25 @@ async function checkCatalogTitles(page, origin, engine) {
   assert.equal(await page.evaluate(key => localStorage.getItem(key), dirtyKey), null);
   assert.deepEqual(firstSave, expected, `${engine}: startup must keep the confirmed titles in archive.json`);
   await expectTitles(active.title, inactive.title);
-  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: reload must keep confirmed and migrated titles`);
+  // Simulate restoring a snapshot from before another confirmed lesson.
+  await page.evaluate(() => {
+    const key = 'surface-lab-local-lesson-catalog-v1';
+    const cache = JSON.parse(localStorage.getItem(key));
+    cache.lessons.push({...cache.lessons[0], id:'later-only', title:'Later only'});
+    localStorage.setItem(key, JSON.stringify(cache));
+  });
+  const cleanReload = async () => {
+    const writes = [];
+    const observe = response => { if (catalogPut(response)) writes.push(response.status()); };
+    page.on('response', observe);
+    await page.reload();
+    await page.waitForFunction(() => !localStorage.getItem('surface-lab-local-lesson-catalog-v1').includes('later-only'));
+    await page.locator('.canvas-engine canvas.interactive').first().waitFor({state:'attached'});
+    page.off('response', observe);
+    assert.deepEqual(writes, [], 'clean cache must not write back into the restored archive');
+    return readSavedTitles();
+  };
+  assert.deepEqual(await cleanReload(), expected, `${engine}: reload must keep confirmed and migrated titles`);
   await expectTitles(active.title, inactive.title);
 
   const draftTitle = 'Unbestätigter neuer Unterrichtstitel';
@@ -151,7 +169,7 @@ async function checkCatalogTitles(page, origin, engine) {
   assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: retry must save the pending catalog title`);
   await expectTitles(draftTitle, remoteTitle);
   await page.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
-  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: confirmed rename must survive another reload`);
+  assert.deepEqual(await cleanReload(), expected, `${engine}: confirmed rename must survive another reload`);
   await expectTitles(draftTitle, remoteTitle);
   assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(legacyKeys)),
     legacyKeys, 'startup and modern renames must leave historical title keys untouched');

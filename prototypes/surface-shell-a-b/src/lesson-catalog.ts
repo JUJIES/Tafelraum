@@ -132,7 +132,25 @@ export function reconcileFileAndBrowserCatalog(
   browserHasUnsavedChanges: boolean,
   trashChanges?: string[],
   catalogChanges?: string[],
+  linked = false,
 ) {
+  // A modern outbox owns only keyed records. Browser-only additions in
+  // legacy drafts must still migrate, even if they had no edit key.
+  if (linked && catalogChanges) {
+    const keys = new Set(catalogChanges);
+    const changed = (field: string) => (item: {id: string}) => keys.has(field + ":" + item.id);
+    const order = (field: string, value: Record<string, string[]>) =>
+      Object.fromEntries(Object.entries(value).filter(([id]) => keys.has(field + ":" + id)));
+    browserCatalog = {
+      ...browserCatalog,
+      subjects: browserCatalog.subjects.filter(changed("subjects")),
+      series: browserCatalog.series.filter(changed("series")),
+      lessons: browserCatalog.lessons.filter(changed("lessons")),
+      subjectOrderByClassId: order("subjectOrderByClassId", browserCatalog.subjectOrderByClassId),
+      seriesOrderBySubjectId: order("seriesOrderBySubjectId", browserCatalog.seriesOrderBySubjectId),
+      lessonOrderBySeriesId: order("lessonOrderBySeriesId", browserCatalog.lessonOrderBySeriesId),
+    };
+  }
   const merged = browserHasUnsavedChanges
     ? mergeLocalLessonCatalog(fileCatalog, browserCatalog, catalogChanges)
     : mergeLocalLessonCatalog(browserCatalog, fileCatalog);

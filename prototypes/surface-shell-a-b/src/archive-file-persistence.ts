@@ -33,6 +33,8 @@ export class CanvasAssetConflict extends Error {
 }
 export const hasCanvasRevisionConflict = (lessonId: string) => canvasFailures.get(lessonId) instanceof CanvasRevisionConflict;
 const snapshotTimers = new Map<string, number>();
+const archiveSessions = new Map<string, string>();
+export const canvasArchiveSession = (lessonId: string) => archiveSessions.get(lessonId);
 const boardRevisions = new Map<string, string | null>();
 const canvasSaveQueues = new Map<string, Promise<void>>();
 // Session-local retry state; IndexedDB remains the existing durable browser cache.
@@ -249,7 +251,10 @@ export async function loadFileCanvasSnapshot(
     return null;
   }
   if (response.status === 404) {
-    if (expectedJson === undefined) boardRevisions.set(lessonId, null);
+    if (expectedJson === undefined) {
+      boardRevisions.set(lessonId, null);
+      archiveSessions.delete(lessonId);
+    }
     return null;
   }
   if (!response.ok) {
@@ -266,6 +271,9 @@ export async function loadFileCanvasSnapshot(
   if (expectedJson === undefined
       || (boardRevisions.get(lessonId) === baseRevision && JSON.stringify(snapshot) === expectedJson)) {
     boardRevisions.set(lessonId, revision);
+    const session = response.headers.get("X-Tafelraum-Archive-Session");
+    if (session) archiveSessions.set(lessonId, session);
+    else archiveSessions.delete(lessonId);
   }
   return snapshot;
 }

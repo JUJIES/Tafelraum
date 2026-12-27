@@ -2,6 +2,7 @@ import type { AppState, BinaryFileData, BinaryFiles } from "@excalidraw/excalidr
 import type { FileId, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import {
   CanvasAssetConflict,
+  canvasArchiveSession,
   archiveFileCanvasFiles,
   archiveFileCanvasSnapshot,
   loadFileCanvasFiles,
@@ -44,6 +45,7 @@ type StoredCanvasAsset = {
   fileId: FileId;
   file: BinaryFileData;
   confirmed?: boolean;
+  session?: string;
 };
 
 let databasePromise: Promise<IDBDatabase> | null = null;
@@ -294,6 +296,10 @@ async function loadLocalCanvasFiles(lessonId: string, fileIds: readonly FileId[]
   const files: BinaryFiles = {};
   for (const record of records) {
     if (record) {
+      // IDs are immutable within a running archive only. Never let a
+      // confirmed replica supply missing bytes after a server replacement.
+      const session = canvasArchiveSession(lessonId);
+      if (record.confirmed && session && record.session !== session) continue;
       files[record.fileId] = record.file;
       if (!record.confirmed) unconfirmed.add(record.fileId);
     }
@@ -312,7 +318,7 @@ async function saveLocalCanvasFiles(lessonId: string, files: readonly BinaryFile
   const transaction = database.transaction(assetStore, "readwrite");
   const store = transaction.objectStore(assetStore);
   for (const file of files) {
-    const record = { lessonId, fileId: file.id, file, confirmed } satisfies StoredCanvasAsset;
+    const record = { lessonId, fileId: file.id, file, confirmed, session: canvasArchiveSession(lessonId) } satisfies StoredCanvasAsset;
     if (confirmed) store.put(record);
     else {
       const existing = store.getKey([lessonId, file.id]);

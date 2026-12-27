@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-27 · Keep restored archives authoritative
+
+Separate the first browser import from subsequent clean starts. Retain
+the existing dirty marker for interrupted edits. Scope confirmed image
+records to one archive server lifetime to prevent cross-restore ID reuse.
+
 ## 2026-12-27 · Resize the canvas once during assistant slides
 
 Clip the canvas inside the moving workspace until the right panel reaches

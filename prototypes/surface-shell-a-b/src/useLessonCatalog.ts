@@ -12,6 +12,9 @@ import { storedLessonTitle } from "./lesson-labels";
 
 type ArchiveProfile = { catalog: LocalLessonCatalog; classes: ArchiveClassDefinition[] };
 
+// Only a browser-only catalogue needs the original additive import. Do not
+// promote a replica to a source after an archive restore at the same origin.
+const archiveLinkedKey = "surface-lab-archive-linked-v1";
 const archiveDirtyStorageKey = "surface-lab-local-archive-dirty-v1";
 
 function hasPendingCatalogWrite() {
@@ -104,7 +107,10 @@ export function useLessonCatalog() {
         pendingRevision.current = revision = marker;
         recoverable = writeBrowserCache(archiveDirtyStorageKey, marker, cached);
       });
-      if (saved) confirmWrite(revision);
+      if (saved) {
+        writeBrowserCache(archiveLinkedKey, "1");
+        confirmWrite(revision);
+      }
       else if (readBrowserCache(archiveDirtyStorageKey) === revision) setCatalogSaveFailed(!recoverable);
       return Boolean(saved);
     } catch (error) {
@@ -117,6 +123,11 @@ export function useLessonCatalog() {
   function restoreInitialProfile(profile: ArchiveProfile) {
     const revision = readBrowserCache(archiveDirtyStorageKey);
     pendingRevision.current = revision;
+    const linked = readBrowserCache(archiveLinkedKey) === "1";
+    if (linked && !revision) {
+      adoptArchiveProfile(profile);
+      return profile.catalog;
+    }
     // A different tab can save a draft while this tab waits for the archive GET.
     // Recover the catalog that goes with the current marker, not the mount-time copy.
     const browserCatalog = revision ? loadLocalLessonCatalog() : currentCatalog.current;
@@ -124,7 +135,7 @@ export function useLessonCatalog() {
     // file still wins on shared IDs. A pending catalog already has the intended titles.
     const browser = revision ? browserCatalog : { ...browserCatalog, lessons: browserCatalog.lessons.map(withLegacyTitle) };
     const edits = pendingCatalogEdits(revision);
-    const catalog = reconcileFileAndBrowserCatalog(profile.catalog, browser, Boolean(revision), edits.trashChanges, edits.catalogChanges);
+    const catalog = reconcileFileAndBrowserCatalog(profile.catalog, browser, Boolean(revision), edits.trashChanges, edits.catalogChanges, linked);
     if (edits.trashChanges?.length && !teachingCatalog({ ...profile, catalog }).lessons.length
         && teachingCatalog(profile).lessons.length) {
       // A concurrent deletion invalidated the fallback. Keep other pending edits.
@@ -134,7 +145,9 @@ export function useLessonCatalog() {
     adoptArchiveProfile({ catalog, classes: profile.classes });
     // Startup writes the reconciled browser draft back through the normal archive queue.
     void saveFileArchiveCatalog(catalog, edits).then(saved => {
-      if (saved && revision) confirmWrite(revision);
+      if (!saved) return;
+      writeBrowserCache(archiveLinkedKey, "1");
+      if (revision) confirmWrite(revision);
     }).catch(error => {
       console.error(t("Browserbestand konnte nicht mit dem Unterrichtsarchiv zusammengeführt werden."), error);
     });

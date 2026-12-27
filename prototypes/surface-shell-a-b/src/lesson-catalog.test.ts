@@ -433,7 +433,11 @@ test("recovering a rename keeps the other view's names and order, including brow
   const merged = reconcileFileAndBrowserCatalog(current, draft, true, [], edits);
   assert.deepEqual(merged.subjects.map(item => item.label), ["Local", "Remote", "Browser"]);
   assert.deepEqual(merged.subjectOrderByClassId.class, ["b","a","c"]);
+  const restored = reconcileFileAndBrowserCatalog(current, draft, true, [], edits, true);
+  assert.deepEqual(restored.subjects.map(item => item.label), ["Local", "Remote"]);
+  assert.deepEqual(restored.subjectOrderByClassId.class, ["b","a"]);
   const reordered = catalogChangeKeys(base, draft);
+  assert.deepEqual(reconcileFileAndBrowserCatalog(current, draft, true, [], reordered, true).subjects.map(item => item.label), ["Local", "Remote", "Browser"]);
   assert.deepEqual(reordered, ["subjects:a", "subjects:c", "subjectOrderByClassId:class"]);
   assert.deepEqual(reconcileFileAndBrowserCatalog(current, draft, true, [], reordered).subjectOrderByClassId.class, ["a","b","c"]);
 });

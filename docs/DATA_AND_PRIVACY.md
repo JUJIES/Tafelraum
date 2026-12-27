@@ -401,18 +401,14 @@ signed builds requires separate evidence.
    Replace the folder deliberately; do not merge archives or overwrite a running
    archive. Reopen and check the lessons and materials you need.
 
-**Known limitation when reverting to an older backup.** The same teacher
-profile may still contain catalogue entries added after the backup. Opening
-the restored archive can write those entries back even after a clean exit.
-Seeing a lesson title does not prove that its files were restored. Keep
-both copies and check the actual boards and materials. Clearing browser
-storage can destroy unsaved recovery data.
-
-If a different archive reuses both a lesson ID and an image ID for
-different bytes, a previously cached image can appear on the board.
-This required deliberately reused IDs in tests. Regular imports assign
-new IDs. If a board appears inconsistent, keep both folders and verify
-the actual files in a separate test profile before editing further.
+**Restoring in the same profile.** After the first successful catalogue
+sync, a clean browser copy follows the restored archive. Close the app and
+server before replacing the folder so that images are checked again.
+Keep both folders until you verify the boards and original materials.
+Before your first rollback with this version, open and finish syncing the
+current archive. Older, unmarked profiles still use the one-time import
+of browser-only titles. Pending edits can also be replayed. Clearing
+browser storage can destroy unsaved recovery data.
 
 For scripted backups, developers can use the existing
 [backup tools](../scripts/README.md) with an **explicit** `--archive-root` and

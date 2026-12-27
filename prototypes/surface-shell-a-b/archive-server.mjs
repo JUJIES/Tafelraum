@@ -1943,6 +1943,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     if (!(await exists(boardPath))) return jsonResponse(response, 404, { error: "Kein archivierter Canvasstand." });
     const board = await readBoard(boardPath);
     validatedBoard.revision = board.revision;
+    response.setHeader("X-Tafelraum-Archive-Session", validatedBoard.session);
     response.setHeader("ETag", board.revision);
     return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
   }
@@ -2013,7 +2014,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   const lookupCanvas = createCanvasLookup(archiveRoot);
   let agentCatalogRevision;
   // Digests only. Never reuse a snapshot, material decision or permission to write.
-  const validatedBoard = { revision: null, encodings: new Map() };
+  const validatedBoard = { revision: null, encodings: new Map(), session: randomUUID() };
 
   function queueLessonCanvas(lessonId, operation) {
     const previous = lessonCanvasQueues.get(lessonId) ?? Promise.resolve();

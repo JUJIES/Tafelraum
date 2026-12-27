@@ -123,22 +123,17 @@ These are starting points. Add a case for the changed behaviour.
   `preservePrevious` on the pending local record until the archive confirms
   the recovery write. Recovery and native save-before-exit are described in
   [stability contract56 (German)](implementation/56_APP_STABILITY_AND_PERFORMANCE.md).
-- **Check rollback in the same profile.** The startup merge in
-  `useLessonCatalog.ts` also imports IDs unique to a clean browser cache.
-  Reproduced with two synthetic lessons, then three, then the original
-  archive folder at the same origin. On reopening in WebKit and Chromium
-  the third entry returned to disk without a pending edit. Preserve legacy
-  browser imports and dirty edits when separating confirmed catalogue
-  copies from recovery data.
-- **Check image identity across archives.** `canvas-persistence.ts` keys
-  confirmed images by lesson ID and file ID. Reopen two synthetic archives
-  at the same origin with the same IDs and deliberately different pixels.
-  Both engines can display the first image without requesting the second.
-  Check the actual canvas pixel and the server response separately. Repeat
-  with a fresh browser context and then a new file ID as controls. Normal
-  imports mint UUIDs and the server rejects conflicting bytes in one archive.
-  Preserve unconfirmed uploads when scoping any cache to an archive or its
-  generation. See [restore limits](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+- **Reopen the file catalogue as authoritative.** After a successful
+  initial import or catalogue save, `useLessonCatalog.ts` marks the browser
+  linked. A clean restart adopts the file without a PUT. Modern pending
+  drafts contribute only explicitly edited records, orders and trash keys.
+  Unmarked profiles retain the one-time additive import. Protect pending
+  work during rollback. See [restore limits](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+- **Check image identity across archives.** A board GET identifies the
+  middleware lifetime. A confirmed IndexedDB image is reusable only for
+  that session. Restarting the server refreshes referenced originals once.
+  Unconfirmed uploads remain recoverable. After building, run
+  `node archive-restore.browser.mjs` from the app to verify actual pixels.
 - **Materials enter the archive before use.** Source assets and rendered content
   follow existing imports; canvas geometry references those materials. Images/PDF
   pages use raster objects, while HTML/media use host projections over persistent
