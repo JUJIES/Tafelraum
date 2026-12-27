@@ -8,7 +8,8 @@ copy on explicit recovery. See [measurements](../DESKTOP_PERFORMANCE.md#repeated
 
 ## 2026-12-27 · Group passive shadows during camera motion
 
-Translate image and shape shadows from one rounded visible origin. Retain
+Translate image and shape shadows from one rounded camera origin. Moving
+an individual object must leave unrelated shadows in place. Retain
 viewport clipping, projected subpixel coordinates and the original pointer
 surface. Keep archive width integral where CSS supports rounding to avoid
 repeated bitmap resets at rest. See [measurements](../DESKTOP_PERFORMANCE.md#panning-a-crowded-board).

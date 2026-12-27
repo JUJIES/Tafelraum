@@ -12,9 +12,13 @@ export type ElementFocusFrame = FocusFrameGeometry & {
   viewportWidth: number;
 };
 
-export type ShapeShadowFrame = ElementFocusFrame & {
+type ShadowFrame = ElementFocusFrame & {
   cornerRadius: number;
   opacity: number;
+  origin: { x: number; y: number };
+};
+
+export type ShapeShadowFrame = ShadowFrame & {
   shapeType: "rectangle" | "ellipse" | "diamond";
 };
 
@@ -45,9 +49,17 @@ export function getElementFocusFrame(element: ExcalidrawElement, appState: AppSt
   };
 }
 
+// Only camera motion translates the group. Rebase periodically so that a
+// distant viewport never produces huge CSS offsets on its visible children.
+function shadowOrigin({ scrollX, scrollY, zoom }: AppState) {
+  const offset = (scroll: number) => Math.round(scroll * zoom.value) % 4096;
+  return { x: offset(scrollX), y: offset(scrollY) };
+}
+
 export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], appState: AppState, root: HTMLDivElement | null): ShapeShadowFrame[] {
   if (!root) return [];
   const bounds = canvasViewport(appState);
+  const origin = shadowOrigin(appState);
   const frames: ShapeShadowFrame[] = [];
   for (const element of elements) {
     if (!isBasicShapeElement(element) || element.isDeleted || element.link || element.opacity <= 0
@@ -55,7 +67,7 @@ export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], app
     const frame = getElementFocusFrame(element, appState, bounds, 0);
     if (frame.width <= 0 || frame.height <= 0 || !intersectsShadowViewport(frame)) continue;
     frames.push({
-      ...frame,
+      ...frame, origin,
       // Preserve the integer CSS pixels of clientWidth/clientHeight for SVG
       // filter clipping, without sampling a newer layout during React render.
       viewportWidth: Math.round(bounds.width),
@@ -88,19 +100,20 @@ function sameFrameGeometry(previous: readonly ElementFocusFrame[], next: readonl
   });
 }
 
-export type ImageAppearanceFrame = ElementFocusFrame & { cornerRadius: number; opacity: number };
+export type ImageAppearanceFrame = ShadowFrame;
 
 export function getImageAppearanceFrames(
   images: readonly ExcalidrawImageElement[], appState: AppState, root: HTMLDivElement | null, shadows: boolean,
 ): ImageAppearanceFrame[] {
   if (!root) return [];
   const bounds = canvasViewport(appState);
+  const origin = shadowOrigin(appState);
   const frames: ImageAppearanceFrame[] = [];
   for (const image of images) {
     if (!shadows && !image.roundness) continue;
     const frame = getElementFocusFrame(image, appState, bounds);
     if (!intersectsShadowViewport(frame)) continue;
-    frames.push({ ...frame, cornerRadius: getImageCornerRadius(image) * appState.zoom.value, opacity: image.opacity / 100 });
+    frames.push({ ...frame, origin, cornerRadius: getImageCornerRadius(image) * appState.zoom.value, opacity: image.opacity / 100 });
   }
   return frames;
 }

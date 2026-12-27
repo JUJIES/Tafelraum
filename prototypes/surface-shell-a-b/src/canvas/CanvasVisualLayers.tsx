@@ -35,14 +35,11 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   materialShadows: boolean;
   theme: CanvasTheme;
 }) {
-  // The first visible frame gives the shadow group a nearby origin. During
-  // a pan, move this layer once and keep relative boxes stable. SVG clipping
-  // still uses the original viewport coordinates.
-  const origin = materialShadowFrames[0] ?? shapeShadowFrames[0];
-  if (!origin) return null;
-  // Translate by whole CSS pixels and leave fractional offsets on the boxes.
-  const originX = Math.round(origin.centerX);
-  const originY = Math.round(origin.centerY);
+  // Every frame in a group has the same camera offset. Leave fractional
+  // positions on the boxes and compute clipped SVGs in viewport coordinates.
+  const first = materialShadowFrames[0] ?? shapeShadowFrames[0];
+  if (!first) return null;
+  const { x: originX, y: originY } = first.origin;
   const shadows = (
     <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
       <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows} originX={originX} originY={originY}/>

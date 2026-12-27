@@ -367,6 +367,14 @@ A WebKit wheel pan with only 24 boxes, 24 PNGs and 80 strokes was already
 at 13 ms median. Frame callbacks are a proxy for responsiveness. Inspect
 on the target desktop before assuming a display frame rate.
 
+Test the first visible image separately from the topmost one. Deriving
+the layer origin from the first object made dragging that object slower.
+In the same 400-object WebKit scene, first-image drags measured 24 ms
+median with the object as origin and 13 ms using the camera instead
+(160 frame intervals per variant). The camera offset is rounded and
+rebased every 4,096 CSS pixels. Fractional offsets stay on the boxes.
+Rotated SVG filters continue to clip against the actual viewport.
+
 At 1,280 CSS pixels wide, check that the resting width of the archive
 panel leaves integral canvas dimensions. In WebKit at scale 2, rounding
 the panel width removed nearly one redundant canvas width assignment
