@@ -162,8 +162,15 @@ export async function runTeachingCommand(action,o={},log=()=>{},abortSignal) {
       {sessionId:target.id,requestId:o['request-id'],onRequest:info=>log(info)});
     const deadline=Date.now()+15000;
     while(Date.now()<deadline){
-      const check=await client.command({type:'context'},{sessionId:target.id});
-      if(check.context.lessonId===lesson.id&&check.context.ready)return {archiveRoot:status.archiveRoot,...result,context:check.context};
+      const {context}=await client.command({type:'context'},{sessionId:target.id});
+      // Paint can finish before the Canvas host has registered and begun
+      // polling. Never accept another window that happens to show this lesson.
+      if(context.lessonId===lesson.id && context.ready && context.canvasSessionId){
+        const {sessions}=await request('/api/canvas-agent/sessions');
+        if(sessions.some(view=>view.id===context.canvasSessionId && view.lessonId===lesson.id)){
+          return {archiveRoot:status.archiveRoot,...result,context};
+        }
+      }
       await new Promise(resolve=>setTimeout(resolve,250));
     }
     throw new Error('Stundenwechsel ausgeführt, Zielcanvas aber noch nicht bestätigt. context prüfen.');

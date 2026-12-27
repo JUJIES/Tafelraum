@@ -319,7 +319,25 @@ try {
     const sessions = await client.request("/api/canvas-agent/sessions");
     assert.ok(sessions.sessions.some(s => s.id === opened.context.canvasSessionId && s.lessonId === target.id));
   }
-  await openDistantRow(c, distant);
+  // Force the target to be painted and queryable before its Canvas host
+  // registers. The CLI must not return that incomplete context as success.
+  const hosts = origin + "/api/canvas-agent/hosts";
+  const firstReady = page.waitForRequest(request => {
+    if (request.method() !== "PUT" || !request.url().includes("/api/teaching-agent/sessions/" + nextId + "/jobs/")) return false;
+    const context = request.postDataJSON()?.context;
+    return context?.lessonId === distant.id && context.ready;
+  });
+  const delayRegistration = async route => {
+    if (route.request().postDataJSON().lessonId === distant.id) await firstReady;
+    await route.continue();
+  };
+  await page.route(hosts, delayRegistration);
+  try {
+    await openDistantRow(c, distant);
+    assert.equal((await firstReady).postDataJSON().context.canvasSessionId, undefined);
+  } finally {
+    await page.unroute(hosts, delayRegistration);
+  }
   const renamed = {...distant, title: "Probe 1500 neu"};
   await button(distant.title).click({button: "right"});
   await page.getByRole("menuitem", {name: "Umbenennen", exact: true}).click();

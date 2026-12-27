@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-27 · Confirm the target Canvas host on agent navigation
+
+The teaching CLI can see the target editor before its host starts polling.
+During the existing confirmation loop, re-read context and require the
+reported Canvas session ID and lesson ID in the live session list.
+Do not repeat the opening command. Manual navigation stays independent.
+The switch test delays host registration through the first ready response.
+
 ## 2026-12-27 · Persist teacher camera changes against the drawing revision
 
 Use the existing board queue and verify the source on every departure.

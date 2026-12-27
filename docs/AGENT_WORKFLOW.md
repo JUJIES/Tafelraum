@@ -129,6 +129,12 @@ to the app. Check that `status` reports your intended archive. Use the returned
 archive path with `--archive-root` for writes. Canvas operations require an active
 teacher session. Agents use the validated commands and the app’s save path.
 
+The teaching CLI confirms `open` only after the selected teacher reports the
+target ready and its exact Canvas session appears in the connected list for
+that lesson. A painted board can precede registration. If the switch remains
+unconfirmed, check `context` in the same teacher session before acting.
+Never pick a different window solely by matching a lesson ID.
+
 ## Compatibility and privacy
 
 The integrated assistant uses ChatGPT. Review the [data and privacy guide](DATA_AND_PRIVACY.md) before sharing lesson content. The local commands above support development and testing. A separate local assistant integration would require development.
