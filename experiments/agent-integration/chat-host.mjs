@@ -166,23 +166,40 @@ export async function createLessonChatHost({
   let liveTurn;
   let closing = false;
   let run = 0;
-  async function readArchiveRoute(route) {
+  async function fetchArchiveRoute(route, revision) {
     const origin = lessons.kit.appUrl;
     if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) throw Error('Unerwartete Archivverbindung.');
     const response = await fetch(origin + route, {
-      headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: {'X-Tafelraum-Agent': '1', ...(revision && {'If-None-Match': revision})},
+      redirect: 'error', signal: AbortSignal.timeout(5000),
     });
+    if (revision && response.status === 304 && response.headers.get('etag') === revision) return response;
     if (!response.ok) throw Error('Der Archivstand konnte nicht geprüft werden.');
-    return response.json();
+    return response;
   }
 
+  async function readArchiveRoute(route) {
+    return (await fetchArchiveRoute(route)).json();
+  }
+
+  // At most one teaching projection for this login. Recheck the archive
+  // identity and current bytes on every call, including after context reads.
+  const projections = new WeakMap();
   async function visibleCatalog() {
     await checkArchive();
     const status = await readArchiveRoute('/api/archive/status');
     if (!status.available || status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
-    const {lessons: visible} = teachingCatalog(await readArchiveRoute('/api/archive'));
+    const account = login;
+    const previous = projections.get(account);
+    const response = await fetchArchiveRoute('/api/archive', previous?.revision);
+    const visible = response.status === 304 ? previous.visible
+      : new Map(teachingCatalog(await response.json()).lessons.map(lesson => [lesson.id, lesson]));
     await checkArchive();
-    return new Map(visible.map(lesson => [lesson.id, lesson]));
+    const revision = response.headers.get('etag');
+    if (account && account === login && revision && response.status === 200) {
+      projections.set(account, {revision, visible});
+    }
+    return visible;
   }
 
   async function listedMaterialPaths(id, archivePath) {

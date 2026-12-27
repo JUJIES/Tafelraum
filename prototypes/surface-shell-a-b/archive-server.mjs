@@ -155,13 +155,13 @@ async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, "utf8"));
 }
 
-function boardRevision(contents) {
+function contentRevision(contents) {
   return `"sha256-${createHash("sha256").update(contents).digest("hex")}"`;
 }
 
 async function readBoard(filePath) {
   const contents = await readFile(filePath);
-  return { snapshot: JSON.parse(contents.toString("utf8")), revision: boardRevision(contents) };
+  return { snapshot: JSON.parse(contents.toString("utf8")), revision: contentRevision(contents) };
 }
 
 function requireCurrentBoardRevision(request, currentRevision) {
@@ -1363,7 +1363,7 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
   }
 }
 
-async function readCatalogVersion(archiveRoot, previous) {
+async function readCatalogFile(archiveRoot, previous) {
   // A warm lookup still opens the canonical file and checks the handle before
   // and after use. Replacement changes its identity, in-place edits its times.
   const read = async () => checkedMetadata(path.join(await realpath(archiveRoot), "archive.json"), false,
@@ -1374,33 +1374,34 @@ async function readCatalogVersion(archiveRoot, previous) {
     });
   // An atomic catalog replacement can overlap a board load. Discard the
   // interrupted read and reopen once with all path and handle checks intact.
-  let result;
   try {
-    result = await read();
+    return await read();
   } catch (error) {
     if (!(error instanceof ArchiveChangedDuringRead)) throw error;
-    result = await read();
+    return read();
   }
-  if (result === previous) return previous;
-  const document = JSON.parse(result.text);
+}
+
+function parseArchive(text) {
+  const document = JSON.parse(text);
   if (document.format !== archiveFormat || document.schemaVersion !== 1) {
     throw new Error("Unbekanntes Unterrichtsarchivformat.");
   }
-  return {version: result.version, document};
+  return document;
 }
 
 async function readArchive(archiveRoot) {
-  return (await readCatalogVersion(archiveRoot)).document;
+  return parseArchive((await readCatalogFile(archiveRoot)).text);
 }
 
 function createCanvasLookup(archiveRoot) {
   let index;
   return async lessonId => {
-    const current = await readCatalogVersion(archiveRoot, index);
-    if (!current.document) return current.lessons.get(lessonId);
+    const current = await readCatalogFile(archiveRoot, index);
+    if (current === index) return current.lessons.get(lessonId);
     // Keep only routing IDs. Never retain titles, material assignments or
     // resolved paths. Preserve the first match for older duplicate entries.
-    const entries = current.document.catalog?.lessons;
+    const entries = parseArchive(current.text).catalog?.lessons;
     if (!Array.isArray(entries)) throw new Error("Ungültige Katalogstruktur.");
     const lessons = new Map();
     for (const {id, subjectId, seriesId} of entries) {
@@ -1924,7 +1925,7 @@ async function handleCanvasAssets(root, method, body, response) {
 async function matchingBoardBytes(boardPath, request, knownRevision) {
   if (!knownRevision || knownRevision !== request.headers["if-match"] || !(await exists(boardPath))) return null;
   const current = await readFile(boardPath);
-  const revision = boardRevision(current);
+  const revision = contentRevision(current);
   if (revision !== knownRevision) return null;
   requireCurrentBoardRevision(request, revision);
   return current;
@@ -1944,7 +1945,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     const input = JSON.parse(body.toString("utf8"));
     const snapshot = pruneRemovedMaterials(input, await readMaterialRemovals(archiveRoot), lessonId);
     const recovery = request.headers["x-tafelraum-recovery"] === "1";
-    const digest = snapshot === input ? boardRevision(body) : null;
+    const digest = snapshot === input ? contentRevision(body) : null;
     const knownRevision = validatedBoard.encodings.get(digest);
     // Recovery must preserve history even for identical bytes.
     let bytes = recovery ? null : await matchingBoardBytes(boardPath, request, knownRevision);
@@ -1955,7 +1956,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
           if (!current) return requireNewBoardRevision(request);
           // Always re-read and hash current bytes. Unfamiliar older files must
           // still parse before replacement, even if the request supplies their ETag.
-          const revision = boardRevision(current);
+          const revision = contentRevision(current);
           if (!identical && validatedBoard.revision !== revision) JSON.parse(current.toString("utf8"));
           requireCurrentBoardRevision(request, revision);
         },
@@ -1970,7 +1971,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     if (!committed.equals(bytes)) {
       throw new ArchiveHttpError(409, "board_revision_conflict", "Canvasstand wurde nicht gespeichert: Im Archiv liegt bereits ein neuerer Stand.");
     }
-    const revision = boardRevision(committed);
+    const revision = contentRevision(committed);
     if (digest) {
       const { encodings } = validatedBoard;
       encodings.set(digest, revision);
@@ -2005,6 +2006,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
   const lookupCanvas = createCanvasLookup(archiveRoot);
+  let agentCatalogRevision;
   // Digests only. Never reuse a snapshot, material decision or permission to write.
   const validatedBoard = { revision: null, encodings: new Map() };
 
@@ -2343,8 +2345,20 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return;
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "GET") {
-        jsonResponse(response, 200, await readArchive(archiveRoot));
-        return;
+        const { text } = await readCatalogFile(archiveRoot);
+        // A permission check always reads the full, verified file. Only a
+        // previously parsed catalog can answer a conditional local request.
+        const revision = isLocalAgentRequest(request.headers) ? contentRevision(text) : undefined;
+        if (revision && revision === agentCatalogRevision && request.headers["if-none-match"] === revision) {
+          response.writeHead(304, { ETag: revision, "Cache-Control": "no-store" });
+          return response.end();
+        }
+        const archive = parseArchive(text);
+        if (revision) {
+          agentCatalogRevision = revision;
+          response.setHeader("ETag", revision);
+        }
+        return jsonResponse(response, 200, archive);
       }
       const classRoute = requestUrl.pathname.match(/^\/api\/archive\/classes(?:\/([a-z0-9._-]+))?$/i);
       if (classRoute && ((!classRoute[1] && request.method === "POST")

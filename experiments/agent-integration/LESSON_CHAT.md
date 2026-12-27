@@ -492,6 +492,13 @@ With collection access enabled under **Agentenrechte**, the assistant can read v
 material, saved context and canvas content within the existing tool boundaries.
 Opening a lesson and confirming a write remain distinct operations.
 
+For the local agent, a conditional catalogue GET can confirm the previous
+teaching projection for the current login. Verify the archive identity,
+open and check the file, and hash its entire UTF-8 text on every request.
+Reuse the projection only after a 304 with the same ETag. Older servers
+return the full catalogue. Both checks around the lesson context listing
+remain mandatory. The projection carries no file permission or consent.
+
 Collection consent and work mode have separate v2 scope hashes. Each binds
 the verified recipient, canonical archive and profile paths and all five
 directory identities (archive, _private, lesson-agent, conversations and

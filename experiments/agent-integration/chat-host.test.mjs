@@ -811,6 +811,70 @@ test('native model requests follow the host connection and current source rights
   }
 });
 
+test('lesson context revalidates the catalog across reads, edits and logins', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-catalog-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const path = join(archive, 'archive.json');
+  const catalog = hidden => JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series], lessons: [a], hiddenLessonIds: [hidden]},
+  });
+  await writeFile(path, catalog(b.id));
+  const middleware = createArchiveMiddleware(archive);
+  const responses = [];
+  let host, hideOnSecondRead = false, mismatched = false;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    if (!url.pathname.startsWith('/api/archive')) return host.handle(req, res, url);
+    if (url.pathname === '/api/archive') {
+      res.once('finish', () => responses.push(res.statusCode));
+      if (mismatched) return res.writeHead(304, {ETag: '"different"'}).end();
+      // Same file size, changed visibility after reading the private file list.
+      if (hideOnSecondRead && responses.length === 1) await writeFile(path, catalog(a.id));
+    }
+    return middleware(req, res, () => res.writeHead(404).end());
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const files = await openLessonFiles(archive, workspace);
+  const file = attachment({name: 'Quelle.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
+  await files.saveContext(a.id, file);
+  host = await createLessonChatHost({previewOrigin: origin, archive, workspace, lessons: {kit: {appUrl: origin}}});
+  await host.startFixture('synthetic');
+  const poll = async expected => {
+    responses.length = 0;
+    const result = await fetch(origin + prefix + 'state?lesson=' + a.id + '&version=-1',
+      {headers: {'X-Tafelraum-Agent': '1'}});
+    assert.equal(result.status, 200);
+    const state = await result.json();
+    assert.deepEqual(responses, expected);
+    return state.context?.map(item => item.id);
+  };
+  assert.deepEqual(await poll([200, 304]), [file.id]);
+  assert.deepEqual(await poll([304, 304]), [file.id]);
+  hideOnSecondRead = true;
+  assert.equal(await poll([304, 200]), undefined);
+  hideOnSecondRead = false;
+  assert.equal(await poll([304]), undefined);
+  await writeFile(path, catalog(b.id));
+  assert.deepEqual(await poll([200, 304]), [file.id]);
+  mismatched = true;
+  assert.equal(await poll([304]), undefined);
+  mismatched = false;
+  await host.startFixture('another-login');
+  assert.deepEqual(await poll([200, 304]), [file.id]);
+  await writeFile(path, 'incomplete');
+  assert.equal(await poll([500]), undefined);
+});
+
 test('removing lesson context invalidates pending file reads and state snapshots', {timeout: 15000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-context-poll-')));
   const archive = join(root, 'archive');

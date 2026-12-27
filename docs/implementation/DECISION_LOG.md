@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-27 · Revalidate the lesson catalogue for the assistant
+
+The local chat host keeps the latest teaching projection per live login.
+A conditional GET still verifies the root and reads the entire file. Accept
+only the exact ETag of a previously parsed catalogue. Both visibility checks
+around a context read remain in place. The canvas routing map stays separate
+and cannot authorize a source. See [teacher conversations](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-27 · Verify repeated board saves without reformatting unchanged ink
 
 An archive server may retain up to eight digest pairs for confirmed,
