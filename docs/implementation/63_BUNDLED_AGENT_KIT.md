@@ -126,6 +126,19 @@ alle Bilder geladen, keine Ressourcen-/JavaScriptfehler. Referenzdateien bleiben
 bytegleich zur ausgewählten Herkunft. Keine neue native Druckfreigabe und keine
 Modell-/Agentenabnahme aus dieser Integration.
 
+## Referenzvorschauen · 27.12.2026
+
+Der Kit-Bau aktualisiert geänderte erste Seiten, Einstiegsbilder und ausgewählte
+Filmstandbilder vor der Materialprüfung. Zwei Prüfdateien unter `docs/agent-kit/`
+verknüpfen die Quellen und Rendererskripte mit den PNGs. Sie bleiben im Checkout.
+Die Verifikation prüft ohne Schreibzugriff. Die Freigabe des Materialstands bleibt
+getrennt. `search_kit` liefert die fertigen Bilder auf Abruf über `previewPaths`.
+Die Referenzbibliothek bleibt die Gestaltungsgrundlage. Ob ein Referenzbild
+hilft, entscheidet der Assistent auch bei interaktiven HTML-Aufgaben selbst.
+Die Prüfung des eigenen Materials und die Druckfreigabe bleiben unverändert.
+Beim Ersetzen eines älteren Kits darf die vollständige Filmvorschaugruppe fehlen.
+[Pflege und Prüfung](../AGENT_WORKFLOW.md#contribute-a-teaching-example).
+
 ## Gemeinsamer Materialstand · 05.12.2026
 
 Die optionalen [Animationstechniken](../agent-video/animationstechniken/README.md) ergänzen die didaktischen Fallkarten um fünf einzeln nutzbare SVG-Szenen mit Reviewhinweisen. Sie verwenden denselben Generator und Player. Der Kit-Test erzeugt und validiert alle fünf Pakete außerhalb des Checkouts.

@@ -3,6 +3,7 @@ import {readFile, readdir, realpath} from 'node:fs/promises';
 import {join, posix, sep} from 'node:path';
 
 const referenceIndex = 'docs/agent-references/README.md';
+const videoExample = path => /^docs\/agent-video\/(examples|animationstechniken)\/[\w.-]+\.js$/.test(path);
 
 // Preserve literal matches first, then accept all words in any order.
 export function rankedMatches(entries, query, describe) {
@@ -91,16 +92,16 @@ function findReferences(markdown, query, files) {
     });
     if (paths.size) {
       const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).join(' · ');
-      const packages = new Set();
+      const previews = new Set();
       for (const path of paths) {
         const directory = posix.dirname(path);
         if (posix.dirname(directory) === posix.dirname(referenceIndex) && files.has(directory + '/manifest.json')) {
-          packages.add(directory);
-        }
+          previews.add(directory);
+        } else if (videoExample(path)) previews.add(path);
       }
       matches.push({line: index + 1, paths: [...paths], summary: summary.slice(0, 480),
         ...(related.has(entry) && {relatedBy: related.get(entry).reasons}),
-        ...(packages.size && {previewPaths: [...packages]})});
+        ...(previews.size && {previewPaths: [...previews]})});
     }
   }
   return matches;
@@ -113,7 +114,7 @@ export async function kitIndex(kit) {
   const root = await realpath(kit.root);
   const manifest = JSON.parse(await readFile(join(root, 'agent-kit.json'), 'utf8'));
   if (manifest.revision !== kit.revision) throw Error('Das Agent Kit passt nicht zur geöffneten Vorschau.');
-  const files = new Map(manifest.files.filter(file => /\.(md|html|css|json|mjs)$/i.test(file.path))
+  const files = new Map(manifest.files.filter(file => /\.(md|html|css|json|mjs)$/i.test(file.path) || videoExample(file.path))
     .map(file => [file.path, file]));
   async function verifiedBytes(path, file) {
     if (!file) throw Error('Die Textdatei gehört nicht zur freigegebenen Auswahl: ' + path);
@@ -133,9 +134,11 @@ export async function kitIndex(kit) {
     const allowed = new Set(cases.flatMap(item => item.previewPaths ?? []));
     return Promise.all(paths.map(async path => {
       if (!allowed.has(path)) throw Error('Unbekannte Referenz.');
-      const name = 'docs/agent-references/previews/' + posix.basename(path) + '.png';
+      const name = videoExample(path)
+        ? 'docs/agent-video/previews/' + posix.basename(path, '.js') + '.png'
+        : 'docs/agent-references/previews/' + posix.basename(path) + '.png';
       const file = manifest.files.find(f => f.path === name);
-      if (!file || file.bytes > 240000) throw Error('Keine Kurzvorschau. Nutze browser mit target kit.');
+      if (!file || file.bytes > 240000) throw Error('Keine Kurzvorschau für ' + path);
       const bytes = await verifiedBytes(name, file);
       return 'data:image/png;base64,' + bytes.toString('base64');
     }));

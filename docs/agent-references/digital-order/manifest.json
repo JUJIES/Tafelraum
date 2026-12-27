@@ -1,0 +1,11 @@
+{
+  "format": "tafelraum-interactive-html",
+  "schemaVersion": 1,
+  "id": "digital-order",
+  "title": "Vom Samen zur Pflanze",
+  "entry": "index.html",
+  "defaultViewport": {
+    "width": 960,
+    "height": 680
+  }
+}

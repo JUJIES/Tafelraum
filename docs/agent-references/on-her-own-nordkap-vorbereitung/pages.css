@@ -1,11 +1,11 @@
 
     :root {
       --ink: #17324d;
-      --slate: #667784;
-      --accent: #d66d4d;
+      --slate: #435d70;
+      --accent: #b44829;
       --paper: #ffffff;
       --soft: #f3f6f7;
-      --line: #cbd6db;
+      --line: #8aa0b0;
     }
 
 
@@ -40,7 +40,7 @@
       grid-template-columns: 1fr auto;
       align-items: end;
       gap: 12mm;
-      margin-bottom: 5mm;
+      margin-bottom: 3.5mm;
     }
 
 
@@ -57,7 +57,7 @@
     h1 {
       margin: 0;
       color: var(--ink);
-      font-size: 24pt;
+      font: 700 26pt Georgia, serif;
       line-height: .98;
       letter-spacing: -.035em;
     }
@@ -109,7 +109,7 @@
       grid-template-columns: 1.45fr 1fr 1fr 1fr;
       gap: 1.5mm;
       height: 43mm;
-      margin-bottom: 3.5mm;
+      margin-bottom: 2.5mm;
     }
 
 
@@ -143,9 +143,9 @@
       max-width: calc(100% - 4mm);
       padding: 1.1mm 2mm .9mm;
       border-radius: 1.2mm;
-      background: rgba(20, 44, 65, .86);
+      background: #142c41;
       color: white;
-      font-size: 6.5pt;
+      font-size: 8pt;
       font-weight: 850;
       letter-spacing: .06em;
       line-height: 1;
@@ -157,28 +157,34 @@
     .facts {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 3.5mm;
+      justify-content: space-around;
       min-height: 9mm;
-      margin: 0 0 1mm;
+      margin: 0 0 2.5mm;
       color: var(--ink);
       font-size: 10.5pt;
       font-weight: 800;
     }
 
 
-    .facts i {
-      width: 1.4mm;
-      height: 1.4mm;
-      border-radius: 50%;
-      background: var(--accent);
+    .facts span { flex: 1; text-align: center; }
+    .facts span + span { border-left: .3mm solid var(--line); }
+    .facts small {
+      display: block;
+      margin-bottom: .6mm;
+      font-size: 8pt;
+      text-transform: uppercase;
+      letter-spacing: .09em;
+      color: var(--accent);
     }
 
 
     .instruction {
       margin: 0 0 4mm;
       color: var(--slate);
-      font-size: 9pt;
+      font-size: 10.5pt;
+      padding: 2mm 0;
+      background: var(--soft);
+      border-block: .3mm solid var(--line);
       text-align: center;
     }
 
@@ -229,10 +235,10 @@
       border: .45mm solid var(--line);
       border-radius: 2mm;
       outline: none;
-      background: var(--soft);
-      color: #243d52;
-      font-size: 10.5pt;
-      line-height: 1.45;
+      background: white;
+      color: var(--ink);
+      font-size: 11.5pt;
+      line-height: 1.5;
     }
 
 
@@ -271,4 +277,6 @@ textarea{resize:vertical;overflow:auto}
 [data-tafelraum-page]{display:block}.answer{display:block;resize:vertical;overflow:auto;font-family:Arial,sans-serif}
 @media print{.answer{height:29mm!important;min-height:29mm!important;max-height:29mm!important}}
 
-@media print{.answer{width:100%!important}}
+@media print{
+ .answer{width:100%!important;background:repeating-linear-gradient(white 0 8.2mm,#9baeba 8.2mm 8.5mm)}
+}

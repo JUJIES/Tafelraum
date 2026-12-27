@@ -24,9 +24,10 @@ Die Tabelle lässt sich direkt durchsuchen. Im Stundenchat bietet
   `"query":"<body"` liefert je einen Ausschnitt ab der Zeichenfolge.
   Zum Weiterlesen den einzelnen Pfad in `paths` und `nextOffset` als
   `offset` ohne Suchbegriff verwenden. Für ganze Textdateien gibt es `read_kit`.
-- Für den visuellen Vergleich ein bis vier Paketpfade als `previewPaths`
-  allein an `search_kit` übergeben. Die erste Seite jedes Pakets erscheint
-  in der gewählten Reihenfolge.
+- Für den visuellen Vergleich ein bis vier zurückgegebene Pfade als `previewPaths`
+  allein an `search_kit` übergeben. Die Vorschauen erscheinen in der gewählten Reihenfolge.
+  Arbeitsblätter zeigen die erste Seite, digitale Aktivitäten den Einstieg
+  und Erklärfilme ein ausgewähltes Standbild.
 - Für die gerenderte Ansicht einen Ordner aus `previewPaths` als `path`
   an `browser` mit `target` gleich `kit` übergeben. Ein ausgegebener Pfad
   allein belegt keine Betrachtung.
@@ -48,6 +49,32 @@ Die Tabelle lässt sich direkt durchsuchen. Im Stundenchat bietet
 | [Physik · Einheiten umrechnen](physik-einheiten/index.html) | Rechnen · Einheiten umrechnen und Werte vergleichen | Gestufte Hilfen vom einzelnen Umrechnen über die Wahl des Rechenzeichens bis zum Vergleich in derselben Einheit. |
 | [Physik · Vorhang und Tauchroboter](physik-fahrzeit/index.html) | Rechnen · Strecke aus einer Skizze erschließen, Einheiten angleichen und den Rechenweg zeigen | Illustrierte Sachaufgaben mit nahem kariertem Rechenfeld. Hilfsfelder an den Fall anpassen. [Rechnen mit Größen](LAYOUT.md#rechnen-mit-größen). |
 | [Filmbeobachtung](on-her-own-nordkap-vorbereitung/pages.html) | Beobachtungsbogen · Film gezielt beobachten und Notizen formulieren | Wenige offene Beobachtungsfragen mit großzügiger Notizfläche. Film separat. |
+
+## Digitale Aktivitäten
+
+Diese Beispiele sind für die Tafel ohne Druckausgabe gedacht. Der erste
+Bildschirm zeigt den Einstieg. Probiere auch Fehler, Korrektur und Neustart.
+
+| Referenz | Lernhandlung | Übertragbare Gestaltung und Grenzen |
+| --- | --- | --- |
+| [Wörter verbinden](digital-pairs/index.html) | Zuordnung · Wort und Bedeutung als Paare verbinden | Zwei Spalten, Auswahl durch Antippen, gleiche Nummern für gelöste Paare. Nach einem Fehler bleibt das Wort ausgewählt. |
+| [Keimung](digital-order/index.html) | Reihenfolge · Schritte sortieren und überprüfen | Große nummerierte Bildkarten. Zwei Karten zum Tauschen antippen, keine Ziehpflicht. Hinweis zum ersten unpassenden Schritt. Für eine eindeutige Abfolge. |
+| [Fakt oder Meinung](digital-coach/index.html) | Quiz · entscheiden, Hinweis nutzen und korrigieren | Neutrale Zitatkarte ohne Hinweis auf eine Antwort, Tipp nach Fehlversuch, Begründung vor dem Weitergehen. Für geschlossene Entscheidungen. |
+
+## Erklärfilme
+
+Für ein Standbild dient der zurückgegebene Skriptpfad als `previewPaths`-Eintrag.
+Der Live-Aufruf mit `browser` braucht ein gebautes HTML-Paket.
+
+| Beispiel | Lernhandlung | Bildidee |
+| --- | --- | --- |
+| [Tauchgang](../agent-video/examples/tauchgang.js) | Physik · Rechenweg entwickeln | Anfangs- und Endtiefe auf einer Skala verbinden. |
+| [Schulgarten](../agent-video/examples/diagramm.js) | Diagramm lesen | Zwei Messwerte an der Achse ablesen und den Zuwachs hervorheben. |
+| [Wetter](../agent-video/animationstechniken/wetter.js) | Steigungsregen erklären | Ein Luftpaket über den Berg verfolgen. |
+| [Lauf](../agent-video/animationstechniken/lauf.js) | Bewegung beobachten | Abstand der Füße zum Boden in der Flugphase zeigen. |
+| [Fläche](../agent-video/animationstechniken/flaeche.js) | Geometrie · Flächen vergleichen | Ein Dreieck parallel verschieben. |
+| [Satz](../agent-video/animationstechniken/satz.js) | Deutsch · Satzglieder umstellen | Bewegte Satzteile und die feste Verbposition unterscheiden. |
+| [Fähre](../agent-video/animationstechniken/faehre.js) | Physik · Strecke und Bewegung | Die Skala bleibt bei der Überfahrt sichtbar. |
 
 ## Auswahl pflegen
 

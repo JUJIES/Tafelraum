@@ -8,7 +8,8 @@ const answer = 'style-status, update-style, restore-style, revision';
 test('a command observation retains only known evidence, never the command or its output', () => {
   const cmd = observe({type: 'command_execution', status: 'completed', exit_code: 0,
     command: 'cat /private/$folder/SKILL.md', aggregated_output: '---\nname: ' + skill + '\nprivate text'});
-  assert.deepEqual(cmd, {ok: true, headers: [skill], paths: [], mention: true});
+  assert.deepEqual(cmd, {ok: true, headers: [skill], paths: [], mention: true,
+    references: ['SKILL.md'], search: false, chars: ('---\nname: ' + skill + '\nprivate text').length});
   assert.equal(grade('css', 'Archive a new pair.', [cmd]).content, false);
   assert.equal(grade('css', answer, [cmd]).evidence, 'header');
   assert.equal(observe({type: 'agent_message', text: skill}), undefined);
@@ -66,4 +67,38 @@ test('only compare identical trial conditions across kit revisions', () => {
     {jobs: suite.jobs.map(j => ({...j, promptHash: 'changed'}))}]) {
     assert.throws(() => compare(suite, {...next, ...change}), /Baseline/);
   }
+});
+
+test('extended prompts preserve the default baseline and separate controls from specialist tasks', () => {
+  const all = plan({cases: 'all', rounds: '1'});
+  assert.equal(all.length, 24);
+  assert.deepEqual(all.filter(j => !j.expected).map(j => j.id),
+    ['board-copy', 'dialogue-copy', 'local-score', 'sheet-copy', 'copy', 'arithmetic']);
+  assert.ok(all.filter(j => !j.expected).every(j => !j.explicit));
+  for (const job of plan({rounds: '1'})) assert.ok(all.some(j => j.promptHash === job.promptHash));
+  assert.equal(grade('dialogue-pace', '2,1 bis 2,5 und 0,5 bis 0,8', []).content, true);
+  assert.equal(grade('sheet-copy', '63', []).content, true);
+  assert.equal(grade('canvas-short', 'created persisted commitRevision', []).content, false);
+});
+
+test('summaries separate targeted contract searches from missing historical telemetry', () => {
+  const jobs = plan({cases: 'board-copy', rounds: '1'});
+  const cmd = observe({type: 'command_execution', status: 'completed', exit_code: 0,
+    command: 'rg test /private/45_CANVAS_AGENT.md', aggregated_output: 'secret'});
+  const row = {...jobs[0], answer: 'Schätzen und prüfen', ms: 14, commands: [cmd],
+    usage: {input_tokens: 18, cached_input_tokens: 5, output_tokens: 3}};
+  const [g] = summarize(jobs, [row]);
+  assert.deepEqual([g.content, g.commands, g.contract, g.chars, g.searches], [1, 1, 1, 6, 1]);
+  assert.ok(!JSON.stringify(cmd).includes('secret'));
+  const [legacy] = summarize(jobs, [{...row, commands: [{...cmd, references: undefined}]}]);
+  assert.equal(legacy.contract, null);
+  assert.equal(compare({jobs, groups: [legacy]}, {jobs, groups: [g]})[0].chars, null);
+});
+
+test('flag ambiguous native text targets for review separately from save fields', () => {
+  const receipt = 'persisted commitRevision state.revision';
+  assert.equal(grade('canvas', receipt + ' directly use elementId', []).reviewClip, true);
+  assert.equal(grade('canvas', receipt + ' rect', []).reviewClip, false);
+  assert.equal(grade('canvas-short', 'Rechteckclip', []).reviewClip, false);
+  assert.equal(grade('canvas-retry', receipt, []).reviewClip, false);
 });

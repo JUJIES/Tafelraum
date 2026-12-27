@@ -39,7 +39,18 @@ try {
     if(requested.length)await promisify(execFile)(process.execPath,[
       path.join(kit,'scripts/check-interactive-material.mjs'),'--source-dir',directory,'--require-print']);
     const manifest = await json(path.join(directory,'manifest.json'));
+    if (!requested.length && !manifest.print) continue;
+    await page.emulateMedia({media:'screen'});
     await page.goto(pathToFileURL(path.join(directory,manifest.entry)).href);
+    if (!requested.length) {
+      // Print-only text masking must not hide answers in the bundled worksheets.
+      const invisible = await page.locator('textarea:visible, input:is([type=text],[type=number],:not([type])):visible')
+        .evaluateAll(fields => fields.filter(field => {
+          const style = getComputedStyle(field);
+          return style.webkitTextFillColor === 'rgba(0, 0, 0, 0)' || style.fontSize === '0px' || style.opacity === '0';
+        }).map(field => field.id || field.name));
+      assert.deepEqual(invisible, [], manifest.id + ' hides screen answers in ' + invisible.join(', '));
+    }
     await page.emulateMedia({media:'print'});
     await page.evaluate(async()=>{
       await document.fonts.ready;

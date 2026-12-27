@@ -1,4 +1,4 @@
-:root { color-scheme:light; --ink:#17324d; --body:#293a49; --muted:#526674; --coral:#bd573c; --task:#fbede7; --teal:#2f7e83; --line:#bdccd3; font-family:Arial,"Segoe UI",sans-serif; color:var(--body); background:transparent; }
+:root { color-scheme:light; --ink:#17324d; --body:#293a49; --muted:#526674; --coral:#a33f29; --task:#fbede7; --teal:#15646a; --line:#93a9b3; font-family:Arial,"Segoe UI",sans-serif; color:var(--body); background:transparent; }
 
 * { box-sizing:border-box; }
 
@@ -14,7 +14,7 @@ body { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
 
 .level { color:var(--teal); white-space:nowrap; }
 
-.level > span:first-child { display:none; }
+.level > span:first-child { margin-right:2mm; }
 
 .stars { font-size:19px; letter-spacing:.07em; }
 
@@ -58,7 +58,7 @@ figure img { display:block; width:100%; height:166px; object-fit:cover; border-r
 
 .prompt { color:var(--muted); font-size:14px; line-height:1.35; min-height:39px; margin:0 0 8px; }
 
-.starter { color:var(--teal); font-weight:700; }
+.starter { display:inline-block; margin-top:.8mm; color:var(--teal); font-weight:700; }
 
 .note { flex:1; min-height:110px; padding:8px; outline:none; font-size:15px; line-height:1.4; background:#fafbfc; border:1px solid #d8e0e4; border-radius:3px; }
 
@@ -70,7 +70,7 @@ figure img { display:block; width:100%; height:166px; object-fit:cover; border-r
 
 .vocabulary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:12px 0 0; }
 
-.vocab-card { padding:0 0 0 10px; border-left:2px solid #b9d0cf; }
+.vocab-card { padding:0 0 0 10px; border-left:2px solid var(--teal); }
 
 .vocab-card strong { color:var(--teal); font-size:14px; display:block; }
 
@@ -113,9 +113,9 @@ td { height:56px; padding:4px 6px; vertical-align:top; }
 
   .stars { font-size:12pt; }
 
-  .hero { margin:4mm 0 5mm; gap:7mm; grid-template-columns:minmax(0,1fr) minmax(0,.95fr); }
+  .hero { margin:3mm 0; gap:7mm; grid-template-columns:minmax(0,1fr) minmax(0,.95fr); }
 
-  h1 { font-size:25pt; }
+  h1 { font-size:23pt;line-height:1.1; }
 
   .standfirst { margin-top:2mm; font-size:9pt; line-height:1.35; }
 
@@ -133,17 +133,17 @@ td { height:56px; padding:4px 6px; vertical-align:top; }
 
   .reading h2 { font-size:10pt; margin-bottom:1.8mm; }
 
-  .reading p { font-size:9.8pt; line-height:1.38; margin:0 0 1.8mm; }
+  .reading p { font-size:10.3pt; line-height:1.42; margin:0 0 1.8mm; }
 
-  .planner { margin-top:5mm; display:flex; flex-direction:column; flex:1; }
+  .planner { margin-top:3mm; display:flex; flex-direction:column; flex:1; }
 
   .format-note { font-size:8.5pt; line-height:1.3; margin:2mm 0 3mm; }
 
-  .plan-grid { gap:3mm; flex:1; grid-template-rows:repeat(2,1fr); }
+  .plan-grid { margin-top:2.5mm; gap:2.5mm; flex:1; grid-template-rows:repeat(2,1fr); }
 
   .plan-cell { padding:2.4mm; border-radius:1mm; }
 
-  .plan-cell h3 { font-size:9.5pt; margin-bottom:1mm; }
+  .plan-cell h3 { font-size:10pt; margin:-2.4mm -2.4mm 1.5mm; padding:1.25mm 2.4mm; background:#e8f3f2; border-bottom:.3mm solid var(--line); }
 
   .prompt { font-size:9pt; line-height:1.3; min-height:0; margin:0 0 1.5mm; }
 
@@ -151,7 +151,7 @@ td { height:56px; padding:4px 6px; vertical-align:top; }
 
   .note:empty::before { content:none; }
 
-  .present { margin-top:5mm; flex-shrink:0; }
+  .present { margin-top:3mm; flex-shrink:0; }
 
   .vocabulary { margin-top:3mm; gap:4mm; }
 
@@ -194,6 +194,6 @@ textarea{resize:vertical;overflow:auto}
 /* The first original sheet only. Native fields replace the former editable divs. */
 [data-tafelraum-page]{display:flex}.planner{flex:1}.plan-grid{flex:1;grid-template-rows:repeat(2,minmax(0,1fr))}
 .note{display:block;width:100%;height:20mm;min-height:20mm;font-family:Arial,sans-serif;resize:vertical;overflow:auto}
-@media print{[data-tafelraum-page]{min-height:274.5mm}.note{height:20mm!important;min-height:20mm!important;max-height:20mm!important}}
+@media print{.note{background:repeating-linear-gradient(transparent 0 8.05mm,#c0cbd0 8.05mm 8.5mm);height:20mm!important;min-height:20mm!important;max-height:20mm!important}}
 
 @media print{textarea{width:100%!important;appearance:none!important;font-size:0!important}}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fakt oder Meinung?</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172944;--accent:#4437aa;--good:#096342;--wrong:#993112;--gap:clamp(10px,2vh,28px)}
+body{margin:0;background:#f8f6f0;color:var(--ink);font:clamp(18px,min(2.35vw,3.55vh),40px)/1.24 system-ui,sans-serif}
+main{width:93%;max-width:62em;min-height:100vh;margin:auto;padding:3vh 0;display:grid;grid-template-rows:auto auto 1fr auto auto;gap:var(--gap)}
+header,.round,button,footer{display:flex;align-items:center}
+header{gap:1em;font-size:.84em;font-weight:720}
+.unit{display:flex;align-items:center;gap:.55em;letter-spacing:.08em;color:var(--accent)}
+.unit svg{width:1.55em;height:1.55em}
+.round{gap:.65em;margin-left:auto}
+#progress{font-variant-numeric:tabular-nums;white-space:nowrap}
+#meter{display:flex;gap:.26em}
+#meter i{width:1.6em;height:.54em;border-radius:4px;background:#d9d8e2}
+#meter .current{background:var(--accent)}
+#meter .done{background:var(--good)}
+button{cursor:pointer;touch-action:manipulation;justify-content:center;min-height:50px;border:2px solid currentColor;border-radius:.48em;padding:.48em .8em;gap:.4em;background:white;color:var(--ink);font:inherit;font-weight:730}
+button:focus-visible{outline:5px solid #6353ea;outline-offset:4px}
+button:active:not(:disabled){transform:translateY(2px)}
+button:disabled{cursor:default}
+button svg{width:1.18em;height:1.18em;flex:none}
+#reset{border-color:#afb5c1;font-weight:620}
+h1{font-size:2em;line-height:1.12;letter-spacing:-.043em;margin:0}
+p{margin:.28em 0 0;font-weight:500;max-width:51em}
+.stage{display:grid;align-items:center;position:relative;background:#202558;color:white;border-radius:.8em;padding:1.2em 3.3em;min-height:7.3em}
+.stage svg{position:absolute;width:2em;top:.82em;left:.88em;color:#ffca73}
+.stage .end{top:auto;left:auto;bottom:.82em;right:.88em;transform:rotate(180deg)}
+blockquote{font:700 2.12em/1.15 Georgia,serif;margin:0;text-align:center;text-wrap:balance;letter-spacing:-.018em}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:.78em}
+.choices button{font-size:1.45em;min-height:2.55em;box-shadow:0 .105em 0 #bac0d1;border:3px solid #596685}
+.choices svg{color:var(--accent)}
+.choices [aria-pressed=true]:not(:disabled){color:var(--wrong);background:#fff0dc;border-color:var(--wrong);box-shadow:none}
+.choices [aria-pressed=true]:disabled{color:white;background:var(--good);border-color:var(--good);box-shadow:none}
+.choices [aria-pressed=true] svg{display:none}
+.choices [aria-pressed=true]:before{content:"×";font:800 1.25em/1 system-ui}
+.choices [aria-pressed=true]:disabled:before{content:"✓"}
+.choices [aria-pressed=false]:disabled{background:transparent;color:#525d71;border-color:#c3c6cd;box-shadow:none}
+footer{gap:.65em;min-height:4.85em;padding:.5em .8em;justify-content:space-between;border-radius:.6em}
+output{font-weight:620;font-size:1.08em}
+[data-feedback=choose] footer{justify-content:center;color:#394563}
+[data-feedback=retry] footer{background:#ffead0;color:#752605;border-left:.3em solid #bd4809}
+[data-feedback=success] footer{background:#d7f0e2;color:#07472e;border-left:.3em solid var(--good)}
+#next{flex:none;color:white;background:var(--ink);border-color:var(--ink);min-height:2.5em}
+[hidden]{display:none}
+@media(max-width:720px){
+  header{gap:.5em;flex-wrap:wrap}
+  #meter,.unit svg{display:none}
+  .stage{padding:1.8em .85em}
+  .stage svg{width:1.2em}
+  blockquote{font-size:1.7em}
+  .choices button{padding:.45em .2em;font-size:1.2em}
+  footer{flex-wrap:wrap}
+}
+@media(max-width:510px){.unit{display:none}.round{margin-left:0;margin-right:auto}.choices svg{display:none}header{font-size:1em}h1{font-size:1.65em}}
+</style>
+<main>
+<header>
+<span class="unit"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M7 10h18M7 16h18M7 22h11" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>DEUTSCH · AUSSAGEN</span>
+<div class="round"><span id="meter" aria-hidden="true"></span><span id="progress"></span></div>
+<button id="reset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 4v7h7M3.3 10a9 9 0 1 1 1 7"/></svg>Neustart</button>
+</header>
+<section>
+<h1>Fakt oder Meinung?</h1>
+<p>Entscheide, ob die Aussage eine überprüfbare Tatsache oder ein Urteil ausdrückt.</p>
+</section>
+<div class="stage">
+<svg viewBox="0 0 50 42" aria-hidden="true"><path id="marks" fill="currentColor" d="M1 38V25Q1 8 19 2l3 7Q11 14 11 22h10v16ZM28 38V25Q28 8 46 2l3 7Q38 14 38 22h10v16Z"/></svg>
+<blockquote id="quote"></blockquote>
+<svg class="end" viewBox="0 0 50 42" aria-hidden="true"><use href="#marks"/></svg>
+</div>
+<div class="choices">
+<button id="fact"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="13" cy="13" r="10"/><path d="m20 20 9 9M9 13h8m-4-4v8"/></svg>Fakt</button>
+<button id="opinion"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h16q5 0 5 5v10q0 5-5 5H14l-8 5v-6q-3-1-3-5V9q0-5 5-5Z"/><path stroke-width="3.5" stroke-linecap="round" d="M10 14h0m6 0h0m6 0h0"/></svg>Meinung</button>
+</div>
+<footer><output id="message" aria-live="polite"></output><button id="next" hidden>Weiter →</button></footer>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const items = [
+  ['Ein Jahr hat zwölf Monate.', 'fact', 'Kann ein Kalender die Aussage bestätigen?', 'Die Monate lassen sich nachzählen.'],
+  ['Der Herbst ist die schönste Jahreszeit.', 'opinion', 'Würden alle Menschen gleich urteilen?', '„Schönste“ drückt eine persönliche Wertung aus.'],
+  ['Eine Stunde hat 60 Minuten.', 'fact', 'Lässt sich die Dauer messen?', 'Die Einheit Stunde ist genau definiert.']
+]
+const initial = () => ({item:0, answer:null})
+let state = initial()
+function valid(s) {
+  return s && Number.isInteger(s.item) && s.item >= 0 && s.item < items.length &&
+    [null,'fact','opinion'].includes(s.answer)
+}
+for (const answer of ['fact','opinion']) el(answer).onclick = () => commit({...state, answer})
+el('next').onclick = () => {
+  if (state.answer === items[state.item][1] && state.item+1 < items.length)
+    commit({item:state.item+1, answer:null})
+}
+function render() {
+  const [text, correct, hint, reason] = items[state.item]
+  const solved = state.answer === correct
+  const last = state.item === items.length-1
+  el('quote').textContent = text
+  document.querySelector('main').dataset.feedback = solved ? 'success' : state.answer ? 'retry' : 'choose'
+  el('meter').replaceChildren(...items.map((_,i) => {
+    const bar = document.createElement('i')
+    bar.className = i < state.item || i === state.item && solved ? 'done' : i === state.item ? 'current' : ''
+    return bar
+  }))
+  el('progress').textContent = (state.item+1) + ' / ' + items.length
+  for (const id of ['fact','opinion']) {
+    el(id).setAttribute('aria-pressed', String(state.answer === id))
+    el(id).disabled = solved
+  }
+  el('message').textContent = solved ? (last ? 'Geschafft! ' : 'Richtig. ') + reason :
+    state.answer ? 'Noch einmal! ' + hint : 'Wähle eine Antwort.'
+  el('next').hidden = !solved || last
+}
+
+function commit(next) {
+  state = next
+  render()
+  window.dispatchEvent(new CustomEvent('tafelraum:statechange'))
+}
+el('reset').onclick = () => commit(initial())
+window.tafelraumLive = {
+  getState: () => structuredClone(state),
+  applyState(value) {
+    if (!valid(value)) return
+    state = structuredClone(value)
+    render()
+  }
+}
+render()
+</script>
+</html>

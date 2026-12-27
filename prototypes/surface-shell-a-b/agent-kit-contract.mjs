@@ -12,6 +12,11 @@ const delegationGuide = 'docs/agent-examples/SUBAGENTS.md';
 const dialogueGuide = 'docs/agent-examples/dialogue/GUIDE.md';
 const dialogueExample = ['README.md','change-of-plans.mp3','ben-abc.mp3','mia-cde.mp3']
  .map(name => 'docs/agent-examples/dialogue/' + name);
+export const videoExamples = [
+ 'examples/tauchgang.js','examples/diagramm.js',
+ ...['wetter','lauf','flaeche','satz','faehre'].map(id=>'animationstechniken/'+id+'.js'),
+].map(name=>'docs/agent-video/'+name);
+const videoPreviews = videoExamples.map(name=>'docs/agent-video/previews/'+path.posix.basename(name,'.js')+'.png');
 const maxFiles = 256;
 const maxFileBytes = 2 * 1024 * 1024;
 const sha256 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -31,9 +36,9 @@ export function agentKitFilesFor(referenceFiles) {
   ...['README.md','LAYOUT.md','PROVENANCE.md','overview.png','files.json',...referenceFiles].map(name=>'docs/agent-references/'+name),
   'LICENSE',
   'scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs',realtimeSpeech,
-  ...['README.md','FORMAT.md','FALLKARTEN.md','examples/tauchgang.js','examples/diagramm.js',
+  ...['README.md','FORMAT.md','FALLKARTEN.md','animationstechniken/README.md',
      'player/index.html','player/player.css','player/player.js'].map(name=>'docs/agent-video/'+name),
-    ...['README.md','wetter.js','lauf.js','flaeche.js','satz.js','faehre.js'].map(name=>'docs/agent-video/animationstechniken/'+name),
+  ...videoExamples, ...videoPreviews,
   'scripts/tafelraum-unterricht.mjs','scripts/tafelraum-canvas-agent.mjs',
   'scripts/check-interactive-material.mjs','scripts/install-interactive-material.mjs',
   'scripts/create-archive-backup.mjs','scripts/verify-archive-backup.mjs','scripts/prune-archive-backups.mjs',
@@ -77,7 +82,7 @@ export function validateAgentKitManifest(manifest, referenceFiles, {replacement=
   const speech = ['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
   const animations = [...required].filter(name => name.startsWith('docs/agent-video/animationstechniken/'));
   const archivePaths = 'prototypes/surface-shell-a-b/archive-material-paths.mjs';
-  for (const group of [[delegationGuide], [templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
+  for (const group of [videoPreviews, [delegationGuide], [templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
    if (!legacy && group.some(name => present.has(name))) break;
    for (const name of group) required.delete(name);
   }

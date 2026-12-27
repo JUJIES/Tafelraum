@@ -11,7 +11,7 @@ import {lessonFixture} from './test-support/lesson-fixture.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
-import {bindLesson, toolResult, withStudioTools} from './studio.mjs';
+import {bindLesson, toolResult, withStudioTools, withToolOutput} from './studio.mjs';
 import {findTeachingLessons, resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 
 test('visual Code Mode separates images from reports, errors and legacy replies', () => {
@@ -42,6 +42,20 @@ test('Code Mode exposes fields and ordered image URLs without mixing them into t
     assert.deepEqual(toolResult({tool}, true, mixed), {success:true, contentItems:mixed});
     assert.equal(toolResult(params, true, [{type:'inputText', text:'invalid'}]).success, false);
   }
+});
+
+test('archive receipts expose both confirmed paths in Code Mode and retain the legacy response', () => {
+  const tool = 'archive_worksheet';
+  const params = {tool, supportedResultFormat: 'structuredContent'};
+  const receipt = {lesson: 'lesson-1', persisted: true, worksheet: 'a', solution: 'b', canvasChanged: false};
+  const items = [{type: 'inputText', text: JSON.stringify(receipt)}];
+  const {properties} = withToolOutput({name: tool}).outputSchema;
+  for (const [field, value] of Object.entries(receipt)) assert.equal(properties[field].type, typeof value);
+  assert.deepEqual(toolResult(params, true, items), {success: true, structuredContent: receipt});
+  assert.deepEqual(toolResult({tool}, true, items), {success: true, contentItems: items});
+  const denied = [{type: 'inputText', text: 'not approved'}];
+  assert.deepEqual(toolResult(params, false, denied), {success: false, errorMessage: 'not approved'});
+  assert.equal(toolResult(params, true, denied).success, false);
 });
 
 async function migrateHistory(t, history) {
@@ -239,7 +253,7 @@ test('archive checked pairs independently of a populated board and place one lat
   assert.equal(effects.length, 0);
   approved = true;
   const first = await save(confirm);
-  assert.deepEqual(first, {persisted: true, worksheet: first.worksheet, solution: first.solution, canvasChanged: false});
+  assert.deepEqual(first, {persisted: true, lesson, worksheet: first.worksheet, solution: first.solution, canvasChanged: false});
   assert.equal(provider.hasWorksheetDraft(), false);
   assert.deepEqual(worksheetHistory.get(lesson).installed.map(item => item.path), [first.worksheet, first.solution]);
   const prepare = studio('prepare');
@@ -1622,15 +1636,17 @@ test('compact material search respects source scope, provenance, paging and revo
   assert.equal(reads, 3);
 });
 
-test('search_kit compares curated first pages in a single draft call', async t => {
+test('search_kit compares a worksheet, an interaction and a film still in a single draft call', async t => {
   const {workspace, lessons} = await openStudio(t);
   const {id} = await lessons.context({open:true});
   const tools = withStudioTools({}, bindLesson(lessons, id), undefined, workspace, undefined,
     {personal:true, workMode:'draft', async checkWorkMode() {}});
   const search = args => tools.call('search_kit', args, AbortSignal.timeout(10000));
   const [overview] = await search({overview:true});
-  const previewPaths = JSON.parse(overview.text).references.flatMap(r => r.previewPaths).slice(0,4);
-  assert.equal(previewPaths.length, 4);
+  const paths = JSON.parse(overview.text).references.flatMap(r => r.previewPaths ?? []);
+  const previewPaths = ['docs/agent-references/physik-fahrzeit', 'docs/agent-video/examples/diagramm.js',
+    'docs/agent-references/digital-coach', 'docs/agent-video/animationstechniken/lauf.js'];
+  for (const name of previewPaths) assert.ok(paths.includes(name),name);
   const [metadata, ...images] = await search({previewPaths});
   assert.deepEqual(JSON.parse(metadata.text).firstPages, previewPaths);
   assert.equal(images.length, 4);

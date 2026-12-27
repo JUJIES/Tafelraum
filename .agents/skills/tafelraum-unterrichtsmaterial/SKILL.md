@@ -19,12 +19,18 @@ Orientierung sein. Ein aktueller Wunsch nach neuem Stil oder einem freien
 Entwurf hat Vorrang. Beziehe eigene Regeln in ihrem benannten Geltungsbereich
 ein. Bei einer Einzelkorrektur genügt der betroffene Zusammenhang.
 
-Wähle Darstellung, Medium und Interaktion eigenständig. Der
-[Kit-Index](../../../docs/agent-references/README.md) und gezielt freigegebenes
-Archivmaterial sind mögliche Quellen. Entscheide aus der Aufgabe, ob ein
-Beispiel, seine gerenderte Ansicht oder ein Quelltextausschnitt weiterhilft.
-Auch fachübergreifende Beispiele sind möglich. Im Stundenchat
-zeigt `search_kit` mit `overview=true` die Auswahl. Für den Anschluss an
+Wähle Darstellung, Medium und Interaktion eigenständig. Die Best-Practice-Materialien
+der [Referenzbibliothek](../../../docs/agent-references/README.md) bilden die
+gestalterische Ausgangsbasis für Arbeitsblätter. Wähle auch fachübergreifend
+passende Beispiele und übertrage ihre Stärken auf die Lernaufgabe. Orientiere
+dich etwa an einem stimmigen Stil mit gezielten Farbakzenten, gut lesbaren
+Schriftarten und klar abgestuften Überschriften. Eine übersichtliche
+Aufgabenfolge, einheitliche Abstände und Antwortfelder direkt beim jeweiligen
+Auftrag erleichtern die Orientierung. Vorgaben der Lehrkraft haben Vorrang.
+
+Im Stundenchat zeigt `search_kit` mit `overview=true` die Auswahl.
+Für die Gestaltung kommt auch gezielt freigegebenes Archivmaterial infrage.
+Für den Anschluss an
 eine Reihe helfen `archive_request` mit `find` und `materials` (optional
 `compact:true` im Objekt `options`) oder `search_lesson_chats` für freigegebene
 Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
@@ -35,8 +41,16 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 - **Arbeitsblatt oder Lösung** — [Ausgabe und Hybridstandard](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern)
   beschreibt den Produktstandard. Bei Gestaltungsfragen hilft die [Layoutorientierung](../../../docs/agent-references/LAYOUT.md).
 - **Erklärung oder Tutorial** — [lokaler Leitfaden](../../../docs/agent-video/README.md).
-- **Simulation, Lernspiel oder eigene Aktivität** — bei Bedarf
-  [Interaktionsideen](../../../docs/agent-examples/README.md).
+  Für Erklärfilme bilden die [Fallkarten](../../../docs/agent-video/FALLKARTEN.md)
+  und [Animationsbeispiele](../../../docs/agent-video/animationstechniken/README.md)
+  die gestalterische und didaktische Ausgangsbasis. Wähle zum Lernziel passende
+  Beispiele und übertrage ihre Stärken auf Blickführung, Bewegung, schrittweisen
+  Aufbau und das Zusammenspiel von Bild, Text und gegebenenfalls Sprache.
+- **Simulation, Lernspiel oder eigene Aktivität** — die
+  [digitalen Beispiele](../../../docs/agent-references/README.md#digitale-aktivitäten)
+  bilden die gestalterische und didaktische Ausgangsbasis. Wähle passend
+  zur Lernhandlung, was du überträgst, etwa klare Touchziele, sichtbare
+  Folgen einer Entscheidung oder hilfreiche Rückmeldungen beim nächsten Versuch.
 - **Bild, Ton, Video oder QR** — [Medien und Freigaben](../../../docs/agent-examples/MEDIEN.md).
   Für [Freisteller](../../../docs/agent-examples/MEDIEN.md#worksheet-cutouts) Transparenz und Darstellung prüfen.
   Keine automatische kostenpflichtige Wiederholung. QR-Codes auf der fertigen Seite prüfen.

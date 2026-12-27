@@ -66,7 +66,7 @@ export const authoringTools = [
       }, required: ['target', 'find', 'replace'], additionalProperties: false,
     }},
   }),
-  tool('archive_worksheet', 'Archive a checked worksheet and solution as new materials, leaving the canvas unchanged. Returns both paths for edit_canvas. For CSS-only changes or rollback on existing worksheets see archive_request.'),
+  tool('archive_worksheet', 'Archive a checked worksheet and solution as new materials, leaving the canvas unchanged. Returns the save receipt with target lesson ID and both material paths. For CSS-only changes or rollback on existing worksheets see archive_request.'),
   tool('place_worksheet', 'Archive the current checked worksheet pair and place only the worksheet at the confirmed target. Requires an explicit archive and placement task and the same checked versions. Omit replaceElementId for a separate placement. To update a placementReplaceable object in place, pass its replaceElementId and current expectedRevision. Earlier files stay archived.', {
     replaceElementId: {...textValue, minLength: 1}, expectedRevision: {...textValue, minLength: 1},
   }, []),
@@ -611,7 +611,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             });
             return [{type: 'inputText', text: JSON.stringify({
               persisted: result.persisted, worksheet: result.installed[0].path,
-              ...(archiveOnly ? {solution: result.installed[1].path, canvasChanged: false} : {}),
+              ...(archiveOnly ? {lesson: active.id, solution: result.installed[1].path, canvasChanged: false} : {}),
               elementId: result.replaced?.worksheet ?? result.created?.worksheet?.[0],
               revision: result.existing ? result.revision : result.commitRevision,
               ...(result.replaced?.worksheet ? {replaced: true} : {}),

@@ -1,14 +1,13 @@
 ---
 name: tafelraum-canvas-vorbereiten
-description: Prepare or edit a Tafelraum lesson canvas (Tafelbild) with archived materials, native text, shapes and presentation clips.
+description: Prepare or edit a Tafelraum lesson canvas (Tafelbild), verify saved changes and create presentation clips from native text, shapes or materials.
 ---
 
 # Tafelraum-Canvas vorbereiten
 
 Bereite die beauftragte Unterrichtsfläche über die **laufende Lehreransicht** vor.
 Wähle Inhalt und Anordnung. Tafelraum besitzt Objekte, Materialbindungen,
-Verlauf und Speicherung. Für den externen Zugang gelten
-die [CLI-Befehle im Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md).
+Verlauf und Speicherung.
 
 ## Im integrierten Unterrichtsassistenten
 
@@ -34,7 +33,15 @@ das Schreibziel. Ohne klares Ziel können Materialien privat bleiben.
   dieser Stand zur Kontrolle und für Folgeschritte im selben Skript.
   Bei Fehler oder unklarem Stand anhalten. Nach einem Sitzungswechsel neu lesen.
 
-Extern gelten `inspect`, Sitzungsauswahl und Statusprüfung im Canvas-Agent-Vertrag.
+## Änderungen und Clips
+
+Bündle zusammengehörige Objektänderungen in einem `apply` mit aktueller
+`expectedRevision`. Im bestätigten Ergebnis enthält `created[key]` die Liste
+der erzeugten IDs. Für Text und Formen ergibt sich der Ausschnitt aus den
+tatsächlichen Grenzen in `state.objects`. Eine freie Clipnummer verwenden:
+`{type: "clip", expectedRevision: state.revision, number, rect: {x, y, width, height}}`.
+Nur zulässige Materialclips verwenden `elementId` statt `rect`. Ein Clip hat eine
+eigene Rücknahme, platziert nichts erneut und startet keine Präsentation.
 
 ## Darstellung und Eingriff wählen
 
@@ -64,13 +71,7 @@ gearbeitet und wo gesichert? Entscheidend sind Lesbarkeit und Schreibraum im
 ruhige Abstände, klare Zuordnung von Frage und Antwort sowie passende Clipgrenzen.
 Beispiele und Prüffragen bei Bedarf: [references/layout.md](references/layout.md).
 
-## Gezielten Auftrag ausführen
-
-Bündle zusammengehörige Objektänderungen in einem `apply` mit aktueller
-`expectedRevision`. `created` ordnet eigene Schlüssel den erzeugten Objekt-IDs
-zu. Für einen beauftragten Clip die tatsächlichen Objektgrenzen prüfen.
-Ein Clip ist ein eigener Befehl mit eigener Rücknahme. Ein Clipauftrag
-beinhaltet weder erneutes Platzieren noch Präsentationsstart.
+## Änderungen zurücknehmen und Konflikte klären
 
 Für eigene bestätigte Änderungen im selben Gespräch gibt es, wenn angeboten,
 `tools.canvas__undo_canvas`. Kein allgemeines Tastatur-Undo. Eine entfernte Platzierung
@@ -99,6 +100,9 @@ veralteter Revision erneut lesen und die beabsichtigte Änderung auf den aktuell
 Stand beziehen. Bei einem speichernden Auftrag mit `applied: true, persisted: false`
 das Speicherproblem klären und **nicht erneut hinzufügen**. Bei Zeitüberschreitung den aktuellen Zustand prüfen. Beim externen Zugang
 zusätzlich den Auftragsstatus für dieselbe Request-ID lesen. Keine neue ID als blinden Retry verwenden.
+
+Für externe CLI-Zugriffe gelten Sitzungsauswahl, `inspect` und Statusprüfung
+im [Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md).
 
 Keine direkten `board/scene.json`- oder Board-PUT-Änderungen als automatischer
 Fallback, kein Cache-/Outbox-Reset und kein Appneustart zur Konfliktkaschierung.

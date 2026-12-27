@@ -10,6 +10,10 @@ Use motion when learners need to follow a change. At a transition, keep a releva
 
 Use the shared player and [format contract](FORMAT.md) for a timed film. For self-paced exploration without a timeline, use a digital HTML package with its own views and semantic state. Add playback controls only where there is timed playback. Hybrid formats must also follow the player contract for synchronized audio or film. Apply series rules when the requested material belongs to that series. The [Language Bites profile](FORMAT.md#language-bites--required-series-profile) applies to every new episode in both editions.
 
+## Example stills
+
+The [curated examples](../agent-references/README.md#erklärfilme) each have a still from the shared player. In the lesson assistant, pass the returned script paths as `previewPaths` alone to `search_kit`, for example `["docs/agent-video/animationstechniken/wetter.js"]`. For timing, transitions or narration inspect the scene source or build the example. The still shows one teaching moment.
+
 ## Build and validate
 
 Run from the checkout or kit root with the documented Node runtime. The parent of the new destination must exist. Its folder name becomes the package ID. Start it with an ASCII letter or digit and use only those characters, dots, hyphens or underscores. The display title supports spaces and umlauts and is limited to 160 characters.

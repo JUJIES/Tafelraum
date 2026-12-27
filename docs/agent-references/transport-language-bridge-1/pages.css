@@ -1,17 +1,14 @@
-:root{color-scheme:light;--ink:#18324d;--body:#283b4b;--muted:#617481;--coral:#d96849;--task:#fbeee9;--teal:#257f82;--teal-soft:#e8f3f2;--line:#b9cbd2;--paper:#fffdfa;font-family:Arial,"Segoe UI",sans-serif;color:var(--body);background:transparent}
+:root{color-scheme:light;--ink:#18324d;--body:#283b4b;--muted:#475f71;--coral:#a33f29;--task:#fbeee9;--teal:#15646a;--teal-soft:#e8f3f2;--line:#93a9b3;--paper:#fffdfa;font-family:Arial,"Segoe UI",sans-serif;color:var(--body);background:transparent}
 
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
 body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet{min-height:100vh;background:var(--paper);padding:34px 38px;display:flex;flex-direction:column}
+.part{white-space:nowrap;border-top:.65mm solid var(--teal);padding-top:1.5mm;font:700 11pt Arial;color:var(--teal)}
 .page-head{display:flex;justify-content:space-between;gap:24px;align-items:center;padding-bottom:16px;border-bottom:2px solid var(--ink)}
 .eyebrow{margin:0 0 5px;color:var(--coral);font-weight:800;font-size:12px;letter-spacing:.12em;text-transform:uppercase}
-h1{margin:0;color:var(--ink);font:700 clamp(31px,5vw,46px)/1.02 Georgia,serif;letter-spacing:-.025em}
+h1{margin:0;color:var(--ink);font:700 clamp(31px,5vw,46px)/1.12 Georgia,serif;letter-spacing:-.025em}
 .lead{margin:7px 0 0;color:var(--muted);font-size:14px}
-.route-mark{width:126px;height:42px;display:flex;align-items:center}
-.route-mark:before{content:"";height:3px;background:var(--teal);flex:1}
-.route-mark span{width:13px;height:13px;border:3px solid var(--teal);border-radius:50%;background:var(--paper)}
-.route-mark i{width:7px;height:7px;border-radius:50%;background:var(--coral);margin:0 14px}
 .task{margin-top:20px}
 .task-head{display:flex;gap:12px;align-items:flex-start;background:var(--task);border-left:5px solid var(--coral);padding:11px 14px}
 .number{display:flex;align-items:center;justify-content:center;flex:0 0 30px;height:30px;border-radius:50%;background:var(--coral);color:#fff;font-weight:800}
@@ -21,8 +18,8 @@ h1{margin:0;color:var(--ink);font:700 clamp(31px,5vw,46px)/1.02 Georgia,serif;le
 .instruction-steps>span{display:block}
 .work-mode{display:inline-block;margin-right:2mm;color:var(--teal);font-weight:800;white-space:nowrap}
 .work-mode img{width:19px;height:19px;display:inline-block;vertical-align:middle}
-.word-bank{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.word-bank span{padding:6px 10px;border-radius:16px;background:var(--teal-soft);color:#176b6e;font-weight:750;font-size:13px}
+.word-bank{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;gap:8px;margin:12px 0}
+.word-bank span{padding:6px 10px;border-radius:1mm;border-bottom:.4mm solid #86aeb2;background:var(--teal-soft);color:#176b6e;font-weight:750;font-size:13px}
 .cloze-text{border:1px solid var(--line);border-radius:7px;padding:14px 16px;background:#fff}
 .cloze-text h3{margin:0 0 8px;color:var(--ink);font:700 18px/1.2 Georgia,serif}
 .cloze-text p{margin:0 0 8px;font:15.5px/1.65 Georgia,serif}
@@ -47,28 +44,27 @@ html,body{width:210mm;min-height:0;background:#fff}
 .eyebrow{font-size:8pt;margin-bottom:1mm}
 h1{font-size:25pt}
 .lead{font-size:9pt;margin-top:1.5mm}
-.route-mark{width:30mm}
 .task{margin-top:3mm}
 .task-head{gap:2.5mm;padding:2mm 3mm;border-left-width:1mm}
 .number{flex-basis:6mm;height:6mm;font-size:9pt}
 .task h2{font-size:11pt;margin-bottom:.7mm}
-.instruction{gap:1mm 2mm;font-size:8.6pt;line-height:1.28}
+.instruction{gap:1mm 2mm;font-size:9.3pt;line-height:1.28}
 .instruction-steps{gap:1mm}
 .instruction-steps>span{gap:1mm 1.8mm}
 .work-mode{gap:1mm}
-.work-mode img{width:4mm;height:4mm}
+.work-mode img{width:4.7mm;height:4.7mm;margin-right:1mm}
 .word-bank{gap:1.5mm;margin:1.5mm 0}
-.word-bank span{font-size:8.5pt;padding:1.1mm 2.2mm}
+.word-bank span{font-size:10pt;padding:1.3mm}
 .cloze-text{padding:2.6mm 3mm;border-radius:1mm}
 .cloze-text h3{font-size:11pt;margin-bottom:1.4mm}
 .cloze-text p{font-size:9.4pt;line-height:1.52;margin-bottom:1.2mm}
 .cloze-text b{width:4mm;height:4mm;font-size:7pt}
-.cloze-text input{width:24mm;height:5mm;background:#fff;font-size:9pt}
+.cloze-text input{width:29mm;height:5mm;background:#fff;font-size:9pt}
 .translation-task{margin-top:3mm}
 .translation-grid{gap:2.5mm;margin-top:2.5mm}
 .translation-row{grid-template-columns:26mm minmax(0,1fr);min-height:13mm;border-radius:1mm}
 .gap-choice{gap:1.5mm;padding:1.5mm 2mm;font-size:8.3pt}
-.gap-choice input{width:7mm;height:7mm;border-radius:1mm;padding:.5mm;font-size:9.5pt}
+.gap-choice input{width:9mm;height:9mm;border-radius:1mm;padding:.5mm;font-size:9.5pt}
 .translation-input{border-left:.3mm solid var(--line);padding:2mm 2.5mm;font-size:9.5pt}
 footer{margin-top:3mm;padding:1.8mm 2.5mm;border-left-width:1mm;font-size:8.2pt}
 .number{width:6mm;min-width:6mm;max-width:6mm}
@@ -77,10 +73,10 @@ html,body{height:296mm;max-height:296mm;overflow:hidden}
 .cloze-text{padding:2.5mm 3.5mm}
 .cloze-text h3{font-size:12pt;margin-bottom:1.5mm}
 .cloze-text p{font-size:10.3pt;line-height:1.65;margin-bottom:1.8mm}
-.cloze-text b{width:4.4mm;height:4.4mm;line-height:4.4mm;font-size:7.4pt}
-.cloze-text input{height:6mm;font-size:9.5pt}
+.cloze-text b{width:5mm;height:5mm;line-height:5mm;font-size:8.5pt;margin-right:.8mm}
+.cloze-text input{height:7mm;font-size:10pt}
 .translation-grid{gap:2mm;margin-top:2mm}
-.translation-row{height:23mm;min-height:23mm}
+.translation-row{height:21mm;min-height:21mm}
 .gap-choice{font-size:9pt}
 .translation-input{padding:3mm;font-size:10pt}
 footer{margin-top:2.5mm;padding:1.8mm 2.7mm;font-size:8.7pt}
@@ -91,6 +87,7 @@ html,body{margin:0;padding:0;width:210mm;min-height:0;height:auto;max-height:non
 input:focus-visible,textarea:focus-visible{outline:2px solid #bd573c;outline-offset:2px}
 textarea{resize:vertical;overflow:auto}
 @media print{
+ .translation-input{background:repeating-linear-gradient(transparent 0 8.25mm,#c0cbd0 8.25mm 8.7mm)}
  html,body{width:184mm;height:auto;max-height:none;overflow:visible}
  [data-tafelraum-page]{width:184mm;min-height:0;height:auto;max-height:none;padding:0;overflow:visible}
  input,textarea{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;outline:none!important;box-shadow:none!important;resize:none!important}

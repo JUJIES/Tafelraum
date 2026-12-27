@@ -159,7 +159,24 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
       + '<label>Eintrag<select><option value="">Wählen</option><option value="yes">Ja</option></select></label>'));
     const report = await checkWorksheet(options);
     assert.ok(report.images.some(image => image.kind === 'filled' && image.page === 1));
+    assert.equal(report.exercised, 3);
     assert.deepEqual(report.notes, []);
+  });
+
+  await t.test('separates static solutions, locked controls and intentionally blank print fields', async () => {
+    const key = await checkWorksheet({...await fixture('static-key', section(continuation)), role: 'solution'});
+    assert.equal(key.exercised, 0);
+    assert.doesNotMatch(key.notes.join(' '), /kein Feld/);
+    const locked = await checkWorksheet({...await fixture('locked-key', section(continuation +
+      '<textarea readonly aria-label="Hinweis"></textarea>')), role: 'solution'});
+    assert.equal(locked.exercised, 0);
+    assert.match(locked.notes.join(' '), /schreibgeschützt.*kein Feld/);
+    const blank = await checkWorksheet({...await fixture('blank-print', section(task), {
+      style: '@media print{textarea{color:transparent}}',
+    }), testAnswers: [{id: 'observation', value: 'Eine kurze Probe'}]});
+    assert.equal(blank.exercised, 1);
+    assert.match(blank.notes.join(' '), /Nur im Browserdruck ausgeblendet: observation/);
+    assert.doesNotMatch(blank.notes.join(' '), /crop|Eine kurze Probe/);
   });
 
   await t.test('distinguishes hidden steps, case formatting and decoration from lost input and displaced tasks', async () => {

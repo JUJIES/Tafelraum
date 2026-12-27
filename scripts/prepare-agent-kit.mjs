@@ -3,10 +3,11 @@ import {readFile,writeFile,mkdir,rm,rmdir,rename,mkdtemp,lstat,realpath} from 'n
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {agentKitFilesFor, agentKitFormat, contentRevision, digest, runtimePackage, validateAgentKitManifest, verifyAgentKit} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
-import referenceFiles from '../docs/agent-references/files.json' with {type:'json'};
+import {checkReferencePreviews, refreshReferencePreviews} from './reference-previews.mjs';
+import {checkVideoPreviews, refreshVideoPreviews} from './video-reference-previews.mjs';
 
 export {agentKitFormat};
-export const agentKitFiles = agentKitFilesFor(referenceFiles);
+
 // A reviewed fingerprint shared across editions, independent of app and platform versions.
 const worksheetPath = name => name.startsWith('docs/agent-references/') ||
  name.startsWith('docs/agent-examples/starter-worksheet/') ||
@@ -64,6 +65,10 @@ export async function verifyDesktopAgentKit(repository, resources) {
 }
 export async function collectAgentKit(repository){
  const root=await realpath(repository),files=new Map();
+ await checkReferencePreviews(root);
+ await checkVideoPreviews(root);
+ const referenceFiles = JSON.parse(await readFile(path.join(root,'docs/agent-references/files.json'),'utf8'));
+ const agentKitFiles = agentKitFilesFor(referenceFiles);
  const selection=[...agentKitFiles.map(name=>[name,name]),['README.md','docs/agent-kit/START.md'],['AGENTS.md','docs/agent-kit/AGENTS.md']];
  for(const [target,source] of selection){
   const filename=path.join(root,source),resolved=await realpath(filename);
@@ -94,6 +99,9 @@ export async function collectAgentKit(repository){
  return {files,manifest};
 }
 export async function prepareAgentKit(repository,destination){
+ // Refresh derived files before collecting the inventory. Approval stays separate.
+ await refreshReferencePreviews(repository);
+ await refreshVideoPreviews(repository);
  const {files,manifest}=await collectAgentKit(repository);
  const target=path.resolve(destination);await mkdir(path.dirname(target),{recursive:true});
  const staging=await mkdtemp(path.join(path.dirname(target),'.agent-kit-'));

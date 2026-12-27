@@ -49,3 +49,24 @@ Am 01.12.2026 kam das Synapsen-Kreuzworträtsel auf Wunsch der Lehrkraft hinzu. 
 01.12.2026: Die 16 lokalen Orientierungspakete verwenden den gemeinsamen A4-Satzspiegel. Der vollständige Umfang wurde beim PDF-Vergleich vor und nach der Anpassung geprüft.
 
 05.12.2026 · Physik. Zwei leere Schülerfassungen aus eigener Unterrichtsentwicklung mit zwei eigenen SVG-Skizzen. Für die Referenz wurden Kurskennung und ungenutzte QR-Ressourcen weggelassen, Paket-IDs neutralisiert und die Druckränder von der Seiteninnenfläche nach `@page` verlegt. Die Aufgaben und Zahlenwerte blieben erhalten.
+
+## Digital activities · 2026-12-27
+
+The digital-pairs, digital-order and digital-coach packages are original
+synthetic examples under the project licence. They illustrate matching,
+tap-to-swap ordering and feedback with retries. No private package code,
+archive data, third-party media or fonts are included. The previews show
+the initial state, not the complete interaction.
+
+## Arbeitsblätter · 27.12.2026
+
+Alle 18 Druckpakete einschließlich der separaten Lösung wurden für die
+Referenzbibliothek gestalterisch überarbeitet. Bei einzelnen Aufgaben wurden
+Arbeitsaufträge präzisiert. Die Angaben zur bytegleichen Übernahme beziehen
+sich auf den ursprünglichen Import. Die Medien, Lizenztexte und Manifeste
+blieben erhalten. Die Einzelvorschauen zeigen die überarbeiteten Fassungen,
+die Sammelgrafik im README bleibt eine historische Auswahl.
+
+Die zweite Gestaltungsrunde am selben Tag verfeinert unter anderem die
+Leseführung, die Beschriftung der Grafiken und die Schreibflächen. Beim
+Opioid-Arbeitsblatt wird die Schrift der Antworten nur im Druck ausgeblendet.

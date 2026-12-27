@@ -29,7 +29,8 @@ node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/sta
 node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-interactive
 ```
 
-For optional design ideas, see the [worksheet references](../agent-references/README.md)
+For design ideas, see [digital activities](../agent-references/README.md#digitale-aktivitäten),
+[worksheet references](../agent-references/README.md)
 and [images and speech](MEDIEN.md). Both packages are covered by the project
 licence and contain no personal data or third-party assets.
 

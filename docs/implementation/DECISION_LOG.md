@@ -1,5 +1,71 @@
 # Public edition decisions
 
+## 2026-12-27 · Combine material previews with native delegation
+
+A kit with video previews must include the complete preview set and the
+delegation guide. During replacement, accept verified earlier kits from
+before previews were shipped. Keep the detailed Tafelbild v6 inspection
+schema alongside the archive-only worksheet receipt. See the
+[replacement tests](../../scripts/agent-kit.test.mjs).
+
+## 2026-12-27 · Make digital previews discoverable during HTML design
+
+Refer to the existing first-screen previews for new activities. The HTML
+skill names the package directory because links in the curated index point
+to entry files, which the preview tool rejects. Keep selection with Codex.
+Do not preload images or add routing. In [blind comparisons](../../experiments/agent-integration/README.md#blind-digital-activity-comparison),
+check legibility and usability independently of resemblance to the example.
+
+## 2026-12-27 · Link digital examples from the HTML skill
+
+Authors can enter through the HTML skill alone. Link the same digital
+collection there for new games, quizzes and simulations. Let the author
+choose how to adapt layout, visual cues and feedback. Keep existing checks
+and editing permissions. Evaluate [design similarity and quality](../../experiments/agent-integration/README.md#blind-digital-activity-comparison)
+separately. A script excerpt can inform behaviour without showing the layout.
+
+## 2026-12-27 · Use digital activities as teaching references
+
+Include matching, sequencing and guided practice in the existing kit index.
+The material skill points to the collection. Codex chooses what to adapt.
+Keep digital packages separate from printable worksheets during checks.
+The [blind comparison](../../experiments/agent-integration/README.md#blind-digital-activity-comparison)
+found more example reads and similar scores. HTML-only skill selection can
+bypass this guidance. No required read or extra routing step.
+
+## 2026-12-27 · Surface explanation examples in the material skill
+
+Link the existing case notes and animation techniques where authors choose
+the explanation workflow. Codex selects the relevant technique. Keep the
+shared player, validation and media approvals unchanged. Evaluate reference
+access separately from [film quality](../../experiments/agent-integration/README.md#blind-explanation-comparison).
+
+## 2026-12-26 · Use curated examples as worksheet design guidance
+
+Use the reference library as the starting point for worksheet design.
+Illustrate how color, typography, spacing and task order guide learners.
+Codex chooses which examples to consult and what to adapt.
+Preserve teacher preferences and targeted edits. No required tool sequence,
+template, new context injection or change to input and print validation.
+Evaluate source access and [blind worksheet quality](../../experiments/agent-integration/README.md#blind-worksheet-comparison)
+separately.
+
+## 2026-12-26 · Report verified worksheet results directly
+
+Use the existing field exercise and save receipt as evidence for Codex.
+Keep print-only visibility separate from screen defects. Preserve version
+checks, visual review of both roles, native print acceptance and the option
+to inspect or resubmit when evidence is missing. No automatic follow-up
+search, tool ban or additional model instruction is needed.
+
+## 2026-12-26 · Separate text bounds from material clip targets
+
+Keep the native clip command shape beside the save receipt in the Canvas
+skill. The engine returns an ID list per key. A text ID locates the object
+for an area clip. Keep explicit inspection on session changes. Compare
+implicit and explicit advice separately from actual persisted board changes.
+See the [extended evals](../../experiments/agent-integration/README.md#extended-cases-and-artifact-checks).
+
 ## 2026-12-27 · Opt in to native lesson memory on personal Macs
 
 Keep memory content in the verified Tafelraum Codex profile. The brain

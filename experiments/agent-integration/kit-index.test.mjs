@@ -182,3 +182,29 @@ test('overview and related search use curated rows only, first pages stay verifi
   await writeFile(join(root,base+'previews/wort.png'),'changed');
   await assert.rejects(index.previews([b]), /verändert/);
 });
+
+test('film stills use only curated scripts and verified images, in caller order', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-frames-'));
+  t.after(() => rm(root, {force:true, recursive:true}));
+  const film = 'docs/agent-video/examples/demo.js';
+  const page = 'docs/agent-references/quiz';
+  const png = 'docs/agent-video/previews/demo.png';
+  const files = [];
+  for (const [path, content] of Object.entries({
+    'docs/agent-references/README.md': '| [Film](../agent-video/examples/demo.js) | Motion |\n| [Quiz](quiz/index.html) | Practice |',
+    [film]: 'scene', [png]: 'frame', 'docs/agent-video/examples/unlisted.js': 'other',
+    [page+'/manifest.json']: '{}', [page+'/index.html']: 'task', 'docs/agent-references/previews/quiz.png': 'page',
+  })) {
+    await mkdir(dirname(join(root, path)), {recursive:true});
+    await writeFile(join(root, path), content);
+    files.push({path, bytes:Buffer.byteLength(content), sha256:createHash('sha256').update(content).digest('hex')});
+  }
+  await writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision:'demo', files}));
+  const index = await kitIndex({root, revision:'demo'});
+  const result = await index.lookup({overview:true, query:'Motion'});
+  assert.deepEqual(result.references[0].previewPaths, [film]);
+  assert.deepEqual(await index.previews([film, page]), ['frame','page'].map(x => 'data:image/png;base64,'+Buffer.from(x).toString('base64')));
+  await assert.rejects(index.previews(['docs/agent-video/examples/unlisted.js']), /Unbekannte/);
+  await writeFile(join(root, png), 'changed');
+  await assert.rejects(index.previews([film]), /verändert/);
+});

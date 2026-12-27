@@ -361,6 +361,12 @@ Apply this guidance at generation time. Models may still announce skill
 use during a live turn. The host keeps the full reply and
 continues to surface delivery warnings.
 
+The worksheet report counts controls successfully exercised in the isolated
+browser, separately for each role. A static answer key needs no input fields.
+Locked, hidden required, changed and scrolling inputs retain their diagnostics.
+Print-only hiding is reported separately from screen problems. The count
+does not certify every field, the live embed or native printing.
+
 Each explicit `view_proof` request returns the verified image, even for
 a repeated selection. A grid contains one primary view plus up to three
 additional views. Use a single view for a crop. The initial result lists
@@ -376,7 +382,11 @@ start without an open lesson. Standalone drafts and archive revisions retain
 their source lesson. Studio passes confirmation data separately from model
 arguments for a single handoff. Only `lesson.place` opens and closes the
 archive or canvas phase for that handoff, checking the expected lesson,
-session, revision and package versions. The external CLI contract is unchanged.
+session, revision and package versions. In Code Mode, `archive_worksheet`
+exposes the save receipt through `structuredContent`, including `persisted`,
+`lesson` (target ID), `worksheet` and `solution` paths and `canvasChanged`.
+Older clients receive JSON text. A lesson ID is distinct from its full
+breadcrumb. The external CLI contract is unchanged.
 
 ## Local records and recovery
 

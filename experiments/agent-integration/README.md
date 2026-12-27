@@ -248,6 +248,143 @@ Room event direction, targeted listening and saved canvas IDs across sessions.
 A keyword hit alone cannot establish correctness. Retain the studio's live
 artifact checks for actual writes, print layout and playback.
 
+### Extended cases and artifact checks
+
+Keep the original default for comparable runs. Use `--cases all` for 48
+trials across two rounds, or select a smaller set. Run the same command
+against each Kit. Compare with `--replay` and `--baseline` above.
+
+```sh
+node "$runner" --cases canvas,canvas-short,canvas-retry --rounds 2 --live
+node "$runner" --cases css-undo,room-score,dialogue-pace,board-copy,dialogue-copy,local-score,sheet-copy --mode auto --live
+```
+
+The four new controls mention relevant topics but only require language
+or arithmetic. Check their command counts separately. A search marker
+identifies a command mentioning a common search or listing utility.
+`contract` counts commands naming the Canvas contract. Neither identifies
+every file read. `chars` measures returned command text, not model tokens.
+Legacy captures without this evidence report null for affected groups.
+Inspect flagged `reviewClip` answers manually. A text ID locates the
+object for computing a rectangle. A direct material target would be wrong.
+Missing terminology is a review signal only.
+
+Use saved synthetic results with the offline companion. The scenarios
+are fixed so changes can be replayed independently of the model.
+
+```sh
+check=experiments/agent-integration/check-skill-artifacts.mjs
+node "$check" board before.json after.json
+node "$check" worksheet student.pdf key.pdf
+node "$check" listening recording.wav review.json revision
+```
+
+- **Board** uses two snapshots with `board.elements`, `board.clips` and
+  `materials`. Add editable “Schätzen und prüfen” above “Wo ist es am kühlsten?”
+  inside a new clip 2 to the right of clip 1. Preserve existing work.
+- **Worksheet** uses one-page A4 exports of “Zwei Wege zur Bücherei”.
+  Requires local Poppler tools pdfinfo and pdftotext. Checks source data,
+  calculation, choice and selected answer leaks. Keep both role-specific
+  print, visual and input checks in the normal worksheet workflow.
+- **Listening** uses the school trip in mono PCM16 WAV. Listen before
+  consulting the key. Record the file SHA-256 in `sha256`, the number of
+  voices in `speakers`, a boolean `clearTransitions` and `answers` in order
+  (lowercase destination and departure place without articles, HH:MM,
+  minutes as a number, tour HH:MM, activity noun, before or after).
+  Select `original` or `revision`. The check verifies the take, nonzero
+  samples and recorded judgments. It cannot establish who listened,
+  intelligibility or voice identity. Report any prior knowledge of the key.
+
+### Blind worksheet comparison
+
+For complex tasks, compare the previous skill on an open brief, the same
+skill with examples explicitly excluded or requested, and the design
+guidance under test on the open brief. Keep the four variants anonymous.
+Use paired pump diagrams with valve states, a two-leg journey with speeds
+in different units and lengths only in a sketch, or a bilingual rental
+notice requiring a feasible return plan. Inspect visual accuracy, reading
+order and answer space. Count direct Kit file access alongside tool
+previews. A path in a command alone cannot establish adaptation.
+
+
+The studio smoke case explicitly requests Kit references. Use separate
+trials to measure spontaneous use. Compare the current skill and a shorter
+source hint on identical prompts. Repeat the current skill with an explicit
+request to adapt a Kit layout as a positive control. Check discoverability
+with the shorter hint separately. Keep the same Kit examples and validators.
+
+Use fresh conversations, isolated synthetic profiles and two task orders.
+For each case request one fillable, printable A4 page and a separate one-page
+key, saved together without changing the board. Suggested tasks:
+
+- Grade 6, calculate the detour to the library (790 m and three crossings
+  versus 1010 m and one), then justify the choice with two numbers.
+- Grade 8, distinguish observation and inference from a fictional photo
+  description (1900, twelve people at a factory gate, two holding an
+  illegible sign). Test the strike claim, an alternative and a question
+  for another source. No additional image.
+- A2 English, read and confirm a Friday meeting change after a cancelled
+  train (station at 15:00 to outside the library at 15:30). Ask a question.
+
+Render the saved pairs. Randomize within each task and round, then change
+the order for a second fresh assessment. Show only the common teaching
+brief and numbered page images. Score accuracy, learning task, visual
+organization, writing space and key separately from 0 (unusable) to 4
+(fully convincing). Keep brief reasons. Report ties, reviewer identity
+and disagreement. Repeated judgments of one pair are one sample.
+Separately check archive changes, print and field behavior. Distinguish
+a catalog lookup, a viewed example and a declared adaptation. Compare
+elapsed time, usage and retries separately from grading overhead.
+
+### Blind explanation comparison
+
+Compare the previous and candidate skills in isolated synthetic profiles.
+Use the same open prompts in both orders, each in a fresh conversation.
+Ask for a silent captioned film of about 30 seconds, saved without changing
+the board. Try a triangle doubled by rotation, a moving robot alongside
+its distance-time graph, and German verb position during a phrase swap.
+
+Distinguish format and player instructions from reading case notes,
+technique summaries and actual example scripts. Check the saved packages
+with the offline scene checker and play each through. Compare anonymous
+one-second samples including the final frame in both orders. Score
+correctness, learning steps, visual clarity, explanatory motion and timing
+from 0 to 4. Check captions for premature answers. Sampling cannot establish
+smoothness or audio synchronization. Report preferences, time and usage
+separately from review overhead.
+
+### Blind digital activity comparison
+
+Keep the same digital references in both kits and vary the material skill
+link or the HTML skill link, one at a time. In fresh conversations run
+weather matching, glass recycling in four
+steps and German word classes in both task orders. Save to a synthetic
+lesson without changing the board. Track both skill reads (including shell
+brace expansion), index lookup, source excerpts and full reads separately.
+
+Validate the saved packages. Exercise error, retry, completion, reopening
+and reset. Check event delivery and state replay separately from visual
+judgement. Compare anonymous entry, error, correction and completion
+screens twice in opposite orders. Score accuracy, learning support, visual
+clarity, usability and feedback from 0 to 4. Report generation time, total
+tokens and uncached input apart from review usage. State replay alone
+cannot establish end-to-end Room behaviour.
+
+For a separate design comparison, show the matching reference in the same
+four states to fresh blind reviewers. Reverse candidate order on a second
+pass. Score layout, styling and visual feedback from 0 to 4 each, excluding
+features required by the prompt. Compare with successful reads of the index,
+script, markup, styles and images. Check distinctive palette and CSS matches
+in the saved artifact. Similarity alone proves neither use nor quality.
+
+For a preview comparison, keep the same reference link in both HTML skills.
+Vary only the advice on consulting previews. Record the requested package
+paths and the returned image count for successful `search_kit` calls.
+Distinguish these from directory listings, source excerpts, direct image
+views and previews of the author's own work. Inspect whether a matching
+image arrived before the first workspace preview. Report tool calls, time
+and token usage alongside both blind scores.
+
 ## Evaluating the studio
 
 Signed-in QA runs bind to the initial connection. Keep the teacher view

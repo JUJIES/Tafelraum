@@ -21,6 +21,13 @@ and [HTML contract](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN
 define the product requirements. Consult the sections needed for the package's
 capabilities. For QR codes, use a local PNG in the package and check the rendered result
 with `read_qr_code` when available. See [media tools](../../../docs/agent-examples/MEDIEN.md).
+For new games, quizzes and simulations, use the [digital examples](../../../docs/agent-references/README.md#digitale-aktivitäten)
+as your design starting point. Adapt layout, color, typography and visual hierarchy
+to the task. Choose whether a visual preview would help. For a preview, use
+`search_kit` with `previewPaths` alone, e.g. `["docs/agent-references/digital-pairs"]`
+for matching. In the same directory, `digital-order` shows sequencing and
+`digital-coach` shows quiz feedback.
+
 The [local film guide](../../../docs/agent-video/README.md) covers
 timed explanations and revisions. The [HTML design guide](../../../docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md),
 [starter examples](../../../docs/agent-examples/README.md) and

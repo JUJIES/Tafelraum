@@ -88,12 +88,13 @@ export async function bindWorksheetProofs({workspace, assets, sources, versions,
   const files = new Set();
   const members = [];
   for (const [index, role] of roles.entries()) {
-    const {plannedPages, actualPages, notes, images} = reports[index];
+    const {plannedPages, actualPages, notes, images, exercised} = reports[index];
     const member = {role, source: localSources[index], version: versions[index],
       plannedPages, actualPages, notes: [...notes], images: []};
     if (!positivePage(plannedPages) || !positivePage(actualPages)) {
       throw Error(`Ungültiger Seitenumfang für „${roleLabels[role]}“.`);
     }
+    if (exercised) member.notes.unshift('Im Prüfbrowser erfolgreich bediente Felder: ' + exercised + '.');
     const pages = new Map(kinds.map(kind => [kind, new Set()]));
     for (const {file, kind, page, attention} of images) {
       const numbers = pages.get(kind);

@@ -24,18 +24,34 @@ In independent preparation, authorised archiving and placement can follow succes
 technical preflight and agent quality review while [formal print acceptance](unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
 is still pending. Report that status explicitly.
 
-For optional examples, search the [curated reference index](agent-references/README.md)
-by learning activity or design question. An approved archive item may be enough
+For worksheet design, use the [curated reference index](agent-references/README.md)
+as a starting point. Adapt strengths across subjects to the learning activity.
+Teacher instructions take priority. An approved archive item may be enough
 for a continuation or revision. The kit also includes [two technical starters](agent-examples/README.md).
+
+For digital activities, use the [interactive examples](agent-references/README.md#digitale-aktivitäten)
+to guide touch targets, decision feedback and retries. Choose by learning
+activity. Check the actual state changes and restoration in the new package.
+
+For timed explanations, start from the [case notes](agent-video/FALLKARTEN.md)
+and [animation examples](agent-video/animationstechniken/README.md). Adapt
+motion, visual cues and timing to what learners need to understand. Use
+the [film guide](agent-video/README.md) for generation and playback checks.
 
 ### Explore sources on demand
 
-Use earlier lessons to gauge prior knowledge and familiar routines. Curated
-examples can inform individual design choices across subjects. The integrated
-assistant receives a short catalogue and can read the Kit directly. Search across subjects
-by learning activity with `search_kit` and `overview=true`. Compare up to four first pages by sending the returned package directories as `previewPaths` alone to `search_kit`. Inspect selected
-source sections with `paths` and a literal `query`, or pass a returned
-package directory to the local browser. Examples are optional inspiration.
+Use earlier lessons to gauge prior knowledge and familiar routines. Use the
+curated references as a design starting point for worksheets, explanations
+and interactive activities. Adapt them to the task. The assistant decides
+whether a reference image helps. This choice does not change validation or
+print requirements for the actual material.
+
+Search by learning activity with `search_kit` and `overview=true`. To compare
+up to four images, send the returned `previewPaths` alone to `search_kit`.
+A package directory gives the first worksheet page or opening screen. A film
+script gives a selected frame. Read the Kit directly, inspect selected source
+sections with `paths` and a literal `query`, or pass a returned package
+directory to the local browser.
 
 For a worksheet photo, distinctive printed words can identify a previous
 original. `search_materials` searches lesson titles, material names, HTML entry
@@ -74,9 +90,19 @@ archive access, authorised collection chats. Earlier requests grant no rights.
 
 Use the [selection guidance](agent-examples/README.md#adding-a-reference) only for a proposed contribution.
 For a new worksheet file, update [the reference inventory](agent-references/files.json).
-Refresh first-page previews using `node scripts/reference-previews.mjs` with the app Playwright dependencies installed. Review the images and inventory before updating the approved material fingerprint.
-For video scenes or animation techniques, add the selected source to
-[the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs).
+For video examples, add the source to [the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs)
+and select a scene and phase in [the frame renderer](../scripts/video-reference-previews.mjs).
+Link each example in the [catalogue](agent-references/README.md).
+
+Building the kit refreshes missing, modified or outdated previews before
+checking the material fingerprint. Run `node scripts/reference-previews.mjs`
+for just the refresh. Rendering uses the app's local Playwright and Chromium.
+Use `--force` to render all examples again after a browser or font change.
+Use `--check` for a read-only comparison of sources, renderers and PNGs
+against the two receipts under `docs/agent-kit/`. This works without a browser.
+Commit the reviewed receipts and images with the sources. The historical
+contact sheet is separate from the live catalogue.
+
 Check rights, index links and the built example before accepting a changed
 material fingerprint in `docs/agent-kit/material.sha256`. Run
 `node --test scripts/agent-kit.test.mjs scripts/create-explanation.test.mjs`

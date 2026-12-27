@@ -1,0 +1,89 @@
+{
+  "renderer": "c4830b35f63927719ffe161ebf616a77748ee310c2b64d0950f73288f78317f6",
+  "images": {
+    "docs/agent-references/previews/bio-opioide-einstieg.png": {
+      "input": "8b457b59266e96752f9ef61cf6e1da34cad42ebf817f0b84f0909631c2edb310",
+      "output": "795530cad49194f64a96cbd12d68c449363d0dafde104e54b8cfa0ce775c6b87"
+    },
+    "docs/agent-references/previews/bio-synapse-kreuzwortraetsel-zellmembran.png": {
+      "input": "1abb3dcda06fe8cce589f4888cb84d0c9de008dcd1e2df55eb5e597b482f86d0",
+      "output": "991427c2d6d11f0fbeb5048d3bc0ad73d32bcae5d10ec0a3b12ea49ed6fa4b30"
+    },
+    "docs/agent-references/previews/digital-coach.png": {
+      "input": "e200becf4d13ddf24ffb54eefa66d1985d8beb16c32ed985299d4eea84e35afd",
+      "output": "66916368354c491c32dd5634ef103d8f32d67d442f493fd69062b6afdaac9ac6"
+    },
+    "docs/agent-references/previews/digital-order.png": {
+      "input": "b3033378200a3af62b690c3cade09a389cd4ad4bf9bf7cae8371aca35f3ad15e",
+      "output": "0a74f579d4936344a6b9c2bbc63f7c5279840e530bf166be1008ca97b05f2049"
+    },
+    "docs/agent-references/previews/digital-pairs.png": {
+      "input": "ea13fe590172d94b73e9f8d62b5f893c656907fea69c68a3f95a691eac03f905",
+      "output": "1df076c1be42ca06e59a6fc2b25b1fba44b424924b323976440007fca0f6b906"
+    },
+    "docs/agent-references/previews/english-assessment-listening.png": {
+      "input": "e599ab2bca44b8dee7c9817ee48adb353bbbad27f492b530c448abe34badd2f7",
+      "output": "3319bb7ffd642cda56ca75da5dbdd095b8ce028a5cca60133c6496b6473b0109"
+    },
+    "docs/agent-references/previews/english-assessment-written.png": {
+      "input": "d7e760900b4e765495ae82b181d9da26d3921c55db4e0688d8ef2f6c73a70970",
+      "output": "0bbd986c524c74c0d478cb0c42412ccb269e32c646529fd5bdb6a677471af05c"
+    },
+    "docs/agent-references/previews/english-drug-harm-comprehension-solutions.png": {
+      "input": "5b0fdc57babf9eb6f16f649fadf6850d69efc0a503063402e01890b57e75d86f",
+      "output": "eccc2a8bf6b71d517e67457835d598705a420e046154f84f45eb1ee5e2a35e85"
+    },
+    "docs/agent-references/previews/english-drug-harm-comprehension.png": {
+      "input": "e4eea3bb7a0f419c2b93f91f9b5ace42287d6786266b831a52b2842468b78e1d",
+      "output": "cf8416ddd5bafcb80670cdf1716e4e040d06b1dfd3cfcfff3fe80086f7fd4567"
+    },
+    "docs/agent-references/previews/english-drug-harm-reading.png": {
+      "input": "c0d2ad0a05067796b1034003028b8c0424b1b8bde64dae95e2057e6b5b597d62",
+      "output": "0abfe55874b4de6160588e8fbc3c0a45c7300d402dde13c7e2b1834eb2711fb0"
+    },
+    "docs/agent-references/previews/hamburg-city-bikes-listening.png": {
+      "input": "85817ab0784be90496a05c57ed23bbf6c8335de2c5fea24281bd33c17555b25c",
+      "output": "3149dcfe4d37cfab1417c9388f5c15c89a2cbd1313b714d5ba78d641a84a2067"
+    },
+    "docs/agent-references/previews/immer-richtung-sueden-lesebegleitung.png": {
+      "input": "a6a637f106c2dc896accd6f1422ae75e97161658bad701600b5502a6f590c1a2",
+      "output": "28e8aee66332ecce41464009a186186e4efd9de358c9261b3cdd7bf000569e34"
+    },
+    "docs/agent-references/previews/on-her-own-nordkap-vorbereitung.png": {
+      "input": "01c10694bee524c602c605425170e4fd7ccfcc54a66fc22f5b877592b37d0d1c",
+      "output": "3c90b61e8f912b35a5be7dff4cfd341cb8fbcc93c6abe92218b1e013e365eff1"
+    },
+    "docs/agent-references/previews/ottomotor-bauteile-funktionen.png": {
+      "input": "1ba9f0642360618eb3b5813db2ee852c7e9de05091bdb74fa133e6dd615c98fc",
+      "output": "27afe4e083b6b0aead33b9c902e935f66400168a27b2d63c221e1bbb4b1b1402"
+    },
+    "docs/agent-references/previews/ottomotor-vier-takte.png": {
+      "input": "a25a9150ef95ebcb3242b888b10c64bba8a5c571908f0ea74ac8d82bd26efd2d",
+      "output": "879eb8aefccbb77deb4ba148fd0e3b1c7cb571cd8c5d8817c264ae43bc6d4d97"
+    },
+    "docs/agent-references/previews/physik-einheiten.png": {
+      "input": "ed2b0d5dff93c16118d71d10c06f5187dc1eea27d10470afb889b071285acaa7",
+      "output": "60b352d014fa47f424da12954aa0083fc4f8dba39b78e3e553d0f10c1d697105"
+    },
+    "docs/agent-references/previews/physik-fahrzeit.png": {
+      "input": "5dfcb1f5ef20c2a4e224cbaf5c9d517f2fb1e331b46e89dd0329e16902610ba1",
+      "output": "7c343680af7ee50a186f177e8eb1e6c8e83de1d281662de742b8e1e008cf1b13"
+    },
+    "docs/agent-references/previews/transport-announcements-listening.png": {
+      "input": "e5f94442ff4f847646de64d3dd1f56725782df4238eee36d7495580a6274dc61",
+      "output": "d4f98bc7f47d24a5a85fcd0966a0bcf665f3ff010987d2f745bf7748743ed0f9"
+    },
+    "docs/agent-references/previews/transport-language-bridge-1.png": {
+      "input": "454764533f5a2a1c53c22180435cd0dc50ab96e1c03002d0cd7cb108dcfc82ad",
+      "output": "a3d5d56e4c107b98af3519ab0213d9c417b901fa1e28911090f45e86dec5165c"
+    },
+    "docs/agent-references/previews/transport-language-bridge-2.png": {
+      "input": "8dee74030a4108cfd23f97545213315b0ac075899eeff48fb100e4fb1f1b6587",
+      "output": "36904c59f26fd693a35c036a9e3aa0442c93f075f9c29b05fbf7f33ee33a7c75"
+    },
+    "docs/agent-references/previews/unusual-transport-madeira-reading-to-speaking.png": {
+      "input": "ec13805c255554b03d2decde4d51dde5c3dd240ce0a8f6627dabdc229c502f8b",
+      "output": "b9e1edb70e0282c5087a1c2a7f13b41dc4b7a09bb411f41da98a9bc5363150c1"
+    }
+  }
+}

@@ -125,6 +125,8 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   const draft = {...initialDraft, references,
     testAnswers: [{id:'reason', value:'Der zweite Messwert ist größer.'}]};
   const initialProof = await first.call('stage_worksheet', draft);
+  assert.match(initialProof[0].text, /Arbeitsblatt[^]*erfolgreich bediente Felder: 1/);
+  assert.doesNotMatch(initialProof[0].text, /kein Feld für Testantworten bedienbar/);
   const proofRoot = first.evidence().proof;
   const repeated = await first.call('stage_worksheet', draft);
   assert.equal(first.evidence().proof, proofRoot);
