@@ -343,7 +343,13 @@ try {
   await page.getByRole("menuitem", {name: "Umbenennen", exact: true}).click();
   const name = page.getByRole("textbox", {name: "Unterricht umbenennen"});
   await name.fill(renamed.title);
-  const saved = page.waitForResponse(r => r.url() === origin + "/api/archive" && r.request().method() === "PUT");
+  // A previous catalogue save can acknowledge after Enter. Only the PUT
+  // carrying this rename can confirm it. Verify the persisted title below.
+  const saved = page.waitForResponse(response => {
+    const request = response.request();
+    return response.url() === origin + "/api/archive" && request.method() === "PUT"
+      && request.postDataJSON().catalog?.lessons.some(lesson => lesson.id === renamed.id && lesson.title === renamed.title);
+  });
   await name.press("Enter");
   assert.equal((await saved).status(), 200);
   assert.equal((await catalog()).lessons.find(l => l.id === renamed.id).title, renamed.title);
