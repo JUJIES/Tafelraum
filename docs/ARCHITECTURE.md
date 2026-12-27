@@ -158,6 +158,12 @@ These are starting points. Add a case for the changed behaviour.
   that session. Restarting the server refreshes referenced originals once.
   Unconfirmed uploads remain recoverable. After building, run
   `node archive-restore.browser.mjs` from the app to verify actual pixels.
+- **Neighbor images are disposable.** The teacher can request bounded raster
+  preparation through the existing lesson assets endpoint. It bypasses staging
+  adoption and board acknowledgement. The normal opening path still selects the
+  scene and resolves recovery. Reuse requires a validated content version on
+  an archive read, or byte identity with the file selected by the normal cache.
+  See [neighbor preparation](DESKTOP_PERFORMANCE.md#neighbor-image-preparation).
 - **Materials enter the archive before use.** Source assets and rendered content
   follow existing imports; canvas geometry references those materials. Images/PDF
   pages use raster objects, while HTML/media use host projections over persistent

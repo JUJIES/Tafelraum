@@ -1768,7 +1768,71 @@ async function saveAssets(lessonDirectory, files) {
   }
 }
 
-async function sendCanvasAssets(response, lessonDirectory, fileIds) {
+// Speculation must never adopt staging, acknowledge a board or queue writes.
+// Read through a bounded handle even when a file is being replaced.
+async function preparationBytes(file, limit, minimum = 1) {
+  const info = await lstat(file);
+  if (!info.isFile() || info.size < minimum || info.size > limit) return;
+  const handle = await open(file, "r");
+  try {
+    const bytes = Buffer.alloc(info.size);
+    if ((await handle.read(bytes, 0, bytes.length, 0)).bytesRead === bytes.length) return bytes;
+  } finally { await handle.close(); }
+}
+
+function rasterPixels(bytes, mime) {
+  if (mime === "image/png" && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+    && bytes.toString("ascii", 12, 16) === "IHDR" && !bytes.includes("acTL")) {
+    return bytes.readUInt32BE(16) * bytes.readUInt32BE(20);
+  }
+  if (mime !== "image/jpeg" || bytes.readUInt16BE(0) !== 0xffd8) return;
+  // Accept ordinary baseline and progressive JPEGs with explicit dimensions.
+  for (let i = 2; i + 9 < bytes.length && bytes[i] === 255;) {
+    const marker = bytes[i + 1];
+    if (marker === 0xc0 || marker === 0xc2) return bytes.readUInt16BE(i + 5) * bytes.readUInt16BE(i + 7);
+    if (marker !== 0xdb && marker !== 0xfe && (marker < 0xe0 || marker > 0xef)) return;
+    const length = bytes.readUInt16BE(i + 2);
+    if (length < 2) return;
+    i += 2 + length;
+  }
+}
+
+async function prepareCanvasImages(archiveRoot, lesson, response) {
+  const root = catalogLessonRoot(archiveRoot, lesson);
+  if (!await archiveDirectoryAvailable(archiveRoot, path.join(root, "board"))) return [];
+  const scene = await preparationBytes(path.join(root, "board", "scene.json"), 2 * 1024 * 1024);
+  if (!scene || response.destroyed) return [];
+  const board = pruneRemovedMaterials(JSON.parse(scene), await readMaterialRemovals(archiveRoot), lesson.id);
+  const ids = new Set();
+  for (const element of board.elements) {
+    if (element.type === "image" && !element.isDeleted && element.fileId
+        && element.customData?.role !== "rich-text-rendition-v1") ids.add(element.fileId);
+    if (ids.size === 12) break;
+  }
+  if (!ids.size || response.destroyed) return [];
+  const folder = path.join(root, "assets");
+  if (!await archiveDirectoryAvailable(root, folder)) return [];
+  const manifest = await preparationBytes(path.join(folder, "manifest.json"), 1024 * 1024);
+  if (!manifest) return [];
+  const files = [];
+  let remaining = 12 * 1024 * 1024 - 512;
+  let pixels = 10_000_000;
+  for (const {fileId, fileName, mimeType} of JSON.parse(manifest).assets) {
+    if (response.destroyed || !ids.size || pixels <= 0) break;
+    if (!ids.delete(fileId) || !isSafeSegment(fileName) || !["image/png","image/jpeg"].includes(mimeType)) continue;
+    const bytes = await preparationBytes(path.join(folder, fileName), remaining, 48 * 1024);
+    if (!bytes) continue;
+    remaining -= bytes.length;
+    const area = rasterPixels(bytes, mimeType);
+    if (!area || area > pixels) continue;
+    pixels -= area;
+    files.push({id: fileId, version: mimeType + contentRevision(bytes), dataURL: `data:${mimeType};base64,${bytes.toString("base64")}`});
+  }
+  return files;
+}
+
+async function sendCanvasAssets(response, lessonDirectory, fileIds, prepared) {
+  const versions = prepared && new Map(prepared.map(item => [item.id, item.version]));
   const root = path.join(lessonDirectory, "assets");
   const manifestPath = path.join(root, "manifest.json");
   const manifest = (await exists(manifestPath)) ? await readJson(manifestPath) : { assets: [] };
@@ -1781,6 +1845,9 @@ async function sendCanvasAssets(response, lessonDirectory, fileIds) {
     const batch = await Promise.all(assets.slice(i, i + 4).map(async asset => {
       const { fileId, fileName, updatedAt, dataURL, ...metadata } = asset;
       const bytes = await readFile(path.join(root, fileName));
+      if (versions?.has(fileId) && versions.get(fileId) === asset.mimeType + contentRevision(bytes)) {
+        return JSON.stringify({ ...metadata, id: fileId });
+      }
       // JSON-escape every manifest value. Only our own base64 alphabet is
       // safe to append inside the final string without another escaping pass.
       const header = JSON.stringify({ ...metadata, id: fileId, dataURL: `data:${asset.mimeType};base64,` });
@@ -1956,7 +2023,7 @@ async function removeEmptyStaging(staged) {
 }
 
 async function handleCanvasAssets(root, method, body, response) {
-  if (method === "POST") return sendCanvasAssets(response, root, body.fileIds ?? []);
+  if (method === "POST") return sendCanvasAssets(response, root, body.fileIds ?? [], body.prepared);
   if (method === "PUT") {
     await saveAssets(root, body.files ?? []);
     return jsonResponse(response, 200, { saved: true });
@@ -2551,6 +2618,17 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         const method = request.method;
         const readBody = resource === "board" && method === "PUT" ? readRequestBytes : readRequestJson;
         const body = method === "PUT" || method === "POST" ? await readBody(request) : null;
+        if (resource === "assets" && method === "POST" && body?.prepareImages === true) {
+          let files = [];
+          try {
+            const lesson = await lookupCanvas(lessonId);
+            if (lesson && !(await exists(path.join(archiveRoot, "_unassigned", "stunden", lessonId)))) {
+              files = await prepareCanvasImages(archiveRoot, lesson, response);
+            }
+          } catch { /* Missing, changing or unsupported neighbor. Normal opening reports errors. */ }
+          if (!response.destroyed) jsonResponse(response, 200, {files});
+          return;
+        }
         return await queueLessonCanvas(lessonId, async () => {
           const root = await resolveCanvasRoot(lessonId);
           if (resource === "assets") return handleCanvasAssets(root, method, body, response);

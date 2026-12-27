@@ -1,3 +1,4 @@
+import { preparedAssets } from "./canvas/neighbor-images.ts";
 import { t } from "./i18n/translate.ts";
 import type { BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
@@ -443,12 +444,16 @@ export async function archiveFileCanvasSnapshot(lessonId: string) {
 
 export async function loadFileCanvasFiles(lessonId: string, fileIds: readonly FileId[]) {
   if (fileIds.length === 0) return {};
+  const prepared = preparedAssets(lessonId, fileIds);
   const response = await archiveRequest<{ files: BinaryFileData[] }>(
     `/api/archive/lessons/${encodeURIComponent(lessonId)}/assets`,
-    { method: "POST", body: JSON.stringify({ fileIds }) },
+    { method: "POST", body: JSON.stringify({ fileIds, prepared: prepared?.versions }) },
   );
   const files: BinaryFiles = {};
-  for (const file of response?.files ?? []) files[file.id] = file;
+  for (const file of response?.files ?? []) {
+    prepared?.restore(file);
+    files[file.id] = file;
+  }
   return files;
 }
 

@@ -631,3 +631,83 @@ edit rewrites its own conversation, about 17 KiB with five exchanges and
 1 MiB with 300 in this test. Test metadata-only loading separately from
 active conversation length and preserve version conflicts, recovery and
 previous-turn access in any future split.
+
+## Neighbor image preparation
+
+The teacher keeps the existing per-lesson editor and agent sessions. After
+350 ms with a ready board, the teacher may prepare raster images for the
+following and preceding visible lesson of the same series, in that order.
+The app skips practice, browser-only data, hidden documents, active Room
+presentation and busy switches or ink at dispatch. Leaving a lesson cancels
+the batch. A timeout ends speculative fetches after eight seconds. Already
+started filesystem reads and image decodes may finish. Late results cannot
+populate the cache. Hiding or leaving the teacher clears retained sets.
+
+- A separate read mode on the existing assets POST looks up the lesson
+  without adopting staged data. It skips unassigned lessons and filters
+  removed materials. It never reads conversations, acknowledges a board,
+  applies an undo step, updates the IndexedDB cache or changes save feedback.
+- Only a scene up to 2 MiB and an asset manifest up to 1 MiB qualify.
+  At most 12 distinct live image references per lesson are considered.
+  Check regular file sizes, ordinary PNG or JPEG dimensions, a 48 KiB
+  minimum and cumulative budgets of just under 12 MiB binary data and
+  10 million pixels before returning images. Other files open normally.
+  These limits bound prepared input, not browser or GPU process memory.
+- Keep image sets only for the active lesson and its direct neighbors.
+  Up to eight recent IDs can skip redundant preparation for one minute.
+  This includes empty neighbors and lessons just opened without preparation.
+  These hints never affect normal opening, including after an archive change.
+- On a real archive miss in the local cache, the client can offer a prepared
+  version per requested ID. The server rereads the file and checks MIME type
+  and SHA-256 of the current bytes. Matching assets return current metadata
+  without another base64 payload. Mismatches follow the full response path.
+  Keep the offered bytes alive until the request resolves, even on eviction.
+  The existing archive-session and unconfirmed-upload rules stay in force.
+  Offer the received batch even when decoding is incomplete. Only finished
+  images with exact data URL matches can supply the decoded image for an
+  opening. Files still decoding use the normal foreground loader.
+
+Run `npm run test:neighbor-images` from the app directory. The compiled
+WebKit and Chromium check uses an isolated server and verifies replacement
+under the same ID, rendered pixels, independent editors, camera, agent
+sessions, edits, undo ownership and reload. Also run `npm run test:agent-switch-browser`
+and `node archive-restore.browser.mjs` after building. For speed comparisons,
+separate cold visits, quick navigation without preparation and warm returns.
+Count actual decoded objects used by drawImage and response bytes, as more
+requests can carry substantially less data than full asset retransmission.
+
+### Neighbor preparation comparison, 2026-12-27
+
+On the same Mac, compare compiled frontends with and without preparation in
+an isolated, nonpersistent WKWebView using the local desktop server, 1440 × 868
+CSS pixels at scale 1. In a 5,000-entry synthetic catalogue, eight consecutive
+lessons in one series had 12 independent PNGs, a formatted note, 23 shapes
+and 40 strokes with 225 points each. Observe each for 850 ms, exclude two
+warm-up switches and compare final static pixels including warm-up. Chat
+was a local fixture. No live archive or model calls.
+
+| Median / p95 in ms | Baseline | Preparation |
+| --- | ---: | ---: |
+| Switch through scene readiness | 117 / 132 | 68.5 / 75 |
+| Last initial image draw | 164.5 / 179 | 75 / 82 |
+| Formatted text draw | 169 / 183 | 88.5 / 99 |
+| Largest animation frame interval per switch | 43 / 54 | 26 / 30 |
+
+Three initial pairs of runs before the partial-decode refinement, 18 measured switches per side. The last pair added
+short-lived skip hints for recently opened and empty lessons, with median
+last draw 165.5 → 75.5 ms. All 216 expected image draws in the measured
+preparation switches used objects decoded before the click. Total local
+asset response size for eight visits was about 110 MiB per run in both
+variants. Revalidation still reads bytes on the server. These are renderer
+timings. They do not measure display scanout, real pointer latency, or the
+installed desktop app with a user's archive. Rapid clicks can leave no time
+for preparation. Chromium frame gaps on first visits remained substantial.
+
+In the final build a busy interval delayed the median last image to 420.5 ms
+with only 2 of 72 prepared objects drawn. The preceding baseline measured
+157.5 ms. Median source flush also changed from 16.5 to 101.5 ms. A second
+pair in reverse order under lower load measured 170 → 73.5 ms for the last
+image and 44.5 → 26.5 ms for the largest frame gap, with all 72 prepared
+objects used. Each side had six measured switches per pair. These runs
+show sensitivity to concurrent load and available lead time. They cannot
+isolate the cost of competing work. Check sustained load on target devices.

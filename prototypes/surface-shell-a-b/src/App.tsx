@@ -1,3 +1,4 @@
+import { clearNeighborImages, neighborIds, prepareNeighbors } from "./canvas/neighbor-images";
 import {PerformanceSettings} from './PerformanceSettings';
 import {supportsPerformance, archiveSize, measurePhase, performanceContext} from './desktop-performance';
 import {useExternalMaterialDrop} from './useExternalMaterialDrop';
@@ -687,7 +688,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   // mounted editor as soon as its scene is ready, independent of chat polls.
   const scene = canvasPort?.initialScene;
   const sceneReady = useSyncExternalStore(
-    lessonChatMode && scene ? scene.subscribeReady : noSceneSubscription,
+    scene ? scene.subscribeReady : noSceneSubscription,
     () => scene?.ready ?? false,
   );
   const chatViewLessonId = sceneReady && visibleLesson
@@ -740,6 +741,32 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const activePlacement = useRef<MaterialPlacement | null>(null);
   const [waitingForSourceScene, setWaitingForSourceScene] = useState(false);
   const lessonSwitch = useRef<LessonSwitchState | null>(null);
+  const cancelPreparation = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => clearNeighborImages, []);
+  useEffect(() => {
+    if (!archiveClassDefinitions || !visibleLesson || onPracticeCanvas || liveCanvas.room.state.active) {
+      clearNeighborImages();
+      return;
+    }
+    if (!sceneReady || !canvasPort) return;
+    const refresh = () => {
+      cancelPreparation.current?.();
+      if (document.hidden) {
+        clearNeighborImages();
+        return;
+      }
+      cancelPreparation.current = prepareNeighbors(activeLesson.id, neighborIds(lessonClasses, visibleLesson),
+        () => Boolean(lessonSwitch.current) || canvasPort.getInkInputState().active);
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      cancelPreparation.current?.();
+      cancelPreparation.current = undefined;
+    };
+  }, [archiveClassDefinitions, visibleLesson, onPracticeCanvas, liveCanvas.room.state.active,
+    sceneReady, canvasPort, activeLesson.id, lessonClasses]);
   const teacherSwitchRevision = useRef(0);
   const materialInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -1424,6 +1451,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       return false;
     };
     if (canvasPort?.getInkInputState().active) return blockForActiveInk();
+    cancelPreparation.current?.();
     const presentingAtStart = liveCanvas.room.state.active;
     if (!await liveCanvas.confirmSourceChange(lesson.title)) return false;
     const approved = canvasPort?.getUnsavedInteractiveHtmlChanges();

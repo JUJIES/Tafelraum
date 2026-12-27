@@ -1,3 +1,4 @@
+import { takePreparedImage } from "./neighbor-images.ts";
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
 
 // A file ID can outlive an archive replacement. Only the exact objects
@@ -30,6 +31,8 @@ export function loadOpeningImage(
   load: (url: BinaryFileData["dataURL"]) => Promise<HTMLImageElement>,
 ) {
   if (!opening.delete(file)) return load(file.dataURL);
+  const prepared = takePreparedImage(file);
+  if (prepared) return Promise.resolve(prepared);
   // Start decode at src assignment, while the other files are still loading.
   // onload remains authoritative if the browser cannot decode ahead of paint.
   const image = new Image();

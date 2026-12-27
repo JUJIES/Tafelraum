@@ -2022,3 +2022,58 @@ test("batched Canvas assets escape metadata, preserve manifest order and fail be
   assert.equal(missing.ok, false);
   assert.ok((await missing.json()).error);
 });
+
+test("neighbor image reads respect budgets, staging and byte replacement under the same ID", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const target = "/lessons/lesson-start";
+  const assets = target + "/assets";
+  const prepare = async () => (await (await api(assets, "POST", {prepareImages:true})).json()).files;
+  const png = (id, width, height, size = 52000) => {
+    const bytes = Buffer.alloc(size);
+    Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(bytes);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return {id, created: 1, mimeType:"image/png", dataURL:"data:image/png;base64," + bytes.toString("base64")};
+  };
+  const files = [png("big",5000,5000), png("first",3000,3000), png("second",2000,2000),
+    png("small",20,20,400), png("orphan",50,50)];
+  assert.ok((await api(assets, "PUT", {files})).ok);
+  const elements = files.map(({id}) => ({type:"image", fileId:id, isDeleted:id === "orphan"}));
+  assert.ok((await api(target + "/board", "PUT", {elements}, {"If-None-Match":"*"})).ok);
+  const [image, ...others] = await prepare();
+  assert.equal(image.id, "first");
+  assert.deepEqual(others, []);
+  const read = async () => (await (await api(assets, "POST", {
+    fileIds:["first"], prepared:[{id:image.id, version:image.version}],
+  })).json()).files[0];
+  assert.deepEqual(await read(), {id:"first", created:1, mimeType:"image/png"});
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/assets");
+  const changed = png("first", 3001, 3000);
+  await writeFile(path.join(folder, "first.png"), Buffer.from(changed.dataURL.split(",")[1], "base64"));
+  assert.deepEqual(await read(), changed);
+  const staged = path.join(root, "_unassigned/stunden/lesson-start");
+  await mkdir(staged, {recursive:true});
+  assert.deepEqual(await prepare(), []);
+  assert.deepEqual(await readdir(staged), []);
+});
+
+test("preparation accepts a bounded JPEG and ignores excessive bytes, file count and unsupported images", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const target = "/lessons/lesson-start";
+  const jpeg = Buffer.alloc(51200);
+  Buffer.from("ffd8ffe000040000ffc000110802800320", "hex").copy(jpeg);
+  const file = id => ({id, mimeType:"image/jpeg", dataURL:"data:image/jpeg;base64," + jpeg.toString("base64")});
+  const files = [file("large"), file("normal"), file("ignored"),
+    {id:"vector",mimeType:"image/svg+xml",dataURL:"data:image/svg+xml;base64,PHN2Zy8+"}];
+  assert.ok((await api(target + "/assets", "PUT", {files})).ok);
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/assets");
+  const {assets} = JSON.parse(await readFile(path.join(folder, "manifest.json"), "utf8"));
+  const large = await open(path.join(folder, assets[0].fileName), "r+");
+  try { await large.truncate(13 * 1024 * 1024); } finally { await large.close(); }
+  const ids = ["large", "normal", "vector", ...Array.from({length:9}, (_,i) => "missing-" + i), "ignored"];
+  const elements = ids.map(fileId => ({type:"image", fileId}));
+  assert.ok((await api(target + "/board", "PUT", {elements}, {"If-None-Match":"*"})).ok);
+  const response = await api(target + "/assets", "POST", {prepareImages:true});
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual((await response.json()).files.map(item => item.id), ["normal"]);
+});

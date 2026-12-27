@@ -22,6 +22,7 @@
     "test": "node --experimental-test-module-mocks --test --test-concurrency=1 \"../../scripts/**/*.test.{js,mjs,cjs,ts}\" \"*.test.{js,mjs,cjs,ts}\" \"src/**/*.test.{js,mjs,cjs,ts}\"",
     "test:developer-start": "node ../../scripts/developer-start-browser-test.mjs",
     "test:archive-window-browser": "node archive-window.browser.mjs",
+    "test:neighbor-images": "npm run build && node neighbor-images.browser.mjs",
     "test:agent-switch-browser": "node ../../scripts/agent-lesson-switch-browser-test.mjs chromium && node ../../scripts/agent-lesson-switch-browser-test.mjs webkit",
     "test:device-import-browser": "node ../../scripts/device-import-navigation-browser-test.mjs chromium && node ../../scripts/device-import-navigation-browser-test.mjs webkit",
     "test:archive-trash-browser": "node ../../scripts/archive-trash-browser-test.mjs chromium && node ../../scripts/archive-trash-browser-test.mjs webkit",

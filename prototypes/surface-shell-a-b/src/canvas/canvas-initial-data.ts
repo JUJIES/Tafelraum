@@ -1,3 +1,4 @@
+import { matchOpeningImages } from "./neighbor-images";
 import { markOpeningImages } from "./opening-images";
 import {markOpeningStroke} from "./opening-ink";
 import { convertToExcalidrawElements, FONT_FAMILY } from "@excalidraw/excalidraw";
@@ -156,7 +157,9 @@ export async function buildInitialData(
     needsTransportFile ? loadTransportFile() : Promise.resolve(null),
   ]);
 
-  markOpeningImages(Object.values(storedFiles));
+  const openingFiles = Object.values(storedFiles);
+  matchOpeningImages(lessonId, openingFiles);
+  markOpeningImages(openingFiles);
   const preparedElements = prepareCanvasAnnotationGroups(elements).elements;
   for (const element of preparedElements) {
     if (element.type === "freedraw" && !element.isDeleted) markOpeningStroke(element.points);
