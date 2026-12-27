@@ -372,6 +372,49 @@ A failed load still reaches the editor's error path. On upgrades verify
 file object identity, load errors and cache publication with
 `npm run build && node archive-restore.browser.mjs` in the app directory.
 
+### Cold opens without a neighbor hit
+
+After recovery, pruning and file selection, `loadCanvasFiles` gives the
+opening scene access to the resolved files before waiting for confirmed
+archive bytes to enter IndexedDB. In compiled builds with a cache fill,
+multiple eligible images totalling over 3 MiB can start decoding early.
+The first group starts immediately. Before the next data URL would exceed
+3 MiB of encoded characters, yield to another browser task. A single
+larger file occupies its own group. Groups can decode concurrently.
+Matching neighbor images bypass this work. Small sets and local cache
+hits keep their existing on-demand behavior.
+
+A WeakMap associates a promise only with its original file object. An
+abandoned opening cannot produce an unhandled rejection. An adopted
+failure reaches the renderer. Keep the existing persistence barrier,
+including its normal cache-error handling. Compare both scene readiness
+and actual image draws because earlier decoding can delay the local
+transaction. Run `node --test src/canvas/opening-images.test.ts` from the app
+directory, then test the compiled app with `neighbor-images.browser.mjs`,
+`archive-restore.browser.mjs` and `npm run test:agent-switch-browser`.
+
+For the comparison against `ae2a417`, put a blank lesson between every two
+targets, including the first target and starting lesson. Use a fresh
+nonpersistent WKWebView at scale 1, 1440 × 868, with 5,000 catalogue
+entries and 12 distinct PNGs per test scene. Alternate new, old, old, new.
+Skip two startup switches in each run, track the first and last image
+draw into the connected static canvas, and check final pixels including
+warm-up. No target may use an image decoded before the click.
+
+| Median / p95 in ms, 12 measured switches per build | Before | After |
+| --- | ---: | ---: |
+| Scene ready | 143.5 / 173 | 150.5 / 174 |
+| First image drawn | 182.5 / 218 | 153 / 175 |
+| All images drawn | 186.5 / 222 | 170 / 191 |
+| Longest frame interval per switch | 63 / 67 | 28.5 / 46 |
+
+Switches with an interval over 33.3 ms fell from 12 to 4. These synthetic
+renderer timings on one Mac do not measure display presentation or cold
+disk access. Repeat in Chromium and with prepared neighbors and smaller
+sets. A faster draw does not imply earlier command readiness.
+
+### Earlier image loader comparison
+
 For first visits, open eight distinct synthetic boards in the same series
 from an empty lesson in a fresh profile. Use 40 strokes with 225 points,
 one formatted note and 23 rectangles plus eight or twelve distinct PNGs

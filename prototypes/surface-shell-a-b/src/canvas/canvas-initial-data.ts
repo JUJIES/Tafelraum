@@ -153,13 +153,14 @@ export async function buildInitialData(
     element.type === "image" && !element.isDeleted && element.fileId === transportFileId
   ));
   const [storedFiles, transportFile] = await Promise.all([
-    loadCanvasFiles(lessonId, referencedFileIds),
+    loadCanvasFiles(lessonId, referencedFileIds, (files, caching) => {
+      const openingFiles = Object.values(files);
+      matchOpeningImages(lessonId, openingFiles);
+      markOpeningImages(openingFiles, caching && import.meta.env?.PROD);
+    }),
     needsTransportFile ? loadTransportFile() : Promise.resolve(null),
   ]);
 
-  const openingFiles = Object.values(storedFiles);
-  matchOpeningImages(lessonId, openingFiles);
-  markOpeningImages(openingFiles);
   const preparedElements = prepareCanvasAnnotationGroups(elements).elements;
   for (const element of preparedElements) {
     if (element.type === "freedraw" && !element.isDeleted) markOpeningStroke(element.points);

@@ -116,9 +116,12 @@ These are starting points. Add a case for the changed behaviour.
   the new editor. Live strokes skip the lookup. See the [build adapter
   and regression check](DESKTOP_PERFORMANCE.md#returning-to-handwriting).
 - **Opening images belong to one editor.** The teacher marks the exact
-  restored file objects in `canvas-initial-data.ts`. On their first image
-  cache load, the production adapter can start decoding larger raster
-  images before drawing. The renderer still owns the image and the
+  resolved file objects in `canvas-initial-data.ts`. A cold archive read
+  can start large raster decodes in groups while IndexedDB caches the
+  originals. The editor still waits for the cache attempt to settle.
+  The production adapter takes the matching promise once by object
+  identity. No promise or decoded image enters the persisted data.
+  The renderer still owns the image and the
   archive owns the original bytes. See [first visits](DESKTOP_PERFORMANCE.md#first-visits-to-image-heavy-boards).
 - **The archive is the confirmed file store.** Catalogue, boards and assets use
   local server validation and serialised writes. Board writes require a matching

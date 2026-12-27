@@ -348,18 +348,28 @@ async function saveLocalCanvasFiles(lessonId: string, files: readonly BinaryFile
   await transactionDone(transaction);
 }
 
-export async function loadCanvasFiles(lessonId: string, fileIds: readonly FileId[]) {
+export async function loadCanvasFiles(
+  lessonId: string,
+  fileIds: readonly FileId[],
+  onResolved?: (files: BinaryFiles, caching: boolean) => void,
+) {
   const unconfirmed = new Set<FileId>();
   const localFiles = await loadLocalCanvasFiles(lessonId, fileIds, unconfirmed).catch(() => ({} as BinaryFiles));
   const missingFileIds = fileIds.filter((fileId) => !localFiles[fileId] || unconfirmed.has(fileId));
-  if (missingFileIds.length === 0) return localFiles;
+  if (missingFileIds.length === 0) {
+    onResolved?.(localFiles, false);
+    return localFiles;
+  }
   const fileArchiveFiles = await loadFileCanvasFiles(lessonId, missingFileIds).catch(error => {
     if (missingFileIds.every(id => localFiles[id])) return {} as BinaryFiles;
     throw error;
   });
+  const files = { ...localFiles, ...fileArchiveFiles };
   const loadedFiles = Object.values(fileArchiveFiles);
+  // Only preview the resolved originals. Cache completion still gates opening.
+  onResolved?.(files, loadedFiles.length > 0);
   if (loadedFiles.length > 0) await saveLocalCanvasFiles(lessonId, loadedFiles, true).catch(error => console.warn("Archivmaterial geladen; Cache nicht verfügbar.", error));
-  return { ...localFiles, ...fileArchiveFiles };
+  return files;
 }
 
 export async function saveCanvasFiles(lessonId: string, files: readonly BinaryFileData[]) {
