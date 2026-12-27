@@ -83,6 +83,26 @@ try {
   await expect(covers).toHaveCount(1);
   await expect(eye).toHaveAccessibleName("Aufdecken");
   await expect(slash).toHaveAttribute("opacity", "0");
+  // The mask extends slightly past the native stroke for antialiasing.
+  // Its centre and the actual hit target must move together during the slide.
+  for (const selector of [".archive-toggle", ".archive-edge"]) {
+    const { gap, travel } = await page.evaluate(async (selector) => {
+      const rect = s => document.querySelector(s).getBoundingClientRect();
+      const start = rect(".workspace").left;
+      document.querySelector(selector).click();
+      let gap = 0;
+      do {
+        await new Promise(requestAnimationFrame);
+        const mask = rect(".jade-mask:not(.leaving)"), hit = rect(".cover-hit");
+        gap = Math.max(gap, Math.abs(hit.width - 350), Math.abs(hit.height - 180),
+          Math.abs(mask.x + mask.width / 2 - hit.x - hit.width / 2),
+          Math.abs(mask.y + mask.height / 2 - hit.y - hit.height / 2));
+      } while (document.querySelector(".app-shell").getAnimations().some(a => a.transitionProperty === "--archive-progress"));
+      return { gap, travel: Math.abs(rect(".workspace").left - start) };
+    }, selector);
+    assert.ok(travel > 100);
+    assert.ok(gap < 1, "Cover target drift: " + gap);
+  }
   if (process.env.COVER_SCREENSHOT) await page.screenshot({ path: process.env.COVER_SCREENSHOT });
   await page.locator(".cover-face").click();
   await expect(covers).toHaveCount(0);

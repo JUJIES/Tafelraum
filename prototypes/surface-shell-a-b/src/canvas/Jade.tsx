@@ -253,14 +253,18 @@ export function JadeLayer({
       entries.forEach((e) => e.target.classList.toggle("offstage", !e.isIntersecting)),
     );
     const layout = new Map<string, { view: string; version: number; target?: number }>();
-    let rect = layer.getBoundingClientRect();
     function render() {
       const { projected, reveal } = model.current;
-      const scene = api.getSceneElements(),
-        state = api.getAppState(),
-        z = state.zoom.value;
+      const scene = api.getSceneElements();
+      // Empty boards and ordinary ink need neither layout nor a scene index.
+      // Keep the removal pass for the last cover (including its reveal).
+      if (!nodes.size && !scene.some(e => !e.isDeleted && e.opacity !== 0
+        && (projected ? projected[e.id] : e.customData?.role === "image-cover"))) return;
+      const state = api.getAppState(), z = state.zoom.value;
       const seen = new Set<string>();
-      const view = [state.scrollX, state.scrollY, z, state.offsetLeft - rect.left, state.offsetTop - rect.top].join("/");
+      // Like CoverTool, the mask occupies the same inset as the engine.
+      // During a slide the DOM can already describe a later animation frame.
+      const view = [state.scrollX, state.scrollY, z].join("/");
       const indexed = projected ? null : new Map<string, ExcalidrawElement>();
       if (indexed) for (const e of scene) indexed.set(e.id, e);
       for (const e of scene) {
@@ -311,9 +315,10 @@ export function JadeLayer({
           observer.observe(el);
         }
         if (el.style.translate !== undefined) {
-          const key = point.x - rect.left + "," + (point.y - rect.top);
+          const x = point.x - state.offsetLeft, y = point.y - state.offsetTop;
+          const key = x + "," + y;
           if (el.dataset.xy !== key) {
-            el.style.translate = point.x - rect.left + "px " + (point.y - rect.top) + "px";
+            el.style.translate = x + "px " + y + "px";
             el.dataset.xy = key;
           }
         }
@@ -373,20 +378,11 @@ export function JadeLayer({
     refresh.current = render;
     const changed = api.onChange(render),
       scroll = api.onScrollChange(render);
-    function measure() {
-      rect = layer.getBoundingClientRect();
-      render();
-    }
-    const resize = new ResizeObserver(measure);
-    resize.observe(layer);
-    window.addEventListener("resize", measure);
     render();
     return () => {
-      window.removeEventListener("resize", measure);
       changed();
       scroll();
       observer.disconnect();
-      resize.disconnect();
       layer.replaceChildren();
     };
   }, [api]);

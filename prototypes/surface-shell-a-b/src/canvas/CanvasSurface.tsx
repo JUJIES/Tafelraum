@@ -1159,7 +1159,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         onToolChangeRef.current("selection");
       });
     }
-  }, [activeTool, api, getCropImageId, getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, syncCropFrame, syncFocusedElements, syncImageActions, getStoredStates, replaceStoredStates, materialShadows, onMaterialUsageChange, onToolChange, onZoomChange, persistLatestSnapshot, withoutInkPreview]);
+  }, [activeTool, api, getCropImageId, getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, syncCropFrame, syncFocusedElements, syncImageActions, getStoredStates, replaceStoredStates, materialShadows, onMaterialUsageChange, onZoomChange, persistLatestSnapshot, withoutInkPreview]);
 
   const updateMarkerEraserHit = useCallback((event: ReactPointerEvent<HTMLDivElement>, phase: "down" | "move" | "up") => {
     if (!api || api.getAppState().activeTool.type !== "eraser") {

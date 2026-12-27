@@ -859,13 +859,17 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     restore.current = null;
     node.scrollTo({ left, top, behavior: "instant" });
     let frame = window.requestAnimationFrame(updateToolbarOverflow);
-    const observer = new ResizeObserver(() => {
-      window.cancelAnimationFrame(frame);
-      // The observer runs after layout. If everything still fits, avoid
-      // measuring the next animation frame before its layout has run.
+    const observer = new ResizeObserver(entries => {
+      // The panel moves by fractions of a pixel. Toolbar pages change by
+      // complete button widths. Preserve a queued update for resized groups.
       const layout = measureToolbar();
-      if (layout && !layout.pageSize && !layout.dock.hasAttribute("data-pages")
-        && layout.compact === compactDock) return;
+      if (layout && layout.compact === compactDock) {
+        const paged = layout.dock.hasAttribute("data-pages");
+        if (!layout.pageSize && !paged) return;
+        if (paged && entries.every(entry => entry.target === toolbarNode)
+          && layout.dock.style.getPropertyValue("--tool-page") === layout.pageSize + "px") return;
+      }
+      window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(updateToolbarOverflow);
     });
     observer.observe(node);
@@ -1171,10 +1175,12 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     canvasPort?.selectTool(tool, toolContext);
   };
 
-  const syncToolFromCanvas = (tool: ToolId) => {
+  // The editor and its gesture listeners also receive this callback on
+  // archive and chat updates. It only uses stable state setters.
+  const syncToolFromCanvas = useCallback((tool: ToolId) => {
     setActiveTool(tool);
     setOpenColorTool(null);
-  };
+  }, []);
 
   const selectToolColor = (tool: InkTool, color: ToolColor) => {
     if (tool === "pen") setPenColorId(color.id);

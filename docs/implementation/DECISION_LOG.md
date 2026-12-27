@@ -1,5 +1,19 @@
 # Public edition decisions
 
+## 2026-12-27 · Keep animation work local to the moving controls
+
+The mounted teacher, archive and assistant share the panel transition.
+Target the dock and its neighbouring edge directly. Only the practice
+document needs to match the welcome tutorial selectors. Recalculate toolbar
+paging when a full button fits or its contents change. When a lesson is
+selected, let layout report whether the row needs scrolling. Pinning still
+keeps a distant current lesson mounted for keyboard and agent navigation.
+
+The cover and its input surface occupy the same inset as the editor. Project
+both with the same canvas offsets. Reading the DOM origin during the slide
+could mix consecutive frames. A browser regression checks alignment while
+the archive moves. With no masks, avoid indexing the scene for decoration.
+
 ## 2026-12-27 · Keep derived text images across editor mounts
 
 An editor belongs to one lesson. The loaded fonts belong to its document.

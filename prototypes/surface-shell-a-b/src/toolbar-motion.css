@@ -96,9 +96,12 @@
 }
 :root[data-toolbar="left"] .app-shell .toolbar-recall { left: calc(var(--archive-offset) - 48px * var(--shared-strip)); }
 :root[data-toolbar="right"] .app-shell .toolbar-recall { right: calc(var(--canvas-right) - 48px * var(--shared-strip)); }
+/* The dock belongs to the teacher shell. Its recall button and archive
+   edge are inside it, the assistant panel is its sibling. Avoid watching
+   every canvas mutation through a :has() on the entire app. */
 :root[data-archive="closed"] [data-folded-dock="left"] :is(.toolbar-recall, .archive-edge),
-:root[data-archive="closed"] .app-shell:has([data-folded-dock="left"]) .archive-edge,
-.app-shell[data-lesson-chat="closed"]:has([data-folded-dock="right"]) :is(.lesson-chat-edge, .toolbar-recall) {
+.app-shell[data-lesson-chat="closed"] [data-folded-dock="right"] .toolbar-recall,
+.app-shell[data-lesson-chat="closed"] [data-folded-dock="right"] ~ .lesson-chat-panel .lesson-chat-edge {
   --shared-strip: 1;
 }
 .app-shell :is(.archive-edge,.lesson-chat-edge) {

@@ -336,22 +336,29 @@ function ArchiveTree({ children }: { children: ReactNode }) {
     let distance = 0;
     let alpha = 0;
 
+    function set(node: SVGElement, name: string, value: string) {
+      if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+    }
+
+    // Only the moving segment needs a new dash pattern. The branch above
+    // stays solid while switching between lessons in the same series.
+    function draw(path: SVGPathElement, d: string, visible: number, total: number) {
+      set(path, "d", visible > 0 ? d : "");
+      if (d && visible > 0) set(path, "stroke-dasharray", visible >= total ? "none" : visible + " " + total);
+    }
+
     function paint(route: Route, amount: number, opacity: number) {
       current = route;
       distance = amount;
       alpha = opacity;
-      const draw = (path: SVGPathElement, d: string, visible: number) => {
-        const shape = visible > 0 ? d : "";
-        if (path.getAttribute("d") !== shape) path.setAttribute("d", shape);
-        if (route && visible > 0) path.setAttribute("stroke-dasharray", visible + " " + route.length);
-      };
-      draw(head, route?.first ?? "", amount);
-      draw(tail, route?.last ?? "", amount - (route?.split ?? 0));
+      const split = route?.split ?? 0;
+      draw(head, route?.first ?? "", amount, split);
+      draw(tail, route?.last ?? "", amount - split, (route?.length ?? 0) - split);
       if (route?.last && opacity) {
-        pin.setAttribute("cx", String(route.endX));
-        pin.setAttribute("cy", String(route.endY));
+        set(pin, "cx", String(route.endX));
+        set(pin, "cy", String(route.endY));
       }
-      pin.setAttribute("opacity", String(opacity));
+      set(pin, "opacity", String(opacity));
     }
 
     function update() {

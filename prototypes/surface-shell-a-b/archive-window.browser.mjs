@@ -109,6 +109,18 @@ for (const engine of [chromium, webkit]) {
       await row(19).scrollIntoViewIfNeeded();
       await tree.screenshot({path:join(process.env.ARCHIVE_WINDOW_SHOT,engine.name()+'.png')});
     }
+    // Programmatic selection has no pointer scroll. The active block at
+    // the opposite end stays mounted and must bring its new row into view.
+    const distant = row(1);
+    assert.ok(await distant.evaluate(el => el.getBoundingClientRect().bottom
+      < el.closest('.archive-tree').getBoundingClientRect().top));
+    await distant.evaluate(el => el.click());
+    await page.waitForFunction(() => {
+      const row = document.querySelector('.lesson-link[aria-current="page"][data-lesson-id="lesson-1"]');
+      if (!row) return false;
+      const rect = row.getBoundingClientRect(), tree = row.closest('.archive-tree').getBoundingClientRect();
+      return rect.top >= tree.top - 1 && rect.bottom <= tree.bottom + 1;
+    });
     assert.deepEqual(errors,[]);
     console.log(engine.name(), '1500 lessons, disclosure, wrapping, keyboard entry, editing, long drag and reload passed');
   } finally {

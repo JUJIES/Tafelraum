@@ -60,7 +60,19 @@ export function ArchiveLessonWindow({count, pinned, active, children}: {
     if (!active) return;
     const block = ref.current!;
     if (block.closest("details:not([open]), [inert]")) return;
-    block.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({block: "nearest", behavior: "instant"});
+    const row = block.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row) return;
+    // A teacher normally selects a fully visible lesson. Let layout finish
+    // before bringing an offscreen selection (e.g. from the agent) into view.
+    const visibility = new IntersectionObserver(([entry]) => {
+      visibility.disconnect();
+      if (entry.intersectionRatio < 1 && row.isConnected && row.matches('[aria-current="page"]')
+        && !row.closest("details:not([open]), [inert]")) {
+        row.scrollIntoView({block: "nearest", behavior: "instant"});
+      }
+    }, {root: block.closest(".archive-tree"), threshold: 1});
+    visibility.observe(row);
+    return () => visibility.disconnect();
   }, [active]);
 
   useLayoutEffect(() => {

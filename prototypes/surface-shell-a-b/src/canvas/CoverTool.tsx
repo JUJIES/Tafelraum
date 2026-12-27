@@ -1,4 +1,5 @@
 import type { ToggleCanvasCover } from "./useCanvasCovers";
+import { createCanvasElementLookup } from "./canvas-element-lookup";
 import { coverRectForTarget } from "./canvas-cover-geometry";
 import type { CoverControls } from "./CoverButton";
 import type { ImageCoverFrame } from "./canvas-cover-scene";
@@ -168,7 +169,6 @@ export function CoverTool({
   const root = useRef<HTMLDivElement>(null),
     preview = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const origin = useRef<DOMRect | null>(null);
   const [, refresh] = useState(0);
   const [picked, pick] = useState<string | null>(null);
   const [candidate, focus] = useState<Element | null>(null);
@@ -176,44 +176,29 @@ export function CoverTool({
     if (!armed) focus(null);
   }, [armed]);
   useLayoutEffect(() => {
-    let previous = "";
-    function measure() {
-      origin.current = root.current!.getBoundingClientRect();
-      refresh((n) => n + 1);
-    }
+    let previous: string | undefined;
     const update = () => {
       const state = api.getAppState(),
         all = api.getSceneElements();
       const ids = new Set<string>();
       for (const e of all) if (e.customData?.role === "image-cover") ids.add(String(e.customData.imageId));
-      let key = [
-        state.scrollX,
-        state.scrollY,
-        state.zoom.value,
-        state.offsetLeft,
-        state.offsetTop,
-        Object.keys(state.selectedElementIds),
-      ].join("/");
+      let covers = "";
       for (const e of all)
         if (e.customData?.freeFrame || e.customData?.role === "image-cover" || ids.has(e.id) || recallImageCover(e))
-          key += "|" + e.id + ":" + e.version + ":" + e.versionNonce;
+          covers += "|" + e.id + ":" + e.version + ":" + e.versionNonce;
+      const view = armed || covers ? [state.scrollX, state.scrollY, state.zoom.value].join("/") : "";
+      const key = view + "/" + Object.keys(state.selectedElementIds).join(",") + covers;
       if (key === previous) return;
       previous = key;
       refresh((n) => n + 1);
     };
     const change = api.onChange(update),
       scroll = api.onScrollChange(update);
-    const ro = new ResizeObserver(measure);
-    ro.observe(root.current!);
-    measure();
-    window.addEventListener("resize", measure);
     return () => {
       change();
       scroll();
-      ro.disconnect();
-      window.removeEventListener("resize", measure);
     };
-  }, [api]);
+  }, [api, armed]);
   useLayoutEffect(() => {
     if (preview.current && !preview.current.childElementCount) decorate(preview.current);
   }, [armed]);
@@ -225,8 +210,7 @@ export function CoverTool({
   const state = api.getAppState(),
     z = state.zoom.value,
     all = api.getSceneElements();
-  const bounds = origin.current;
-  const byId = new Map(all.map((e) => [e.id, e]));
+  const byId = createCanvasElementLookup(all);
   function coverFor(e?: Element) {
     if (!e) return null;
     if (e.customData?.freeFrame || e.customData?.role === "image-cover" || recallImageCover(e)) return e;
@@ -259,7 +243,7 @@ export function CoverTool({
       near?.classList.remove("near");
     };
   });
-  const masks = all.filter((e) => e.customData?.role === "image-cover");
+  const masks = active && !armed ? all.filter((e) => e.customData?.role === "image-cover") : [];
   function hidden(id: string, r: ImageGeometry, edge: string, text: boolean) {
     const offset = text ? (matchMedia("(pointer:coarse)").matches ? 20 : 14) / z : 0;
     const dx = edge === "right" ? r.width / 2 : edge === "left" ? -r.width / 2 : 0;
@@ -279,8 +263,8 @@ export function CoverTool({
     if (!blocked) tabs.set(id, { x, y });
     return blocked;
   }
-  const selected = all.filter((el) => state.selectedElementIds[el.id]);
-  const current = active && !armed && picked ? coverFor(byId.get(picked)) : null;
+  const selected = Object.keys(state.selectedElementIds).length ? all.filter((el) => state.selectedElementIds[el.id]) : [];
+  const current = active && !armed && picked ? coverFor(byId().get(picked)) : null;
   const show = new Set<string>(),
     hide = new Set<string>();
   if (active && !armed)
@@ -288,9 +272,9 @@ export function CoverTool({
       const d = el.customData;
       const target =
         d?.imageId && d.role === "image-cover"
-          ? byId.get(d.imageId)
+          ? byId().get(d.imageId)
           : el.type === "text" && el.containerId
-            ? byId.get(el.containerId)
+            ? byId().get(el.containerId)
             : el;
       if (!target || (!target.customData?.freeFrame && !isCoverTarget(target))) continue;
       const closed = target.customData?.role === "image-cover" || getImageCover(all, target.id);
@@ -326,6 +310,9 @@ export function CoverTool({
     return () => window.removeEventListener("pointerdown", clear, true);
   }, []);
   function position(r: ImageGeometry): CSSProperties {
+    // The overlay shares the canvas inset. Use the same viewport for both
+    // coordinates during a dock transition. Pointer gestures still use the
+    // live API and hit target at pointer-down.
     const c = sceneCoordsToViewportCoords({ sceneX: r.x + r.width / 2, sceneY: r.y + r.height / 2 }, state);
     return {
       left: 0,
@@ -334,9 +321,9 @@ export function CoverTool({
       height: r.height * z,
       transform:
         "translate(" +
-        (c.x - (bounds?.left ?? 0)) +
+        (c.x - state.offsetLeft) +
         "px," +
-        (c.y - (bounds?.top ?? 0)) +
+        (c.y - state.offsetTop) +
         "px) translate(-50%,-50%) rotate(" +
         r.angle +
         "rad)",
@@ -344,7 +331,7 @@ export function CoverTool({
   }
   function targetAt(pt: Point) {
     let e = topmostElementAtPoint(all, pt, 0);
-    if (e?.type === "text" && e.containerId) e = byId.get(e.containerId) ?? null;
+    if (e?.type === "text" && e.containerId) e = byId().get(e.containerId) ?? null;
     if (e?.customData?.role === "image-cover") return e;
     return e && isCoverTarget(e) ? e : null;
   }
@@ -422,7 +409,7 @@ export function CoverTool({
     if (!cover) return;
     const d = cover.customData!;
     if (!d.freeFrame) {
-      const target = byId.get(d.imageId);
+      const target = byId().get(d.imageId);
       if (!target || g.last) return;
       const frame = getImageCoverFrame(target, cover, state, root.current);
       const down: DragStart = {
@@ -513,7 +500,7 @@ export function CoverTool({
       }
       if (!gesture.current && ["Delete", "Backspace"].includes(e.key) && !armed) {
         const hover = root.current?.querySelector<HTMLElement>("[data-cover-id]:hover")?.dataset.coverId;
-        const el = current ?? (!selected.length && hover ? byId.get(hover) : null);
+        const el = current ?? (!selected.length && hover ? byId().get(hover) : null);
         if (el?.customData?.freeFrame) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -540,24 +527,24 @@ export function CoverTool({
           return;
         }
         const node = event.target as HTMLElement;
-        const e = byId.get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
+        const e = byId().get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
         if (!e) return;
         const handle = node.closest<HTMLElement>("[data-grip]")?.dataset.grip as ImageCoverHandle | undefined;
         if (!handle || e.customData?.freeFrame) {
           begin(event, e, handle);
           return;
         }
-        const target = byId.get(e.customData?.imageId);
+        const target = byId().get(e.customData?.imageId);
         if (target) startImageCoverDrag(event, handle, getImageCoverFrame(target, e, api.getAppState(), root.current));
       }}
       onClick={(event) => {
         if (event.detail !== 0) return;
         const node = event.target as HTMLElement;
-        const e = byId.get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
+        const e = byId().get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
         if (e && node.matches(".cover-face")) toggle(e);
       }}
       onContextMenu={(event) => {
-        const e = byId.get((event.target as HTMLElement).closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
+        const e = byId().get((event.target as HTMLElement).closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
         if (e) coverMenu(event, e.customData?.imageId ?? e.id);
       }}
       onPointerLeave={() => focus(null)}
@@ -620,7 +607,7 @@ export function CoverTool({
             );
           }
           if (d?.role !== "image-cover") return null;
-          const target = byId.get(d.imageId);
+          const target = byId().get(d.imageId);
           if (!target && !d.freeFrame) return null;
           const r = target ? imageCoverRectToScene(target, coverRectForTarget(target, e)) : e;
           const style = position(r);
