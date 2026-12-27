@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -1760,6 +1760,38 @@ test("interrupted board writes leave room for retry and preserve the confirmed r
   assert.equal(confirmed.headers.get("etag"), revision);
   assert.equal((await confirmed.json()).value, 1);
   assert.equal((await save()).status, 200);
+});
+
+test("board history checks actual modification times beyond the first batch of names", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const history = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/.history/board");
+  let revision;
+  const save = async scrollX => {
+    const headers = revision ? { "If-Match": revision } : { "If-None-Match": "*" };
+    const response = await api("/lessons/lesson-start/board", "PUT", { elements: [], viewport: { scrollX } }, headers);
+    assert.equal(response.status, 200);
+    revision = (await response.json()).revision;
+  };
+  await save(1);
+  await mkdir(history, { recursive: true });
+  const old = new Date(Date.now() - 3_600_000);
+  for (let i = 0; i < 35; i++) {
+    const name = path.join(history, `scene-2099-${i}.json`);
+    await writeFile(name, "{}");
+    await utimes(name, old, old);
+  }
+  // An older name was just restored. The normal throttle must still apply.
+  const restored = path.join(history, "scene-2000-restored.json");
+  await writeFile(restored, "{}");
+  await save(2);
+  assert.equal((await readdir(history)).length, 36);
+  await utimes(restored, old, old);
+  await save(3);
+  await save(4);
+  const names = await readdir(history);
+  assert.equal(names.length, 37);
+  const copy = names.find(name => !name.startsWith("scene-2099-") && name !== path.basename(restored));
+  assert.equal(JSON.parse(await readFile(path.join(history, copy), "utf8")).viewport.scrollX, 2);
 });
 
 test("explicit recovery protects the current version even when the first save is identical", async t => {

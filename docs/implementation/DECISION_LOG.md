@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-27 · Bound history metadata reads on ordinary board saves
+
+Stop once a file proves the existing interval still applies. Use names only
+to order the search. Check all batches when necessary and retain the forced
+copy on explicit recovery. See [measurements](../DESKTOP_PERFORMANCE.md#repeated-saves-with-a-long-lesson-history).
+
 ## 2026-12-27 · Group passive shadows during camera motion
 
 Translate image and shape shadows from one rounded visible origin. Retain

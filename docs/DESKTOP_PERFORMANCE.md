@@ -371,3 +371,27 @@ At 1,280 CSS pixels wide, check that the resting width of the archive
 panel leaves integral canvas dimensions. In WebKit at scale 2, rounding
 the panel width removed nearly one redundant canvas width assignment
 per frame. Frame intervals in that test stayed at 13 ms median.
+
+## Repeated saves with a long lesson history
+
+For the five-minute board history interval, check likely recent names
+first in batches of 16. A regular file's actual modification time remains
+decisive. If all copies are old, inspect the entire directory. Recovery
+bypasses this interval. No copies are removed and no history index persists.
+
+Synthetic desktop HTTP tests changed only the stored horizontal viewport
+on every conditional PUT. One recent copy was present. A/B/B/A medians
+in milliseconds from two runs of 25 saves for each history size follow.
+
+| Older copies | All metadata requests | Bounded batches |
+| ---: | ---: | ---: |
+| 0 | 0.86 | 0.90 |
+| 50 | 0.97 | 0.83 |
+| 500 | 2.77 | 1.08 |
+| 2,000 | 8.92 | 1.80 |
+
+A separate experiment with 120 pen strokes of 225 points and 2,000 older
+copies measured 18.7 → 12.1 ms median across 36 changed saves each. The
+p95 remained 19.4 ms. This isolates server time. A changed viewport still
+saves the entire board, and directory listing still scales with history.
+See the modification-time and recovery cases in `archive-server.test.mjs`.

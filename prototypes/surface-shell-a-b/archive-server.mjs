@@ -217,10 +217,15 @@ async function preserveCurrent(filePath, historyRoot, prefix, minimumIntervalMs 
   await mkdir(historyRoot, { recursive: true });
   if (minimumIntervalMs > 0) {
     const entries = await readdir(historyRoot, { withFileTypes: true });
-    const newest = await Promise.all(entries
-      .filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
-      .map(async (entry) => stat(path.join(historyRoot, entry.name))));
-    if (newest.some((entry) => Date.now() - entry.mtimeMs < minimumIntervalMs)) return;
+    // Newer timestamps sort first. Names are only a search hint, since a
+    // restore or manual copy can give any entry a more recent modification.
+    const names = entries.filter(entry => entry.isFile() && entry.name.startsWith(prefix))
+      .map(entry => entry.name).sort().reverse();
+    const batchSize = 16;
+    for (let i = 0; i < names.length; i += batchSize) {
+      const batch = await Promise.all(names.slice(i, i + batchSize).map(name => stat(path.join(historyRoot, name))));
+      if (batch.some(entry => Date.now() - entry.mtimeMs < minimumIntervalMs)) return;
+    }
   }
   await copyFile(filePath, path.join(historyRoot, `${prefix}-${timestamp()}-${randomUUID()}.json`), constants.COPYFILE_EXCL);
 }
