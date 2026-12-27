@@ -1,8 +1,16 @@
+import { validKey, type Key } from '../widgets/calculator/runtime.ts';
 import { validTimerAction, type TimerAction, type TimerWidget } from '../widgets/timer.ts';
 
 /** Local Room only. IDs are the existing opaque Room object IDs. */
 type RoomWidgetTarget = { channel:string; generation:number; id:string; revision:number };
 export type RoomTimerCommand = RoomWidgetTarget & { type:'timer-action'; action:TimerAction };
+export type RoomCalculatorCommand = RoomWidgetTarget & { type:'calculator-action'; key:Key; sequence:number };
+export function validRoomCalculatorCommand(value:unknown):value is RoomCalculatorCommand {
+  if(!value || typeof value!=='object')return false;
+  const command=value as Partial<RoomCalculatorCommand>;
+  return command.type==='calculator-action' && validWidgetTarget(command) && validKey(command.key)
+    && Number.isSafeInteger(command.sequence) && command.sequence!>0;
+}
 export type RoomWheelCommand = RoomWidgetTarget & { type:'wheel-action'; action:{ type:'spin'|'reset' } };
 export type RoomTimerStateMessage = {
   type: 'timer-state'; channel: string; generation: number; revision: number; timers: TimerWidget[];

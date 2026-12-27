@@ -1,3 +1,4 @@
+import { isCalculatorWidget, CalculatorRuntime } from "../widgets/calculator/runtime.ts";
 import { canvasUIOptions } from "./canvas-ui-options";
 import { interactiveHtmlMaterialSize } from "./material-drop-size";
 import { acceptImagePaste, anchorImagePaste } from "./editable-image-paste";
@@ -236,6 +237,7 @@ type CanvasSurfaceProps = {
   onMaterialFocusChange?(usage: CanvasMaterialUsage): void;
   getFocusViewport?(): { left: number; top: number; width: number; height: number } | undefined;
   onPortReady(port: CanvasPort | null): void;
+  onCalculatorRuntimeReady?(runtime: CalculatorRuntime | null): void;
   onWheelRuntimeReady?(runtime: WheelRuntime | null): void;
   onTimerRuntimeReady?(runtime: TimerRuntime | null): void;
   onLiveApiReady?(api: ExcalidrawImperativeAPI | null): void;
@@ -354,7 +356,7 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
-export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
+export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
@@ -449,6 +451,11 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const { startProjectedMediaMove, routeInteractiveHtmlMaterialMove, projectedMediaMoveActive, isProjectedMediaMoving } =
     useProjectedMediaMove(api, rootRef, activeTool, spacePanReadyRef, clearImageFocus, onToolChange, transformDragThreshold);
   const canvasApiRef = useRef(api); canvasApiRef.current = api;
+  const [calculatorRuntime] = useState(() => new CalculatorRuntime());
+  useLayoutEffect(() => {
+    onCalculatorRuntimeReady?.(calculatorRuntime);
+    return () => onCalculatorRuntimeReady?.(null);
+  }, [calculatorRuntime, onCalculatorRuntimeReady]);
   const [wheelRuntime] = useState(() => new WheelRuntime(config => {
     const currentApi = canvasApiRef.current;
     if (!currentApi) return;
@@ -501,17 +508,18 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       const elements = api.getSceneElements();
       timerRuntime.reconcile(elements.flatMap(element => { const config = timerConfig(element); return config ? [config] : []; }));
       wheelRuntime.reconcile(elements);
+      calculatorRuntime.reconcile(elements);
     };
     sync(); const stop = api.onChange(sync);
     const protectText = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.target instanceof Element && event.target.closest("button, input, textarea, select, [contenteditable=true]")) return;
-      if (api.getSceneElements().some(element => (isTimerWidget(element) || isWheelWidget(element)) && api.getAppState().selectedElementIds[element.id])) {
+      if (api.getSceneElements().some(element => (isTimerWidget(element) || isWheelWidget(element) || isCalculatorWidget(element)) && api.getAppState().selectedElementIds[element.id])) {
         event.preventDefault(); event.stopImmediatePropagation();
       }
     };
     window.addEventListener("keydown", protectText, true);
     return () => { stop(); window.removeEventListener("keydown", protectText, true); };
-  }, [api, timerRuntime, wheelRuntime]);
+  }, [api, timerRuntime, wheelRuntime, calculatorRuntime]);
 
 
   const { enhancementDialog, enhancingImageId, toggleScanEnhancement } =
@@ -1544,7 +1552,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
     const routeProjectedMediaWheel = (event: WheelEvent) => {
       const fixedProjectedMediaTarget = event.target instanceof Element
-        && Boolean(event.target.closest(".audio-canvas-player, .local-video-canvas-player, .youtube-canvas-player, .timer-widget, .wheel-widget"));
+        && Boolean(event.target.closest(".audio-canvas-player, .local-video-canvas-player, .youtube-canvas-player, .timer-widget, .wheel-widget, .calculator-widget"));
       const interactiveHtmlTarget = event.target instanceof Element
         && Boolean(event.target.closest(".interactive-html-canvas-frame"));
       const laserTarget = event.target instanceof Element && Boolean(event.target.closest(".laser-surface"));
@@ -2404,7 +2412,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           event.stopPropagation();
           return;
         }
-        if (event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget")) return;
+        if (event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget, .calculator-widget")) return;
         updateMarkerEraserHit(event, "down");
         handleCanvasPointerDownCapture(event);
       }}
@@ -2462,7 +2470,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         }}
       />}
       {panCursorDragging && <div className="pan-cursor-guard" aria-hidden="true" />}
-      {api && <CanvasWidgetLayer api={api} runtime={timerRuntime} wheelRuntime={wheelRuntime}
+      {api && <CanvasWidgetLayer api={api} runtime={timerRuntime} wheelRuntime={wheelRuntime} calculatorRuntime={calculatorRuntime}
         onWheelAction={(id, action, revision) => {
           if ((action.type === 'list' || action.type === 'sound') && timerRuntime.isConfigurationBusy()) {
             setCanvasActionError("Bearbeitung der Fläche zuerst beenden."); return false;

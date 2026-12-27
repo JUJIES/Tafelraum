@@ -1,0 +1,15 @@
+# Scientific calculator
+
+From Widgets → Taschenrechner, a teacher or pupil calculates directly on
+the canvas. Can a quick series of Room taps feel like the approved physical
+mock-up while both screens show the same result?
+
+Keep the graphite case, two-line LCD, decimal comma, SHIFT, MODE, AC, DEL,
+Ans and jade equals key. Clip away the paper. Keep key targets stationary
+as their faces move. The speaker switches key sounds. Drag the housing to
+move the object and use Taschenrechner zeigen to focus it. No separate app,
+remote content or persisted calculation history.
+
+Check √(3² + 4²), sin(30) in DEG, fast taps, cancellation, reduced motion,
+two independent objects, projection and reload. Confirm reach and feedback
+on classroom hardware separately from browser touch simulation.

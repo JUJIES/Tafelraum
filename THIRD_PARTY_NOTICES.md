@@ -4,6 +4,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 
 | Package | Recorded version | Package licence | Use |
 | --- | --- | --- | --- |
+| [@cortex-js/compute-engine](https://github.com/cortex-js/compute-engine) | 0.27.0 | MIT | App, dependencies, offline scientific calculator |
 | [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, dependencies |
 | [@fluentui/svg-icons](https://github.com/microsoft/fluentui-system-icons) | 1.1.348 | MIT | App, dependencies |
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.13.0 | Apache-2.0 OR MIT | App, dependencies |
@@ -32,6 +33,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | --- | --- | --- |
 | Lesson chat QR tools | The desktop staging step includes the original package notices in `qrcode/license`, `dijkstrajs/LICENSE.md`, `pngjs/LICENSE` and `jsqr/LICENSE` under the chat runtime’s `node_modules`. | Includes the transitive dependency `dijkstrajs` 1.0.3 (MIT). |
 | Fluent icons | [Original MIT notice](prototypes/surface-shell-a-b/src/icons/NOTICE.md) | Preserve the notice when distributing the icon geometry. |
+| Calculator | [MIT notices](prototypes/surface-shell-a-b/public/licenses/calculator/) | Compute Engine, complex-esm and decimal.js. |
 | rrweb | [Original MIT text](prototypes/surface-shell-a-b/public/licenses/rrweb-2.2.0-MIT.txt) | The recorded version is 2.2.0. |
 | DocRes adapter | [Included licence](prototypes/surface-shell-a-b/document-image/LICENSE.DocRes), [upstream project](https://github.com/ZZZHANG-jx/DocRes) | The public source does not include the private Python runtime or model weights. |
 | Project icons and demo illustrations | [Asset provenance](ASSET_PROVENANCE.md) | Includes the public preview illustrations and the original transport demo. |

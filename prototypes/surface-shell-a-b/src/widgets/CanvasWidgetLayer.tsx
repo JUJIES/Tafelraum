@@ -1,3 +1,5 @@
+import { calculatorWidth, calculatorHeight, type CalculatorAction, type CalculatorRuntime, type CalculatorWidget } from './calculator/runtime';
+import { CalculatorFace } from './calculator/CalculatorFace';
 import { t, useUiLocale } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
@@ -12,14 +14,17 @@ import { TimerFace } from './TimerFace';
 import './timer-widget.css';
 
 const emptyStates: readonly TimerState[] = [];
-const noWheels = () => emptyWheels;
-const emptyWheels = [] as const;
+const noWidgets = () => emptyWidgets;
+const emptyWidgets = [] as const;
 const noSubscribe = () => () => undefined;
 const emptySnapshot = () => emptyStates;
 export type TimerGeometry = Pick<TimerWidget, 'x' | 'y' | 'width' | 'height' | 'angle'>;
 type Props = {
   api: ExcalidrawImperativeAPI;
   runtime?: TimerRuntime;
+  calculatorRuntime?: CalculatorRuntime;
+  calculators?: readonly CalculatorWidget[];
+  onCalculatorAction?: CalculatorAction;
   wheelRuntime?: WheelRuntime;
   wheels?: readonly WheelWidget[];
   onWheelAction?(id: string, action: WheelAction, revision: number): boolean;
@@ -34,14 +39,15 @@ type Props = {
 };
 
 /** Both windows derive every pixel from native scene geometry, never a second stored frame. */
-export function CanvasWidgetLayer({ api, runtime, wheelRuntime, widgets = [], wheels = [], onWheelAction, onAction, onMoveStart, onTransform, onContextMenu, disabled = false, readOnly = false, onShow }: Props) {
+export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntime, calculators = [], onCalculatorAction, widgets = [], wheels = [], onWheelAction, onAction, onMoveStart, onTransform, onContextMenu, disabled = false, readOnly = false, onShow }: Props) {
   useUiLocale();
   const states = useSyncExternalStore(runtime?.subscribe ?? noSubscribe, runtime?.getSnapshot ?? emptySnapshot);
-  const wheelStates = useSyncExternalStore(wheelRuntime?.subscribe ?? noSubscribe, wheelRuntime?.getSnapshot ?? noWheels);
+  const calculatorStates = useSyncExternalStore(calculatorRuntime?.subscribe ?? noSubscribe, calculatorRuntime?.getSnapshot ?? noWidgets);
+  const wheelStates = useSyncExternalStore(wheelRuntime?.subscribe ?? noSubscribe, wheelRuntime?.getSnapshot ?? noWidgets);
   const [, refresh] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ widget: TimerWidget | WheelWidget; pointerId: number; startX: number; startY: number; dx: number; dy: number } | null>(null);
-  const hasWidgets = (runtime ? states : widgets).length + (wheelRuntime ? wheelStates : wheels).length > 0;
+  const [drag, setDrag] = useState<{ widget: TimerWidget | WheelWidget | CalculatorWidget; pointerId: number; startX: number; startY: number; dx: number; dy: number } | null>(null);
+  const hasWidgets = (runtime ? states : widgets).length + (wheelRuntime ? wheelStates : wheels).length + (calculatorRuntime ? calculatorStates : calculators).length > 0;
   useEffect(() => {
     if (!hasWidgets) return;
     const changed = () => refresh(version => version + 1);
@@ -65,7 +71,7 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, widgets = [], wh
   }, [api, hasWidgets]);
   // The runtime subscription above also wakes the layer for the first widget.
   if (!hasWidgets) return <div ref={root} className="timer-widget-layer"/>;
-  const current = widgetLayerItems(api.getSceneElements(), runtime ? { states: [...states,...wheelStates] } : { widgets: [...widgets,...wheels] });
+  const current = widgetLayerItems(api.getSceneElements(), runtime ? { states: [...states,...wheelStates,...calculatorStates] } : { widgets: [...widgets,...wheels,...calculators] });
   const state = api.getAppState();
   const rect = root.current?.getBoundingClientRect();
   return <div ref={root} className="timer-widget-layer">
@@ -73,7 +79,11 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, widgets = [], wh
       const display = drag?.widget.id === widget.id ? { ...widget, x: widget.x + drag.dx, y: widget.y + drag.dy } : widget;
       const center = sceneCoordsToViewportCoords({ sceneX: display.x + display.width / 2, sceneY: display.y + display.height / 2 }, state);
       const wheel = 'names' in widget;
-      const width = wheel ? wheelWidth : timerWidth, height = wheel ? wheelHeight : timerHeight;
+      const calculator = 'tokens' in widget;
+      const width = calculator ? calculatorWidth : wheel ? wheelWidth : timerWidth;
+      const height = calculator ? calculatorHeight : wheel ? wheelHeight : timerHeight;
+      const title = calculator ? t('Taschenrechner') : wheel ? t('Glücksrad') : 'Timer';
+      const show = calculator ? t('Taschenrechner zeigen') : wheel ? t('Glücksrad zeigen') : t('Timer zeigen');
       const scale = Math.min(display.width / width, display.height / height) * state.zoom.value;
       const style = { left: center.x - (rect?.left ?? 0), top: center.y - (rect?.top ?? 0),
         width, height,
@@ -91,11 +101,11 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, widgets = [], wh
         const point = viewportCoordsToSceneCoords(event, api.getAppState());
         setDrag({ widget, pointerId: event.pointerId, startX: point.x, startY: point.y, dx: 0, dy: 0 });
       };
-      return <div key={widget.id} className={wheel ? 'wheel-widget' : `timer-widget${readOnly ? ' is-readonly' : ' is-jade'}`} data-timer-id={wheel ? undefined : widget.id} data-wheel-id={wheel ? widget.id : undefined} style={style}
+      return <div key={widget.id} data-calculator-id={calculator ? widget.id : undefined} className={calculator ? 'calculator-widget' : wheel ? 'wheel-widget' : `timer-widget${readOnly ? ' is-readonly' : ' is-jade'}`} data-timer-id={wheel || calculator ? undefined : widget.id} data-wheel-id={wheel ? widget.id : undefined} style={style}
         onPointerDownCapture={event => {
           const target = event.target as Element;
           if (target.closest('button,input,form,select,textarea,.timer-widget__move-edge')) return;
-          if (wheel) { startMove(event); return; }
+          if (wheel || calculator) { startMove(event); return; }
           const rect = event.currentTarget.getBoundingClientRect();
           const matrix = new DOMMatrixReadOnly(getComputedStyle(event.currentTarget).transform);
           const inverse = new DOMMatrix([matrix.a, matrix.b, matrix.c, matrix.d, 0, 0]).inverse();
@@ -124,9 +134,11 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, widgets = [], wh
           {['n','e','s','w'].flatMap(edge => ['before','after'].map(half => <span key={`${edge}-${half}`}
             className={`timer-widget__move-edge at-${edge} is-${half}`} onPointerDown={startMove}/>))}
         </div>}
-        {!readOnly&&onShow&&<button type="button" className="timer-widget__show" aria-label={wheel ? t("Glücksrad zeigen") : t("Timer zeigen")} title={wheel ? t("Glücksrad zeigen") : t("Timer zeigen")}
-          disabled={disabled} onClick={()=>onShow(widget.id, wheel ? t('Glücksrad') : 'Timer')}><MonitorUp aria-hidden="true"/></button>}
-        {wheel ? <WheelFace widget={widget} teacher={!!wheelRuntime} onAction={disabled || readOnly ? undefined : onWheelAction}/> :
+        {!readOnly&&onShow&&<button type="button" className="timer-widget__show" aria-label={show} title={show}
+          disabled={disabled} onClick={()=>onShow(widget.id, title)}><MonitorUp aria-hidden="true"/></button>}
+        {calculator ? <CalculatorFace widget={widget} onAction={disabled || readOnly ? undefined : calculatorRuntime
+          ? (item,key) => { void calculatorRuntime.apply(item.id,key,item.revision); } : onCalculatorAction}/> :
+        wheel ? <WheelFace widget={widget} teacher={!!wheelRuntime} onAction={disabled || readOnly ? undefined : onWheelAction}/> :
         <TimerFace jade={!readOnly} widget={widget} readOnly={readOnly} disabled={disabled || !onAction} configurationDisabled={runtime?.isConfigurationBusy() ?? false} onAction={onAction}/>}
       </div>;
     })}

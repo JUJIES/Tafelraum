@@ -1,3 +1,4 @@
+import type { CalculatorWidget, CalculatorAction } from '../widgets/calculator/runtime';
 import { canvasUIOptions } from "../canvas/canvas-ui-options";
 import type { JadeScene } from "./public-projection";
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
@@ -53,7 +54,7 @@ const preventViewerLink: NonNullable<ExcalidrawProps["onLinkOpen"]> = (_element,
 const viewerInitial = { appState: { activeTool: { type: "hand" as const, customType: null, lastActiveTool: null, locked: false } } };
 type PreparedFile = { file: BinaryFileData; decoded: HTMLImageElement };
 
-export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomActiveInkId=null, roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], onWheelAction, onTimerAction, onTimerTransform }: {
+export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomActiveInkId=null, roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], roomCalculators=[], onCalculatorAction, onWheelAction, onTimerAction, onTimerTransform }: {
   scene: Scene & JadeScene;
   renderVersion?:number;
   isPreview?: boolean;
@@ -65,6 +66,8 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
   roomPendingInkIds?:readonly string[];
   roomActiveInkId?:string|null;
   roomInkOverlay?:ReactNode;
+  roomCalculators?:readonly CalculatorWidget[];
+  onCalculatorAction?:CalculatorAction;
   roomWheels?:readonly WheelWidget[];
   onWheelAction?(id:string,action:{type:'spin'|'reset'},revision:number):boolean;
   roomTimers?:readonly TimerWidget[];
@@ -98,7 +101,7 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
     const node = root.current;
     if (!node) return;
     const wheel = (event: WheelEvent) => {
-      if (!(event.target instanceof Element && event.target.closest('.timer-widget,.wheel-widget'))) return;
+      if (!(event.target instanceof Element && event.target.closest('.timer-widget,.wheel-widget,.calculator-widget'))) return;
       if (roomCameraIndependent) dispatchWheelToCanvas(node, event);
       event.preventDefault(); event.stopPropagation();
     };
@@ -382,7 +385,8 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
           re-render of that same scene must not unmount the active gesture. */}
       {api && ready && <JadeLayer api={api} projected={scene.jade??{}} reveal={scene.jadeReveal}/>}
       {roomInkOverlay}
-      {api&&ready&&(roomTimers.length>0||roomWheels.length>0)&&<CanvasWidgetLayer api={api} widgets={roomTimers} wheels={roomWheels}
+      {api&&ready&&(roomTimers.length>0||roomWheels.length>0||roomCalculators.length>0)&&<CanvasWidgetLayer api={api} widgets={roomTimers} wheels={roomWheels}
+        calculators={roomCalculators} onCalculatorAction={onCalculatorAction}
         onWheelAction={onWheelAction && ((id,action,revision)=>(action.type==='spin'||action.type==='reset') && onWheelAction(id,{type:action.type},revision))}
         onAction={onTimerAction} onTransform={onTimerTransform}/>}
       </div>

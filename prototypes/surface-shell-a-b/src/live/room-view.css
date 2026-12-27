@@ -34,6 +34,11 @@ html,body,#root{margin:0;width:100%;height:100%;overflow:hidden}
 .room-view.is-fullscreen .room-fullscreen:hover,.room-view.is-fullscreen .room-fullscreen:focus-visible{opacity:1}
 .room-fullscreen svg{width:21px;height:21px}
 .room-tools{position:fixed;z-index:9;left:50%;bottom:16px;transform:translateX(-50%);font:620 11px/1 system-ui,sans-serif}
+/* Only the recall button intercepts input while the toolbar is folded. */
+.room-tools:not(.is-open){pointer-events:none}
+.room-tools .room-tools__recall{pointer-events:auto}
+/* Keep the calculator's bottom row usable unless the teacher placed the toolbar. */
+.room-tools.has-keypad .room-tools__recall{left:calc(50% + 50vw - 48px)}
 .room-tools__items{display:flex;align-items:stretch;gap:4px;max-width:calc(100vw - 16px);overflow-x:auto;overflow-y:hidden;padding:8px;border:1px solid var(--line-strong);border-radius:16px;background:var(--toolbar);box-shadow:var(--tool-shadow);opacity:0;filter:blur(6px);pointer-events:none;transition:opacity 240ms ease,filter 240ms ease}
 .room-tools.is-open .room-tools__items{opacity:1;filter:blur(0);pointer-events:auto}
 .room-tools button{min-width:54px;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:7px 10px 6px;border:0;border-radius:11px;background:transparent;color:var(--text-muted);font:inherit;cursor:pointer}

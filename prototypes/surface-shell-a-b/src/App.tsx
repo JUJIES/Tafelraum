@@ -56,7 +56,7 @@ import {
   Redo2,
   RectangleHorizontal,
   Settings,
-  Dices,
+  Dices, Calculator,
   Timer,
   Square,
   SquareSlash,
@@ -146,6 +146,7 @@ import {
   type FluentToolbarIconName,
 } from "./icons/FluentToolbarIcon";
 import type { WheelRuntime } from "./widgets/wheel/runtime";
+import type { CalculatorRuntime } from "./widgets/calculator/runtime";
 import type { TimerRuntime } from "./widgets/timer";
 import { embeddedApps } from "./embedded-apps";
 import {
@@ -655,6 +656,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   }, [activeLesson.id, canvasPort, liveApi, onPracticeCanvas]);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
   const onWheelRuntimeReady = useCallback((runtime: WheelRuntime | null) => liveCanvas.room.attachWheels(runtime), [liveCanvas.room]);
+  const onCalculatorRuntimeReady = useCallback((runtime: CalculatorRuntime | null) => liveCanvas.room.attachCalculators(runtime), [liveCanvas.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
@@ -2101,7 +2103,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           onMaterialUsageChange={setCanvasMaterialUsage}
           onPortReady={setCanvasPort}
           onLiveApiReady={setLiveApi}
-          onTimerRuntimeReady={onTimerRuntimeReady} onWheelRuntimeReady={onWheelRuntimeReady}
+          onTimerRuntimeReady={onTimerRuntimeReady} onWheelRuntimeReady={onWheelRuntimeReady} onCalculatorRuntimeReady={onCalculatorRuntimeReady}
           onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
           coverControls={covers}
           clipControls={liveCanvas.clipControls}
@@ -2411,7 +2413,10 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             }}><Timer aria-hidden="true"/><span>Timer</span></button>
             <button type="button" role="menuitem" aria-label={t("Glücksrad einfügen")} onClick={() => {
               canvasPort?.placeWheel(); setInsertMenu(null);
-            }}><Dices aria-hidden="true"/><span>{t("Glücksrad")}</span></button></> : embeddedApps.map((app) => (
+            }}><Dices aria-hidden="true"/><span>{t("Glücksrad")}</span></button>
+            <button type="button" role="menuitem" aria-label={t("Taschenrechner einfügen")} onClick={() => {
+              canvasPort?.placeCalculator(); setInsertMenu(null);
+            }}><Calculator aria-hidden="true"/><span>{t("Taschenrechner")}</span></button></> : embeddedApps.map((app) => (
               <button
                 type="button"
                 role="menuitem"
