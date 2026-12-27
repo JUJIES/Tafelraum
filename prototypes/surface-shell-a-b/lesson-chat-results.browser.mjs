@@ -313,6 +313,8 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   let version = 0;
   let includeMixed = false;
   let removed = false;
+  let holdReads;
+  let heldReads = 0;
   let offerCount = workspace ? 3 : width === 280 ? 2 : 1;
   let releaseMedia;
   const mediaReady = new Promise(resolve => { releaseMedia = resolve; });
@@ -336,6 +338,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
       return route.fulfill({contentType: 'application/pdf', body: pdfs[id].bytes});
     }
     if (url.pathname === '/api/archive/lessons/lesson/materials') {
+      if (holdReads) { heldReads++; await holdReads; }
       return route.fulfill({json: {lessonId: 'lesson', basis: {archivePath: 'basis'}, materials: [
         archivedAudio,
         ...(artifacts[0].status === 'confirmed' && !removed ? archived : []),
@@ -761,8 +764,16 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   await mark(first).waitFor();
   assert.equal(await mark(first.locator('.chat-preview').first()).count(), 1);
   assert.equal(await mark(first.locator('.chat-preview').last()).count(), 0);
+  let release;
+  holdReads = new Promise(resolve => { release = resolve; });
+  const firstRead = page.waitForRequest(request => request.url().endsWith('/api/archive/lessons/lesson/materials'));
   await scene([student], 'other');
+  await firstRead;
   await mark(first).waitFor({state: 'detached'});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  holdReads = undefined;
+  release();
+  assert.equal(heldReads, 1, 'Visible previews share the previous lesson read during a switch');
   await first.locator('.chat-result-preview').waitFor();
   assert.equal(await cards.nth(1).getByRole('alert').count(), 0, 'A placement failure belongs to the original lesson');
   removed = true;

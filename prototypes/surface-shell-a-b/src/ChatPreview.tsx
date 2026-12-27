@@ -20,15 +20,36 @@ function materialIndex(result: Awaited<ReturnType<typeof loadLessonMaterials>>) 
   return {lessonId: result.lessonId, materials, identify};
 }
 
-export function chatMaterialLoader(lessonId: string) {
-  let pending: Promise<ReturnType<typeof materialIndex>> | undefined;
-  return () => pending ??= loadLessonMaterials(lessonId).then(materialIndex).finally(() => { pending = undefined; });
+export function chatMaterialLoader() {
+  type Read = {controller: AbortController; readers: number; result: Promise<ReturnType<typeof materialIndex>>};
+  const pending = new Map<string, Read>();
+  return (lessonId: string, signal: AbortSignal) => {
+    let read = pending.get(lessonId);
+    if (!read) {
+      const controller = new AbortController();
+      const result = loadLessonMaterials(lessonId, controller.signal).then(materialIndex).finally(() => {
+        if (pending.get(lessonId)?.controller === controller) pending.delete(lessonId);
+      });
+      read = {controller, readers: 0, result};
+      pending.set(lessonId, read);
+    }
+    const current = read;
+    current.readers++;
+    const release = () => {
+      if (--current.readers === 0 && pending.get(lessonId) === current) {
+        pending.delete(lessonId);
+        current.controller.abort();
+      }
+    };
+    signal.addEventListener('abort', release, {once: true});
+    return current.result.finally(() => signal.removeEventListener('abort', release));
+  };
 }
 
 export const ChatCanvas = createContext<{
-  lessonId: string;
+  active?: {lessonId: string; lookup: ReturnType<typeof lessonMaterialUsageLookup>};
   load: ReturnType<typeof chatMaterialLoader>;
-  lookup: ReturnType<typeof lessonMaterialUsageLookup>;
+  loadOther: ReturnType<typeof chatMaterialLoader>;
 } | undefined>(undefined);
 
 function CanvasCheck() {
@@ -158,18 +179,19 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   reference: ChatReference; onOpen(ref: ChatReference): void; pdf?: boolean;
 }) {
   const {ref, near} = useNearView();
-  const canvas = useContext(ChatCanvas);
+  const reads = useContext(ChatCanvas);
+  const canvas = reads?.active;
   const workspace = useContext(ChatWorkspace);
   const [resolved, setResolved] = useState<{lessonId: string; material?: LessonMaterial;
     identity?: MaterialIdentity}>();
   const {lessonId, title} = reference;
-  const load = canvas?.lessonId === lessonId ? canvas.load : undefined;
+  const load = canvas?.lessonId === lessonId ? reads?.load : reads?.loadOther;
   const path = reference.kind === 'material' ? reference.path : undefined;
   const material = resolved?.lessonId === lessonId && resolved?.material?.path === path ? resolved.material : undefined;
   useEffect(() => {
     if (!near || !path) return;
     const controller = new AbortController();
-    void (load ? load() : loadLessonMaterials(lessonId, controller.signal).then(materialIndex)).then(result => {
+    void (load ? load(lessonId, controller.signal) : loadLessonMaterials(lessonId, controller.signal).then(materialIndex)).then(result => {
       if (controller.signal.aborted) return;
       const material = result.materials.get(path);
       const identity = material && result.lessonId === lessonId ? result.identify?.(material) : undefined;

@@ -1,5 +1,17 @@
 # Public edition decisions
 
+## 2026-12-27 · Reduce repeated archive work on lesson switches
+
+Start the local draft lookup with the target board and removals after the
+source checks. Keep adoption and recovery in the mounted editor. Skip a
+duplicate cache update and the first automatic save only for matching
+confirmed content. Explicit saves still flush and check the archive
+revision, including on exit and when switching away without edits.
+
+Chat previews share concurrent material-list reads by lesson within the
+current connection and conversation. The last reader leaving cancels
+the request. Resolved lists are never retained by the loader.
+
 ## 2026-12-27 · Shorten navigation and avoid duplicate work during switches
 
 Use the same 160 ms ease-out for the archive, assistant and tool dock.

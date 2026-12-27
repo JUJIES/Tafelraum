@@ -6,7 +6,8 @@ import {
   archiveFileCanvasSnapshot,
   loadFileCanvasFiles,
   loadFileCanvasSnapshot,
-  type OpeningBoard,
+  beginBoardRead,
+  fileCanvasSaveStatus,
   queueFileCanvasSnapshot,
   saveFileCanvasFiles,
   saveFileCanvasSnapshot,
@@ -146,14 +147,28 @@ async function localRecord(lessonId: string) {
   return readRecord(await requestResult(database.transaction(snapshotStore).objectStore(snapshotStore).get(lessonId)));
 }
 
+// Start the read-only recovery lookup alongside the archive request. The
+// mounted editor still decides whether to recover, adopt or reject the scene.
+export function beginSnapshotRead(lessonId: string) {
+  return {board: beginBoardRead(lessonId), local: localRecord(lessonId).catch(() => null)};
+}
+
+// Compare the full wire values, including viewport, HTML and clips. The
+// editor and the manual flush can construct the top-level keys in different orders.
+function sameSnapshot(a: StoredCanvasSnapshot, b: StoredCanvasSnapshot) {
+  const values = (s: StoredCanvasSnapshot) =>
+    [s.schemaVersion, s.viewport, s.clips, s.interactiveHtmlStates, s.elements];
+  return JSON.stringify(values(a)) === JSON.stringify(values(b));
+}
+
 export async function loadCanvasSnapshot(
   lessonId: string,
   resolveConflict?: ResolveCanvasRecovery,
   beforeAdoption?: Promise<void>,
-  opening?: OpeningBoard,
+  opening?: ReturnType<typeof beginSnapshotRead>,
 ) {
-  const localRead = localRecord(lessonId).catch(() => null);
-  const fileSnapshot = await loadFileCanvasSnapshot(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening);
+  const localRead = opening?.local ?? localRecord(lessonId).catch(() => null);
+  const fileSnapshot = await loadFileCanvasSnapshot(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening?.board);
   const local = await localRead;
   const revision = fileCanvasRevision(lessonId);
   if (local?.pending) {
@@ -183,6 +198,8 @@ export async function loadCanvasSnapshot(
     }
   }
   if (fileSnapshot) {
+    // Removed materials can change the GET projection even at the same revision.
+    if (local && !local.pending && local.baseRevision === revision && sameSnapshot(local.snapshot, fileSnapshot)) return fileSnapshot;
     await updateLocalSnapshot(lessonId, { snapshot: fileSnapshot, baseRevision: revision, pending: false, sequence: crypto.randomUUID() }).catch(error => console.warn("Archiv geladen; Canvascache nicht verfügbar.", error));
     return fileSnapshot;
   }
@@ -192,20 +209,28 @@ export async function loadCanvasSnapshot(
   return local?.snapshot ?? null;
 }
 
-function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, sequence: string) {
-  return updateLocalSnapshot(lessonId, current => {
+async function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, sequence: string, initial = false) {
+  let unchanged = false;
+  await updateLocalSnapshot(lessonId, current => {
     const preservePrevious = recoveryWrites.has(lessonId);
+    if (initial && current && !current.pending && !preservePrevious && current.baseRevision
+      && current.baseRevision === fileCanvasRevision(lessonId) && !fileCanvasSaveStatus(lessonId).pending
+      && sameSnapshot(current.snapshot, snapshot)) {
+      unchanged = true;
+      return null;
+    }
     return { snapshot, sequence, pending: true, preservePrevious,
       baseRevision: current?.pending && !preservePrevious ? current.baseRevision : fileCanvasRevision(lessonId) };
   });
+  return unchanged;
 }
 
-export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot) {
+export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, initial = false) {
   snapshot = {...snapshot,elements:withoutTemporaryEraserState(snapshot.elements)};
   const sequence = crypto.randomUUID();
   let cached = true;
   try {
-    await cachePendingSnapshot(lessonId, snapshot, sequence);
+    if (await cachePendingSnapshot(lessonId, snapshot, sequence, initial)) return;
   } catch { cached = false; }
   queueFileCanvasSnapshot(lessonId, snapshot, {
     preservePrevious: recoveryWrites.has(lessonId),

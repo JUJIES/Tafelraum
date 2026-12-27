@@ -472,9 +472,14 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   onAgentRights(trigger: HTMLButtonElement): void;
   onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onResize(value: number): void; onFollow(reference: ChatReference, signal: AbortSignal): Promise<void>;
 }) {
-  const load = useMemo(() => lessonId ? chatMaterialLoader(lessonId) : undefined, [lessonId, materialRevision]);
-  const canvas = useMemo(() => lessonId && canvasUsage && load
-    ? {lessonId, load, lookup: lessonMaterialUsageLookup(canvasUsage)} : undefined, [lessonId, canvasUsage, load]);
+  // Keep old lesson reads shared while the new editor has no active scene.
+  // Active previews refresh independently when their archive revision changes.
+  const loadOther = useMemo(chatMaterialLoader, [chat.connectionId, chat.conversation?.id]);
+  const load = useMemo(chatMaterialLoader, [loadOther, lessonId, materialRevision]);
+  const canvas = useMemo(() => ({
+    load, loadOther,
+    active: lessonId && canvasUsage ? {lessonId, lookup: lessonMaterialUsageLookup(canvasUsage)} : undefined,
+  }), [lessonId, canvasUsage, load, loadOther]);
   const [overview, setOverview] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);

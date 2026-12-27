@@ -6,6 +6,8 @@ import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {webkit, chromium} from 'playwright';
 
+const switchesOnly = process.env.SWITCHES_ONLY === '1';
+const dense = process.env.DENSE === '1';
 const resources = process.argv[2] && resolve(process.argv[2]);
 const webRoot = resources ? join(resources, 'web') : join(import.meta.dirname, 'dist');
 const {initializeEmptyArchive, createDesktopServer} = await import(resources
@@ -34,7 +36,7 @@ try {
     };
     const response = await fetch(origin + "/api/archive/lessons/" + id + "/board", {method: "PUT",
       headers: {"Content-Type": "application/json", "If-None-Match": "*"},
-      body: JSON.stringify({schemaVersion: 1, elements: Array.from({length: 24}, (_, i) => ({
+      body: JSON.stringify({schemaVersion: 1, elements: Array.from({length: dense ? 480 : 24}, (_, i) => ({
         ...marker, id: marker.id + '-' + i, x: (i % 6) * 112, y: Math.floor(i / 6) * 105,
       })), viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}}),
     });
@@ -71,8 +73,18 @@ try {
     }});
   });
   const phases = [];
-  await page.addInitScript(() => localStorage.setItem('tafelraum-performance-next', '1'));
+  let boardWrites = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem('tafelraum-performance-next', '1');
+    window.snapshotWrites = 0;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'canvas-snapshots') window.snapshotWrites++;
+      return put.apply(this, args);
+    };
+  });
   page.on('request', request => {
+    if (request.method() === 'PUT' && request.url().endsWith('/board')) boardWrites++;
     if (request.url() === origin + '/api/desktop/performance' && request.method() === 'POST')
       phases.push(...(request.postDataJSON().events ?? []));
   });
@@ -80,7 +92,7 @@ try {
   await page.locator('.canvas-engine .excalidraw').waitFor();
   await page.locator('.lesson-link').nth(1).waitFor();
   fullReads = unboundReads = 0;
-  const metrics = await page.evaluate(async () => {
+  const metrics = await page.evaluate(async switchesOnly => {
     const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(500);
@@ -91,11 +103,13 @@ try {
       return [x,y,width,height].join(',');
     };
     for (let run = 0; run < 6; run++) {
+      if (run === 1) window.warmWrites = window.snapshotWrites;
       for (const [action, element] of [
         ['archive', '.archive-toggle'], ['archive', '.archive-edge'],
         ['toolbar', '.toolbar-visibility-button'], ['toolbar', '.toolbar-recall'],
         ['lesson', 1], ['lesson', 0],
       ]) {
+        if (switchesOnly && action !== 'lesson') continue;
         const button = typeof element === 'string' ? document.querySelector(element) : document.querySelectorAll('.lesson-link')[element];
         if (!button || button.closest('[inert]')) throw Error('Unavailable ' + element);
         const initial = rect();
@@ -121,7 +135,7 @@ try {
       }
     }
     return results;
-  });
+  }, switchesOnly);
   // Wait for the next desktop diagnostic sample, including the final ready event.
   await page.waitForTimeout(2200);
   await page.emulateMedia({reducedMotion: 'reduce'});
@@ -136,7 +150,16 @@ try {
     assert.equal(moving, false, 'Unexpected reduced-motion transition for ' + selector);
   }
   assert.deepEqual(errors, []);
-  console.log({fullReads, unboundReads});
+  const {snapshotWrites, warmWrites} = await page.evaluate(() => ({
+    snapshotWrites: window.snapshotWrites, warmWrites: window.snapshotWrites - window.warmWrites,
+  }));
+  console.log({fullReads, unboundReads, boardWrites, snapshotWrites, warmWrites});
+  assert.ok(boardWrites >= 12, 'Every departure still requires archive confirmation');
+  if (!resources) {
+    // Ten departures need a draft and acknowledgement each. Merely mounting
+    // an already confirmed board must not enqueue another copy.
+    assert.equal(warmWrites, 20, 'Unexpected cache writes after warm-up');
+  }
   assert.ok(fullReads >= 12);
   const switches = phases.filter(e => e.phase === 'switch');
   assert.equal(switches.length, 12);
@@ -151,7 +174,12 @@ try {
     return [Math.round((values[mid-1]+values[mid])/2), Math.round(values.at(-1))];
   };
   console.log('switch through ready (median/max ms)', stats(ready));
-  for (const action of ['archive','toolbar','lesson']) {
+  console.log('source flush (median/max ms)', stats(switches.slice(2).map(e => e.ms)));
+  for (const phase of ['board', 'ready']) {
+    const events = phases.filter(e => e.phase === phase).slice(-10);
+    console.log(phase, stats(events.map(e => e.ms)), 'from flush end', stats(events.map((e,i) => e.at - switches[i+2].at)));
+  }
+  for (const action of new Set(metrics.map(m => m.action))) {
     const rows = metrics.filter(m => m.action === action);
     const result = {};
     for (const name of ['first', 'last', 'worst', 'changes']) {

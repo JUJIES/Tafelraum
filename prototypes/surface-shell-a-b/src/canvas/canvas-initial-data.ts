@@ -3,11 +3,11 @@ import type { FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, DataURL, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-removal.mjs";
 import transportImage from "../assets/demo/transport-set.png";
-import { beginBoardRead, fileCanvasRevision } from "../archive-file-persistence";
+import { fileCanvasRevision } from "../archive-file-persistence";
 import { t } from "../i18n/translate";
 import type { LessonSeed } from "../lesson-catalog";
 import { loadMaterialRemovals } from "../lesson-materials";
-import { loadCanvasFiles, loadCanvasSnapshot, type ResolveCanvasRecovery } from "./canvas-persistence";
+import { beginSnapshotRead, loadCanvasFiles, loadCanvasSnapshot, type ResolveCanvasRecovery } from "./canvas-persistence";
 import type { CanvasTheme } from "./canvas-port";
 import { applyThemeInk, foregroundColor } from "./canvas-scene-theme";
 import { isMaterialClip, readClipFrames, restoreAreaClip, type PresentationClip } from "./clip-frames";
@@ -101,8 +101,8 @@ function createSeedElements(theme: CanvasTheme, seed: LessonSeed) {
 // checks. Only the matching mounted editor may consume this pair, once.
 export function beginSceneRead(lessonId: string) {
   const revision = fileCanvasRevision(lessonId);
-  let pending: {board: ReturnType<typeof beginBoardRead>; removals: Promise<MaterialRemoval[]>} | undefined = {
-    board: beginBoardRead(lessonId),
+  let pending: {board: ReturnType<typeof beginSnapshotRead>; removals: Promise<MaterialRemoval[]>} | undefined = {
+    board: beginSnapshotRead(lessonId),
     removals: loadMaterialRemovals(),
   };
   // An abandoned mount must not produce an unhandled rejection. The original

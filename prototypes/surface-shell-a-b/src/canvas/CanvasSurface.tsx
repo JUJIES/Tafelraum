@@ -614,11 +614,14 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     return previewId ? elements.filter(element => element.id !== previewId) : elements;
   }, []);
 
+  const firstAutosave = useRef(true);
   const persistLatestSnapshot = useCallback(() => {
     persistenceTimer.current = null;
     const snapshot = latestSnapshot.current;
     if (!snapshot) return;
-    void saveCanvasSnapshot(lessonId, snapshot).catch((error: unknown) => {
+    const initial = firstAutosave.current;
+    firstAutosave.current = false;
+    void saveCanvasSnapshot(lessonId, snapshot, initial).catch((error: unknown) => {
       console.error(t("Canvas-Snapshot konnte nicht gespeichert werden."), error);
     });
   }, [lessonId]);

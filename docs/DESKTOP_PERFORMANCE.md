@@ -91,6 +91,7 @@ npm run build
 node navigation-performance.browser.mjs
 node navigation-performance.browser.mjs /path/to/desktop-resources
 ENGINE=chromium node navigation-performance.browser.mjs
+DENSE=1 SWITCHES_ONLY=1 node navigation-performance.browser.mjs
 ```
 
 The default WebKit run uses a temporary archive with 88 lessons, two
@@ -99,6 +100,15 @@ No login or model is required. Each action runs twice per round for six
 rounds. Chat request counts include warm-up and requests that may be
 cancelled. Unbound requests have no ready lesson. A slow editor can
 legitimately trigger one after 120 ms.
+
+Set `DENSE=1` for 480 rectangles per board. Set `SWITCHES_ONLY=1` for
+alternating lessons without intervening panel actions. Compare the same
+mode on both builds. `snapshotWrites` counts attempted IndexedDB snapshot
+puts. `boardWrites` counts browser PUT requests, including warm-up and
+automatic saves. Neither count measures physical disk writes.
+The source flush covers the switch phase before target reads start.
+Board and ready durations can overlap. Their offsets from the end of the
+flush include editor mounting and must not be added together.
 
 Timing pairs are median and maximum in milliseconds over the last ten
 actions. For panels, first and last track workspace geometry changes.
@@ -117,3 +127,14 @@ and 274 to 160 ms for the toolbar. Median switch through ready changed
 from 54 to 52 ms, within run-to-run variation. Context-free full chat
 requests fell from 12 to zero. Treat these as observations, not timing
 thresholds or proof of native desktop performance.
+
+In the subsequent dense switches-only check, two WebKit runs of
+`bb180add7879` made 51 snapshot puts each. The two optimized runs made
+28 each. Median switch times were 64 and 60 ms before, 56 and 60 ms after.
+Other browser checks were running, so the timing ranges overlap.
+`warmWrites` excludes the first round. For this fixture the development
+build checks for one draft and one acknowledgement per departure after
+warm-up. Resource comparisons report older behaviour without enforcing
+this count. The separate `node lesson-chat-results.browser.mjs` check holds
+a material list response open across a lesson change to detect duplicate
+requests for visible references.
