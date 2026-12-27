@@ -2003,3 +2003,22 @@ test("view-only confirmations preserve board bytes and reject stale, malformed a
   assert.equal((await post({viewport})).status, 409);
   assert.deepEqual(await readdir(folder), []);
 });
+
+test("batched Canvas assets escape metadata, preserve manifest order and fail before sending partial JSON", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const endpoint = "/lessons/batched/assets";
+  const files = Array.from({ length: 6 }, (_, index) => ({
+    id: "file-" + index, created: index, mimeType: "image/png",
+    label: 'Übung "A" 🖍\n\\', nested: {dataURL: '", "extra": true'},
+    dataURL: "data:image/png;base64," + Buffer.alloc(index + 1, 255).toString("base64"),
+  }));
+  assert.ok((await api(endpoint, "PUT", { files })).ok);
+  const read = () => api(endpoint, "POST", { fileIds: ["file-5", "missing", ...files.map(f => f.id)] });
+  const result = await read();
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await result.json(), { files });
+  await rm(path.join(root, "_unassigned", "stunden", "batched", "assets", "file-5.png"));
+  const missing = await read();
+  assert.equal(missing.ok, false);
+  assert.ok((await missing.json()).error);
+});

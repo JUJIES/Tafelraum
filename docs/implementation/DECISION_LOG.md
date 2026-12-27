@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-27 · Decode restored images before their first draw
+
+Keep the existing editor image cache. The production renderer can decode a
+bounded set of restored raster files at load time. Match by object identity
+once, so reusing a file ID in a replacement archive cannot reuse old pixels.
+The local server reads requested assets four at a time and escapes metadata
+separately from generated base64. Keep the existing JSON contract, ordering,
+archive queue and all-or-error response. No storage migration.
+
 ## 2026-12-27 · Confirm the target Canvas host on agent navigation
 
 The teaching CLI can see the target editor before its host starts polling.

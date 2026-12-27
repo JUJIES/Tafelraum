@@ -60,10 +60,14 @@ class ArchiveHttpError extends Error {
 }
 
 function jsonResponse(response, status, value) {
+  sendJsonText(response, status, JSON.stringify(value));
+}
+
+function sendJsonText(response, status, text) {
   response.statusCode = status;
   response.setHeader("Content-Type", "application/json; charset=utf-8");
   response.setHeader("Cache-Control", "no-store");
-  response.end(`${JSON.stringify(value)}\n`);
+  response.end(`${text}\n`);
 }
 
 function parseByteRange(rangeHeader, size) {
@@ -1764,23 +1768,27 @@ async function saveAssets(lessonDirectory, files) {
   }
 }
 
-async function loadAssets(lessonDirectory, fileIds) {
-  const manifestPath = path.join(lessonDirectory, "assets", "manifest.json");
-  if (!(await exists(manifestPath))) return [];
-  const manifest = await readJson(manifestPath);
+async function sendCanvasAssets(response, lessonDirectory, fileIds) {
+  const root = path.join(lessonDirectory, "assets");
+  const manifestPath = path.join(root, "manifest.json");
+  const manifest = (await exists(manifestPath)) ? await readJson(manifestPath) : { assets: [] };
   const requested = new Set(fileIds);
-  const result = [];
-  for (const asset of manifest.assets) {
-    if (!requested.has(asset.fileId)) continue;
-    const bytes = await readFile(path.join(lessonDirectory, "assets", asset.fileName));
-    const { fileId, fileName: _fileName, updatedAt: _updatedAt, ...metadata } = asset;
-    result.push({
-      ...metadata,
-      id: fileId,
-      dataURL: `data:${asset.mimeType};base64,${bytes.toString("base64")}`,
-    });
+  const assets = manifest.assets.filter(asset => requested.has(asset.fileId));
+  const parts = [];
+  // Finish all reads before sending a success status. Bound concurrent
+  // reads and preserve manifest order even if the last file finishes first.
+  for (let i = 0; i < assets.length; i += 4) {
+    const batch = await Promise.all(assets.slice(i, i + 4).map(async asset => {
+      const { fileId, fileName, updatedAt, dataURL, ...metadata } = asset;
+      const bytes = await readFile(path.join(root, fileName));
+      // JSON-escape every manifest value. Only our own base64 alphabet is
+      // safe to append inside the final string without another escaping pass.
+      const header = JSON.stringify({ ...metadata, id: fileId, dataURL: `data:${asset.mimeType};base64,` });
+      return header.slice(0, -2) + bytes.toString("base64") + '"}';
+    }));
+    parts.push(...batch);
   }
-  return result;
+  sendJsonText(response, 200, '{"files":[' + parts.join(",") + ']}');
 }
 
 // Copy missing entries from a split legacy copy. Keep the current manifest authoritative
@@ -1948,7 +1956,7 @@ async function removeEmptyStaging(staged) {
 }
 
 async function handleCanvasAssets(root, method, body, response) {
-  if (method === "POST") return jsonResponse(response, 200, { files: await loadAssets(root, body.fileIds ?? []) });
+  if (method === "POST") return sendCanvasAssets(response, root, body.fileIds ?? []);
   if (method === "PUT") {
     await saveAssets(root, body.files ?? []);
     return jsonResponse(response, 200, { saved: true });

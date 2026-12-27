@@ -115,6 +115,11 @@ These are starting points. Add a case for the changed behaviour.
   reused. Position, colour, clipping, selection, files and undo stay with
   the new editor. Live strokes skip the lookup. See the [build adapter
   and regression check](DESKTOP_PERFORMANCE.md#returning-to-handwriting).
+- **Opening images belong to one editor.** The teacher marks the exact
+  restored file objects in `canvas-initial-data.ts`. On their first image
+  cache load, the production adapter can start decoding larger raster
+  images before drawing. The renderer still owns the image and the
+  archive owns the original bytes. See [first visits](DESKTOP_PERFORMANCE.md#first-visits-to-image-heavy-boards).
 - **The archive is the confirmed file store.** Catalogue, boards and assets use
   local server validation and serialised writes. Board writes require a matching
   revision or an explicit first write. The middleware remembers the last

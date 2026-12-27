@@ -1,3 +1,4 @@
+import { markOpeningImages } from "./opening-images";
 import {markOpeningStroke} from "./opening-ink";
 import { convertToExcalidrawElements, FONT_FAMILY } from "@excalidraw/excalidraw";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
@@ -155,6 +156,7 @@ export async function buildInitialData(
     needsTransportFile ? loadTransportFile() : Promise.resolve(null),
   ]);
 
+  markOpeningImages(Object.values(storedFiles));
   const preparedElements = prepareCanvasAnnotationGroups(elements).elements;
   for (const element of preparedElements) {
     if (element.type === "freedraw" && !element.isDeleted) markOpeningStroke(element.points);

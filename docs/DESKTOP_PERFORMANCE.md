@@ -360,6 +360,40 @@ of return visits, not physical display measurements. Confirm pixel identity
 on the static canvas and exercise the agent through the production server
 after changing the renderer.
 
+## First visits to image-heavy boards
+
+The build adapter above also passes restored files to `opening-images.ts`
+when Excalidraw first populates its image cache. At most 12 PNG, JPEG or
+WebP data URLs of at least 64 KiB each qualify, up to 16 MiB of encoded
+characters per opening. This bounds requests for early decode, not
+decoded pixel memory. Larger batches still use the ordinary loader for
+all remaining files. A failed decode falls back to the loaded image.
+A failed load still reaches the editor's error path. On upgrades verify
+file object identity, load errors and cache publication with
+`npm run build && node archive-restore.browser.mjs` in the app directory.
+
+For first visits, open eight distinct synthetic boards in the same series
+from an empty lesson in a fresh profile. Use 40 strokes with 225 points,
+one formatted note and 23 rectangles plus eight or twelve distinct PNGs
+(960–1004 × 680). Leave 850 ms between clicks. Exclude two startup
+switches and switches overlapping a visibility change. Compare the
+production web build and desktop server with `4c2d41b` on macOS in a
+1440 × 868 WKWebView at scale 1. Reverse build order on the second
+12-image pair. Times below are medians in ms. Measure the last distinct
+image draw separately from scene readiness and the longest animation
+frame gap per switch. These are draw calls, not display presentation times.
+
+| PNGs | Switches before / after | Scene ready | First PNG | Last PNG | Longest frame gap |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 6 / 6 | 116.5 → 97 | 125 → 135 | 185.5 → 137.5 | 52 → 34 |
+| 12 | 12 / 11 | 143.5 → 111 | 152 → 159 | 239.5 → 163 | 77.5 → 47 |
+
+The first individual image may appear later as the cache waits for
+decoded pixels. The completed static canvas matched pixel for pixel
+within each Mac scenario. The 12-image run still had gaps up to 60 ms.
+These are first editor visits with recently written local files. They
+do not establish cold disk performance or a frame rate guarantee.
+
 ## Local assistant state
 
 Measure the personal chat host separately from canvas ready. Use the local

@@ -17,9 +17,11 @@ const image = {
 };
 
 async function seed(url, color) {
-  const png = new PNG({ width: 108, height: 72 });
+  const png = new PNG({ width: 432, height: 288 });
   for (let i = 0; i < png.data.length; i += 4) png.data.set(color, i);
-  const dataURL = "data:image/png;base64," + PNG.sync.write(png).toString("base64");
+  // Keep the solid colour predictable but exercise the large-file opening path.
+  const dataURL = "data:image/png;base64," + PNG.sync.write(png, { deflateLevel: 0 }).toString("base64");
+  assert.ok(dataURL.length > 64 * 1024);
   const put = async (part, data, headers = {}) => {
     const response = await fetch(url + part, {
       method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(data),
@@ -50,12 +52,21 @@ for (const engine of [webkit, chromium]) {
         const page = await context.newPage();
         await page.route("**/*", route => route.request().url().startsWith(origin + "/")
           ? route.continue() : route.abort());
+        await page.addInitScript(() => {
+          const decode = HTMLImageElement.prototype.decode;
+          window.openingDecodes = 0;
+          HTMLImageElement.prototype.decode = function () {
+            if (this.src.startsWith("data:image/png;") && this.src.length > 64 * 1024) window.openingDecodes++;
+            return decode.call(this);
+          };
+        });
         await page.goto(origin + "/?dev=1");
         await page.waitForFunction(expected => {
           const canvas = document.querySelector(".canvas-engine canvas.static");
           const pixel = canvas?.getContext("2d").getImageData(165, 141, 1, 1).data;
           return pixel && expected.every((value, i) => Math.abs(pixel[i] - value) < 5);
         }, color);
+        assert.equal(await page.evaluate(() => window.openingDecodes), 1);
         await page.close();
       } finally {
         server.closeAllConnections();
