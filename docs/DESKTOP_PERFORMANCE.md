@@ -287,3 +287,22 @@ texts the median was 68 → 55.5 ms. From the first animation callback
 observing the old canvas detached to the final text draw it was 41 → 26 ms.
 Ready time was 40 → 42 ms. Do not infer a general reduction in switch
 latency from the text optimization alone.
+
+## Handwriting on repeated visits
+
+After building, run from the application directory. One warm-up round trip
+precedes 16 measured departures. Both saved lessons must retain every stroke
+ID, point and pressure value alongside the formatted text and its rendition.
+
+```sh
+INK_STROKES=120 RICH_TEXTS=1 ROUNDS=8 SWITCHES_ONLY=1 node navigation-performance.browser.mjs
+```
+
+Each stroke has 225 points. A separate local macOS WKWebView probe held
+the frontend at `a0ba2dee8319` and alternated the original and updated
+server in A/B/B/A order, with fresh synthetic archives and 32 measured
+switches per server. Median board PUT time was 21 → 12 ms. Source flush
+was 43 → 32.5 ms and switch through ready was 85 → 76 ms (p95 95 → 88).
+The median longest frame interval changed little (36 → 35 ms). Results
+apply to repeated unchanged saves. Edited scenes still require encoding.
+The probe used a test WebView, with no installed archive or actual input.

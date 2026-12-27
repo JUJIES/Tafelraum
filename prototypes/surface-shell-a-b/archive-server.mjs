@@ -49,6 +49,7 @@ const archiveFormat = "tafelraum-unterrichtsarchiv";
 const maxRequestBytes = 128 * 1024 * 1024;
 const maxMaterialRequestBytes = 4 * 1024 * 1024 * 1024;
 const boardHistoryIntervalMs = 5 * 60 * 1000;
+const maxBoardEncodingDigests = 8;
 
 class ArchiveHttpError extends Error {
   constructor(status, code, message) {
@@ -292,7 +293,7 @@ async function replaceJsonFile(temporaryPath, filePath) {
   }
 }
 
-async function readRequestJson(request) {
+async function readRequestBytes(request) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
@@ -300,7 +301,11 @@ async function readRequestJson(request) {
     if (size > maxRequestBytes) throw new Error("Archivdatensatz ist zu groß.");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks, size);
+}
+
+async function readRequestJson(request) {
+  return JSON.parse((await readRequestBytes(request)).toString("utf8"));
 }
 
 function lessonRoot(archiveRoot, catalog, lessonId) {
@@ -1914,6 +1919,17 @@ async function handleCanvasAssets(root, method, body, response) {
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
 }
 
+// Only a previously confirmed, unfiltered wire encoding can stand for
+// these exact file bytes. Re-read the file and enforce the usual precondition.
+async function matchingBoardBytes(boardPath, request, knownRevision) {
+  if (!knownRevision || knownRevision !== request.headers["if-match"] || !(await exists(boardPath))) return null;
+  const current = await readFile(boardPath);
+  const revision = boardRevision(current);
+  if (revision !== knownRevision) return null;
+  requireCurrentBoardRevision(request, revision);
+  return current;
+}
+
 async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard) {
   const method = request.method;
   const boardPath = path.join(root, "board", "scene.json");
@@ -1925,29 +1941,41 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
   }
   if (method === "PUT") {
-    const snapshot = pruneRemovedMaterials(body, await readMaterialRemovals(archiveRoot), lessonId);
+    const input = JSON.parse(body.toString("utf8"));
+    const snapshot = pruneRemovedMaterials(input, await readMaterialRemovals(archiveRoot), lessonId);
     const recovery = request.headers["x-tafelraum-recovery"] === "1";
-    const bytes = jsonBytes(snapshot);
-    await writeAtomicJsonBytes(boardPath, bytes, {
-      checkCurrent(current, identical) {
-        if (!current) return requireNewBoardRevision(request);
-        // Always re-read and hash current bytes. Unfamiliar older files must
-        // still parse before replacement, even if the request supplies their ETag.
-        const revision = boardRevision(current);
-        if (!identical && validatedBoard.revision !== revision) JSON.parse(current.toString("utf8"));
-        requireCurrentBoardRevision(request, revision);
-      },
-      historyRoot: path.join(root, ".history", "board"),
-      historyPrefix: "scene",
-      minimumHistoryIntervalMs: recovery ? 0 : boardHistoryIntervalMs,
-      preserveIdentical: recovery,
-    });
+    const digest = snapshot === input ? boardRevision(body) : null;
+    const knownRevision = validatedBoard.encodings.get(digest);
+    // Recovery must preserve history even for identical bytes.
+    let bytes = recovery ? null : await matchingBoardBytes(boardPath, request, knownRevision);
+    if (!bytes) {
+      bytes = jsonBytes(snapshot);
+      await writeAtomicJsonBytes(boardPath, bytes, {
+        checkCurrent(current, identical) {
+          if (!current) return requireNewBoardRevision(request);
+          // Always re-read and hash current bytes. Unfamiliar older files must
+          // still parse before replacement, even if the request supplies their ETag.
+          const revision = boardRevision(current);
+          if (!identical && validatedBoard.revision !== revision) JSON.parse(current.toString("utf8"));
+          requireCurrentBoardRevision(request, revision);
+        },
+        historyRoot: path.join(root, ".history", "board"),
+        historyPrefix: "scene",
+        minimumHistoryIntervalMs: recovery ? 0 : boardHistoryIntervalMs,
+        preserveIdentical: recovery,
+      });
+    }
     // Confirm the exact serialized scene without rebuilding its point arrays.
     const committed = await readFile(boardPath);
     if (!committed.equals(bytes)) {
       throw new ArchiveHttpError(409, "board_revision_conflict", "Canvasstand wurde nicht gespeichert: Im Archiv liegt bereits ein neuerer Stand.");
     }
     const revision = boardRevision(committed);
+    if (digest) {
+      const { encodings } = validatedBoard;
+      encodings.set(digest, revision);
+      if (encodings.size > maxBoardEncodingDigests) encodings.delete(encodings.keys().next().value);
+    }
     validatedBoard.revision = revision;
     response.setHeader("ETag", revision);
     return jsonResponse(response, 200, { saved: true, revision });
@@ -1977,9 +2005,8 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
   const lookupCanvas = createCanvasLookup(archiveRoot);
-  // Board validation remembers only that these exact bytes parsed successfully.
-  // Never reuse a snapshot, material decision or permission to write.
-  const validatedBoard = { revision: null };
+  // Digests only. Never reuse a snapshot, material decision or permission to write.
+  const validatedBoard = { revision: null, encodings: new Map() };
 
   function queueLessonCanvas(lessonId, operation) {
     const previous = lessonCanvasQueues.get(lessonId) ?? Promise.resolve();
@@ -2449,7 +2476,8 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         const lessonId = decodeURIComponent(canvasMatch[1]);
         const resource = canvasMatch[2];
         const method = request.method;
-        const body = method === "PUT" || method === "POST" ? await readRequestJson(request) : null;
+        const readBody = resource === "board" && method === "PUT" ? readRequestBytes : readRequestJson;
+        const body = method === "PUT" || method === "POST" ? await readBody(request) : null;
         return await queueLessonCanvas(lessonId, async () => {
           const root = await resolveCanvasRoot(lessonId);
           if (resource === "assets") return handleCanvasAssets(root, method, body, response);

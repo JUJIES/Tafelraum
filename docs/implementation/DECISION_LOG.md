@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2026-12-27 · Verify repeated board saves without reformatting unchanged ink
+
+An archive server may retain up to eight digest pairs for confirmed,
+unfiltered PUT bodies and their exact serialized files. Always parse the
+input and apply the current removal list. Require a matching precondition
+and fresh file digest, then compare the final readback before acknowledging.
+Recovery still enters the history path. Missing, changed or filtered data
+uses the normal save checks. No snapshot, removal decision or permission
+survives in the digest map. See the [ink check](../DESKTOP_PERFORMANCE.md#handwriting-on-repeated-visits).
+
 ## 2026-12-27 · Attach warm text bitmaps to the initial scene
 
 Use only the editor document's existing raster cache and the newly read

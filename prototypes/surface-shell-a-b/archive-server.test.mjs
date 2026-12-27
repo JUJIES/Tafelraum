@@ -1657,6 +1657,54 @@ test("an externally changed scene must validate even with a matching ETag", asyn
   assert.deepEqual(await (await api(url, "GET")).json(), changed);
 });
 
+test("identical board requests recheck removals and never reuse a filtered encoding", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const removalFile = path.join(root, ".material-removals.json");
+  const record = { lessonId: "lesson-start", fileName: "sheet.png", archiveMaterialPath: "material/sheet.png" };
+  const keep = { id: "label", type: "text", text: "keep" };
+  const board = { schemaVersion: 1, elements: [
+    { id: "sheet", type: "image", customData: { archiveMaterialPath: record.archiveMaterialPath } },
+    { id: "note", type: "freedraw", groupIds: ["tafelraum-image-annotations:sheet"] },
+    keep,
+  ] };
+  const save = async headers => {
+    const response = await api(url, "PUT", board, headers);
+    assert.equal(response.status, 200);
+    return (await response.json()).revision;
+  };
+  const revision = await save({ "If-None-Match": "*" });
+  assert.equal(await save({ "If-Match": revision }), revision);
+
+  // The removal list changes while both the request and scene file stay the same.
+  await writeFile(removalFile, JSON.stringify({ schemaVersion: 1, removals: [record] }));
+  assert.deepEqual((await (await api(url)).json()).elements, [keep]);
+  const filtered = await save({ "If-Match": revision });
+  assert.notEqual(filtered, revision);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).elements, [keep]);
+  await writeFile(removalFile, JSON.stringify({ schemaVersion: 1, removals: [] }));
+  assert.equal(await save({ "If-Match": filtered }), revision);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), board);
+});
+
+test("a confirmed retry still rejects replacement and deletion outside the server", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const board = { elements: [], value: 1 };
+  const first = await api(url, "PUT", board, { "If-None-Match": "*" });
+  const revision = (await first.json()).revision;
+  const retry = () => api(url, "PUT", board, { "If-Match": revision });
+  const external = { ...board, value: 2 };
+  await writeFile(file, JSON.stringify(external, null, 2) + "\n");
+  assert.equal((await retry()).status, 409);
+  assert.deepEqual(await (await api(url)).json(), external);
+  await rm(file);
+  assert.equal((await retry()).status, 409);
+  assert.equal((await api(url)).status, 404);
+});
+
 test("dense board saves confirm the exact bytes and still guard identical retries", async t => {
   const { api, root } = await openCanvasArchive(t);
   const url = "/lessons/lesson-start/board";

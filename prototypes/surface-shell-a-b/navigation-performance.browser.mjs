@@ -32,6 +32,18 @@ function textFixture(id, i) {
       {start:0,end:10,style:{...style,underline:true}}, {start:10,end:text.length,style},
     ]}}};
 }
+const strokes = Number(process.env.INK_STROKES ?? 0);
+assert.ok(Number.isInteger(strokes) && strokes >= 0 && strokes <= 1000);
+function inkFixture(id, i) {
+  const points = Array.from({length: 225}, (_, k) => [
+    Number((k * 1.0654).toFixed(3)), Number(((9 + i % 3) * Math.sin(k * .17)).toFixed(3)),
+  ]);
+  return {
+    id: 'ink-' + id + '-' + i, type: 'freedraw', backgroundColor: 'transparent', strokeWidth: 1.75,
+    points, pressures: points.map(() => .5), simulatePressure: false, lastCommittedPoint: null,
+    x: 12 + (i % 5) * 170, y: 100 + Math.floor(i / 5) * 17, width: points.at(-1)[0], height: 2 * (9 + i % 3),
+  };
+}
 const dense = process.env.DENSE === '1';
 const resources = process.argv[2] && resolve(process.argv[2]);
 const webRoot = resources ? join(resources, 'web') : join(import.meta.dirname, 'dist');
@@ -89,12 +101,14 @@ try {
       roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 3, version: 1,
       versionNonce: 7, isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,
     };
+    const elements = Array.from({length: dense ? 480 : 24}, (_, i) => ({
+      ...marker, id: marker.id + '-' + i, x: (i % 6) * 112, y: Math.floor(i / 6) * 105,
+      ...(i < richCount ? textFixture(id, i) : {}),
+    }));
+    for (let i = 0; i < strokes; i++) elements.push({...marker, ...inkFixture(id, i)});
     const response = await fetch(origin + "/api/archive/lessons/" + id + "/board", {method: "PUT",
       headers: {"Content-Type": "application/json", "If-None-Match": "*"},
-      body: JSON.stringify({schemaVersion: 1, elements: Array.from({length: dense ? 480 : 24}, (_, i) => ({
-        ...marker, id: marker.id + '-' + i, x: (i % 6) * 112, y: Math.floor(i / 6) * 105,
-        ...(i < richCount ? textFixture(id, i) : {}),
-      })), viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}}),
+      body: JSON.stringify({schemaVersion: 1, elements, viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}}),
     });
     assert.equal(response.status, 200);
   }
@@ -253,7 +267,7 @@ try {
   }
   assert.ok(fullReads >= warmSwitches + 2);
   const mounted = await page.locator('.lesson-link').count();
-  console.log({count, visible, mounted, acrossSeries, width, messageCount});
+  console.log({count, visible, mounted, acrossSeries, width, messageCount, strokes});
   if (!resources && visible >= 1500) assert.ok(mounted < 100);
   if (visible < count) {
     for (const [id, lesson] of [['class-1', 'lesson-synthetic-' + visible], ['class-start', targets[0].id]]) {
@@ -285,7 +299,16 @@ try {
       assert.deepEqual(source.customData.richText, textFixture(id,i).customData.richText);
       assert.equal(images[i].customData.richTextSourceId, source.id);
     }
-    assert.deepEqual(elements.filter(e => !images.includes(e)).map(e => e.id), Array.from({length: dense ? 480 : 24}, (_, i) => 'marker-' + id + '-' + i));
+    const ids = Array.from({length: dense ? 480 : 24}, (_, i) => 'marker-' + id + '-' + i);
+    const ink = elements.filter(e => e.type === 'freedraw');
+    assert.equal(ink.length, strokes);
+    for (const [i, stroke] of ink.entries()) {
+      const expected = inkFixture(id, i);
+      ids.push(expected.id);
+      assert.deepEqual(stroke.points, expected.points);
+      assert.deepEqual(stroke.pressures, expected.pressures);
+    }
+    assert.deepEqual(elements.filter(e => !images.includes(e)).map(e => e.id), ids);
   }
   const switches = phases.filter(e => e.phase === 'switch');
   assert.equal(switches.length, warmSwitches + 2);
