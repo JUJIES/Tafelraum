@@ -347,3 +347,27 @@ matters. This measures local delivery and DOM visibility, not model speed
 or presentation on the physical display. Compare a non-streaming fast
 reply and test disclosure, approval, lost receipt, retry and account change
 separately with the chat lifecycle checks.
+
+## Panning a crowded board
+
+Use the [camera stress test](../scripts/BROWSER_TESTS.md#camera-stress-test)
+with both browser scales for image alignment, pan and zoom. Measure a
+separate mixed scene before generalising the result. A local production
+bundle probe used a synthetic hand drag of 2 CSS pixels per frame across
+a 1,440 × 868 window at scale 2. Two runs per variant, one warm-up and
+three measured 55-frame passes per run. Each scene contained 24 distinct
+PNGs, 160 filled boxes and 216 strokes of 225 points each. Check the
+motion, saved viewport, image IDs, points and pressure values separately.
+
+In Playwright WebKit the median interval fell from 25 to 13 ms and p95
+from 28 to 14 ms after grouping the shadows on one translated layer.
+Intervals over 20 ms fell from 300 of 330 to zero. A 2D translation alone
+still measured 24 ms median. Chromium changed little (23.4 → 22.9 ms).
+A WebKit wheel pan with only 24 boxes, 24 PNGs and 80 strokes was already
+at 13 ms median. Frame callbacks are a proxy for responsiveness. Inspect
+on the target desktop before assuming a display frame rate.
+
+At 1,280 CSS pixels wide, check that the resting width of the archive
+panel leaves integral canvas dimensions. In WebKit at scale 2, rounding
+the panel width removed nearly one redundant canvas width assignment
+per frame. Frame intervals in that test stayed at 13 ms median.

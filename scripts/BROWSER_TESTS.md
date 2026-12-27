@@ -65,7 +65,10 @@ From the repository root run `node scripts/ink-performance-production-server.mjs
 With that temporary production fixture running, use
 `node scripts/canvas-camera-performance.mjs webkit` or replace `webkit` with
 `chromium`. Stop the fixture with Ctrl+C. Both commands honor
-`TAFELRAUM_INK_PERF_PORT`.
+`TAFELRAUM_INK_PERF_PORT`. Set `TAFELRAUM_CAMERA_DPR=2` on the test
+command for double-density layout. The default browser scale is 1. The
+fixture also forces a minimum canvas raster ratio of 2. At the end of each
+gesture the test checks shadow alignment for visible image centres.
 
 The test places 20, 50 and 100 copies of one image with shadows alongside
 100, 500 and 2,000 synthetic 32-point strokes. Each fresh board runs a

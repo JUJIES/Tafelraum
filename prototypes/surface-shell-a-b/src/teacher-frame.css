@@ -1,6 +1,7 @@
 /* One continuous surface. Panel progress also drives the light falloff. */
 .app-shell {
-  --archive-panel-width: clamp(214px, 22vw - 12px, 304px);
+  --archive-target-width: clamp(214px, 22vw - 12px, 304px);
+  --archive-panel-width: var(--archive-target-width);
   --highlight: var(--accent);
   --dim: rgb(88 72 57 / 15%);
   --lit: rgb(255 255 253 / 90%);
@@ -12,6 +13,11 @@
     linear-gradient(var(--lit), color-mix(in srgb, var(--lit) 82%, transparent) 44px, transparent 174px),
     linear-gradient(to right, var(--dim) calc(var(--archive-offset) - 78px), transparent calc(var(--archive-offset) + 68px)),
     linear-gradient(to left, var(--dim) calc(var(--right-edge) - 78px), transparent calc(var(--right-edge) + 68px));
+}
+/* A fractional resting width makes Excalidraw reset its integer bitmap on
+   every pan frame, even after the panel has finished moving. */
+@supports (width: round(nearest, 9.5px, 1px)) {
+  .app-shell { --archive-panel-width: round(nearest, var(--archive-target-width), 1px); }
 }
 :root[data-theme=dark] .app-shell {
   --highlight: #82dabb;

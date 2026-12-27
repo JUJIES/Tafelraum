@@ -4,7 +4,9 @@ import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame } from "
 import { getElementFocusDimPanels } from "./element-focus";
 import { shapeShadowRegion } from "./shape-shadow-region";
 
-const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows }: {
+const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows, originX, originY }: {
+  originX: number;
+  originY: number;
   materialShadowFrames: readonly ImageAppearanceFrame[];
   materialShadows: boolean;
 }) {
@@ -16,8 +18,8 @@ const ImageShadows = memo(function ImageShadows({ materialShadowFrames, material
         borderRadius: frame.cornerRadius,
         opacity: frame.opacity,
         height: frame.height,
-        left: frame.centerX,
-        top: frame.centerY,
+        left: frame.centerX - originX,
+        top: frame.centerY - originY,
         transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
         width: frame.width,
       }}
@@ -33,10 +35,17 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   materialShadows: boolean;
   theme: CanvasTheme;
 }) {
-  if (!materialShadowFrames.length && !shapeShadowFrames.length) return null;
-  return (
-    <div className="material-shadow-layer" aria-hidden="true">
-      <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows}/>
+  // The first visible frame gives the shadow group a nearby origin. During
+  // a pan, move this layer once and keep relative boxes stable. SVG clipping
+  // still uses the original viewport coordinates.
+  const origin = materialShadowFrames[0] ?? shapeShadowFrames[0];
+  if (!origin) return null;
+  // Translate by whole CSS pixels and leave fractional offsets on the boxes.
+  const originX = Math.round(origin.centerX);
+  const originY = Math.round(origin.centerY);
+  const shadows = (
+    <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
+      <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows} originX={originX} originY={originY}/>
       {shapeShadowFrames.map(frame => {
         // Use the same native box-shadow path as image materials for boxes.
         // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
@@ -44,7 +53,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
           className="material-shadow-frame"
           key={`shape-shadow-${frame.elementId}`}
           style={{
-            left: frame.centerX, top: frame.centerY,
+            left: frame.centerX - originX, top: frame.centerY - originY,
             width: frame.width, height: frame.height,
             borderRadius: frame.cornerRadius,
             opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
@@ -66,9 +75,9 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
           height={region.height}
           key={`shape-shadow-${frame.elementId}`}
           style={{
-            left: frame.centerX + dx * c - dy * sn,
+            left: frame.centerX - originX + dx * c - dy * sn,
             opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
-            top: frame.centerY + dx * sn + dy * c,
+            top: frame.centerY - originY + dx * sn + dy * c,
             overflow: "hidden",
             transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
           }}
@@ -98,6 +107,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
       })}
     </div>
   );
+  return <div className="material-shadow-layer" aria-hidden="true">{shadows}</div>;
 });
 
 export function CanvasFocusLayer({ elementFocusFrames }: {
