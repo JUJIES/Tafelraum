@@ -584,6 +584,9 @@ Appupdate; echter nativer Updateversuch und Touchboard bleiben separate Abnahmen
 ## Geordnetes Einstellungsmenü (30.10.2026)
 
 Nutzerauftrag: Sprachwahl eleganter und gesamte Einstellungen übersichtlicher.
+Im Desktop steht zwischen Tastenkürzeln und Version die aufklappbare
+Leistungsdiagnose. Sie bleibt standardmäßig aus. Status und Bedienung
+bleiben im Menü, ohne Einblendung auf Tafel oder Raumansicht.
 Die aktuelle Sprachpräzisierung verwendet einen eigenen Eintrag `Sprache`
 mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Tag / Nacht` im Darstellungsblock.
 48-px-Geometrie und Chevron; kein neues Sprachmodell oder

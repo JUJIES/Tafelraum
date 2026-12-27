@@ -404,6 +404,9 @@ button {
 }
 
 .settings-popover .settings-option { text-align: left; }
+#performance-controls { margin: 0 6px 6px; border-left: 2px solid var(--line); padding-left: 4px; }
+#performance-controls p { font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--text-muted); margin: 4px 10px; white-space: normal; }
+#performance-controls .settings-option { font-size: 13px; gap: 4px; }
 .settings-popover .settings-option > svg { width: 20px; height: 20px; flex-shrink: 0; }
 
 .settings-select-row {

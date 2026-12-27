@@ -1,3 +1,4 @@
+import {measurePhase, sceneSize} from '../desktop-performance';
 import { isCalculatorWidget, CalculatorRuntime } from "../widgets/calculator/runtime.ts";
 import { canvasUIOptions } from "./canvas-ui-options";
 import { interactiveHtmlMaterialSize } from "./material-drop-size";
@@ -715,13 +716,16 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     // StrictMode can request the same mounted scene twice. Hydrate its clips and HTML session once.
     let initialLoad: ReturnType<typeof buildInitialData> | undefined;
     return () => {
-      initialLoad ??= buildInitialData(theme, resolvedCanvasBackgroundColor, lessonId, lessonSeed,
+      if (initialLoad) return initialLoad;
+      const loaded = measurePhase('board');
+      initialLoad = buildInitialData(theme, resolvedCanvasBackgroundColor, lessonId, lessonSeed,
         removals => { removedArchiveMaterials.current = removals; },
         (loadedClips, loadedInteractiveHtmlStates) => {
           clipsRef.current = loadedClips;
           loadStoredStates(loadedInteractiveHtmlStates);
           setClips(loadedClips);
         }, resolveRecovery, openingBoard).then(data => {
+          loaded?.();
           initialDataLoaded.current = true;
           return data;
         });
@@ -1974,6 +1978,20 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         });
       },
     };
+  }, [api]);
+
+  useEffect(() => {
+    if (!api) return;
+    const applied = measurePhase('ready');
+    const check = () => {
+      if (!initialDataLoaded.current || api.getAppState().isLoading) return false;
+      sceneSize(api.getSceneElements().length);
+      applied?.();
+      return true;
+    };
+    if (check()) return;
+    const unsubscribe = api.onChange(() => { if (check()) unsubscribe(); });
+    return unsubscribe;
   }, [api]);
 
   const port = useMemo<CanvasPort | null>(() => {

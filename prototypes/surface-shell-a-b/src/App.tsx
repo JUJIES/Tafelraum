@@ -1,3 +1,5 @@
+import {PerformanceSettings} from './PerformanceSettings';
+import {supportsPerformance, archiveSize, measurePhase, performanceContext} from './desktop-performance';
 import {useExternalMaterialDrop} from './useExternalMaterialDrop';
 import {canvasDrop, externalLanding, flyMaterial} from './material-motion';
 import { Suspense } from "react";
@@ -457,6 +459,7 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
           </section>
           <div className="settings-section">
             <ShortcutHelp/>
+            {supportsPerformance && <PerformanceSettings/>}
             <button className="settings-option settings-version" type="button" aria-haspopup="dialog"
               onClick={() => { setOpen(false); update.show(); }}>
               <span>{t(update.updatesEnabled ? "Version und Updates" : "Version")}</span>
@@ -616,6 +619,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     localLessonCatalog, getCurrentCatalog, archiveClassDefinitions, browserStartClasses, setArchiveClassDefinitions,
     catalogSaveFailed, persistLessonCatalog, adoptArchiveProfile, restoreInitialProfile, hasPendingCatalogWrite,
   } = useLessonCatalog();
+  useEffect(() => { archiveSize(localLessonCatalog.lessons.length); }, [localLessonCatalog]);
   const lessonClasses = useMemo(
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
@@ -1031,10 +1035,14 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      const loaded = measurePhase('catalog');
       const fileProfile = await loadFileArchiveProfile();
       if (cancelled || !fileProfile) return;
+      loaded?.();
+      const merged = measurePhase('merge');
       const mergedCatalog = restoreInitialProfile(fileProfile);
       const activeClasses = buildLessonClasses(mergedCatalog, fileProfile.classes);
+      merged?.();
       const activeMatch = findVisibleLesson(initialStoredLessonId ?? activeLesson.id, activeClasses)
         ?? activeClasses.flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)))[0];
       if (activeMatch) {
@@ -1409,6 +1417,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     // A teacher switch is accepted after the presentation and HTML prompts, before saving.
     if (guard) guard();
     else teacherSwitchRevision.current += 1;
+    const switched = measurePhase('switch');
     let savingInkRevision: number | undefined;
     const flushBoard = async () => {
       const ink = canvasPort?.getInkInputState();
@@ -1450,6 +1459,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     // The teacher can keep browsing other classes while the source lesson saves.
     setActiveClassId(current => current === classIdAtStart ? lesson.classId : current);
     setMaterialImportError(null);
+    switched?.();
     setOpeningBoard(beginBoardRead(lesson.id));
     setActiveLesson(lesson);
     return true;
@@ -1934,6 +1944,10 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
   // Keep the teacher mounted. Only enter from a stable, acknowledged board.
   const practiceBlocked = useRef(false);
+  useEffect(() => {
+    performanceContext(liveCanvas.room.state.active, lessonChat.busy);
+  }, [liveCanvas.room.state.active, lessonChat.busy]);
+
   practiceBlocked.current = Boolean(liveCanvas.presenting || liveCanvas.room.state.active || isImportingMaterial
     || agentStatus?.phase === 'working' || lessonChat.busy || lessonChat.running || lessonChat.pending
     || lessonChat.changing || ['authorizing', 'verifying', 'disconnecting'].includes(lessonChat.status?.phase ?? ''));

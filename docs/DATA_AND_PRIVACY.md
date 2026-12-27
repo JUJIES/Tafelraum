@@ -10,6 +10,13 @@ text as an editable draft and does not upload audio or send the draft
 automatically. The material window position belongs to the local app profile
 and is separate from lessons and chat accounts.
 
+[Desktop performance diagnostics](DESKTOP_PERFORMANCE.md) are off by default.
+An optional one-time start flag lives in the teacher's local preferences.
+The eight most recent runs stay in the app data folder under `performance`,
+outside the archive. Reports contain activity times, aggregate counts,
+resource use and UI timings. They exclude teaching content and are never
+sent to an external service. Treat the reports as private.
+
 ## Where are my lessons?
 
 | Route | Confirmed lesson storage | Before removing it |

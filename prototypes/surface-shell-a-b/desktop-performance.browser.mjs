@@ -1,0 +1,83 @@
+import {summarize} from '../../scripts/compare-desktop-performance.mjs';
+import assert from 'node:assert/strict';
+import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {chromium, webkit} from 'playwright';
+import {createDesktopServer, initializeEmptyArchive} from './desktop-server.mjs';
+
+for (const [engine, large] of [[webkit, false], [webkit, true], [chromium, false]]) {
+  const root = await mkdtemp(join(tmpdir(), 'performance-fixture-'));
+  const archiveRoot = join(root, 'archive');
+  const reports = join(root, 'performance');
+  let server, browser;
+  try {
+    await initializeEmptyArchive(archiveRoot);
+    const file = join(archiveRoot, 'archive.json');
+    const archive = JSON.parse(await readFile(file, 'utf8'));
+
+    if (large) {
+      for (let i = 0; i < 250; i++) {
+        const id = 'lesson-synthetic-' + i;
+        archive.catalog.lessons.push({...archive.catalog.lessons[0], materialBase: undefined, id, title: 'Private fixture ' + i});
+        archive.catalog.lessonOrderBySeriesId['series-start'].push(id);
+      }
+      await writeFile(file, JSON.stringify(archive));
+    }
+    server = await createDesktopServer({archiveRoot, webRoot: join(import.meta.dirname, 'dist')});
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    browser = await engine.launch();
+    const page = await browser.newPage({viewport: {width: 1024, height: 680}});
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
+    await page.goto(origin + '/?dev=1');
+    const open = async () => {
+      await page.locator('[data-ui="settings-toggle"]').click();
+      await page.locator('[aria-controls="performance-controls"]').click();
+    };
+    await open();
+    await assert.rejects(readdir(reports), {code: 'ENOENT'});
+    const controls = page.locator('#performance-controls');
+    await controls.getByRole('switch').click();
+    await page.reload();
+    await open();
+    assert.equal(await controls.getByRole('switch').getAttribute('aria-checked'), 'false');
+    const stop = controls.getByText('Messung beenden');
+    await stop.waitFor();
+    await page.evaluate(async () => {
+      await fetch('/api/archive');
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const end = performance.now() + 140;
+      while (performance.now() < end) { /* deliberate test-only frame gap */ }
+    });
+    await controls.getByText(/FPS/).waitFor();
+    await page.waitForFunction(() => parseInt(document.querySelector('#performance-controls p:nth-of-type(2)').textContent) >= 2);
+    await stop.click();
+    await controls.getByRole('status').waitFor();
+    const names = await readdir(reports);
+    assert.equal(names.length, 1);
+    const text = await readFile(join(reports, names[0]), 'utf8');
+    assert.doesNotMatch(text, /Private fixture|lesson-start|Erster Unterricht|lesson-synthetic/);
+    const [header, ...samples] = text.trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(header.startup, true);
+    assert.ok(samples.some(s => s.over100 && s.frames && s.requests.catalog));
+    assert.ok(samples.some(s => s.lessons >= (large ? 251 : 1)));
+    assert.ok(samples.some(s => s.events.some(e => e.phase === 'catalog')));
+    assert.equal(samples.at(-1).stopped, true);
+    assert.deepEqual(errors, []);
+    const report = summarize(text);
+    assert.ok(report.worstGapMs >= 100 && report.spikes.length && report.fps > 0 && report.firstSceneMs > 0);
+    console.log(engine.name(), report.lessons, report.firstSceneMs, report.worstGapMs);
+    await controls.getByText('Jetzt messen').click();
+    await stop.click();
+    await controls.getByRole('status').waitFor();
+    assert.equal((await readdir(reports)).length, 2);
+  } finally {
+    await browser?.close();
+    server?.closeAllConnections();
+    server?.close();
+    await rm(root, {force: true, recursive: true});
+  }
+}

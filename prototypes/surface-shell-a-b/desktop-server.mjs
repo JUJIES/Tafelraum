@@ -1,3 +1,4 @@
+import {desktopPerformance} from './desktop-performance.mjs';
 import {createAgentKitMiddleware} from './agent-kit-server.mjs';
 import {createCanvasAgentBroker,createTeachingAgentBroker} from './canvas-agent-server.mjs';
 import {createDesktopAiServices, nativeAiSession} from './ai-settings-extension.mjs';
@@ -134,6 +135,7 @@ async function serveStatic(webRoot, request, response, teacherMarker) {
 }
 
 export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, sentenceRequest = fetch, captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
+  const diagnostics = desktopPerformance(path.join(path.dirname(archiveRoot), 'performance'), webRoot);
   const resolvedWebRoot = path.resolve(webRoot);
   const agentKit = createAgentKitMiddleware({kitRoot:path.join(resolvedWebRoot,"..","agent-kit")});
   await access(path.join(resolvedWebRoot, "index.html"));
@@ -219,6 +221,11 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
       return;
     }
     if (!localRequestOnly(request, response)) return;
+    if (pathname === '/api/desktop/performance') {
+      void diagnostics.handle(request, response, json);
+      return;
+    }
+    diagnostics.observe(pathname, request.method, response);
     const practiceHost = practice && request.headers.host === `127.0.0.1:${request.socket.localPort}`;
     if (lessons?.lessonRoutes.has(pathname)) {
       const origin = `http://${request.headers.host}`;
@@ -267,7 +274,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
         json(response, 404, { error: "Unbekannter API-Pfad." });
         return;
       }
-      const marker = (lessonChat?.entryMarker ?? '') +
+      const marker = diagnostics.marker + (lessonChat?.entryMarker ?? '') +
         (practiceHost ? '<meta name="tafelraum-practice" content="desktop">' : '');
       void serveStatic(resolvedWebRoot, request, response, marker).catch((error) => {
         if (!response.headersSent) json(response, 500, { error: error instanceof Error ? error.message : "Dateifehler." });
@@ -278,6 +285,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   });
   capture = createMobileCaptureReceiver({configPath:captureConfigPath,getArchiveUrl:() => `http://127.0.0.1:${server.address().port}`});
   server.once('close',() => void capture.close());
+  server.once('close', diagnostics.close);
   server.once('close',() => documentImage.close());
   if (lessonChat) server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
   await new Promise((resolve, reject) => {

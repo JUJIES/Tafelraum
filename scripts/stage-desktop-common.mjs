@@ -24,7 +24,7 @@ const manifestSha256 = digest(await readFile(path.join(resources, 'agent-kit/age
 await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {flag:'wx'});
 
 const files = [
-  'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'build-assets.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
+  'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'desktop-performance.mjs', 'build-assets.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
   'archive-server.mjs', 'youtube-link.mjs', 'archive-material-paths.mjs', 'material-upload.mjs', 'lesson-notes-server.mjs',
   'lesson-notes-store.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',

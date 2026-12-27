@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-27 · Measure installed desktop responsiveness locally
+
+Let the teacher record a bounded session immediately or at next launch.
+Correlate visible frame gaps with archive operations and system load in
+the desktop host. Keep reports outside the archive. See [measurements
+and limits](../DESKTOP_PERFORMANCE.md).
+
 ## 2026-12-27 · Combine material previews with native delegation
 
 A kit with video previews must include the complete preview set and the

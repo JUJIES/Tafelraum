@@ -1,4 +1,13 @@
 {
+  "Leistungsdiagnose": "Performance diagnostics",
+  "Vorgemerkt": "Scheduled",
+  "Misst Bildrate, Ladezeiten und Systemlast für bis zu 60 Minuten. Die letzten acht Berichte bleiben lokal, ohne Unterrichtsinhalte.": "Measures frame rate, loading times and system load for up to 60 minutes. The last eight reports stay on this device without lesson content.",
+  "{0} s · {1} FPS · {2} Pausen ab 50 ms": "{0} s · {1} FPS · {2} gaps of 50 ms or more",
+  "Messung beenden": "Stop recording",
+  "Jetzt messen": "Record now",
+  "Beim nächsten Start messen": "Record on next launch",
+  "Bericht im App-Datenordner unter „performance“ gespeichert.": "Report saved under “performance” in the app data folder.",
+  "Diagnose konnte nicht gespeichert werden.": "Could not save diagnostics.",
   "Alle Erinnerungen in Tafelraum löschen und das Lernen ausschalten? Deine Gespräche bleiben erhalten.": "Delete all memories in Tafelraum and turn off learning? Your conversations will be kept.",
   "Erinnerungen": "Memories",
   "Erinnerungen sind gerade nicht verfügbar.": "Memories are currently unavailable.",
