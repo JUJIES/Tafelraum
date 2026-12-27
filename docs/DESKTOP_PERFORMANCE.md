@@ -177,3 +177,59 @@ There is no consistent startup improvement. With multiple classes the
 script also selects another class and returns after the switches. Time
 to the first frame with the expected row was 13/13 → 17/12 ms in the
 second run. These two samples cover the class list change alone.
+
+## Repeated switches inside one series
+
+Run after building the application. Pass the same script a comparison
+resources directory containing `web` and `server` to test an earlier build.
+
+```sh
+ROUNDS=50 SWITCHES_ONLY=1 LESSONS=1500 node navigation-performance.browser.mjs
+DENSE=1 SWITCHES_ONLY=1 LESSONS=1500 node navigation-performance.browser.mjs
+```
+
+`ROUNDS` defaults to five measured round trips after one warm-up trip.
+The first command measures 100 switches. The script checks IDs on both
+saved boards at the end. Feedback means the first animation callback
+that observes the pending or selected row. A callback precedes paint.
+Switch through ready includes the source flush and application of the
+target scene. p95 uses the nearest rank. Hardware latency, compositing
+and the native WebView need a separate desktop recording.
+
+In a profiling build against `b78843d33e6b`, ten switches in a class of
+1,500 lessons ran the archive tree component 53 → 10 times. The profiler
+also sees the lightweight event wrapper and local feedback updates.
+A separate Chromium trace of 12 toggles per panel with 480 objects and
+78 chat exchanges recorded 326 → 215 ms of total style recalculation for
+the archive and 317 → 260 ms for chat. Toolbar results varied (71 → 81 ms
+in one run). WebKit showed no consistent frame-rate gain. Keep testing
+pointer alignment at all four docks when changing these styles.
+
+Two isolated experiments explored faster switches. Resetting and reusing a
+single Excalidraw instance with a separate startup editor cut a sample
+median from 48 to 30 ms at 88 lessons, but increased it from 46 to 56 ms
+at 5,000 lessons with 300 in the class. Reused file IDs and retained
+references crossed lesson boundaries in the lab. Keep the per-lesson key.
+
+Preparing adjacent boards and checking their file revision on demand
+made 19 speculative reads per 12 switches in one back-and-forth sequence.
+All 12 checks hit, with no reliable speedup. Replacing the next board
+through a conditional write invalidated its prepared copy in WebKit and
+Chromium. Neither experiment is enabled. Recheck removals, material
+identity, startup, Undo and stale agent handles before any new trial.
+
+For the integrated changes, sequential WebKit runs without the other
+test suites used 1,500 lessons in one series and 20 measured departures
+each, in baseline / updated / updated / baseline order.
+
+| ms | Baseline 1 | Updated 1 | Updated 2 | Baseline 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Switch through ready, median | 39 | 42 | 37 | 48 |
+| Switch through ready, p95 | 60 | 57 | 64 | 61 |
+| First callback with row feedback, maximum | 47 | 36 | 36 | 52 |
+| Longest frame interval | 40 | 36 | 39 | 39 |
+
+The two updated runs with 100 warm departures under concurrent browser
+test load had medians of 40 and 56 ms, p95 of 62 and 126 ms. Background
+load varied. These observations support reducing work and acknowledging
+a pending selection. They do not establish a consistent end-to-end speedup.

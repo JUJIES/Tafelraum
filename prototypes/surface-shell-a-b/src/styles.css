@@ -1298,9 +1298,11 @@ button {
   contain: strict;
 }
 
-/* These descendants follow the size of their parent. They do not consume
-   any intermediate panel positions, even with a long chat or a large scene. */
-.archive-tree, .material-shadow-layer, .canvas-engine, .lesson-chat-messages {
+/* Only the outer boxes consume panel positions. Stop inherited animation
+   values before the controls, archive rows and chat history. Geometry still
+   follows the workspace on every frame, including during pointer input. */
+.archive-tree, .archive-panel-header, .material-shadow-layer, .canvas-engine,
+.topbar > *, .toolbar > *, .lesson-chat-content > * {
   --archive-progress: initial;
   --archive-offset: initial;
   --lesson-chat-progress: initial;
@@ -1889,7 +1891,8 @@ button {
   background: var(--row-hover);
 }
 
-.lesson-link:active {
+.lesson-link:active,
+.lesson-link[aria-busy="true"] {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }

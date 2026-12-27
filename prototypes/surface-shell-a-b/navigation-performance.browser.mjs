@@ -7,6 +7,9 @@ import {pathToFileURL} from 'node:url';
 import {webkit, chromium} from 'playwright';
 
 const switchesOnly = process.env.SWITCHES_ONLY === '1';
+const rounds = Number(process.env.ROUNDS ?? 5);
+assert.ok(Number.isInteger(rounds) && rounds >= 1);
+const warmSwitches = rounds * 2;
 const count = Number(process.env.LESSONS ?? 88);
 const visible = Number(process.env.VISIBLE ?? count);
 assert.ok(Number.isInteger(count) && count >= 2 && Number.isInteger(visible) && visible >= 2 && visible <= count);
@@ -133,7 +136,7 @@ try {
   assert.equal((await sync).status(), 200);
   console.log('launch through catalog sync ms', Math.round(performance.now()-start));
   fullReads = unboundReads = 0;
-  const metrics = await page.evaluate(async switchesOnly => {
+  const metrics = await page.evaluate(async ({switchesOnly, rounds}) => {
     const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(500);
@@ -143,7 +146,7 @@ try {
       const {x,y,width,height} = workspace.getBoundingClientRect();
       return [x,y,width,height].join(',');
     };
-    for (let run = 0; run < 6; run++) {
+    for (let run = 0; run <= rounds; run++) {
       if (run === 1) window.warmWrites = window.snapshotWrites;
       for (const [action, element] of [
         ['archive', '.archive-toggle'], ['archive', '.archive-edge'],
@@ -155,7 +158,7 @@ try {
         if (!button || button.closest('[inert]')) throw Error('Unavailable ' + element);
         const initial = rect();
         const canvas = document.querySelector('.canvas-engine');
-        let previous = initial, first, last, worst = 0, changes = 0;
+        let previous = initial, first, last, feedback, worst = 0, changes = 0;
         const start = await frame();
         let now = start;
         button.click();
@@ -163,6 +166,9 @@ try {
           const next = await frame();
           worst = Math.max(worst, next - now);
           now = next;
+          if (action === 'lesson' && !feedback && button.matches('[aria-busy=true], [aria-current=page]')) {
+            feedback = now - start;
+          }
           const value = action === 'lesson' ? String(canvas.isConnected) : rect();
           if (action === 'lesson' ? !canvas.isConnected && !first : value !== previous) {
             first ??= now - start;
@@ -172,11 +178,11 @@ try {
           }
         } while (now - start < 510);
         if (!changes || (action === 'lesson' && !button.matches('[aria-current=page]'))) throw Error('No change: ' + action);
-        if (run) results.push({action, first, last, worst, changes});
+        if (run) results.push({action, feedback, first, last, worst, changes});
       }
     }
     return results;
-  }, switchesOnly);
+  }, {switchesOnly, rounds});
   // Wait for the next desktop diagnostic sample, including the final ready event.
   await page.waitForTimeout(2200);
   await page.emulateMedia({reducedMotion: 'reduce'});
@@ -195,13 +201,13 @@ try {
     snapshotWrites: window.snapshotWrites, warmWrites: window.snapshotWrites - window.warmWrites,
   }));
   console.log({fullReads, unboundReads, boardWrites, snapshotWrites, warmWrites});
-  assert.ok(boardWrites >= 12, 'Every departure still requires archive confirmation');
+  assert.ok(boardWrites >= warmSwitches + 2, 'Every departure still requires archive confirmation');
   if (!resources) {
-    // Ten departures need a draft and acknowledgement each. Merely mounting
+    // All warm departures need a draft and acknowledgement each. Merely mounting
     // an already confirmed board must not enqueue another copy.
-    assert.equal(warmWrites, 20, 'Unexpected cache writes after warm-up');
+    assert.equal(warmWrites, warmSwitches * 2, 'Unexpected cache writes after warm-up');
   }
-  assert.ok(fullReads >= 12);
+  assert.ok(fullReads >= warmSwitches + 2);
   const mounted = await page.locator('.lesson-link').count();
   console.log({count, visible, mounted, acrossSeries});
   if (!resources && visible >= 1500) assert.ok(mounted < 100);
@@ -222,8 +228,15 @@ try {
     await page.locator('.lesson-link[aria-current="page"]').waitFor();
     assert.deepEqual(errors, []);
   }
+  // Timing a fast switch to the wrong scene would hide a data regression.
+  for (const {id} of targets) {
+    const response = await fetch(origin + '/api/archive/lessons/' + id + '/board');
+    assert.equal(response.status, 200);
+    const {elements} = await response.json();
+    assert.deepEqual(elements.map(e => e.id), Array.from({length: dense ? 480 : 24}, (_, i) => 'marker-' + id + '-' + i));
+  }
   const switches = phases.filter(e => e.phase === 'switch');
-  assert.equal(switches.length, 12);
+  assert.equal(switches.length, warmSwitches + 2);
   const ready = switches.map((e, i) => {
     const end = phases.find(r => r.phase === 'ready' && r.at >= e.at && r.at < (switches[i+1]?.at ?? Infinity));
     assert.ok(end, 'Missing initial scene');
@@ -235,9 +248,13 @@ try {
     return [Math.round((values[mid-1]+values[mid])/2), Math.round(values.at(-1))];
   };
   console.log('switch through ready (median/max ms)', stats(ready));
+  console.log('switch through ready p95 ms', Math.round(ready[Math.ceil(ready.length * .95) - 1]));
+  const feedback = metrics.filter(m => m.action === 'lesson').map(m => m.feedback);
+  assert.ok(feedback.every(Number.isFinite));
+  console.log('first frame with busy or selected row (median/max ms)', stats(feedback));
   console.log('source flush (median/max ms)', stats(switches.slice(2).map(e => e.ms)));
   for (const phase of ['board', 'ready']) {
-    const events = phases.filter(e => e.phase === phase).slice(-10);
+    const events = phases.filter(e => e.phase === phase).slice(-warmSwitches);
     console.log(phase, stats(events.map(e => e.ms)), 'from flush end', stats(events.map((e,i) => e.at - switches[i+2].at)));
   }
   for (const action of new Set(metrics.map(m => m.action))) {

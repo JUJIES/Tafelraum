@@ -45,7 +45,13 @@ try {
     root: app, configFile: false, cacheDir: path.join(fixture, "vite"),
     define: {__TAFELRAUM_VERSION__: JSON.stringify("agent-switch-test")},
     server: {host: "127.0.0.1", port: 0, watch: null, hmr: false},
-    plugins: [react(), localExcalidrawFonts(), canvasAgentPlugin(), teachingAgentPlugin(), {
+    plugins: [{
+      name: "capture-test-canvas-port", enforce: "pre",
+      transform(code, id) {
+        if (!id.endsWith("/src/canvas/CanvasSurface.tsx")) return;
+        return code.replace("onPortReady(port);", "if (port) window.testPort = port; onPortReady(port);");
+      },
+    }, react(), localExcalidrawFonts(), canvasAgentPlugin(), teachingAgentPlugin(), {
       name: "synthetic-archive", configureServer(vite) {
         vite.middlewares.use(createArchiveMiddleware(archive));
       },
@@ -180,11 +186,40 @@ try {
     return {cli, job};
   }
 
+  // A slow source save shows the destination immediately without claiming it is current.
+  const delayed = await holdBoardSave(a);
+  try {
+    await button(b.title).click();
+    await delayed.wait();
+    await page.mouse.move(0, 0);
+    assert.equal(await button(b.title).getAttribute("aria-busy"), "true");
+    const fill = row => row.evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.notEqual(await fill(button(b.title)), await fill(button(c.title)));
+    if (process.env.ARCHIVE_WINDOW_SHOT) {
+      await page.locator(".archive-tree").screenshot({path: path.join(process.env.ARCHIVE_WINDOW_SHOT, engine + "-busy.png")});
+    }
+    assert.equal(await button(a.title).getAttribute("aria-current"), "page");
+  } finally { delayed.release(); }
+  await expectLesson(b);
+  await page.locator('.lesson-link[aria-busy=true]').waitFor({state:"detached"});
+  await button(a.title).click();
+  await expectLesson(a);
+  await page.evaluate(() => {
+    if (!window.testPort?.initialScene.ready) throw Error("Source missing");
+    window.previousPort = window.testPort;
+  });
+
   // Clicking the already active row does not accept a teacher switch.
   const ordinary = await openWhileSaving("unchanged-current-row", a);
   assert.equal(ordinary.job.result.opened, true);
   assert.equal(ordinary.cli.value.context.lessonId, c.id);
   await expectLesson(c);
+  assert.deepEqual(await page.evaluate(async () => {
+    const port = window.previousPort;
+    const writes = await Promise.allSettled([port.flushPersistence(), port.cacheRecoveryDraft()]);
+    return [port.initialScene.ready, ...writes.map(w => w.reason?.message)];
+  }), [false, "Die Lehreransicht hat die Stunde gewechselt.", "Die Lehreransicht hat die Stunde gewechselt."]);
+  assert.deepEqual(await storedMarkers(), originalMarkers);
   await button(a.title).click();
   await expectLesson(a);
 

@@ -1963,7 +1963,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
   const initialScene = useMemo<CanvasPort["initialScene"] | null>(() => {
     if (!api) return null;
-    const ready = () => initialDataLoaded.current && !api.getAppState().isLoading;
+    const ready = () => !!rootRef.current && initialDataLoaded.current && !api.getAppState().isLoading;
     return {
       get ready() { return ready(); },
       subscribeReady(notify) {
@@ -2018,7 +2018,15 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         viewport: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom },
       };
     };
+    // A caller can retain a port across a lesson switch. The disposed editor
+    // can report an empty scene. Never snapshot it into the previous lesson.
+    const requireMountedScene = () => {
+      if (committedAgentPort.current?.initialScene !== initialScene) {
+        throw new Error(t("Die Lehreransicht hat die Stunde gewechselt."));
+      }
+    };
     const flushPersistence = async () => {
+      requireMountedScene();
       if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
       const state = api.getAppState();
       if (state.isLoading) throw new Error(t("Canvas ist noch nicht geladen."));
@@ -2245,6 +2253,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       initialScene,
       flushPersistence,
       cacheRecoveryDraft: async () => {
+        requireMountedScene();
         if (api.getAppState().isLoading || agent.inspect().busy) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
         if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
         const snapshot = readCurrentSnapshot();

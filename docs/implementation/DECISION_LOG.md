@@ -1,5 +1,21 @@
 # Public edition decisions
 
+## 2026-12-27 · Preserve the editor boundary on lesson switches
+
+Keep a separate editor lifetime per lesson. In an isolated test, resetting
+a shared editor left file IDs from the previous lesson and exposed target
+elements through an old reference. A deliberately retained save handle
+could also serialize an empty scene after ordinary unmount. Validate
+the committed initial scene before capturing a draft or explicit save.
+Finish previously accepted writes through the existing queue.
+
+Keep the archive tree independent of unrelated host updates. Forward
+events through the latest committed handlers, preserve the current row
+while acknowledging the requested one, and batch decorative path reads
+per frame. Limit inherited panel animation properties to the controls that
+need them. Keep neighbor preloading experimental. Revalidation and extra
+reads provided no consistent gain in the synthetic tests.
+
 ## 2026-12-27 · Keep repeated lesson switches independent of full catalog parsing
 
 Keep the file archive authoritative. A process-local routing map serves

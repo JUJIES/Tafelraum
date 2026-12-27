@@ -398,11 +398,16 @@ function ArchiveTree({ children }: { children: ReactNode }) {
     paint(current, current?.length ?? 0, current?.last ? 1 : 0);
     const resize = new ResizeObserver(update);
     resize.observe(tree);
-    const changes = new MutationObserver(update);
+    // Batch DOM changes from windowed rows before measuring the decorative path.
+    let pending = 0;
+    const changes = new MutationObserver(() => {
+      if (!pending) pending = requestAnimationFrame(() => { pending = 0; update(); });
+    });
     changes.observe(tree, { subtree: true, childList: true, attributeFilter: ["aria-current", "open"] });
     reduced.addEventListener("change", update);
     return () => {
       resize.disconnect();
+      cancelAnimationFrame(pending);
       changes.disconnect();
       reduced.removeEventListener("change", update);
       cancelAnimationFrame(frame);
@@ -426,7 +431,7 @@ function ArchiveTree({ children }: { children: ReactNode }) {
 }
 
 type LessonActions = {
-  onLessonSelect(lesson: TestLesson): void;
+  onLessonSelect(lesson: TestLesson): Promise<boolean>;
   onLessonRename(lesson: TestLesson, title: string): void;
   setRenamingLessonId(id: string | null): void;
   beginArchiveDrag(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem): void;
@@ -521,6 +526,7 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
   draggedItem: ArchiveDragItem | null;
   dropTarget: DropTarget | null;
 }) {
+  const [opening, setOpening] = useState(false);
   const item: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
   const state = archiveDragState(item, draggedItem, dropTarget);
   return (
@@ -531,7 +537,13 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
       data-lesson-id={lesson.id}
       data-drop-position={state.dropPosition}
       aria-current={active ? "page" : undefined}
-      onClick={() => actions.current.onLessonSelect(lesson)}
+      aria-busy={opening || undefined}
+      onClick={async () => {
+        if (opening) return;
+        setOpening(true);
+        try { await actions.current.onLessonSelect(lesson); }
+        finally { setOpening(false); }
+      }}
       onDragStart={event => actions.current.beginArchiveDrag(event, item)}
       onDragOver={event => actions.current.updateArchiveDropTarget(event, item)}
       onDragLeave={event => actions.current.clearDropTarget(event)}
@@ -548,7 +560,7 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
   );
 });
 
-export function ArchiveNavigation({ activities, classesEditable, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
+type ArchiveProps = {
   activities: LessonActivities;
   classesEditable: boolean;
   onClassSave(id: string, label: string, previousLabel?: string): Promise<void>;
@@ -560,7 +572,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
   onDuplicateArchiveItem(item: ArchiveClipboardItem, placement: ArchiveDuplicatePlacement): Promise<void>;
   onLessonCreate(target: Extract<ArchiveCreateTarget, { kind: "lesson" }>, title: string): void;
   onLessonRename(lesson: TestLesson, title: string): void;
-  onLessonSelect(lesson: TestLesson): void;
+  onLessonSelect(lesson: TestLesson): Promise<boolean>;
   onOrderChange(level: CatalogOrderLevel, parentId: string, orderedIds: string[]): void;
   onPasteArchiveItem(item: ArchiveClipboardItem, target: ArchivePasteTarget): Promise<void>;
   onSeriesCreate(target: Extract<ArchiveCreateTarget, { kind: "series" }>, label: string): void;
@@ -569,7 +581,34 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
   onSubjectRename(subject: LessonSubject, classId: string, label: string): void;
   onTrashRestore(item: ArchiveTrashItem): void;
   trashItems: ArchiveTrashItem[];
-}) {
+};
+
+// Canvas, chat and status updates recreate the parent's callbacks. Keep the
+// tree tied to its visible inputs and route events to the latest committed
+// handlers, including the save and presentation guards.
+export function ArchiveNavigation(props: ArchiveProps) {
+  const latest = useRef(props);
+  useLayoutEffect(() => { latest.current = props; });
+  const actions = useMemo<Pick<ArchiveProps, `on${string}` & keyof ArchiveProps>>(() => ({
+    onClassSave: (...args) => latest.current.onClassSave(...args),
+    onArchiveItemTrash: (...args) => latest.current.onArchiveItemTrash(...args),
+    onClassSelect: (...args) => latest.current.onClassSelect(...args),
+    onDuplicateArchiveItem: (...args) => latest.current.onDuplicateArchiveItem(...args),
+    onLessonCreate: (...args) => latest.current.onLessonCreate(...args),
+    onLessonRename: (...args) => latest.current.onLessonRename(...args),
+    onLessonSelect: (...args) => latest.current.onLessonSelect(...args),
+    onOrderChange: (...args) => latest.current.onOrderChange(...args),
+    onPasteArchiveItem: (...args) => latest.current.onPasteArchiveItem(...args),
+    onSeriesCreate: (...args) => latest.current.onSeriesCreate(...args),
+    onSeriesRename: (...args) => latest.current.onSeriesRename(...args),
+    onSubjectCreate: (...args) => latest.current.onSubjectCreate(...args),
+    onSubjectRename: (...args) => latest.current.onSubjectRename(...args),
+    onTrashRestore: (...args) => latest.current.onTrashRestore(...args),
+  }), []);
+  return <ArchiveView {...props} {...actions} activities={props.activities.size ? props.activities : noActivities}/>;
+}
+
+const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: ArchiveProps) {
   useUiLocale();
   const [createTarget, setCreateTarget] = useState<ArchiveCreateTarget | null>(null);
   const [renamingLessonId, setRenamingLessonId] = useState<string | null>(null);
@@ -1068,7 +1107,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
                         <LessonRows series={series} windowed={windowed}
                           menuLessonId={contextMenu?.kind === "lesson" ? contextMenu.lesson.id : undefined}
                           activeLessonId={activeLessonId} archiveEditing={archiveEditing}
-                          activities={activities.size ? activities : noActivities}
+                          activities={activities}
                           renamingLessonId={renamingLessonId} copiedId={clipboardItem?.kind === "lesson" ? clipboardItem.lesson.id : undefined}
                           draggedItem={draggedItem} dropTarget={dropTarget} actions={lessonActions}/>
                       </div>
@@ -1218,5 +1257,4 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
     )}
     </>
   );
-}
-
+});

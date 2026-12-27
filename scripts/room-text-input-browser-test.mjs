@@ -73,6 +73,9 @@ try {
     const tool=async name=>room.getByRole('button',{name,exact:true}).click();
     const toggle=room.getByRole('button',{name:'Werkzeugleiste einblenden'});if(await toggle.isVisible())await toggle.click();
     const editor=p=>p.getByRole('dialog').getByRole('textbox');
+    // A visible SVG note can precede the HTML frame's scene acknowledgement.
+    // Selection and noteAt both require roomReady after a presentation reset.
+    const readyForNotes = () => room.locator('.room-tools button[aria-label="Auswahl"]:enabled').waitFor();
     const saved=text=>page.waitForFunction(t=>window.clipFixture.api.getSceneElements().find(e=>e.id==='answer-note')?.originalText===t,text);
     await tool('Hand');
     await teacher.evaluate(()=>scrollTo(0,115));
@@ -184,6 +187,7 @@ try {
     assert.equal(await editor(room).isVisible(),false,'Das Wartebild muss auch den offenen Notizentwurf ausblenden');
     await saved('Lehrer korrigiert');
     await page.evaluate(()=>window.clipFixture.room.setCanvas());
+    await readyForNotes();
     await room.locator('[data-room-text-note]').dblclick();
     assert.equal(await editor(room).inputValue(),'Entwurf vor dem Ausblenden');
     assert.ok(front.isDetached());
@@ -197,6 +201,7 @@ try {
     await saved('Lehrer korrigiert');
     await page.evaluate(()=>window.clipFixture.room.setCanvas());
     await room.locator('.live-view-canvas.is-clip').waitFor({state:'hidden'});
+    await readyForNotes();
     await room.locator('[data-room-text-note]').dblclick();
     assert.equal(await editor(room).inputValue(),'Entwurf vor dem Clipwechsel');
     await room.getByRole('button',{name:'Übernehmen',exact:true}).click();
