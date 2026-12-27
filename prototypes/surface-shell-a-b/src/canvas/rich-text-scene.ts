@@ -69,9 +69,34 @@ function renditionFileId(sourceId: string, content: string): FileId {
   return `rich-${sourceId}-${rasterGeneration}-${(first >>> 0).toString(16)}${(second >>> 0).toString(16)}` as FileId;
 }
 
+// A warm editor can receive complete bitmaps with its initial scene. Cold
+// sources still wait for the engine to register its fonts after mounting.
+export function cachedRichTextScene(
+  elements: readonly ExcalidrawElement[], stored: readonly ExcalidrawElement[], fonts: FontFaceSet,
+) {
+  if (!loadedFaces?.size || !rasterCache.size || fonts.status !== "loaded"
+    || !elements.some(element => richTextOf(element)) || syncRichTextFonts(fonts)) return null;
+  const initialImages = new Map<string, ExcalidrawImageElement>();
+  for (const element of stored) {
+    if (element.type === "image" && richTextImageSourceId(element)) initialImages.set(element.id, element);
+  }
+  return buildRichTextScene(elements, { initialImages });
+}
+
 /** The semantic document lives only on the native text element. Image files are
  * deterministic, rebuildable renditions, never an independent text database. */
-export function reconcileRichTextScene(elements: readonly ExcalidrawElement[], hiddenTextId?: string | null, deferRenditionForTextId?: string | null, resizingTextId?: string | null): {
+export function reconcileRichTextScene(elements: readonly ExcalidrawElement[], hiddenTextId?: string | null, deferRenditionForTextId?: string | null, resizingTextId?: string | null) {
+  return buildRichTextScene(elements, { hiddenTextId, deferRenditionForTextId, resizingTextId });
+}
+
+function buildRichTextScene(elements: readonly ExcalidrawElement[], {
+  initialImages, hiddenTextId, deferRenditionForTextId, resizingTextId,
+}: {
+  initialImages?: ReadonlyMap<string, ExcalidrawImageElement>;
+  hiddenTextId?: string | null;
+  deferRenditionForTextId?: string | null;
+  resizingTextId?: string | null;
+}): {
   changed: boolean;
   elements: ExcalidrawElement[];
   files: BinaryFileData[];
@@ -102,6 +127,7 @@ export function reconcileRichTextScene(elements: readonly ExcalidrawElement[], h
     const nextFileId = renditionFileId(source.id, JSON.stringify([richText, wrap ? source.width : null, source.lineHeight]));
     const cached = sourceRasters.get(source);
     let raster = cached?.id === nextFileId ? cached.raster : rasterCache.get(nextFileId);
+    if (!raster && initialImages) continue;
     if (!raster) {
       raster = rasterizeRichText(richText, source.width, wrap, source.lineHeight);
       rasterCache.set(nextFileId, raster);
@@ -140,9 +166,19 @@ export function reconcileRichTextScene(elements: readonly ExcalidrawElement[], h
       groupIds: [],
       locked: true,
     };
-    const rendition = previous
+    let rendition = previous
       ? newElementWith(previous, common)
-      : convertToExcalidrawElements([{ type: "image", id: `rich-image-${source.id}`, ...common }], { regenerateIds: false })[0] as ExcalidrawImageElement;
+      : convertToExcalidrawElements([{ type: "image", id: `rich-image-${source.id}`, boundElements: [], ...common }], { regenerateIds: false })[0] as ExcalidrawImageElement;
+    // Regenerating identity and ordering on every visit marks an untouched
+    // board dirty. Keep only the matching image's bookkeeping. Never import
+    // its crop, bindings, permissions, bytes or geometry into the new editor.
+    const saved = initialImages?.get(rendition.id);
+    if (saved && !saved.isDeleted && richTextImageSourceId(saved) === source.id && saved.fileId === rendition.fileId
+      && saved.x === rendition.x && saved.y === rendition.y && saved.angle === rendition.angle
+      && saved.width === rendition.width && saved.height === rendition.height && saved.opacity === rendition.opacity) {
+      const { index, seed, version, versionNonce, updated } = saved;
+      rendition = { ...rendition, index, seed, version, versionNonce, updated };
+    }
     renditions.set(source.id, rendition);
     const nextSource = positionedSource.strokeColor === "transparent" && original === richText && positionedSource.fontSize === nativeFontSize
       ? positionedSource : newElementWith(positionedSource, { strokeColor: "transparent", fontSize: nativeFontSize, customData: { ...positionedSource.customData, richText } });

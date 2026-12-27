@@ -92,12 +92,15 @@ node navigation-performance.browser.mjs
 node navigation-performance.browser.mjs /path/to/desktop-resources
 ENGINE=chromium node navigation-performance.browser.mjs
 DENSE=1 SWITCHES_ONLY=1 node navigation-performance.browser.mjs
+WINDOW_WIDTH=1080 ASSISTANT=1 MESSAGES=78 RICH_TEXTS=6 node navigation-performance.browser.mjs
 ```
 
 The default WebKit run uses a temporary archive with 88 lessons, two
 boards of 24 rectangles each and an intercepted chat with 18 exchanges.
 No login or model is required. Each action runs twice per round for six
-rounds. Chat request counts include warm-up and requests that may be
+rounds by default. `ASSISTANT=1` also opens and closes the assistant.
+`MESSAGES` controls the synthetic conversation length. `WINDOW_WIDTH`
+starts at 1440 CSS pixels and must be at least 1000 for the expanded archive. Chat request counts include warm-up and requests that may be
 cancelled. Unbound requests have no ready lesson. A slow editor can
 legitimately trigger one after 120 ms.
 
@@ -110,10 +113,11 @@ The source flush covers the switch phase before target reads start.
 Board and ready durations can overlap. Their offsets from the end of the
 flush include editor mounting and must not be added together.
 
-Timing pairs are median and maximum in milliseconds over the last ten
-actions. For panels, first and last track workspace geometry changes.
+Timing pairs are median and maximum in milliseconds over the measured
+actions after the warm-up round (ten per action type by default). For panels, first and last track workspace geometry changes.
 For lessons they mark removal of the previous editor. Worst is the
 longest frame interval during each 510 ms observation, changes is a count.
+`over33` counts actions with at least one callback gap over 1/30 second.
 The separate switch-through-ready time runs from the start of the save
 phase through the ready event of the new scene. This includes remounting.
 Programmatic clicks exclude physical input and native compositing. Compare
@@ -251,8 +255,16 @@ of those draws. This can follow the editor's ready event and precedes
 screen presentation. Identification uses the fixture's known width and
 2× raster scale. Keep both in sync when changing the fixture. The script
 also counts encodes and checks the saved source text, styles, IDs and
-rendition links. The strict two-write cache check covers plain boards.
-Rebuilt rendition metadata can cause additional writes on styled boards.
+rendition links. After warm-up the current build must write exactly one local draft and one
+acknowledgement per departure on both plain and styled fixtures. Keep the
+full archive PUT even when the visible board has not changed.
+
+A returning editor attaches matching PNGs to its initial scene. Only a
+loaded, unchanged set of relevant font faces can supply these hits. Missing
+entries wait for the normal font registration and rendering phase. Rebuild
+the rendition from the source. When image identity and geometry also match,
+carry over only its index, seed, versions and update time. Recreating these
+values at random previously queued another draft for an unchanged board.
 
 Cache reuse is limited to 64 recent rasters plus entries associated with
 live source objects. First visits, changed fonts, edits and evictions can

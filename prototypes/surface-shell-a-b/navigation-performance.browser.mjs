@@ -7,6 +7,11 @@ import {pathToFileURL} from 'node:url';
 import {webkit, chromium} from 'playwright';
 
 const switchesOnly = process.env.SWITCHES_ONLY === '1';
+const exerciseAssistant = process.env.ASSISTANT === '1';
+const messageCount = Number(process.env.MESSAGES ?? 18);
+const width = Number(process.env.WINDOW_WIDTH ?? 1440);
+assert.ok(Number.isInteger(messageCount) && messageCount >= 0);
+assert.ok(Number.isInteger(width) && width >= 1000, 'Start with the archive expanded');
 const rounds = Number(process.env.ROUNDS ?? 5);
 assert.ok(Number.isInteger(rounds) && rounds >= 1);
 const warmSwitches = rounds * 2;
@@ -94,14 +99,14 @@ try {
     assert.equal(response.status, 200);
   }
   browser = await (process.env.ENGINE === 'chromium' ? chromium : webkit).launch();
-  const page = await browser.newPage({viewport: {width: 1440, height: 900}, locale:'de-DE'});
+  const page = await browser.newPage({viewport: {width, height: 900}, locale:'de-DE'});
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
   // Simulate the same conversation across switches without a model or login.
   let fullReads = 0, unboundReads = 0;
-  const messages = Array.from({length: 18}, (_, i) => ({
+  const messages = Array.from({length: messageCount}, (_, i) => ({
     turnId: 'old-' + i, status: 'completed', question: 'Frage ' + i,
     answer: 'Eine **kurze** Antwort. '.repeat(8),
   }));
@@ -150,7 +155,7 @@ try {
   assert.equal((await sync).status(), 200);
   console.log('launch through catalog sync ms', Math.round(performance.now()-start));
   fullReads = unboundReads = 0;
-  const metrics = await page.evaluate(async ({switchesOnly, rounds, richCount, textWidth}) => {
+  const metrics = await page.evaluate(async ({switchesOnly, exerciseAssistant, rounds, richCount, textWidth}) => {
     // The fixture only contains rectangles and distinct wrapped texts.
     // Count their two-times PNGs and first draw into the engine bitmap.
     let sample;
@@ -186,6 +191,7 @@ try {
       for (const [action, element] of [
         ['archive', '.archive-toggle'], ['archive', '.archive-edge'],
         ['toolbar', '.toolbar-visibility-button'], ['toolbar', '.toolbar-recall'],
+        ...(exerciseAssistant ? [['assistant', '.lesson-chat-edge'], ['assistant', '[data-ui="chat-close"]']] : []),
         ['lesson', 1], ['lesson', 0],
       ]) {
         if (switchesOnly && action !== 'lesson') continue;
@@ -220,7 +226,7 @@ try {
       }
     }
     return results;
-  }, {switchesOnly, rounds, richCount, textWidth});
+  }, {switchesOnly, exerciseAssistant, rounds, richCount, textWidth});
   // Wait for the next desktop diagnostic sample, including the final ready event.
   await page.waitForTimeout(2200);
   await page.emulateMedia({reducedMotion: 'reduce'});
@@ -240,14 +246,14 @@ try {
   }));
   console.log({fullReads, unboundReads, boardWrites, snapshotWrites, warmWrites});
   assert.ok(boardWrites >= warmSwitches + 2, 'Every departure still requires archive confirmation');
-  if (!resources && !richCount) {
+  if (!resources) {
     // All warm departures need a draft and acknowledgement each. Merely mounting
     // an already confirmed board must not enqueue another copy.
     assert.equal(warmWrites, warmSwitches * 2, 'Unexpected cache writes after warm-up');
   }
   assert.ok(fullReads >= warmSwitches + 2);
   const mounted = await page.locator('.lesson-link').count();
-  console.log({count, visible, mounted, acrossSeries});
+  console.log({count, visible, mounted, acrossSeries, width, messageCount});
   if (!resources && visible >= 1500) assert.ok(mounted < 100);
   if (visible < count) {
     for (const [id, lesson] of [['class-1', 'lesson-synthetic-' + visible], ['class-start', targets[0].id]]) {
@@ -314,6 +320,8 @@ try {
     for (const name of ['first', 'last', 'worst', 'changes']) {
       result[name] = stats(rows.map(r => r[name]));
     }
+    result.over33 = rows.filter(row => row.worst > 1000 / 30).length;
+    result.actions = rows.length;
     console.log(action, JSON.stringify(result));
   }
 } finally {

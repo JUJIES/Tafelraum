@@ -14,7 +14,7 @@ import { isMaterialClip, readClipFrames, restoreAreaClip, type PresentationClip 
 import { prepareCanvasAnnotationGroups, restoreCanvasAnnotationsAfterEraser } from "./image-annotation-groups";
 import { normalizeInteractiveHtmlFrameGeometry } from "./interactive-html-frame-geometry";
 import { readStoredInteractiveHtmlStates, type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
-import { richTextImageSourceId } from "./rich-text-scene";
+import { cachedRichTextScene, richTextImageSourceId } from "./rich-text-scene";
 import { referencedImageFileIds } from "./scan-enhancement";
 
 const transportFileId = "tafelraum-transport-set" as FileId;
@@ -154,8 +154,13 @@ export async function buildInitialData(
     needsTransportFile ? loadTransportFile() : Promise.resolve(null),
   ]);
 
+  const preparedElements = prepareCanvasAnnotationGroups(elements).elements;
+  const warm = snapshotElements && cachedRichTextScene(preparedElements, snapshotElements, document.fonts);
+  const files = warm?.files.length || transportFile ? { ...storedFiles } : storedFiles;
+  if (transportFile) files[transportFileId] = transportFile;
+  if (warm) for (const file of warm.files) files[file.id] = file;
   return {
-    elements: prepareCanvasAnnotationGroups(elements).elements,
+    elements: warm?.elements ?? preparedElements,
     appState: {
       ...snapshot?.viewport,
       activeTool: {
@@ -167,7 +172,7 @@ export async function buildInitialData(
       currentItemFontSize: defaultTextSize,
       viewBackgroundColor: canvasBackgroundColor,
     },
-    files: transportFile ? { ...storedFiles, [transportFileId]: transportFile } : storedFiles,
+    files,
     scrollToContent: !snapshot,
   };
 }

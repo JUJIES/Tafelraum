@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-27 · Attach warm text bitmaps to the initial scene
+
+Use only the editor document's existing raster cache and the newly read
+lesson. Keep independent element objects, histories and files. A matching
+rendering can retain its ordering and version metadata to prevent a false
+edit on mount. Cold or changed text still uses the normal font gate.
+The [navigation check](../DESKTOP_PERFORMANCE.md#formatted-text-on-return-visits)
+verifies both the resulting image links and the local write count.
+
 ## 2026-12-27 · Keep animation work local to the moving controls
 
 The mounted teacher, archive and assistant share the panel transition.

@@ -131,3 +131,38 @@ test('fresh editors share rasters only while the loaded faces and text match', a
   assert.notEqual(edited.files[0].id, reopened.files[0].id);
   assert.equal(rasterizations, before + 3);
 });
+
+test('warm initial data reuses only matching image identity and derives the entire presentation from the source', async () => {
+  const {cachedRichTextScene, syncRichTextFonts} = await import('./rich-text-scene.ts');
+  const face = {family:'Nunito', status:'loaded'} as FontFace;
+  const fonts = Object.assign([face], {status:'loaded'}) as unknown as FontFaceSet;
+  syncRichTextFonts(fonts);
+  const text = {...source, customData:{richText:rich.richTextFromNative(source)}};
+  assert.equal(cachedRichTextScene([text], [], fonts), null);
+  const first = reconcileRichTextScene([text]);
+  const image = first.elements[0];
+  const saved = {...image, seed:71, versionNonce:82, version:3, updated:44, index:'a2',
+    locked:false, link:'untrusted', groupIds:['old'], crop:{x:1}} as typeof image;
+  const before = rasterizations;
+  const initial = cachedRichTextScene([text], [saved], fonts)!;
+  assert.equal(initial.files[0].id, first.files[0].id);
+  assert.equal(initial.files[0].dataURL, first.files[0].dataURL);
+  assert.deepEqual(initial.elements[0], {...image, seed:71, versionNonce:82, version:3, updated:44, index:'a2'});
+  assert.notEqual(initial.elements[0], saved);
+  const moved = cachedRichTextScene([{...text, x:text.x+1}], [saved], fonts)!;
+  assert.equal(moved.elements[0].x, text.x+1);
+  assert.notEqual(moved.elements[0].versionNonce, saved.versionNonce);
+  const changed = {...text, text:'Neu', originalText:'Neu'};
+  const mixed = cachedRichTextScene([text, {...text,id:'other'}], [saved], fonts)!;
+  assert.equal(mixed.files.length, 1);
+  assert.equal(mixed.elements.at(-1)?.id, 'other');
+  for (const source of [changed, {...text, width:123}]) {
+    const miss = cachedRichTextScene([source], [saved], fonts)!;
+    assert.deepEqual(miss.elements, [source]);
+    assert.deepEqual(miss.files, []);
+  }
+  assert.equal(cachedRichTextScene([text], [saved], Object.assign([face], {status:'loading'}) as unknown as FontFaceSet), null);
+  const replaced = Object.assign([{...face}], {status:'loaded'}) as unknown as FontFaceSet;
+  assert.equal(cachedRichTextScene([text], [saved], replaced), null);
+  assert.equal(rasterizations, before, 'initial scene must never rasterize with provisional fonts');
+});
