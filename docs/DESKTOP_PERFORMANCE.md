@@ -57,9 +57,27 @@ node scripts/compare-desktop-performance.mjs "/path/to/first.jsonl" "/path/to/se
   excluding native launch before navigation. `catalog` includes transfer and
   parsing, `merge` includes building classes, `board` measures scene data
   preparation, `ready` measures waiting for the editor. `switch` measures
-  switch preparation including pending saves. `switchToReadyMaxMs` pairs
-  the last accepted switch with the next ready event. Phases can overlap.
+  switch preparation including pending saves. Pair the latest accepted
+  switch with the next ready event. Compare `completedSwitches` and the
+  median, p95 and maximum of this interval. Readiness does not cover all
+  image draws or HTML input gates. `sinceReadyMs` measures from the most
+  recent ready event to the end of a reported gap. Phases can overlap.
   Counts describe catalogue lessons and initially loaded scene elements.
+- For a scene that references files, `imageLocal` measures the IndexedDB
+  lookup, `imageArchive` the foreground request through response processing
+  and `imageCache` the attempt to store the resolved originals locally.
+  `imageWait` measures one eligible file from the editor's request to
+  settlement, including scheduling and any outstanding decode. A prepared
+  or already decoded image can have almost no wait. This excludes later
+  drawing, compositing and display time.
+- The teacher retains the longest observation of each image phase per
+  sampling window, within the existing limit of 32 events. Navigation
+  events take precedence. The comparison's `overlap` column checks which
+  recorded intervals intersect each reported frame gap, including phases
+  that finish in another window. An overlap is a lead to investigate.
+  Avoid adding these durations or treating them as proof of the cause.
+  A missing phase can mean no matching work, an older build or an
+  observation that did not fit in the sample.
 - Every two seconds the desktop host adds machine-wide CPU percentage,
   Node server CPU (100% equals one core), server resident memory, OS free
   memory and approximate excess delay of a 20 ms event-loop probe. Free
@@ -68,6 +86,9 @@ node scripts/compare-desktop-performance.mjs "/path/to/first.jsonl" "/path/to/se
   Archive requests are grouped by completion window with count, maximum
   response time and error count. A missing initial board is expected.
   Windows align approximately, without tracing individual requests.
+  The server groups canvas asset reads under `assets`, including neighbor
+  preparation. Older versions counted these POST requests in `write`.
+  Board confirmations and actual asset changes still count as writes.
 - Only allowlisted metrics and phases are stored. No lesson or chat IDs,
   keys pressed, file names, URLs, prompts, screenshots or lesson content.
   Start time, activity patterns and aggregate counts can still be private.
@@ -92,6 +113,7 @@ node navigation-performance.browser.mjs
 node navigation-performance.browser.mjs /path/to/desktop-resources
 ENGINE=chromium node navigation-performance.browser.mjs
 DENSE=1 SWITCHES_ONLY=1 node navigation-performance.browser.mjs
+SWITCHES_ONLY=1 PHOTOS=20 LESSONS=5000 VISIBLE=50 INK_STROKES=40 RICH_TEXTS=1 node navigation-performance.browser.mjs
 WINDOW_WIDTH=1080 ASSISTANT=1 MESSAGES=78 RICH_TEXTS=6 node navigation-performance.browser.mjs
 ```
 
@@ -103,6 +125,16 @@ rounds by default. `ASSISTANT=1` also opens and closes the assistant.
 starts at 1440 CSS pixels and must be at least 1000 for the expanded archive. Chat request counts include warm-up and requests that may be
 cancelled. Unbound requests have no ready lesson. A slow editor can
 legitimately trigger one after 120 ms.
+
+Use `PHOTOS=1` through `PHOTOS=35` with `SWITCHES_ONLY=1` and the default
+window width for two image-heavy boards. Each image has deterministic
+noise and a distinct width. The test allows 950 ms per switch. It checks
+that each original was drawn, follows the resulting bitmaps to the
+connected static canvas and verifies saved element IDs. Compare time to
+the last photo with cumulative time in the first draw calls and the
+largest frame gap. Drawing commands can return before a browser displays
+their result. Compare within each engine. As the initial lesson starts
+without neighbor preparation, returns need not be equally warm.
 
 Set `DENSE=1` for 480 rectangles per board. Set `SWITCHES_ONLY=1` for
 alternating lessons without intervening panel actions. Compare the same
@@ -363,11 +395,13 @@ after changing the renderer.
 ## First visits to image-heavy boards
 
 The build adapter above also passes restored files to `opening-images.ts`
-when Excalidraw first populates its image cache. At most 12 PNG, JPEG or
-WebP data URLs of at least 64 KiB each qualify, up to 16 MiB of encoded
-characters per opening. This bounds requests for early decode, not
-decoded pixel memory. Larger batches still use the ordinary loader for
-all remaining files. A failed decode falls back to the loaded image.
+when Excalidraw first populates its image cache. PNG, JPEG and WebP
+data URLs from 64 KiB through 16 MiB of encoded characters qualify.
+Early work stays bounded to 12 images and 16 MiB total per opening.
+These limits do not bound decoded pixel memory. On WebKit, additional
+eligible files can use the same staggered loader only when requested by
+the editor. Other engines use the ordinary loader beyond the early
+budget. A failed decode falls back to the loaded image.
 A failed load still reaches the editor's error path. On upgrades verify
 file object identity, load errors and cache publication with
 `npm run build && node archive-restore.browser.mjs` in the app directory.
@@ -381,12 +415,15 @@ multiple eligible images totalling over 3 MiB can start decoding early.
 The first group starts immediately. Before the next data URL would exceed
 3 MiB of encoded characters, yield to another browser task. A single
 larger file occupies its own group. Groups can decode concurrently.
-Matching neighbor images bypass this work. Small sets and local cache
-hits keep their existing on-demand behavior.
+Matching neighbor images bypass early work. Small sets and local cache
+hits start only on demand. On WebKit, the demand loader also yields
+between groups of 3 MiB or 12 files, whichever limit is reached first.
+This changes scheduling without introducing a second file store.
 
-A WeakMap associates a promise only with its original file object. An
-abandoned opening cannot produce an unhandled rejection. An adopted
-failure reaches the renderer. Keep the existing persistence barrier,
+A WeakMap associates each one-shot loader with the resolved file object.
+It can return a pending promise started during a cache fill. An abandoned
+opening cannot produce an unhandled rejection. An adopted failure reaches
+the renderer. Keep the existing persistence barrier,
 including its normal cache-error handling. Compare both scene readiness
 and actual image draws because earlier decoding can delay the local
 transaction. Run `node --test src/canvas/opening-images.test.ts` from the app
@@ -754,3 +791,79 @@ image and 44.5 → 26.5 ms for the largest frame gap, with all 72 prepared
 objects used. Each side had six measured switches per pair. These runs
 show sensitivity to concurrent load and available lead time. They cannot
 isolate the cost of competing work. Check sustained load on target devices.
+
+### Returning to previously prepared boards, 2026-12-28
+
+A previously decoded image can still be expensive to draw. The
+[HTML decoding contract](https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode)
+covers a short rendering window. In the Mac WKWebView, asking the same
+verified object to decode again when the editor requested it reduced the
+cost of its first draw. Keep this scheduling choice limited to WebKit.
+The engine check only chooses a performance strategy. A Chromium control
+showed a delay when waiting for a second decode. Recheck both engines
+before changing the policy. No data URL is reassigned for a prepared
+match. Decoding can overlap local cache work, but the normal cache barrier
+and archive verification still apply.
+
+In a crossover test on one Mac, six of twelve prepared PNGs per switch
+received the second decode. Swap the two groups every round trip. Mean
+time in the first draw per image fell from 6.27 to 0.44 ms in WKWebView,
+with 96 samples per group and a faster mean in every one of 16 switches.
+The test did not determine which browser cache or memory policy caused
+the delay.
+
+For the end-to-end comparison, use a fresh, nonpersistent WKWebView
+at 1440 × 868 CSS pixels, reported pixel ratio 2, the local desktop
+server, 5,000 synthetic lessons, 50 in the selected class and a fixture
+chat. Start on a blank lesson and alternate between two adjacent populated
+targets. Each has 23 rectangles, one formatted note, 40 strokes with
+225 points each and separate noise-pattern PNGs. Exclude two warm-up
+switches per run. Use both build orders against `3da751f`. Compare the
+static canvas pixels including warm-up. Observe 850 ms per switch,
+or 925 ms with 35 images.
+
+| PNGs | Switches per build | Last photo, median / p95 ms, before → after | Largest frame interval, median / p95 ms, before → after |
+| ---: | ---: | --- | --- |
+| 12 | 16 | 128.5 / 135 → 79 / 103 | 88 / 96 → 30 / 39 |
+| 20 | 16 | 203.5 / 224 → 100.5 / 114 | 131.5 / 141 → 31 / 44 |
+| 35 | 12 | 350 / 374 → 178.5 / 199 | 232 / 237 → 31.5 / 38 |
+
+These are renderer timings from one device. The static pixels matched
+for all pairs. Workloads matter. On first visits to 12 freshly prepared
+images, the median last draw was 72 versus 74.5 ms. On cold visits to
+20 images without any preparation, it fell from 225.5 to 203 ms, but the
+slowest visit took 268 versus 250 ms. Include request timing when
+investigating outliers and keep these scenarios separate.
+
+For a mixed control, import two illustrated A4 PDF pages, an 18-second
+silent 720p MP4, the starter worksheet and the starter interactive
+exercise through the local teaching and canvas agents. Combine them with
+the 12-PNG scene. The PDF pages are ordinary restored image assets.
+Check HTML load and removal of the input gate, video metadata and release
+of the previous player separately. Static canvas pixels do not include
+the DOM overlays. A successful scene-ready event is insufficient.
+
+Across 16 measured switches per build on the same Mac, median maximum
+frame interval fell from 86.5 to 32.5 ms. Both PDF pages reached the
+canvas after 139 versus 68 ms, both frames were loaded and enabled
+after 183 versus 115.5 ms and video metadata was available after
+200 versus 133 ms. These are milestones from the same click. The
+measurement did not start or time playback. A separate agent test
+checked that a playing video survived an edit, switching retired the
+player, and distinct form values and votes survived return and reload.
+
+For a longer check, alternate the same two mixed boards in a 1,500-lesson
+catalogue, with 865 ms observation per switch. In 160 measured switches
+per build, the number with a frame interval of at least 50 ms fell from
+160 to one. The median largest interval fell from 85 to 35 ms. The
+editor-ready median increased from 59 to 74 ms while the median last
+material milestone improved from 183 to 133 ms. Check both measures.
+
+Sample the WebKit content process separately when evaluating sustained
+use. In this run the resident peak sampled every ten switches was 761 MiB
+before and 841 MiB after. The last samples were 761 and 782 MiB. Exactly
+one static canvas remained connected at each sample. Resident size
+includes reusable memory, excludes separate GPU processes and cannot
+establish whether detached editors are collectible. Retest after idle
+periods and with diverse materials before drawing conclusions about
+longer sessions. Keep private test-host instrumentation out of the app.

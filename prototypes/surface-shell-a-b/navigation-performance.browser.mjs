@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {webkit, chromium} from 'playwright';
+import {PNG} from 'pngjs';
 
 const switchesOnly = process.env.SWITCHES_ONLY === '1';
 const exerciseAssistant = process.env.ASSISTANT === '1';
@@ -48,6 +49,25 @@ function inkFixture(id, i) {
     points, pressures: points.map(() => .5), simulatePressure: false, lastCommittedPoint: null,
     x: 12 + (i % 5) * 170, y: 100 + Math.floor(i / 5) * 17, width: points.at(-1)[0], height: 2 * (9 + i % 3),
   };
+}
+const photos = Number(process.env.PHOTOS ?? 0);
+assert.ok(Number.isInteger(photos) && photos >= 0 && photos <= 35);
+if (photos) assert.ok(switchesOnly && width === 1440, 'Use lesson switches and the standard window for image measurements');
+function photoFixture(id, i) {
+  // Distinct widths identify the originals without copying a data URL
+  // in the draw probe. Use repeatable paper noise for realistic file sizes.
+  const png = new PNG({width: 960 + i * 4, height: 680});
+  let seed = 1234567 + id.length * 217 + i * 197;
+  for (let k = 0; k < png.data.length; k += 4) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const value = (k / 4 % png.width % 60 < 5 ? 117 : 245) + seed % 5;
+    png.data[k] = value;
+    png.data[k+1] = value - 10;
+    png.data[k+2] = value - 23;
+    png.data[k+3] = 255;
+  }
+  return {id: 'photo-' + id + '-' + i, mimeType: 'image/png', created: 1,
+    dataURL: 'data:image/png;base64,' + PNG.sync.write(png).toString('base64')};
 }
 const dense = process.env.DENSE === '1';
 const resources = process.argv[2] && resolve(process.argv[2]);
@@ -111,6 +131,15 @@ try {
       ...(i < richCount ? textFixture(id, i) : {}),
     }));
     for (let i = 0; i < strokes; i++) elements.push({...marker, ...inkFixture(id, i)});
+    if (photos) {
+      const files = Array.from({length: photos}, (_, i) => photoFixture(id, i));
+      const saved = await fetch(origin + '/api/archive/lessons/' + id + '/assets', {method: 'PUT',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files})});
+      assert.equal(saved.status, 200);
+      for (const [i, file] of files.entries()) elements.push({...marker, id: file.id, type: 'image',
+        fileId: file.id, status: 'saved', scale: [1,1], crop: null, backgroundColor: 'transparent',
+        strokeColor: 'transparent', x: 10 + i % 7 * 114, y: 120 + Math.floor(i / 7) * 96, width: 106, height: 84});
+    }
     const response = await fetch(origin + "/api/archive/lessons/" + id + "/board", {method: "PUT",
       headers: {"Content-Type": "application/json", "If-None-Match": "*"},
       body: JSON.stringify({schemaVersion: 1, elements, viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}}),
@@ -187,9 +216,9 @@ try {
   assert.equal((await sync).status(), 200);
   console.log('launch through catalog sync ms', Math.round(performance.now()-start));
   fullReads = unboundReads = 0;
-  const metrics = await page.evaluate(async ({switchesOnly, exerciseAssistant, rounds, richCount, textWidth}) => {
-    // The fixture only contains rectangles and distinct wrapped texts.
-    // Count their two-times PNGs and first draw into the engine bitmap.
+  const metrics = await page.evaluate(async ({switchesOnly, exerciseAssistant, rounds, richCount, textWidth, photos}) => {
+    // Observe first use of the text renditions and original photos separately.
+    // Follow bitmap copies through the engine to the visible static canvas.
     let sample;
     if (richCount) {
       const encode = HTMLCanvasElement.prototype.toDataURL;
@@ -197,9 +226,27 @@ try {
         if (sample && this.width === textWidth * 2 && args[0] === 'image/png') sample.encodes++;
         return encode.apply(this, args);
       };
+    }
+    if (richCount || photos) {
       const draw = CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage = function(image, ...args) {
+        const start = sample && photos ? performance.now() : 0;
         const result = draw.call(this, image, ...args);
+        if (sample && photos && !sample.source.isConnected) {
+          const original = image instanceof HTMLImageElement && image.naturalWidth >= 960 && image.naturalHeight === 680;
+          const ids = original ? [image.naturalWidth] : sample.copies.get(image);
+          if (original && !sample.photos.has(image.naturalWidth)) {
+            sample.drawCost += performance.now() - start;
+            sample.photos.add(image.naturalWidth);
+          }
+          if (ids && this.canvas.isConnected && this.canvas.classList.contains('static')) {
+            for (const id of ids) sample.visible.add(id);
+            if (sample.visible.size === photos) sample.complete ??= performance.now() - sample.start;
+          } else if (ids) {
+            if (!sample.copies.has(this.canvas)) sample.copies.set(this.canvas, new Set());
+            for (const id of ids) sample.copies.get(this.canvas).add(id);
+          }
+        }
         if (sample && !sample.source.isConnected && image instanceof HTMLImageElement
           && image.naturalWidth === textWidth * 2 && image.src.startsWith('data:image/png')
           && !sample.images.has(image.src)) {
@@ -237,7 +284,9 @@ try {
         let previous = initial, first, last, feedback, worst = 0, changes = 0;
         const start = await frame();
         let now = start;
-        sample = richCount && action === 'lesson' ? {source:canvas, start, images:new Set(), encodes:0} : null;
+        sample = (richCount || photos) && action === 'lesson' ? {
+          source: canvas, start, images: new Set(), encodes: 0, photos: new Set(), visible: new Set(), copies: new WeakMap(), drawCost: 0,
+        } : null;
         button.click();
         do {
           const next = await frame();
@@ -253,15 +302,17 @@ try {
             previous = value;
             changes++;
           }
-        } while (now - start < 510);
+        } while (now - start < (photos ? 950 : 510));
         if (!changes || (action === 'lesson' && !button.matches('[aria-current=page]'))) throw Error('No change: ' + action);
         if (sample && sample.images.size !== richCount) throw Error('Drawn text images: ' + sample.images.size);
-        if (run) results.push({action, feedback, first, last, worst, changes, encodes:sample?.encodes, drawn:sample?.drawn});
+        if (photos && (sample.photos.size !== photos || !sample.complete)) throw Error('Missing photo draws');
+        if (run) results.push({action, feedback, first, last, worst, changes, encodes: sample?.encodes,
+          drawn: sample?.drawn, drawCost: sample?.drawCost, complete: sample?.complete});
         sample = null;
       }
     }
     return results;
-  }, {switchesOnly, exerciseAssistant, rounds, richCount, textWidth});
+  }, {switchesOnly, exerciseAssistant, rounds, richCount, textWidth, photos});
   if (checkInk) {
     const [cold, total] = await page.evaluate(() => [window.coldInk, window.inkCounts]);
     console.log('ink paths after warm-up and at end', cold, total);
@@ -336,6 +387,7 @@ try {
       assert.deepEqual(stroke.points, expected.points);
       assert.deepEqual(stroke.pressures, expected.pressures);
     }
+    for (let i = 0; i < photos; i++) ids.push('photo-' + id + '-' + i);
     assert.deepEqual(elements.filter(e => !images.includes(e)).map(e => e.id), ids);
   }
   const switches = phases.filter(e => e.phase === 'switch');
@@ -356,6 +408,11 @@ try {
     const rows = metrics.filter(m => m.action === 'lesson');
     console.log('switch through text draw (median/max ms)', stats(rows.map(r => r.drawn)));
     console.log('warm text PNG encodes', rows.reduce((sum, r) => sum + r.encodes, 0));
+  }
+  if (photos) {
+    console.log('photo count per lesson', photos);
+    console.log('first draws of originals, cumulative (median/max ms)', stats(metrics.map(m => m.drawCost)));
+    console.log('switch through last photo on static canvas (median/max ms)', stats(metrics.map(m => m.complete)));
   }
   const feedback = metrics.filter(m => m.action === 'lesson').map(m => m.feedback);
   assert.ok(feedback.every(Number.isFinite));

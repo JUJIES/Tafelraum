@@ -25,7 +25,8 @@ function raster(color) {
     dataURL:"data:image/png;base64,"+PNG.sync.write(png,{deflateLevel:0}).toString("base64")};
 }
 for(const engine of [webkit,chromium]){
-  const archiveRoot=await mkdtemp(join(tmpdir(),"lab-archive-"));
+  const root=await mkdtemp(join(tmpdir(),"lab-archive-"));
+  const archiveRoot=join(root,"archive");
   let server,browser;
   try {
     await initializeEmptyArchive(archiveRoot);
@@ -49,7 +50,14 @@ for(const engine of [webkit,chromium]){
     browser=await engine.launch();
     const page=await browser.newPage();
     page.setDefaultTimeout(9000);
-    const errors=[],reads=[],offers=[];
+    const errors=[],reads=[],offers=[],phases=new Set();
+    // Exercise the same switches with and without desktop sampling.
+    if(engine===webkit) await page.addInitScript(()=>localStorage.setItem("tafelraum-performance-next","1"));
+    page.on("response",response=>{
+      if(response.url()===url+"/api/desktop/performance" && response.ok()){
+        for(const event of response.request().postDataJSON().events??[]) phases.add(event.phase);
+      }
+    });
     page.on("pageerror",error=>errors.push(error.message));
     page.on("response",response=>{if(response.request().method()==="POST" && response.url().endsWith("/assets")) {
       const body=response.request().postDataJSON();
@@ -146,6 +154,10 @@ for(const engine of [webkit,chromium]){
       assert.ok(await page.evaluate(()=>window.labOriginal!==document.querySelector(".canvas-engine canvas.static")));
       from=to;
     }
+    if(engine===webkit){
+      for(let i=0;i<60&&!phases.has("imageWait");i++) await delay(50);
+      for(const phase of ["imageLocal","imageArchive","imageCache","imageWait"]) assert.ok(phases.has(phase),phase);
+    }else assert.equal(phases.size,0);
     await page.reload();
     const reloaded=await verify(0);
     assert.ok((await job(0,reloaded,{type:"inspect"})).state.objects.some(o=>o.id===source.created.lab[0]));
@@ -155,6 +167,6 @@ for(const engine of [webkit,chromium]){
     await browser?.close();
     server?.closeAllConnections();
     server?.close();
-    await rm(archiveRoot,{recursive:true,force:true});
+    await rm(root,{recursive:true,force:true});
   }
 }

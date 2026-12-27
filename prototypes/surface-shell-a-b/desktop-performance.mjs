@@ -6,7 +6,7 @@ import {performance, monitorEventLoopDelay} from 'node:perf_hooks';
 
 const fields = ['elapsed', 'frames', 'frameMs', 'p95', 'worst', 'worstAt', 'over33', 'over50', 'over100',
   'motionFrames', 'motionMs', 'motionSlow', 'inputMax', 'lessons', 'elements', 'visible', 'width', 'height'];
-const phases = ['catalog', 'merge', 'board', 'switch', 'ready'];
+const phases = ['catalog', 'merge', 'board', 'switch', 'ready', 'imageLocal', 'imageArchive', 'imageCache', 'imageWait'];
 const number = value => Number.isFinite(value) && value >= 0 && value <= 1e9;
 const round = value => Math.round(value * 10) / 10;
 const lifetime = 60 * 60 * 1000;
@@ -100,7 +100,10 @@ export function desktopPerformance(directory, webRoot) {
     observe(path, method, response) {
       const current = session;
       if (!current || !path.startsWith('/api/archive')) return;
-      const key = method !== 'GET' ? 'write' : path === '/api/archive' ? 'catalog'
+      // POST selects a subset of files or prepares a neighbor. Only PUT
+      // and DELETE change canvas assets.
+      const key = method === 'POST' && /^\/api\/archive\/lessons\/[^/]+\/assets$/.test(path) ? 'assets'
+        : method !== 'GET' ? 'write' : path === '/api/archive' ? 'catalog'
         : path.endsWith('/board') ? 'board' : path.includes('/materials') ? 'materials' : 'other';
       const start = performance.now();
       response.once('finish', () => {

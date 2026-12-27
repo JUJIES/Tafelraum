@@ -7,7 +7,7 @@ const ratio = (count, time, scale) => time ? round(count * scale / time) : null;
 const max = numbers => numbers.length ? Math.max(...numbers) : null;
 const p95 = values => values.sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1] ?? null;
 const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
-const groups = ['catalog', 'board', 'materials', 'write', 'other'];
+const groups = ['catalog', 'board', 'assets', 'materials', 'write', 'other'];
 
 export function summarize(text) {
   // The host may be writing the last line when a live report is inspected.
@@ -20,7 +20,18 @@ export function summarize(text) {
   const time = sum(visible, 'frameMs');
   const cpus = visible.map(row => row.systemCpu).filter(Number.isFinite);
   const spikes = visible.filter(row => row.over50).sort((a, b) => b.worst - a.worst).slice(0, 5);
-  const ready = events.find(e => e.phase === 'ready');
+  const readyEvents = events.filter(e => e.phase === 'ready');
+  const ready = readyEvents[0];
+  function sinceReady(row) {
+    const previous = readyEvents.findLast(e => e.at <= row.worstAt);
+    return previous ? row.worstAt - previous.at : null;
+  }
+  // The slow frame can straddle two samples or end before a long phase
+  // gets reported. Compare intervals across the whole recording.
+  function overlaps(row) {
+    const matching = events.filter(e => e.ms > 0 && e.at > row.worstAt - row.worst && e.at - e.ms < row.worstAt);
+    return [...new Set(matching.map(e => e.phase))].join(', ');
+  }
   let switchStart;
   const switches = [];
   for (const event of events) {
@@ -30,13 +41,17 @@ export function summarize(text) {
       switchStart = undefined;
     }
   }
+  switches.sort((a, b) => a - b);
+  const mid = Math.floor(switches.length / 2);
   return {
     version: header.version, build: header.build, host: header.desktop ? 'desktop' : 'browser',
     startup: header.startup, completed: rows.at(-1).stopped,
     window: rows[0].width + '×' + rows[0].height, lessons: max(rows.map(r => r.lessons)),
     maxInitialElements: max(rows.map(r => r.elements)), observedSeconds: round(time / 1000),
     firstSceneMs: header.startup && ready ? header.navigationMs + ready.at : null,
-    switchToReadyMaxMs: max(switches),
+    completedSwitches: switches.length,
+    switchToReadyMedianMs: !switches.length ? null : switches.length % 2 ? switches[mid] : (switches[mid - 1] + switches[mid]) / 2,
+    switchToReadyP95Ms: p95(switches), switchToReadyMaxMs: max(switches),
     maxServerLoopDelayMs: max(rows.map(r => r.loopDelayMs).filter(Number.isFinite)),
     fps: ratio(sum(visible, 'frames'), time, 1000), motionFps: ratio(sum(visible, 'motionFrames'), motion, 1000),
     motionSeconds: round(motion / 1000), motionGaps50PerMinute: ratio(sum(visible, 'motionSlow'), motion, 60000),
@@ -44,13 +59,14 @@ export function summarize(text) {
     gaps50PerMinute: ratio(sum(visible, 'over50'), time, 60000),
     worstGapMs: max(visible.map(r => r.worst)), maxInputToFrameMs: max(visible.map(r => r.inputMax)),
     systemCpuP95: p95(cpus), serverCpuP95: p95(visible.map(r => r.serverCpu)), serverPeakMB: max(rows.map(r => r.serverMB)),
-    ...Object.fromEntries(['catalog', 'merge', 'board', 'switch', 'ready'].map(phase =>
+    ...Object.fromEntries(['catalog', 'merge', 'board', 'switch', 'ready', 'imageLocal', 'imageArchive', 'imageCache', 'imageWait'].map(phase =>
       [phase + 'MaxMs', max(events.filter(e => e.phase === phase).map(e => e.ms))])),
     ...Object.fromEntries(groups.map(group => ['server_' + group + 'MaxMs',
       max(rows.map(r => r.requests[group]?.max).filter(Number.isFinite))])),
     spikes: spikes.map(r => ({atMs: r.worstAt, gapMs: r.worst, systemCpu: r.systemCpu, serverCpu: r.serverCpu,
       serverLoopMs: r.loopDelayMs, room: r.room, assistantBusy: r.assistantBusy,
       serverMB: r.serverMB, freeMB: r.freeMB, motionGaps: r.motionSlow,
+      sinceReadyMs: sinceReady(r), overlap: overlaps(r),
       phases: r.events.map(e => e.phase + ' ' + e.ms + 'ms').join(', '),
       archive: groups.filter(key => r.requests[key]).map(key => key + ' ' + r.requests[key].max + 'ms').join(', ')})),
   };

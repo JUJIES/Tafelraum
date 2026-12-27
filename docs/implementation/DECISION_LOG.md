@@ -1,5 +1,16 @@
 # Public edition decisions
 
+## 2026-12-28 · Refresh prepared images when WebKit requests them
+
+A verified neighbor image can still block the first draw after a lesson
+switch. In WebKit, repeat the decode on the same object at editor adoption
+and spread starts for additional requested images across tasks. Keep the
+speculative budgets, editor lifetime and save barriers unchanged.
+Chromium keeps the previous strategy because waiting for a second decode
+delayed its first draw. Compare [frame gaps and material readiness](../DESKTOP_PERFORMANCE.md#returning-to-previously-prepared-boards-2026-12-28)
+separately. The optional desktop report records bounded time measurements
+without file or lesson identifiers.
+
 ## 2026-12-27 · Decode restored images before their first draw
 
 Keep the existing editor image cache. The production renderer can decode a

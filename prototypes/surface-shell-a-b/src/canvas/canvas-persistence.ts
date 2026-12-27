@@ -1,3 +1,4 @@
+import { measurePhase } from "../desktop-performance.ts";
 import type { AppState, BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { FileId, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import {
@@ -354,21 +355,31 @@ export async function loadCanvasFiles(
   onResolved?: (files: BinaryFiles, caching: boolean) => void,
 ) {
   const unconfirmed = new Set<FileId>();
+  const opening = onResolved && fileIds.length > 0;
+  const local = opening ? measurePhase("imageLocal") : undefined;
   const localFiles = await loadLocalCanvasFiles(lessonId, fileIds, unconfirmed).catch(() => ({} as BinaryFiles));
+  local?.();
   const missingFileIds = fileIds.filter((fileId) => !localFiles[fileId] || unconfirmed.has(fileId));
   if (missingFileIds.length === 0) {
     onResolved?.(localFiles, false);
     return localFiles;
   }
+  const fetched = opening ? measurePhase("imageArchive") : undefined;
   const fileArchiveFiles = await loadFileCanvasFiles(lessonId, missingFileIds).catch(error => {
     if (missingFileIds.every(id => localFiles[id])) return {} as BinaryFiles;
+    fetched?.();
     throw error;
   });
+  fetched?.();
   const files = { ...localFiles, ...fileArchiveFiles };
   const loadedFiles = Object.values(fileArchiveFiles);
   // Only preview the resolved originals. Cache completion still gates opening.
   onResolved?.(files, loadedFiles.length > 0);
-  if (loadedFiles.length > 0) await saveLocalCanvasFiles(lessonId, loadedFiles, true).catch(error => console.warn("Archivmaterial geladen; Cache nicht verfügbar.", error));
+  if (loadedFiles.length > 0) {
+    const cached = opening ? measurePhase("imageCache") : undefined;
+    await saveLocalCanvasFiles(lessonId, loadedFiles, true).catch(error => console.warn("Archivmaterial geladen; Cache nicht verfügbar.", error));
+    cached?.();
+  }
   return files;
 }
 

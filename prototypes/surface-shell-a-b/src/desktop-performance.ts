@@ -5,7 +5,8 @@ const token = typeof document === 'undefined' ? undefined :
 export const supportsPerformance = Boolean(token);
 const nextKey = 'tafelraum-performance-next';
 const listeners = new Set<() => void>();
-type Phase = 'catalog' | 'merge' | 'board' | 'switch' | 'ready';
+const imagePhases = ['imageLocal', 'imageArchive', 'imageCache', 'imageWait'] as const;
+type Phase = 'catalog' | 'merge' | 'board' | 'switch' | 'ready' | typeof imagePhases[number];
 type Measurement = {phase: Phase; at: number; ms: number};
 type State = {active: boolean; armed: boolean; error: boolean; saved: boolean; fps?: number; slow: number; seconds: number};
 let state: State = {active: false, armed: !!token && readBrowserCache(nextKey) === '1', error: false, saved: false, slow: 0, seconds: 0};
@@ -56,6 +57,9 @@ function observe(startup: boolean) {
   let motionFrames = 0, motionMs = 0, motionSlow = 0, worst = 0, worstAt = 0;
   let gaps: number[] = [];
   let events: Measurement[] = [];
+  // A full board can finish dozens of images together. Keep the longest
+  // duration per stage in this window. Switches and readiness take priority.
+  const peaks = new Map<Phase, Measurement>();
   let ending = false, writing = true;
   let id: string;
   const motion = () => { motionUntil = performance.now() + 450; };
@@ -115,7 +119,8 @@ function observe(startup: boolean) {
       p95: Math.round(sorted[Math.ceil(sorted.length * .95) - 1] ?? 0), worst: Math.round(worst), worstAt,
       over33: count(1000 / 30), over50: count(50), over100: count(100), motionFrames, motionMs: Math.round(motionMs),
       motionSlow, inputMax: Math.round(inputMax), visible: Number(!document.hidden), width: innerWidth, height: innerHeight,
-      lessons, elements, room, assistantBusy, events};
+      lessons, elements, room, assistantBusy, events: events.concat([...peaks.values()]).slice(0, 32)};
+    peaks.clear();
     gaps = [];
     events = [];
     inputMax = worst = worstAt = motionFrames = motionMs = motionSlow = 0;
@@ -135,7 +140,10 @@ function observe(startup: boolean) {
     if (ending) void flush();
   }).catch(failed);
   return {stop, event(phase: Phase, since: number) {
-    if (events.length < 32) events.push({phase, at: elapsed(), ms: Math.round(performance.now() - since)});
+    const event = {phase, at: elapsed(), ms: Math.round(performance.now() - since)};
+    if (imagePhases.some(name => name === phase)) {
+      if (event.ms > (peaks.get(phase)?.ms ?? -1)) peaks.set(phase, event);
+    } else if (events.length < 32) events.push(event);
   }};
 }
 

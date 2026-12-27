@@ -48,11 +48,62 @@ test('desktop reports require the teacher token, isolate content and close with 
   assert.doesNotMatch(report, /Private|lesson-start|api\/archive/);
   const result = summarize(report + '{"partial"');
   assert.equal(result.firstSceneMs, 300);
+  assert.equal(result.completedSwitches, 0);
+  assert.equal(result.switchToReadyMedianMs, null);
+  assert.equal(result.spikes[0].sinceReadyMs, 170);
   assert.equal(result.fps, 55);
   assert.equal(result.motionFps, 40);
   assert.equal(result.gaps50PerMinute, 30);
   assert.equal(result.spikes[0].atMs, 350);
   assert.match(result.spikes[0].archive, /catalog/);
+});
+
+test('desktop reports distinguish image reads from writes and find overlaps across samples', async t => {
+  const {directory, post, origin} = await fixture(t);
+  const {id} = await (await post(start)).json();
+  const url = origin + '/api/archive/lessons/lesson-start/assets';
+  for (const body of [{prepareImages: true}, {fileIds: []}]) {
+    await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  }
+  const events = [
+    {phase: 'imageLocal', at: 180, ms: 12},
+    {phase: 'imageWait', at: 320, ms: 47, file: 'Private'},
+    {phase: 'imageCache', at: 640, ms: 43},
+  ];
+  assert.equal((await post({...sample, op: 'sample', id, events})).status, 200);
+  await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files: []})});
+  assert.equal((await post({...sample, id, elapsed: 4020, over50: 0, over100: 0, worst: 17,
+    events: [{phase: 'imageArchive', at: 2010, ms: 1730}]})).status, 200);
+  const text = await readFile(join(directory, (await readdir(directory))[0]), 'utf8');
+  assert.doesNotMatch(text, /lesson-start|Private|fileIds/);
+  const [, reads, writes] = text.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(reads.requests.assets.count, 2);
+  assert.equal(reads.requests.write, undefined);
+  assert.equal(writes.requests.write.count, 1);
+  const report = summarize(text);
+  assert.equal(report.imageLocalMaxMs, 12);
+  assert.equal(report.imageWaitMaxMs, 47);
+  assert.equal(report.imageCacheMaxMs, 43);
+  assert.equal(report.imageArchiveMaxMs, 1730);
+  assert.deepEqual(report.spikes[0].overlap, 'imageWait, imageArchive');
+  assert.match(report.spikes[0].archive, /assets/);
+  assert.equal(report.server_assetsMaxMs, reads.requests.assets.max);
+});
+
+test('desktop comparisons include completed switches across intervals and exclude superseded starts', () => {
+  const events = [
+    {phase: 'switch', at: 100, ms: 10}, {phase: 'ready', at: 140, ms: 8},
+    {phase: 'switch', at: 210, ms: 10}, {phase: 'switch', at: 290, ms: 20},
+  ];
+  const text = [{schema: 1}, {...sample, requests: {}, events},
+    {...sample, elapsed: 4000, over50: 0, requests: {}, events: [
+      {phase: 'ready', at: 2005, ms: 70}, {phase: 'switch', at: 3200, ms: 35},
+    ]}].map(row => JSON.stringify(row) + '\n').join('');
+  const report = summarize(text);
+  assert.equal(report.completedSwitches, 2);
+  assert.equal(report.switchToReadyMedianMs, (50 + 1735) / 2);
+  assert.equal(report.switchToReadyP95Ms, 1735);
+  assert.equal(report.spikes[0].sinceReadyMs, 210);
 });
 
 test('retention rotates only generated reports and refuses redirected storage', async t => {

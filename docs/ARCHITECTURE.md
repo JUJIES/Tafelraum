@@ -119,9 +119,12 @@ These are starting points. Add a case for the changed behaviour.
   resolved file objects in `canvas-initial-data.ts`. A cold archive read
   can start large raster decodes in groups while IndexedDB caches the
   originals. The editor still waits for the cache attempt to settle.
-  The production adapter takes the matching promise once by object
-  identity. No promise or decoded image enters the persisted data.
-  The renderer still owns the image and the
+  The production adapter consumes the matching loader once by object
+  identity. On WebKit, refresh the decoded pixels of an exact neighbor
+  match when the editor requests it. Spread additional requested image
+  starts over short tasks without increasing speculative work. Other
+  engines retain the original bounded opening path. No promise or decoded
+  image enters the persisted data. The renderer owns the image and the
   archive owns the original bytes. See [first visits](DESKTOP_PERFORMANCE.md#first-visits-to-image-heavy-boards).
 - **The archive is the confirmed file store.** Catalogue, boards and assets use
   local server validation and serialised writes. Board writes require a matching
