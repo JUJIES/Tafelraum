@@ -3,7 +3,7 @@ import type { FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, DataURL, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-removal.mjs";
 import transportImage from "../assets/demo/transport-set.png";
-import type { OpeningBoard } from "../archive-file-persistence";
+import { beginBoardRead, fileCanvasRevision } from "../archive-file-persistence";
 import { t } from "../i18n/translate";
 import type { LessonSeed } from "../lesson-catalog";
 import { loadMaterialRemovals } from "../lesson-materials";
@@ -97,6 +97,28 @@ function createSeedElements(theme: CanvasTheme, seed: LessonSeed) {
   return prepareCanvasAnnotationGroups(elements).elements;
 }
 
+// Start the two archive requests together after the source save and target
+// checks. Only the matching mounted editor may consume this pair, once.
+export function beginSceneRead(lessonId: string) {
+  const revision = fileCanvasRevision(lessonId);
+  let pending: {board: ReturnType<typeof beginBoardRead>; removals: Promise<MaterialRemoval[]>} | undefined = {
+    board: beginBoardRead(lessonId),
+    removals: loadMaterialRemovals(),
+  };
+  // An abandoned mount must not produce an unhandled rejection. The original
+  // promise still rejects before board adoption when the editor takes it.
+  void pending.removals.catch(() => {});
+  return {
+    take(target: string) {
+      const current = pending;
+      pending = undefined;
+      return target === lessonId && fileCanvasRevision(target) === revision ? current : undefined;
+    },
+  };
+}
+
+export type OpeningScene = ReturnType<typeof beginSceneRead>;
+
 export async function buildInitialData(
   theme: CanvasTheme,
   canvasBackgroundColor: string,
@@ -105,10 +127,11 @@ export async function buildInitialData(
   receiveRemovals: (removals: MaterialRemoval[]) => void,
   receiveStoredState: (clips: PresentationClip[], interactiveHtmlStates: StoredInteractiveHtmlStates) => void,
   resolveRecovery?: ResolveCanvasRecovery,
-  opening?: OpeningBoard,
+  opening?: OpeningScene,
 ): Promise<ExcalidrawInitialDataState> {
-  const removalRead = loadMaterialRemovals();
-  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals), opening);
+  const prepared = opening?.take(lessonId);
+  const removalRead = prepared?.removals ?? loadMaterialRemovals();
+  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals), prepared?.board);
   const removals = await removalRead;
   const snapshot = loadedSnapshot ? pruneRemovedMaterials(loadedSnapshot, removals, lessonId) : null;
   const snapshotElements = snapshot?.elements

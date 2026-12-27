@@ -1,5 +1,19 @@
 # Public edition decisions
 
+## 2026-12-27 · Shorten navigation and avoid duplicate work during switches
+
+Use the same 160 ms ease-out for the archive, assistant and tool dock.
+Reuse unchanged lesson buttons and isolate large subtrees from animated
+CSS variables. After source confirmation,
+request the target board and material removals together. Only the matching
+editor may take this pair once. Local recovery and removal checks still
+gate adoption. Subscribe to initial scene readiness so the assistant
+receives the new context without waiting for a poll. Allow 120 ms
+for the editor to mount before requesting a context-free chat, and compare
+unchanged partial polls even during a turn. Save confirmation, target
+validation and editor remount still precede editing the next board.
+See [navigation checks](../DESKTOP_PERFORMANCE.md#navigation-comparison).
+
 ## 2026-12-27 · Measure installed desktop responsiveness locally
 
 Let the teacher record a bounded session immediately or at next launch.

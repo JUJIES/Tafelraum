@@ -27,8 +27,7 @@ import { applyCanvasZoom, canvasCameraCommands, centerCameraOnMaterial } from ".
 import { TextFormattingToolbar } from "./TextFormattingToolbar";
 import { ShapeFormattingToolbar } from "./ShapeFormattingToolbar";
 import { useCanvasTextFormatting } from "./useCanvasTextFormatting";
-import type { OpeningBoard } from "../archive-file-persistence";
-import { buildInitialData } from "./canvas-initial-data";
+import { buildInitialData, type OpeningScene } from "./canvas-initial-data";
 import { applyThemeInk, foregroundColor } from "./canvas-scene-theme";
 import { CanvasMediaLayers, type CanvasMediaControls } from "./CanvasMediaLayers";
 import { CanvasFocusLayer, CanvasShadowLayer } from "./CanvasVisualLayers";
@@ -233,7 +232,7 @@ type CanvasSurfaceProps = {
   materialShadows: boolean;
   lessonId: string;
   lessonSeed: LessonSeed;
-  openingBoard?: OpeningBoard;
+  openingBoard?: OpeningScene;
   onMaterialUsageChange(usage: CanvasMaterialUsage): void;
   onMaterialFocusChange?(usage: CanvasMaterialUsage): void;
   getFocusViewport?(): { left: number; top: number; width: number; height: number } | undefined;
@@ -1964,6 +1963,15 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     const ready = () => initialDataLoaded.current && !api.getAppState().isLoading;
     return {
       get ready() { return ready(); },
+      subscribeReady(notify) {
+        if (ready()) return () => {};
+        const unsubscribe = api.onChange(() => {
+          if (!ready()) return;
+          unsubscribe();
+          notify();
+        });
+        return unsubscribe;
+      },
       waitUntilReady(timeoutMs) {
         if (!api.getAppState().isLoading) return Promise.resolve(ready());
         return new Promise(resolve => {

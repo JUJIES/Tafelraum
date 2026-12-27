@@ -235,7 +235,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     if (!lessonChatMode || lessonChatMode === 'practice') return;
     const controller = new AbortController();
     let version = -1;
-    let lastIdleResponse: string | undefined;
+    let lastPartialResponse: string | undefined;
     let next = 0;
     const sync = async () => {
       let busy = false;
@@ -267,11 +267,13 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         }
         // Observe pending replies even on repeated idle polls. Permissions and
         // connection status may change independently of the chat version.
-        const idleResponse = !full && !busy && !fresh.running && !fresh.bootstrap
+        // Even a running turn can stay unchanged over many 250 ms polls.
+        // Compare the entire partial state, including approvals and permissions.
+        const partialResponse = !full && !fresh.bootstrap
           && !fresh.messages && !fresh.draft && !fresh.conversations && !fresh.context
           ? JSON.stringify(fresh) : undefined;
-        if (idleResponse !== undefined && idleResponse === lastIdleResponse) return;
-        lastIdleResponse = idleResponse;
+        if (partialResponse !== undefined && partialResponse === lastPartialResponse) return;
+        lastPartialResponse = partialResponse;
         setSnapshot(previous => {
           const sameConversation = previous?.conversationId === fresh.conversationId;
           const sameContext = !!previous && previous.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
@@ -288,14 +290,17 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       } catch {
         if (!controller.signal.aborted) {
           version = -1;
-          lastIdleResponse = undefined;
+          lastPartialResponse = undefined;
           setSnapshot(previous => previous && {...previous, status: {phase: 'unavailable'}, running: undefined, context: undefined});
         }
       } finally {
         if (!controller.signal.aborted) next = window.setTimeout(sync, busy && !document.hidden ? 250 : 1600);
       }
     };
-    void sync();
+    // A remount briefly has no ready lesson. Avoid reading the entire chat
+    // twice. A slow or blocked board still gets a context-free poll.
+    if (viewLessonId) void sync();
+    else next = window.setTimeout(sync, 120);
     return () => { controller.abort(); clearTimeout(next); };
   }, [lessonId, viewLessonId, refreshVersion, selection]);
 

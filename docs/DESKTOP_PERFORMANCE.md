@@ -79,3 +79,41 @@ then `npm run build` and `node desktop-performance.browser.mjs`.
 The last command serves built assets with the desktop server on loopback,
 checks temporary archives in WebKit and Chromium and deliberately stalls
 one frame. Never use these short runs as a real classroom benchmark.
+
+### Navigation comparison
+
+From the same directory run the following separately on an idle machine.
+Use the second command only with a trusted desktop resource directory.
+It loads the packaged server code and web assets in a separate process.
+
+```sh
+npm run build
+node navigation-performance.browser.mjs
+node navigation-performance.browser.mjs /path/to/desktop-resources
+ENGINE=chromium node navigation-performance.browser.mjs
+```
+
+The default WebKit run uses a temporary archive with 88 lessons, two
+boards of 24 rectangles each and an intercepted chat with 18 exchanges.
+No login or model is required. Each action runs twice per round for six
+rounds. Chat request counts include warm-up and requests that may be
+cancelled. Unbound requests have no ready lesson. A slow editor can
+legitimately trigger one after 120 ms.
+
+Timing pairs are median and maximum in milliseconds over the last ten
+actions. For panels, first and last track workspace geometry changes.
+For lessons they mark removal of the previous editor. Worst is the
+longest frame interval during each 510 ms observation, changes is a count.
+The separate switch-through-ready time runs from the start of the save
+phase through the ready event of the new scene. This includes remounting.
+Programmatic clicks exclude physical input and native compositing. Compare
+like runs and confirm results with a separate installed desktop recording.
+After measurement, keyboard toggles check that reduced motion suppresses
+the panel transitions.
+
+On one WebKit comparison against the 6f224467a204 production build,
+median time to final geometry fell from 281 to 161 ms for the archive
+and 274 to 160 ms for the toolbar. Median switch through ready changed
+from 54 to 52 ms, within run-to-run variation. Context-free full chat
+requests fell from 12 to zero. Treat these as observations, not timing
+thresholds or proof of native desktop performance.

@@ -2,7 +2,7 @@ import {PerformanceSettings} from './PerformanceSettings';
 import {supportsPerformance, archiveSize, measurePhase, performanceContext} from './desktop-performance';
 import {useExternalMaterialDrop} from './useExternalMaterialDrop';
 import {canvasDrop, externalLanding, flyMaterial} from './material-motion';
-import { Suspense } from "react";
+import { Suspense, useSyncExternalStore } from "react";
 import {resolveChatMaterial, type ChatMaterialOffer} from './chat-material-transfer';
 import {useChatReference} from './useChatReference';
 import {useChatMaterialDrop} from './useChatMaterialDrop';
@@ -113,9 +113,8 @@ import {
   type LocalLessonCatalog,
   type TestLesson,
 } from "./lesson-catalog";
+import { beginSceneRead, type OpeningScene } from "./canvas/canvas-initial-data";
 import {
-  beginBoardRead,
-  type OpeningBoard,
   loadFileArchiveProfile,
   saveFileArchiveClass,
   subscribeArchiveFileState,
@@ -604,6 +603,8 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
+const noSceneSubscription = () => () => {};
+
 export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas }: {
   onPracticeCanvas?: (lessonId: string, port: CanvasPort, camera: Pick<ExcalidrawImperativeAPI, "getSceneElements" | "getAppState" | "updateScene">) => () => void;
   lessonButton?: React.ComponentType<{ prepare: () => Promise<boolean>; disabled: boolean }>;
@@ -624,7 +625,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
-  const [openingBoard, setOpeningBoard] = useState<OpeningBoard>();
+  const [openingBoard, setOpeningBoard] = useState<OpeningScene>();
   const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
   const visibleLesson = useMemo(
     () => findVisibleLesson(activeLesson.id, lessonClasses),
@@ -682,7 +683,14 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     Math.min(lessonChatWidth.default, Math.round(windowWidth / 4) + 4)));
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
-  const chatViewLessonId = canvasPort?.initialScene.ready && visibleLesson
+  // Loading can finish without another App render. Bind the chat to the
+  // mounted editor as soon as its scene is ready, independent of chat polls.
+  const scene = canvasPort?.initialScene;
+  const sceneReady = useSyncExternalStore(
+    lessonChatMode && scene ? scene.subscribeReady : noSceneSubscription,
+    () => scene?.ready ?? false,
+  );
+  const chatViewLessonId = sceneReady && visibleLesson
     ? activeLesson.id : undefined;
   const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
   const chatWorkspaceVisible = lessonChat.enabled && chatWorkspace;
@@ -1460,7 +1468,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     setActiveClassId(current => current === classIdAtStart ? lesson.classId : current);
     setMaterialImportError(null);
     switched?.();
-    setOpeningBoard(beginBoardRead(lesson.id));
+    setOpeningBoard(beginSceneRead(lesson.id));
     setActiveLesson(lesson);
     return true;
   };

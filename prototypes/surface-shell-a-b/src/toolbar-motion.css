@@ -6,7 +6,7 @@
 @property --dock-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --shared-strip { syntax: "<number>"; inherits: false; initial-value: 0; }
 
-.app-shell { --tool-motion: 280ms cubic-bezier(.32,.08,.2,1); }
+.app-shell { --tool-motion: var(--panel-motion); }
 .app-shell .lesson-chat-teacher-shell > .workspace {
   transition: --dock-left var(--tool-motion), --dock-right var(--tool-motion),
     --dock-top var(--tool-motion), --dock-bottom var(--tool-motion), background-color 180ms ease;
@@ -71,7 +71,7 @@
   white-space: nowrap;
   isolation: isolate;
   animation: none;
-  transition: --shared-strip var(--tool-motion), opacity 150ms 65ms ease;
+  transition: --shared-strip var(--tool-motion), opacity 110ms 35ms ease;
 }
 :root .app-shell .toolbar-recall[inert] {
   opacity: 0;

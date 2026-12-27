@@ -132,7 +132,11 @@ export interface CanvasPort {
   getUnsavedInteractiveHtmlChanges(approved?: InteractiveHtmlSessionStates): InteractiveHtmlSessionStates;
   getInkInputState(): { active: boolean; commitRevision: number };
   /** Stable for the mounted engine even as other port commands are refreshed. */
-  initialScene: { readonly ready: boolean; waitUntilReady(timeoutMs: number): Promise<boolean> };
+  initialScene: {
+    readonly ready: boolean;
+    subscribeReady(notify: () => void): () => void;
+    waitUntilReady(timeoutMs: number): Promise<boolean>;
+  };
   flushPersistence(): Promise<void>;
   cacheRecoveryDraft(): Promise<void>;
 }

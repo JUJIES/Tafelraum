@@ -120,11 +120,11 @@ function install(bar: HTMLElement, reduce: MediaQueryList) {
       }
       const d = next - start,
         mag = Math.min(3.2, Math.abs(d) / 77);
-      const duration = 224 + Math.min(164, Math.abs(d) * 0.24);
+      const duration = 140 + Math.min(60, Math.abs(d) * 0.14);
       const over = Math.sign(d) * 1.1;
       travel = strip.animate(
         [
-          { transform: move(start, stretch), offset: 0, easing: "cubic-bezier(.39,0,.69,.45)" },
+          { transform: move(start, stretch), offset: 0, easing: "cubic-bezier(.24,.35,.47,.74)" },
           { transform: move(start + d * 0.5, 1 + mag * 0.39), offset: 0.43, easing: "cubic-bezier(.31,.55,.61,1)" },
           { transform: move(next + over, 0.96), offset: 0.86, easing: "ease-out" },
           { transform: move(next) },

@@ -250,8 +250,10 @@ function ArchivePanel({ children }: { children: ReactNode }) {
     if (!event.detail) requestAnimationFrame(() => next.current?.focus({preventScroll: true}));
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.archive = archiveOpen ? "open" : "closed";
+  }, [archiveOpen]);
+  useEffect(() => {
     writeBrowserCache(archiveStateStorageKey, archiveOpen ? "open" : "closed");
   }, [archiveOpen]);
 
@@ -374,8 +376,8 @@ function ArchiveTree({ children }: { children: ReactNode }) {
       shared = Math.max(0, Math.min(from, end, shared));
       const travel = from + end - 2 * shared;
       const initialAlpha = alpha;
-      const fade = 48 * initialAlpha;
-      const move = Math.min(196, 102 + travel * .29);
+      const fade = 24 * initialAlpha;
+      const move = Math.min(114, 64 + travel * .18);
       const start = performance.now();
       function tick(time: number) {
         const t = Math.max(0, time - start);
@@ -384,7 +386,7 @@ function ArchiveTree({ children }: { children: ReactNode }) {
           const p = (t - fade) / move;
           const step = travel * p * p * (3 - 2 * p);
           paint(step < from - shared ? old : next, shared + Math.abs(from - shared - step), 0);
-        } else if (next?.last && t < fade + move + 78) paint(next, end, (t - fade - move) / 78);
+        } else if (next?.last && t < fade + move + 44) paint(next, end, (t - fade - move) / 44);
         else return finish();
         frame = requestAnimationFrame(tick);
       }
@@ -472,34 +474,53 @@ const LessonRows = memo(function LessonRows({ series, activeLessonId, archiveEdi
           actions.current.setRenamingLessonId(null);
         }}/>
     );
-    const item: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
-    const state = archiveDragState(item, draggedItem, dropTarget);
-    const activity = activities.get(lesson.id);
-    return (
-      <button
-        className={`lesson-link archive-sortable${state.dragging ? " is-archive-dragging" : ""}${copiedId === lesson.id ? " is-copy-source" : ""}`}
-        type="button"
-        key={lesson.id}
-        draggable={!archiveEditing}
-        data-lesson-id={lesson.id}
-        data-drop-position={state.dropPosition}
-        aria-current={lesson.id === activeLessonId ? "page" : undefined}
-        onClick={() => actions.current.onLessonSelect(lesson)}
-        onDragStart={event => actions.current.beginArchiveDrag(event, item)}
-        onDragOver={event => actions.current.updateArchiveDropTarget(event, item)}
-        onDragLeave={event => actions.current.clearDropTarget(event)}
-        onDrop={event => actions.current.finishArchiveDrop(event, item, series.lessons)}
-        onDragEnd={() => actions.current.endArchiveDrag()}
-        onContextMenu={event => actions.current.openContextMenuFromPointer(event, { kind: "lesson", lesson })}
-        onKeyDown={event => actions.current.openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
-      >
-        <span className="lesson-link-title">{lesson.title}{activity && <AgentActivityMark compact item={activity}/>}</span>
-        {lesson.metadata.scheduledFor && (
-          <time className="lesson-link-date" dateTime={lesson.metadata.scheduledFor}>{dates[index]}</time>
-        )}
-      </button>
-    );
+    return <LessonRow key={lesson.id} lesson={lesson} series={series} actions={actions}
+      active={lesson.id === activeLessonId} copied={copiedId === lesson.id}
+      date={dates[index]} activity={activities.get(lesson.id)} archiveEditing={archiveEditing}
+      draggedItem={draggedItem} dropTarget={dropTarget}/>;
   });
+});
+
+// During a lesson switch only the old and new selection need fresh buttons.
+// The ref still supplies the latest committed handlers to unchanged rows.
+const LessonRow = memo(function LessonRow({lesson, series, actions, active, copied, date, activity,
+  archiveEditing, draggedItem, dropTarget}: {
+  lesson: TestLesson;
+  series: LessonSeries;
+  actions: React.RefObject<LessonActions>;
+  active: boolean;
+  copied: boolean;
+  date?: string | null;
+  activity: ReturnType<LessonActivities['get']>;
+  archiveEditing: boolean;
+  draggedItem: ArchiveDragItem | null;
+  dropTarget: DropTarget | null;
+}) {
+  const item: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
+  const state = archiveDragState(item, draggedItem, dropTarget);
+  return (
+    <button
+      className={`lesson-link archive-sortable${state.dragging ? " is-archive-dragging" : ""}${copied ? " is-copy-source" : ""}`}
+      type="button"
+      draggable={!archiveEditing}
+      data-lesson-id={lesson.id}
+      data-drop-position={state.dropPosition}
+      aria-current={active ? "page" : undefined}
+      onClick={() => actions.current.onLessonSelect(lesson)}
+      onDragStart={event => actions.current.beginArchiveDrag(event, item)}
+      onDragOver={event => actions.current.updateArchiveDropTarget(event, item)}
+      onDragLeave={event => actions.current.clearDropTarget(event)}
+      onDrop={event => actions.current.finishArchiveDrop(event, item, series.lessons)}
+      onDragEnd={() => actions.current.endArchiveDrag()}
+      onContextMenu={event => actions.current.openContextMenuFromPointer(event, { kind: "lesson", lesson })}
+      onKeyDown={event => actions.current.openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
+    >
+      <span className="lesson-link-title">{lesson.title}{activity && <AgentActivityMark compact item={activity}/>}</span>
+      {lesson.metadata.scheduledFor && (
+        <time className="lesson-link-date" dateTime={lesson.metadata.scheduledFor}>{date}</time>
+      )}
+    </button>
+  );
 });
 
 export function ArchiveNavigation({ activities, classesEditable, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
