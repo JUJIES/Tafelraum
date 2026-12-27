@@ -24,7 +24,9 @@ verifies both the resulting image links and the local write count.
 The mounted teacher, archive and assistant share the panel transition.
 Target the dock and its neighbouring edge directly. Only the practice
 document needs to match the welcome tutorial selectors. Recalculate toolbar
-paging when a full button fits or its contents change. When a lesson is
+paging when a full button fits or its contents change. Let attached shape
+controls follow the selection. Only after a drag should the shape toolbar
+track the viewport for docking or clamping. When a lesson is
 selected, let layout report whether the row needs scrolling. Pinning still
 keeps a distant current lesson mounted for keyboard and agent navigation.
 

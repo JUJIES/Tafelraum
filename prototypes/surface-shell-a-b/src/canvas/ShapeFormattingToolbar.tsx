@@ -39,21 +39,22 @@ export function ShapeFormattingToolbar({
     previous: { position: typeof shapeToolbarPosition; dock: ShapeToolbarDock | null; compact: boolean };
   } | null>(null);
 
+  // The attached toolbar already follows its shape. Only a dragged or
+  // docked toolbar needs its own viewport across resizes and selections.
+  const detached = Boolean(shapeToolbarPosition || shapeToolbarDock);
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
-    const measure = () => {
-      const { width, height } = root.getBoundingClientRect();
+    if (!root || !detached) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
       setShapeToolbarViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
       setShapeToolbarPosition(previous => previous
         ? clampShapeToolbarPosition(previous, { width, height }, shapeToolbarFloatingCompact ? shapeToolbarSideSize : shapeToolbarHorizontalSize)
         : null);
-    };
-    const observer = new ResizeObserver(measure);
+    });
     observer.observe(root);
-    // ResizeObserver delivers the initial size too. Reading here forces layout on every lesson mount.
     return () => observer.disconnect();
-  }, [rootRef, shapeToolbarFloatingCompact]);
+  }, [detached, rootRef, shapeToolbarFloatingCompact]);
 
   const startShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     const root = rootRef.current;
@@ -79,14 +80,15 @@ export function ShapeFormattingToolbar({
     if (!drag || !root || !acceptCanvasDragEvent(event, drag.pointerId)) return;
     const dx = event.clientX - drag.startClientX, dy = event.clientY - drag.startClientY;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    const rootBounds = root.getBoundingClientRect();
+    const viewport = { width: rootBounds.width, height: rootBounds.height };
     if (!drag.moved) {
       drag.moved = true;
+      setShapeToolbarViewport(viewport);
       setShapeToolbarDragging(true);
       setShapeToolbarDock(null);
       setShapeToolbarFloatingCompact(drag.compact);
     }
-    const rootBounds = root.getBoundingClientRect();
-    const viewport = { width: rootBounds.width, height: rootBounds.height };
     const position = clampShapeToolbarPosition({ x: drag.x + dx, y: drag.y + dy }, viewport,
       drag.compact ? shapeToolbarSideSize : shapeToolbarHorizontalSize);
     drag.candidate = shapeToolbarDockAt({ x: event.clientX - rootBounds.left, y: event.clientY - rootBounds.top }, viewport, drag.candidate);

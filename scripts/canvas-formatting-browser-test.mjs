@@ -1929,6 +1929,14 @@ try {
     const rect = document.querySelector('.context-formatting-toolbar.is-shape')?.getBoundingClientRect();
     return rect && rect.x < left + 30 && rect.height > rect.width;
   }, surface.x);
+  // The left-centred palette must still follow its viewport after detaching.
+  await palette.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  const originalViewport = page.viewportSize();
+  const docked = await palette.boundingBox();
+  await page.setViewportSize({...originalViewport, height: originalViewport.height - 120});
+  await expect.poll(async () => Math.round((await palette.boundingBox()).y - docked.y)).toBe(-60);
+  await page.setViewportSize(originalViewport);
+  await expect.poll(() => palette.boundingBox()).toEqual(docked);
   await interruptShapeDrag('blur');
   await palette.getByRole('radio', {name: 'Formfarbe: Grün'}).click();
   await palette.getByRole('button', {name: 'Form deckend gefüllt'}).click();
