@@ -123,6 +123,18 @@ These are starting points. Add a case for the changed behaviour.
   `preservePrevious` on the pending local record until the archive confirms
   the recovery write. Recovery and native save-before-exit are described in
   [stability contract56 (German)](implementation/56_APP_STABILITY_AND_PERFORMANCE.md).
+- **View changes do not revise drawings.** The active editor owns live
+  coordinates. After the input debounce, `archive-file-persistence.ts`
+  checks persisted scene values against one confirmed content string.
+  This comparison covers element data, clips and interactive HTML, including
+  in-place edits. A board POST with `If-Match` rechecks the on-disk bytes.
+  An empty object confirms the revision alone. A changed viewport writes
+  only scroll coordinates and zoom to `board/viewport.json`, bound to that
+  revision. GET returns the composed snapshot. Its ETag identifies the
+  drawing, not the last camera movement. Multiple views of one revision
+  share the latest confirmed position. A full scene PUT includes a fallback
+  viewport and supersedes the sidecar. Unconfirmed edits, recovery and
+  image uploads retain the full save and retry path. Room has its own view.
 - **Reopen the file catalogue as authoritative.** After a successful
   initial import or catalogue save, `useLessonCatalog.ts` marks the browser
   linked. A clean restart adopts the file without a PUT. Modern pending

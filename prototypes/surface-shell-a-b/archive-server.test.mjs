@@ -1969,3 +1969,37 @@ test("concurrent canvas reads adopt a previously unknown lesson after external r
   const adopted = path.join(root, "faecher/subject-start/reihen/series-start/stunden/late/board/scene.json");
   assert.equal(JSON.parse(await readFile(adopted, "utf8")).id, "late");
 });
+
+test("view-only confirmations preserve board bytes and reject stale, malformed and unguarded views", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board");
+  const file = path.join(folder, "scene.json");
+  const view = path.join(folder, "viewport.json");
+  const scene = {schemaVersion: 1, elements: [{id: "box"}], viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}};
+  const viewport = {scrollX: -89.5, scrollY: 77, zoom: {value: 1.25}};
+  const first = await api(url, "PUT", scene, {"If-None-Match": "*"});
+  const revision = first.headers.get("etag");
+  const headers = {"If-Match": revision};
+  const bytes = await readFile(file);
+  const post = data => api(url, "POST", data, headers);
+  assert.equal((await api(url, "POST", {viewport})).status, 428);
+  assert.equal((await post({viewport, elements: []})).status, 400);
+  assert.equal((await post({viewport: {...viewport, zoom: {value: 0}}})).status, 400);
+  assert.equal((await post({viewport})).status, 200);
+  assert.deepEqual(await (await post({})).json(), {saved: true, revision});
+  assert.deepEqual(await readFile(file), bytes);
+  assert.deepEqual(await (await api(url)).json(), {...scene, viewport});
+  const oldView = await readFile(view);
+  const next = {...scene, elements: []};
+  const second = await api(url, "PUT", next, headers);
+  assert.equal(second.status, 200);
+  assert.equal((await post({viewport})).status, 409);
+  await writeFile(view, oldView);
+  assert.deepEqual(await (await api(url)).json(), next);
+  await writeFile(view, "{");
+  assert.deepEqual(await (await api(url)).json(), next);
+  assert.equal((await api(url, "DELETE", undefined, {"If-Match":second.headers.get("etag")})).status, 200);
+  assert.equal((await post({viewport})).status, 409);
+  assert.deepEqual(await readdir(folder), []);
+});

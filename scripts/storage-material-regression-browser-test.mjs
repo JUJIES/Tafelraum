@@ -91,13 +91,18 @@ const archiveRoute = async route => {
     if(request.method()==='DELETE') {if(resource==='board')boards.delete(lesson);else archiveAssets.delete(lesson);return reply(route,{saved:true});}
     if (resource === 'board' && request.method() === 'GET') {
       const saved = boards.get(lesson);
-      return saved ? route.fulfill({status:200,contentType:'application/json',headers:{ETag:saved.revision},body:JSON.stringify(saved.snapshot)}) : reply(route,{},404);
+      return saved ? route.fulfill({status:200,contentType:'application/json',headers:{ETag:saved.revision,
+        ...(lesson === 'no-cache' ? {'X-Tafelraum-Archive-Session': 'archive-test'} : {})},body:JSON.stringify(saved.snapshot)}) : reply(route,{},404);
     }
     if (resource === 'board') {
       const entry={lesson,resource,headers:request.headers(),snapshot:request.postDataJSON()};writes.push(entry);
       if(failBoards.has(lesson))return reply(route,{error:'Simulated board failure'},500);
       const previous=boards.get(lesson);
       if(previous ? entry.headers['if-match']!==previous.revision : entry.headers['if-none-match']!=='*')return reply(route,{error:'Conflict'},409);
+      if (request.method() === 'POST') {
+        if (entry.snapshot.viewport) previous.snapshot.viewport = entry.snapshot.viewport;
+        return reply(route, {saved:true, revision:previous.revision});
+      }
       const revision='"r'+(++boardRevision)+'"';boards.set(lesson,{snapshot:entry.snapshot,revision});
       if(holdLoad===lesson){held.set(lesson,{route,revision});return;}
       return reply(route,{saved:true,revision});
@@ -310,7 +315,11 @@ try {
   failBoards.add('no-cache');
   assert.equal(await broken.evaluate(async snapshot=>{try{await window.persistence.saveCanvasSnapshot('no-cache',snapshot);return false;}catch{return true;}},latest),true);
   assert.equal(await broken.evaluate(()=>window.archive.fileCanvasSaveStatus('no-cache').state),'error');
+  assert.deepEqual(writes.at(-1).snapshot, {viewport:latest.viewport});
+  assert.deepEqual(boards.get('no-cache').snapshot,draft);
   failBoards.delete('no-cache');
+  await broken.evaluate(() => window.archive.flushFileCanvasSnapshot('no-cache'));
+  assert.deepEqual(boards.get('no-cache').snapshot, latest);
   await broken.evaluate(async()=>{await window.persistence.clearCanvasSnapshot('no-cache');await window.persistence.clearCanvasFiles('no-cache');});
   assert.equal(boards.has('no-cache'),false);assert.equal(archiveAssets.has('no-cache'),false);
   await broken.close();

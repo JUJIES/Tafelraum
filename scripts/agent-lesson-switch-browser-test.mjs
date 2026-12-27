@@ -107,7 +107,7 @@ try {
       await releaseInitial.promise;
       return route.continue();
     }
-    if (route.request().method() === "PUT") unreadyWrites++;
+    if (["PUT", "POST"].includes(route.request().method())) unreadyWrites++;
     return route.continue();
   };
   await page.route(board(a), holdInitial);
@@ -153,7 +153,7 @@ try {
     const held = Promise.withResolvers(), release = Promise.withResolvers();
     releaseAck = release.resolve;
     await page.route(board(lesson), async route => {
-      if (route.request().method() !== "PUT") return route.continue();
+      if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
       await profileRead;
       const response = await route.fetch();
       held.resolve(response.status());

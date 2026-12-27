@@ -232,7 +232,7 @@ try {
   assert.deepEqual((await catalog()).trash, []);
 
   // Prevent a successful switch by failing the final board write.
-  const failSave = route => route.request().method() === "PUT"
+  const failSave = route => ["PUT", "POST"].includes(route.request().method())
     ? route.fulfill({status: 503, json: {error: "Synthetischer Speicherfehler"}}) : route.continue();
   await page.route(boardUrl(aId), failSave);
   await trash(a);
@@ -246,16 +246,16 @@ try {
     const gate = Promise.withResolvers();
     releaseSave = gate.resolve;
     const holdSave = async route => {
-      if (route.request().method() !== "PUT") return route.continue();
+      if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
       await gate.promise;
       await route.continue();
     };
     await page.route(boardUrl(aId), holdSave);
-    const saving = page.waitForRequest(r => r.url() === boardUrl(aId) && r.method() === "PUT");
+    const saving = page.waitForRequest(r => r.url() === boardUrl(aId) && ["PUT", "POST"].includes(r.method()));
     await trash(name, true, target);
     await saving;
     await Promise.all([confirmedCatalog(c => c.trash.some(i => i.id === fallbackId)), trash(fallbackName)]);
-    const saved = page.waitForResponse(r => r.url() === boardUrl(aId) && r.request().method() === "PUT" && r.ok());
+    const saved = page.waitForResponse(r => r.url() === boardUrl(aId) && ["PUT", "POST"].includes(r.request().method()) && r.ok());
     releaseSave();
     await saved;
     await page.unroute(boardUrl(aId), holdSave);
@@ -349,7 +349,7 @@ try {
   const ack = Promise.withResolvers();
   releaseSave = ack.resolve;
   const delayAck = async route => {
-    if (route.request().method() !== "PUT") return route.continue();
+    if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
     const response = await route.fetch();
     committed.resolve(response.status());
     await ack.promise;
@@ -364,7 +364,7 @@ try {
   await trash(b);
   await (await hidden).finished();
   await row(b).waitFor({state: "detached"});
-  const acknowledged = page.waitForResponse(r => r.url() === boardUrl(aId) && r.request().method() === "PUT" && r.ok());
+  const acknowledged = page.waitForResponse(r => r.url() === boardUrl(aId) && ["PUT", "POST"].includes(r.request().method()) && r.ok());
   releaseSave();
   await (await acknowledged).finished();
   await page.unroute(boardUrl(aId), delayAck);
@@ -454,7 +454,7 @@ try {
   await current("Dritte Stunde");
   const picker = page.locator(".class-picker-trigger");
   await page.route(boardUrl(thirdId), async route => {
-    if (route.request().method() !== "PUT") return route.continue();
+    if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
     const response = await route.fetch();
     await picker.click();
     await page.locator(".class-picker-option").filter({hasText:"Andere Klasse"}).click();

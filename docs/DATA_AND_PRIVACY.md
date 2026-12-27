@@ -410,6 +410,11 @@ current archive. Older, unmarked profiles still use the one-time import
 of browser-only titles. Pending edits can also be replayed. Clearing
 browser storage can destroy unsaved recovery data.
 
+Keep the complete board folder. The optional `board/viewport.json` holds
+the latest teacher camera for the matching drawing. Without it the lesson
+opens at the position embedded in the last full scene save. The board and
+materials remain readable by older versions, which ignore this view file.
+
 For scripted backups, developers can use the existing
 [backup tools](../scripts/README.md) with an **explicit** `--archive-root` and
 external output directory. Detailed integrity and isolated restore checks are

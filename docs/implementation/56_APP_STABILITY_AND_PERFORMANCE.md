@@ -354,7 +354,7 @@ Die [App](../../prototypes/surface-shell-a-b/src/App.tsx) verbindet Archivnaviga
 
 Der [Hook für den Unterrichtskatalog](../../prototypes/surface-shell-a-b/src/useLessonCatalog.ts) hält den angezeigten Katalog, den sofort lesbaren Stand für laufende Befehle und die geladenen Klassendefinitionen. Der Einstieg richtet sich nach der Herkunft des Stands.
 
-- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie nur einen sauberen Browserkatalog vor dem Abgleich. Bei gleicher Stunden-ID gewinnt der Dateititel, außer der lokale Entwurf enthält eine ausstehende Änderung dieser Stunde. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
+- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie einen sauberen Browserkatalog nur beim ersten Abgleich eines noch unmarkierten Profils. Danach übernimmt ein sauberer Start den Dateibestand ohne Rückschreiben. Bei gleicher Stunden-ID gewinnt der Dateititel, außer der lokale Entwurf enthält eine ausstehende Änderung dieser Stunde. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
 - Liegt beim Eintreffen der ersten Archivantwort eine offene Änderung vor, liest der Hook den Entwurf erneut aus dem Browsercache. So erfasst er auch eine Umbenennung, die ein anderer Tab während der Anfrage lokal gesichert hat.
 - Nach einer lokalen Organisationsänderung stellt `persistLessonCatalog` den neuen Stand sofort bereit, sichert ihn im verfügbaren Cache und übergibt ihn der bestehenden Archiv-Schreibqueue. Nur die Antwort zur aktuellen Änderungskennung darf die ausstehende Bestätigung aufheben.
 - Nach einem bestätigten Agentenabruf übernimmt `adoptArchiveProfile` Katalog und Klassen in die Ansicht. Das Archiv ist bereits aktuell. Agentenprüfung, Beenden und Konfliktreload fragen über `hasPendingCatalogWrite` ab, ob eine Bestätigung aussteht.
@@ -556,6 +556,14 @@ geändert hat. Die Browserregression verzögert dafür die Archivantwort
 und die IndexedDB-Bestätigung.
 
 ### Kamera der Lehrerfläche
+
+Seit 27.12.2026 speichert der Archivserver reine Verschiebungen und Zoom
+in der optionalen `board/viewport.json`. Sie gilt ausschließlich für die
+zugehörige Inhaltsrevision. Das vollständige Archiv bleibt die Sicherung.
+Bei fehlender oder veralteter Ansichtsdatei gilt die in der Szene gespeicherte
+Position. Bei einem Abbruch vor der Bestätigung kann die letzte Bewegung
+fehlen. Ein unveränderter Stundenwechsel prüft weiterhin die Archivdatei.
+Eine Inhaltsänderung verwendet den bisherigen Entwurf mit Versionsprüfung.
 
 `canvas-camera-commands.ts` verbindet die Zoomtasten und „Inhalt finden“ über
 `CanvasPort` mit der Engine. Es zentriert auch ein gewähltes Material im freien

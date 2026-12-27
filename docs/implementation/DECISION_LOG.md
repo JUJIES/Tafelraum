@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-27 · Persist teacher camera changes against the drawing revision
+
+Use the existing board queue and verify the source on every departure.
+Send a compact view or confirmation for matching scenes. Keep the revision
+stable so a pan cannot invalidate an independent edit. Preserve ordinary
+scene history, full recovery saves, the existing GET shape and old boards.
+A separate view is optional. See [measurements](../DESKTOP_PERFORMANCE.md#panning-and-persistence).
+
 ## 2026-12-27 · Keep restored archives authoritative
 
 Separate the first browser import from subsequent clean starts. Retain

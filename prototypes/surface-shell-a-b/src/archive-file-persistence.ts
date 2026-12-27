@@ -17,10 +17,37 @@ const listeners = new Set<(state: ArchiveFileState) => void>();
 type SnapshotWriteOptions = { confirmed?: (revision: string, previous: string | null) => Promise<void>; preservePrevious?: boolean };
 type PendingSnapshot = {
   snapshot: StoredCanvasSnapshot;
+  viewBase?: string;
   confirmed?: SnapshotWriteOptions["confirmed"];
   recovery?: { confirmed: boolean };
   write?: Promise<void>;
 };
+// Autosave and explicit flush construct the same top-level keys in different
+// orders. Keep one stable encoding for the actual PUT and later comparisons.
+export function encodeSnapshot(snapshot: StoredCanvasSnapshot, viewport = snapshot.viewport) {
+  const {schemaVersion, clips, interactiveHtmlStates, elements, ...rest} = snapshot;
+  return JSON.stringify({schemaVersion, clips, interactiveHtmlStates, elements, ...rest, viewport});
+}
+
+function sceneKey(snapshot: StoredCanvasSnapshot) {
+  return {
+    bytes: encodeSnapshot(snapshot),
+    versions: snapshot.elements.map(element => element.version),
+    originalView: structuredClone(snapshot.viewport),
+    viewport: JSON.stringify(snapshot.viewport),
+  };
+}
+type ConfirmedScene = ReturnType<typeof sceneKey> & { lessonId: string; revision: string };
+let confirmedScene: ConfirmedScene | undefined;
+
+function matchesScene(base: ConfirmedScene, snapshot: StoredCanvasSnapshot) {
+  // Versions are only a cheap rejection. Check every persisted field before
+  // skipping a content write, even for in-place edits with matching versions.
+  return base.versions.length === snapshot.elements.length
+    && base.versions.every((version, i) => version === snapshot.elements[i].version)
+    && base.bytes === encodeSnapshot(snapshot, base.originalView);
+}
+
 const pendingSnapshots = new Map<string, PendingSnapshot>();
 const canvasFailures = new Map<string, Error>();
 export class CanvasRevisionConflict extends Error {}
@@ -234,7 +261,7 @@ export async function loadFileCanvasSnapshot(
   opening?: OpeningBoard,
 ): Promise<StoredCanvasSnapshot | null> {
   const baseRevision = boardRevisions.get(lessonId);
-  const expectedJson = expectedSnapshotForRevision && JSON.stringify(expectedSnapshotForRevision);
+  const expectedJson = expectedSnapshotForRevision && encodeSnapshot(expectedSnapshotForRevision);
   // Overlap transport with startup checks. A failed check must not change the
   // revision, trigger recovery or turn into an offline fallback.
   const prepared = opening?.take(lessonId);
@@ -250,10 +277,16 @@ export async function loadFileCanvasSnapshot(
     setArchiveFileState("browser-only");
     return null;
   }
+  function adoptSession(response: Response) {
+    const session = response.headers.get("X-Tafelraum-Archive-Session");
+    if (session) archiveSessions.set(lessonId, session);
+    else archiveSessions.delete(lessonId);
+    return session;
+  }
   if (response.status === 404) {
     if (expectedJson === undefined) {
       boardRevisions.set(lessonId, null);
-      archiveSessions.delete(lessonId);
+      adoptSession(response);
     }
     return null;
   }
@@ -269,11 +302,11 @@ export async function loadFileCanvasSnapshot(
   }
   // A refresh that leaves the live scene open may only adopt the expected board.
   if (expectedJson === undefined
-      || (boardRevisions.get(lessonId) === baseRevision && JSON.stringify(snapshot) === expectedJson)) {
+      || (boardRevisions.get(lessonId) === baseRevision && encodeSnapshot(snapshot) === expectedJson)) {
     boardRevisions.set(lessonId, revision);
-    const session = response.headers.get("X-Tafelraum-Archive-Session");
-    if (session) archiveSessions.set(lessonId, session);
-    else archiveSessions.delete(lessonId);
+    if (adoptSession(response)) {
+      confirmedScene = { lessonId, revision, ...sceneKey(snapshot) };
+    }
   }
   return snapshot;
 }
@@ -281,16 +314,18 @@ export async function loadFileCanvasSnapshot(
 async function writeFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: SnapshotWriteOptions) {
   await flushFileCanvasFiles(lessonId);
   const revision = boardRevisions.get(lessonId);
+  const key = archiveSessions.has(lessonId) ? sceneKey(snapshot) : undefined;
   const result = await writeArchiveRequest<{ saved: true; revision: string }>(
     `/api/archive/lessons/${encodeURIComponent(lessonId)}/board`,
     {
       method: "PUT",
       headers: { ...(revision ? { "If-Match": revision } : { "If-None-Match": "*" }), ...(options.preservePrevious ? { "X-Tafelraum-Recovery": "1" } : {}) },
-      body: JSON.stringify(snapshot),
+      body: key?.bytes ?? encodeSnapshot(snapshot),
     },
   );
   if (!result) throw new Error("Canvas konnte nicht im lokalen Archiv gespeichert werden.");
   boardRevisions.set(lessonId, result.revision);
+  if (key) confirmedScene = { lessonId, revision: result.revision, ...key };
   // The archive commit is canonical even when its cache acknowledgement fails.
   await options.confirmed?.(result.revision, revision ?? null).catch(error => console.warn("Canvascache konnte nicht bestätigt werden.", error));
   canvasFailures.delete(lessonId);
@@ -311,12 +346,45 @@ export function saveFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasS
   return enqueueFileCanvasWrite(lessonId, () => writeFileCanvasSnapshot(lessonId, snapshot, options));
 }
 
+// Never let a small confirmation supersede a queued edit or recovery.
+export function queueConfirmedView(lessonId: string, snapshot: StoredCanvasSnapshot, initial: boolean) {
+  const base = confirmedScene;
+  const pending = pendingSnapshots.get(lessonId);
+  if (!archiveSessions.has(lessonId) || !base || base.lessonId !== lessonId || base.revision !== boardRevisions.get(lessonId)
+      || (pending && !pending.viewBase) || (canvasFailures.has(lessonId) && !pending?.viewBase)
+      || (canvasSaveQueues.has(lessonId) && !pending?.viewBase)
+      || pendingCanvasFiles.has(lessonId) || canvasFileSaveQueues.has(lessonId)
+      || !matchesScene(base, snapshot)) return false;
+  if (!initial || pending || base.viewport !== JSON.stringify(snapshot.viewport)) {
+    scheduleSnapshot(lessonId, { snapshot, viewBase: base.revision });
+  }
+  return true;
+}
+
+async function writeView(lessonId: string, revision: string, snapshot: StoredCanvasSnapshot) {
+  const base = confirmedScene;
+  const viewport = JSON.stringify(snapshot.viewport);
+  const verifyOnly = base?.lessonId === lessonId && base.revision === revision && base.viewport === viewport;
+  const result = await writeArchiveRequest<{saved: true; revision: string}>(
+    `/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, {
+      method: "POST", headers: { "If-Match": revision },
+      body: JSON.stringify(verifyOnly ? {} : { viewport: snapshot.viewport }),
+    });
+  if (!result?.saved || result.revision !== revision) throw new Error("Tafelausschnitt konnte nicht bestätigt werden.");
+  if (base?.lessonId === lessonId && base.revision === revision) base.viewport = viewport;
+  canvasFailures.delete(lessonId);
+}
+
 export function queueFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: SnapshotWriteOptions = {}) {
   // Successors must protect the same archive version until a write confirms it.
   let recovery = pendingSnapshots.get(lessonId)?.recovery;
   if (recovery?.confirmed) recovery = undefined;
   if (options.preservePrevious) recovery ??= { confirmed: false };
-  pendingSnapshots.set(lessonId, { snapshot, confirmed: options.confirmed, recovery });
+  scheduleSnapshot(lessonId, { snapshot, confirmed: options.confirmed, recovery });
+}
+
+function scheduleSnapshot(lessonId: string, pending: PendingSnapshot) {
+  pendingSnapshots.set(lessonId, pending);
   setArchiveFileState("saving");
   const currentTimer = snapshotTimers.get(lessonId);
   if (currentTimer !== undefined) window.clearTimeout(currentTimer);
@@ -341,7 +409,8 @@ export async function flushFileCanvasSnapshot(lessonId: string) {
   // Keep the latest accepted snapshot visible even after its write has started.
   pending.write ??= enqueueFileCanvasWrite(lessonId, async () => {
     try {
-      await writeFileCanvasSnapshot(lessonId, pending.snapshot, {
+      if (pending.viewBase) await writeView(lessonId, pending.viewBase, pending.snapshot);
+      else await writeFileCanvasSnapshot(lessonId, pending.snapshot, {
         confirmed: pending.confirmed,
         preservePrevious: pending.recovery?.confirmed === false,
       });

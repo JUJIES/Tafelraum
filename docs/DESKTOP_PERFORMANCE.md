@@ -107,8 +107,8 @@ legitimately trigger one after 120 ms.
 Set `DENSE=1` for 480 rectangles per board. Set `SWITCHES_ONLY=1` for
 alternating lessons without intervening panel actions. Compare the same
 mode on both builds. `snapshotWrites` counts attempted IndexedDB snapshot
-puts. `boardWrites` counts browser PUT requests, including warm-up and
-automatic saves. Neither count measures physical disk writes.
+puts. `boardWrites` counts browser board PUT and POST requests, including
+warm-up, automatic saves and revision-only confirmations. Neither count measures physical disk writes.
 The source flush covers the switch phase before target reads start.
 Board and ready durations can overlap. Their offsets from the end of the
 flush include editor mounting and must not be added together.
@@ -255,9 +255,9 @@ of those draws. This can follow the editor's ready event and precedes
 screen presentation. Identification uses the fixture's known width and
 2× raster scale. Keep both in sync when changing the fixture. The script
 also counts encodes and checks the saved source text, styles, IDs and
-rendition links. After warm-up the current build must write exactly one local draft and one
-acknowledgement per departure on both plain and styled fixtures. Keep the
-full archive PUT even when the visible board has not changed.
+rendition links. After warm-up an unchanged departure needs no IndexedDB
+snapshot writes. The source still requires archive confirmation. Full edits
+continue to require a draft and acknowledgement.
 
 A returning editor attaches matching PNGs to its initial scene. Only a
 loaded, unchanged set of relevant font faces can supply these hits. Missing
@@ -416,15 +416,45 @@ per frame. Frame intervals in that test stayed at 13 ms median.
 
 ### Panning and persistence
 
-A stationary document still incurs a full save when the camera moves.
+Before the separate view file, a stationary drawing incurred a full save on each pan.
 With the same 400 objects, pan 94 CSS pixels using the hand tool, pause
 1.65 seconds, return and repeat. In WebKit and Chromium each of three
 moves produced a pending 400-element snapshot about 166 ms after the
 last pointer movement, a board PUT about 980 ms after it (1.16 MB of
 JSON excluding image bytes), then a confirmed 400-element snapshot.
 This is separate from movement cost. Verify the final camera position,
-pen points and pressure, image references and restart recovery before
-considering any change to how the camera is stored.
+pen points and pressure, image references and restart recovery.
+
+For a paired Mac comparison against `b830134`, use production web builds
+with their respective desktop servers in Playwright WebKit at scale 2.
+Alternate neighbouring lessons every 510 ms. Use two runs per version,
+reversing the order, discard the first two switches per run, and time
+through the final formatted note draw. Values are median / p95 in ms.
+The last column counts switches with an animation frame gap over 33.3 ms.
+
+| Scene | Switches per version | Source flush | Note draw | Long gaps |
+| --- | ---: | --- | --- | --- |
+| 120 strokes, two PNGs, one note | 20 | 43.5 / 56 → 16 / 19 | 91.5 / 100 → 73.5 / 77 | 3 → 11 |
+| 54 strokes, two PNGs, one note, 5,000 lessons | 20 | 36 / 41 → 14 / 15 | 80 / 84 → 69.5 / 71 | 4 → 10 |
+| Six notes | 20 | 8.5 / 17 → 7 / 11 | 46 / 64 → 50.5 / 63 | 2 → 4 |
+| First scene with an image moved before every switch | 16 | 42 / 48 → 40 / 50 | 87.5 / 98 → 86 / 96 | 1 → 2 |
+
+Keep 88 lessons in the active class and 225 points per stroke. These
+fixtures vary in drawing complexity and cannot isolate catalogue size.
+The first three rows went from 40 to zero local snapshot puts each. The
+edited control retained all 32 puts, image positions and pen pressures.
+Faster source confirmation can coincide with longer frame gaps around
+target assembly. Lightweight boards showed no reliable speedup. Retest
+in the installed host before drawing conclusions about display smoothness.
+
+On the 400-object fixture, six individual pans per build and engine
+reduced the median request body from 1.16 MB to 58 bytes. Time from
+last motion to confirmation fell from 1,054.5 to 185 ms in WebKit and
+1,050.4 to 175.4 ms in Chromium. Each engine went from twelve local
+snapshot writes to zero. WebKit frame intervals stayed at 13 / 14 ms
+while panning (330 intervals per build) and 13 / 15 ms while dragging
+a photo (216 intervals per build). For the restore check, build the app
+and run `node archive-restore.browser.mjs` from the app directory.
 
 ## Sliding the assistant over a busy board
 
@@ -466,8 +496,8 @@ in milliseconds from two runs of 25 saves for each history size follow.
 
 A separate experiment with 120 pen strokes of 225 points and 2,000 older
 copies measured 18.7 → 12.1 ms median across 36 changed saves each. The
-p95 remained 19.4 ms. This isolates server time. A changed viewport still
-saves the entire board, and directory listing still scales with history.
+p95 remained 19.4 ms. This isolates server time. These were explicit full PUTs. A camera change now uses POST.
+Directory listing for content changes still scales with history.
 See the modification-time and recovery cases in `archive-server.test.mjs`.
 
 ## Combined Mac comparison, 27 December 2026

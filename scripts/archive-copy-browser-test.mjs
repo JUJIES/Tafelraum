@@ -247,7 +247,7 @@ try {
   const classPicker = reopened.locator(".class-picker-trigger");
   const sourceClass = await classPicker.textContent();
   await reopened.route(source + "board", async route => {
-    if (route.request().method() !== "PUT") return route.continue();
+    if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
     const response = await route.fetch();
     await selectClass(reopened, "Andere Klasse");
     await route.fulfill({ response });

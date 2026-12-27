@@ -10,6 +10,8 @@ import {
   beginBoardRead,
   fileCanvasSaveStatus,
   queueFileCanvasSnapshot,
+  queueConfirmedView,
+  encodeSnapshot,
   saveFileCanvasFiles,
   saveFileCanvasSnapshot,
   fileCanvasRevision,
@@ -155,12 +157,10 @@ export function beginSnapshotRead(lessonId: string) {
   return {board: beginBoardRead(lessonId), local: localRecord(lessonId).catch(() => null)};
 }
 
-// Compare the full wire values, including viewport, HTML and clips. The
-// editor and the manual flush can construct the top-level keys in different orders.
+// Full legacy drafts also include the camera. A clean replica, in contrast,
+// only needs replacing when its persisted content or revision changed.
 function sameSnapshot(a: StoredCanvasSnapshot, b: StoredCanvasSnapshot) {
-  const values = (s: StoredCanvasSnapshot) =>
-    [s.schemaVersion, s.viewport, s.clips, s.interactiveHtmlStates, s.elements];
-  return JSON.stringify(values(a)) === JSON.stringify(values(b));
+  return encodeSnapshot(a) === encodeSnapshot(b);
 }
 
 export async function loadCanvasSnapshot(
@@ -175,7 +175,7 @@ export async function loadCanvasSnapshot(
   const revision = fileCanvasRevision(lessonId);
   if (local?.pending) {
     // A lost acknowledgement is not a conflict. Compare only during recovery.
-    const alreadySaved = fileSnapshot && JSON.stringify(fileSnapshot) === JSON.stringify(local.snapshot);
+    const alreadySaved = fileSnapshot && sameSnapshot(fileSnapshot, local.snapshot);
     if (!alreadySaved) {
       const conflict = revision !== undefined && revision !== local.baseRevision;
       if (conflict && !resolveConflict) throw new Error("Ein ungespeicherter Entwurf und eine andere Archivfassung liegen vor. Bitte die Stunde öffnen und eine Fassung auswählen.");
@@ -201,7 +201,8 @@ export async function loadCanvasSnapshot(
   }
   if (fileSnapshot) {
     // Removed materials can change the GET projection even at the same revision.
-    if (local && !local.pending && local.baseRevision === revision && sameSnapshot(local.snapshot, fileSnapshot)) return fileSnapshot;
+    if (local && !local.pending && local.baseRevision === revision
+        && encodeSnapshot(local.snapshot, fileSnapshot.viewport) === encodeSnapshot(fileSnapshot)) return fileSnapshot;
     await updateLocalSnapshot(lessonId, { snapshot: fileSnapshot, baseRevision: revision, pending: false, sequence: crypto.randomUUID() }).catch(error => console.warn("Archiv geladen; Canvascache nicht verfügbar.", error));
     return fileSnapshot;
   }
@@ -227,8 +228,27 @@ async function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnap
   return unchanged;
 }
 
+// A return to the original drawing while a draft is being cached must
+// supersede that draft, even before it reaches the file queue.
+const caching = new Map<string, number>();
 export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, initial = false) {
   snapshot = {...snapshot,elements:withoutTemporaryEraserState(snapshot.elements)};
+  if (!caching.has(lessonId) && !recoveryWrites.has(lessonId) && queueConfirmedView(lessonId, snapshot, initial)) {
+    // There is no second local draft for a view. Await the actual write
+    // after the editor debounce, including when IndexedDB is unavailable.
+    return flushFileCanvasSnapshot(lessonId);
+  }
+  caching.set(lessonId, (caching.get(lessonId) ?? 0) + 1);
+  try {
+    await saveScene(lessonId, snapshot, initial);
+  } finally {
+    const remaining = caching.get(lessonId)! - 1;
+    if (remaining) caching.set(lessonId, remaining);
+    else caching.delete(lessonId);
+  }
+}
+
+async function saveScene(lessonId: string, snapshot: StoredCanvasSnapshot, initial: boolean) {
   const sequence = crypto.randomUUID();
   let cached = true;
   try {

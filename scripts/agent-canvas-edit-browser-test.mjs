@@ -587,6 +587,22 @@ try {
   const storedInk = (await board()).snapshot.elements;
   assert.ok(storedInk.some(item => !item.isDeleted && item.type === 'freedraw' && !beforeIds.has(item.id)));
   assert.ok(!storedInk.some(item => item.text === pendingEdit[0].text));
+  const original = await board();
+  const viewport = {scrollX: -45, scrollY: 87, zoom: 1.25};
+  const cameraMove = await job({type: 'apply', expectedRevision: afterInk.revision, operations: [], viewport});
+  assertSaved(cameraMove);
+  const viewed = await board();
+  assert.equal(viewed.revision, original.revision);
+  assert.deepEqual(viewed.snapshot, {...original.snapshot, viewport: {...viewport, zoom: {value: viewport.zoom}}});
+  const viewContext = await createContext();
+  const viewPage = await viewContext.newPage();
+  const lastSessionId = session.id;
+  await freshPage.close();
+  await viewPage.goto(origin);
+  session = await waitForSession(lastSessionId);
+  await until('Agent sees the persisted camera in a fresh profile', inspect, state =>
+    Object.entries(viewport).every(([key, value]) => state.viewport[key] === value));
+  console.log(engine + ': agent camera persisted without a scene revision and reopened');
   console.log(engine + ': held pen and stale revision reject the agent edit without losing ink');
   assert.deepEqual(pageErrors, []);
   console.log(`${engine}: stale Room history is pruned, teacher Undo/Redo stays available, and a fresh profile reopens the saved board`);

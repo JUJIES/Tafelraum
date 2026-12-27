@@ -448,3 +448,51 @@ test("a failed startup check discards a prepared board without adopting its revi
   assert.equal(response.bodyUsed, false);
   assert.equal(opening.take("target"), undefined);
 });
+
+test("a delayed view acknowledgement keeps a return to the original view and never replaces an edit", async t => {
+  const archive = await freshArchive();
+  const previousWindow = globalThis.window;
+  Object.assign(globalThis, {window: {setTimeout, clearTimeout}});
+  t.after(() => {Object.assign(globalThis, {window: previousWindow});});
+  const view = {...snapshot, viewport: {...snapshot.viewport, scrollX: 30}};
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const sent: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    if (!init.method) return Response.json(snapshot, {headers: {
+      "ETag": '"r1"', "X-Tafelraum-Archive-Session": "one",
+    }});
+    sent.push([init.method, JSON.parse(String(init.body)), new Headers(init.headers).get("If-Match")]);
+    if (sent.length === 1) { started.resolve(); await release.promise; }
+    return ok({saved: true, revision: init.method === "PUT" ? '"r2"' : '"r1"'});
+  });
+  await archive.loadFileCanvasSnapshot("one");
+  assert.equal(archive.queueConfirmedView("one", view, false), true);
+  const first = archive.flushFileCanvasSnapshot("one");
+  await started.promise;
+  assert.equal(archive.queueConfirmedView("one", snapshot, false), true);
+  release.resolve();
+  await first;
+  await archive.flushFileCanvasSnapshot("one");
+  assert.deepEqual(sent, [["POST", {viewport: view.viewport}, '"r1"'], ["POST", {viewport: snapshot.viewport}, '"r1"']]);
+  const edited = {...view, elements: [{id: "new"} as never]};
+  assert.equal(archive.queueConfirmedView("one", edited, false), false);
+  archive.queueFileCanvasSnapshot("one", edited);
+  assert.equal(archive.queueConfirmedView("one", view, false), false);
+  await archive.flushFileCanvasSnapshot("one");
+  assert.deepEqual(sent.at(-1), ["PUT", edited, '"r1"']);
+});
+
+test("matching element versions cannot hide a changed drawing, clip or interactive state", async t => {
+  const archive = await freshArchive();
+  const original = {...snapshot, elements: [{id: "pen", version: 1, x: 10}]};
+  t.mock.method(globalThis, "fetch", async () => Response.json(original, {headers: {
+    "ETag": '"r1"', "X-Tafelraum-Archive-Session": "one",
+  }}));
+  const loaded = (await archive.loadFileCanvasSnapshot("one"))!;
+  assert.equal(archive.queueConfirmedView("one", loaded, true), true);
+  assert.equal(archive.queueConfirmedView("one", {...loaded, clips: [{id: "clip"} as never]}, true), false);
+  assert.equal(archive.queueConfirmedView("one", {...loaded, interactiveHtmlStates: {html: {} as never}}, true), false);
+  Object.assign(loaded.elements[0], {x: 25});
+  assert.equal(archive.queueConfirmedView("one", loaded, true), false);
+});

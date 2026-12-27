@@ -154,7 +154,7 @@ try {
     };
   });
   page.on('request', request => {
-    if (request.method() === 'PUT' && request.url().endsWith('/board')) boardWrites++;
+    if (['PUT', 'POST'].includes(request.method()) && request.url().endsWith('/board')) boardWrites++;
     if (request.url() === origin + '/api/desktop/performance' && request.method() === 'POST')
       phases.push(...(request.postDataJSON().events ?? []));
   });
@@ -261,9 +261,9 @@ try {
   console.log({fullReads, unboundReads, boardWrites, snapshotWrites, warmWrites});
   assert.ok(boardWrites >= warmSwitches + 2, 'Every departure still requires archive confirmation');
   if (!resources) {
-    // All warm departures need a draft and acknowledgement each. Merely mounting
-    // an already confirmed board must not enqueue another copy.
-    assert.equal(warmWrites, warmSwitches * 2, 'Unexpected cache writes after warm-up');
+    // A confirmed, unchanged departure rechecks the revision without
+    // staging and acknowledging a second copy of the scene.
+    assert.equal(warmWrites, 0, 'Unexpected cache writes after warm-up');
   }
   assert.ok(fullReads >= warmSwitches + 2);
   const mounted = await page.locator('.lesson-link').count();

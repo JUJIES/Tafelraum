@@ -159,9 +159,50 @@ function contentRevision(contents) {
   return `"sha256-${createHash("sha256").update(contents).digest("hex")}"`;
 }
 
+const viewportPath = board => path.join(path.dirname(board), "viewport.json");
+
+function validViewport(value) {
+  return Number.isFinite(value?.scrollX) && Number.isFinite(value?.scrollY)
+    && Number.isFinite(value?.zoom?.value) && value.zoom.value > 0;
+}
+
 async function readBoard(filePath) {
   const contents = await readFile(filePath);
-  return { snapshot: JSON.parse(contents.toString("utf8")), revision: contentRevision(contents) };
+  const revision = contentRevision(contents);
+  const snapshot = JSON.parse(contents.toString("utf8"));
+  // Older archives and history copies are self-contained. A stale or
+  // damaged view preference must never block access to the actual scene.
+  const view = await readJson(viewportPath(filePath)).catch(error => {
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+  });
+  if (view?.revision === revision && validViewport(view.viewport)) snapshot.viewport = view.viewport;
+  return { snapshot, revision };
+}
+
+async function confirmBoardView(board, request, body, response) {
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || Object.keys(body).some(key => key !== "viewport")
+      || ("viewport" in body && !validViewport(body.viewport))) {
+    throw new ArchiveHttpError(400, "invalid_viewport", "Ungültiger Tafelausschnitt.");
+  }
+  if (!(await exists(board))) {
+    throw new ArchiveHttpError(409, "board_revision_conflict", "Der geladene Canvasstand existiert nicht mehr.");
+  }
+  const revision = contentRevision(await readFile(board));
+  requireCurrentBoardRevision(request, revision);
+  // An unchanged departure only verifies its base. Leave a newer view
+  // from another window alone. A pan replaces just three numbers.
+  if (body.viewport) {
+    const { scrollX, scrollY, zoom } = body.viewport;
+    const viewport = { scrollX, scrollY, zoom: { value: zoom.value } };
+    await writeAtomicJson(viewportPath(board), { revision, viewport });
+    const saved = await readJson(viewportPath(board));
+    if (saved.revision !== revision || JSON.stringify(saved.viewport) !== JSON.stringify(viewport)
+        || contentRevision(await readFile(board)) !== revision) {
+      throw new ArchiveHttpError(409, "board_revision_conflict", "Tafelausschnitt konnte nicht bestätigt werden.");
+    }
+  }
+  return jsonResponse(response, 200, { saved: true, revision });
 }
 
 function requireCurrentBoardRevision(request, currentRevision) {
@@ -1939,11 +1980,12 @@ async function matchingBoardBytes(boardPath, request, knownRevision) {
 async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard) {
   const method = request.method;
   const boardPath = path.join(root, "board", "scene.json");
+  if (method === "POST") return confirmBoardView(boardPath, request, body, response);
   if (method === "GET") {
+    response.setHeader("X-Tafelraum-Archive-Session", validatedBoard.session);
     if (!(await exists(boardPath))) return jsonResponse(response, 404, { error: "Kein archivierter Canvasstand." });
     const board = await readBoard(boardPath);
     validatedBoard.revision = board.revision;
-    response.setHeader("X-Tafelraum-Archive-Session", validatedBoard.session);
     response.setHeader("ETag", board.revision);
     return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
   }
@@ -1977,6 +2019,8 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     if (!committed.equals(bytes)) {
       throw new ArchiveHttpError(409, "board_revision_conflict", "Canvasstand wurde nicht gespeichert: Im Archiv liegt bereits ein neuerer Stand.");
     }
+    // A full PUT carries its own viewport, even for an identical scene.
+    await rm(viewportPath(boardPath), { force: true });
     const revision = contentRevision(committed);
     if (digest) {
       const { encodings } = validatedBoard;
@@ -1991,6 +2035,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     if (!(await exists(boardPath))) return jsonResponse(response, 200, { archived: false });
     requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
     const archived = await archiveCurrentPath(boardPath, path.join(root, ".history", "board"), "scene-reset");
+    await rm(viewportPath(boardPath), { force: true });
     return jsonResponse(response, 200, { archived });
   }
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
