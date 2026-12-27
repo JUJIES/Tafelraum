@@ -123,6 +123,13 @@ These are starting points. Add a case for the changed behaviour.
   `preservePrevious` on the pending local record until the archive confirms
   the recovery write. Recovery and native save-before-exit are described in
   [stability contract56 (German)](implementation/56_APP_STABILITY_AND_PERFORMANCE.md).
+- **Check rollback in the same profile.** The startup merge in
+  `useLessonCatalog.ts` also imports IDs unique to a clean browser cache.
+  Reproduced with two synthetic lessons, then three, then the original
+  archive folder at the same origin. On reopening in WebKit and Chromium
+  the third entry returned to disk without a pending edit. Preserve legacy
+  browser imports and dirty edits when separating confirmed catalogue
+  copies from recovery data. See [restore limits](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
 - **Materials enter the archive before use.** Source assets and rendered content
   follow existing imports; canvas geometry references those materials. Images/PDF
   pages use raster objects, while HTML/media use host projections over persistent

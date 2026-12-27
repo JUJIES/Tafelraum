@@ -401,6 +401,13 @@ signed builds requires separate evidence.
    Replace the folder deliberately; do not merge archives or overwrite a running
    archive. Reopen and check the lessons and materials you need.
 
+**Known limitation when reverting to an older backup.** The same teacher
+profile may still contain catalogue entries added after the backup. Opening
+the restored archive can write those entries back even after a clean exit.
+Seeing a lesson title does not prove that its files were restored. Keep
+both copies and check the actual boards and materials. Clearing browser
+storage can destroy unsaved recovery data.
+
 For scripted backups, developers can use the existing
 [backup tools](../scripts/README.md) with an **explicit** `--archive-root` and
 external output directory. Detailed integrity and isolated restore checks are
