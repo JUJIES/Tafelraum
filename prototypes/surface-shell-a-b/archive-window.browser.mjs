@@ -98,7 +98,13 @@ for (const engine of [chromium, webkit]) {
     assert.equal(order.length,1500);
     assert.equal(new Set(order).size,1500);
     assert.equal(order.at(-1),'lesson-19');
-    const refreshed = catalogSaved();
+    // A linked profile must reload the saved order without writing its cache back.
+    const writes = [];
+    page.on('request', request => {
+      if (request.url() === origin + '/api/archive' && request.method() === 'PUT') writes.push(request.url());
+    });
+    const refreshed = page.waitForResponse(r => r.url() === origin + '/api/archive'
+      && r.request().method() === 'GET');
     await page.reload();
     assert.equal((await refreshed).status(),200);
     await row(1).waitFor();
@@ -121,6 +127,7 @@ for (const engine of [chromium, webkit]) {
       const rect = row.getBoundingClientRect(), tree = row.closest('.archive-tree').getBoundingClientRect();
       return rect.top >= tree.top - 1 && rect.bottom <= tree.bottom + 1;
     });
+    assert.deepEqual(writes, []);
     assert.deepEqual(errors,[]);
     console.log(engine.name(), '1500 lessons, disclosure, wrapping, keyboard entry, editing, long drag and reload passed');
   } finally {
