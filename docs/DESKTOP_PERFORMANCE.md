@@ -306,3 +306,21 @@ was 43 → 32.5 ms and switch through ready was 85 → 76 ms (p95 95 → 88).
 The median longest frame interval changed little (36 → 35 ms). Results
 apply to repeated unchanged saves. Edited scenes still require encoding.
 The probe used a test WebView, with no installed archive or actual input.
+
+## Local assistant state
+
+Measure the personal chat host separately from canvas ready. Use the local
+fixture with navigation, a temporary profile, two neighbouring targets and
+one saved synthetic context file. Fetch a full state for each alternating
+lesson, check its own context, and count both catalogue reads. A repeated
+unchanged poll with the last version should skip the context listing.
+
+A local Mac A/B/B/A check compared the host before conditional catalogue
+reads and joint profile checks with both enabled. Each run measured 12 full
+responses per archive after warm-up. Medians in the two runs with 5,000
+lessons were 191 and 195 ms before, 109 and 110 ms after. With 88 lessons
+they were 159 and 158 ms before, 106 and 109 ms after. A separate pair of
+28 consecutive unchanged polls per run with 88 lessons measured 106 and
+108 ms before, 55 and 54 ms after. The probe used immediate requests to
+isolate the local work. Actual polling includes idle time. These durations
+exclude model execution and are independent of when the board is drawn.

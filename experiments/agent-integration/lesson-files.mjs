@@ -169,6 +169,14 @@ export async function openLessonFiles(archive, workspace) {
   };
   return {
     conversationStoreId: identity[3],
+    async profileSettings(recipient) {
+      const collection = profileScope('collection-read', recipient);
+      const workMode = profileScope('work-mode', recipient);
+      if (!collection || !workMode) throw Error('Für die Einstellungen wird ein verifiziertes Konto benötigt.');
+      const [granted, mode] = await run('profile-settings', [profile, profileId], {collection, workMode});
+      if (typeof granted !== 'boolean' || !workModes.includes(mode)) throw Error('Die Einstellungen konnten nicht geprüft werden.');
+      return {granted, workMode: mode};
+    },
     collectionGranted: recipient => collection(recipient),
     setCollectionGranted: (recipient, granted) => collection(recipient, granted),
     getWorkMode: recipient => workMode(recipient),

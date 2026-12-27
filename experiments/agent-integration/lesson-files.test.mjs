@@ -118,6 +118,30 @@ test('collection consent is bound to the profile, archive, and verified recipien
   await assert.rejects(files.setCollectionGranted(a, true));
 });
 
+test('a joint profile read checks both scopes anew and never returns a partial result', async t => {
+  const {root, archive} = await privateFixture(t);
+  const profile = join(root, 'profile');
+  await mkdir(profile, {mode: 0o700});
+  const files = await openLessonFiles(archive, profile);
+  const recipient = 'a'.repeat(64);
+  const read = () => files.profileSettings(recipient);
+  assert.deepEqual(await read(), {granted: false, workMode: 'confirm'});
+  await files.setCollectionGranted(recipient, true);
+  await files.setWorkMode(recipient, 'prepare', 'confirm');
+  assert.deepEqual(await read(), {granted: true, workMode: 'prepare'});
+  const name = (await readdir(profile)).find(name => name.startsWith('work-mode-'));
+  assert.deepEqual(await files.profileSettings('b'.repeat(64)), {granted: false, workMode: 'confirm'});
+  await files.setCollectionGranted(recipient, false);
+  assert.deepEqual(await read(), {granted: false, workMode: 'prepare'});
+  await writeFile(join(profile, name), JSON.stringify({mode: 'draft'}));
+  await assert.rejects(read(), /Ungültige private Einstellung/);
+  assert.equal(await files.collectionGranted(recipient), false);
+  await rename(profile, profile + '-old');
+  await mkdir(profile, {mode: 0o700});
+  await assert.rejects(read(), /ausgetauscht/);
+  await assert.rejects(files.profileSettings(''), /verifiziertes Konto/);
+});
+
 test('work mode is persistent, scope-bound and decided independently of collection access', async t => {
   const {root, archive} = await privateFixture(t);
   const profile = join(root, 'profile');

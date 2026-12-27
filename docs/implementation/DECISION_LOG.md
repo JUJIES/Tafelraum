@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-27 · Verify both chat settings in one helper call
+
+One private store invocation per stable personal poll checks the separate
+consent and work mode scopes under the existing lock. Keep independent
+reads on error or change and per-action authorization. This saves one
+process launch even when the conversation is idle. See the [host comparison](../DESKTOP_PERFORMANCE.md#local-assistant-state).
+
 ## 2026-12-27 · Revalidate the lesson catalogue for the assistant
 
 The local chat host keeps the latest teaching projection per live login.

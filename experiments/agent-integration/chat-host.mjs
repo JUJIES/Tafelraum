@@ -842,6 +842,29 @@ export async function createLessonChatHost({
     });
   }
 
+  async function readPollSettings(startLogin) {
+    const withMode = () => usesWorkModes && startLogin && startLogin === login && connectionStatus().phase === 'connected';
+    if (withMode() && !collectionChange && !workModeChange) {
+      const version = workModeVersion;
+      const settings = await files.profileSettings(startLogin.recipient).catch(() => undefined);
+      if (settings && version === workModeVersion && !workModeChange && !collectionChange && withMode()) {
+        return {...settings, workModeError: blockedWorkModes.has(startLogin.recipient)};
+      }
+    }
+    // Preserve independent failure handling and the existing write barriers.
+    const granted = startLogin === login && !collectionChange && await collectionGranted(startLogin).catch(() => false);
+    let workMode;
+    let workModeError;
+    if (withMode()) {
+      try {
+        await workModeChange;
+        workMode = await files.getWorkMode(startLogin.recipient);
+        workModeError = blockedWorkModes.has(startLogin.recipient);
+      } catch { workModeError = true; }
+    }
+    return {granted, workMode, workModeError};
+  }
+
   async function readChatState(url, json, retry = true) {
     const lessonId = url.searchParams.get('lesson') ?? '';
     if (lessonId.length > 200) return json(400, {error: 'Ungültige Stunde.'});
@@ -865,16 +888,7 @@ export async function createLessonChatHost({
     }
     const current = connection;
     if (current?.turn && navigation) await checkAccess(current, visible);
-    const granted = startLogin === login && !collectionChange && await collectionGranted(startLogin).catch(() => false);
-    let workMode;
-    let workModeError;
-    if (usesWorkModes && startLogin && startLogin === login && connectionStatus().phase === 'connected') {
-      try {
-        await workModeChange;
-        workMode = await files.getWorkMode(startLogin.recipient);
-        workModeError = blockedWorkModes.has(startLogin.recipient);
-      } catch { workModeError = true; }
-    }
+    const {granted, workMode, workModeError} = await readPollSettings(startLogin);
     if (workModeError && startLogin === login) connection?.suggestion?.controller.abort();
     // Never stamp an earlier file list with a later revision. Retry once
     // across a concurrent write. Further changes stay visible to the next poll.

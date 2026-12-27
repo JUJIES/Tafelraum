@@ -1172,6 +1172,16 @@ async function exerciseFirstAccount(t) {
   const selectedMode = await state();
   assert.equal(selectedMode.workMode, 'prepare');
   assert.equal(selectedMode.collection, false);
+  // A malformed grant must not hide a valid mode or grant collection access.
+  const [consent] = (await readdir(workspace)).filter(name => name.startsWith('collection-'));
+  const consentFile = join(workspace, consent);
+  const originalConsent = await readFile(consentFile);
+  await writeFile(consentFile, '{');
+  const denied = await state();
+  assert.equal(denied.collection, false);
+  assert.equal(denied.workMode, 'prepare');
+  assert.equal(denied.workModeError, undefined);
+  await writeFile(consentFile, originalConsent);
   assert.equal(first.status.email, 'a@example.test');
   const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra', teamwork:true};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
@@ -1425,6 +1435,7 @@ async function exerciseFirstAccount(t) {
     const other = await waitForPhase('connected');
     assert.equal(other.automation.search.enabled, false);
     assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
+    assert.equal((await post('collection', {granted: true}, other.connectionId)).status, 200);
     const modes = (await readdir(workspace)).filter(name => name.startsWith('work-mode-'));
     for (const name of modes) {
       const path = join(workspace, name);
@@ -1433,6 +1444,7 @@ async function exerciseFirstAccount(t) {
     const locked = await state();
     assert.equal(locked.workMode, undefined);
     assert.equal(locked.workModeError, true);
+    assert.equal(locked.collection, true);
     assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
   };
 }

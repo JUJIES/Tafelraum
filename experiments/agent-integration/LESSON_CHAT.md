@@ -508,6 +508,13 @@ store lock the first lookup imports only the exact current v1 scope or saves
 the safe default. A revocation stores an explicit denial. Never search across
 old device numbers. Older builds cannot see these new decisions.
 
+A connected personal state poll can read both settings with a single
+invocation of the local store helper. The exclusive lock also covers the
+first lookup. Recheck each profile and scope separately on every poll.
+During a change or after a failed joint read, use the independent paths.
+A missing or invalid grant denies collection access. A damaged mode blocks
+work that needs the mode. Never cache either setting to authorize a turn.
+
 Uploaded and saved context documents report the exact text span supplied.
 PDF reads report the total number of pages and the selected page. Use
 `lesson_context` by file ID to read later pages or text offsets. Use

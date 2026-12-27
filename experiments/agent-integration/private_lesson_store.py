@@ -75,7 +75,7 @@ def open_store(path, expected, command):
         # unrelated processes with the same OS identity.
         mutation = command in ("save-context", "remove-context", "write-conversation",
                                "select-conversation", "order-conversations", "conversations", "collection", "work-mode",
-                               "set-collection", "set-work-mode")
+                               "set-collection", "set-work-mode", "profile-settings")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -281,8 +281,7 @@ def write_conversation(parent, name, expectation, verify):
     emit({"conflict": False})
 
 
-def profile_access(command, profile, expected, verify):
-    _, request = read_input(SELECTION_LIMIT)
+def profile_access(command, profile, expected, verify, request):
     scope = request.get("scope") if isinstance(request, dict) else None
     if not isinstance(scope, str) or not KEY.fullmatch(scope):
         raise invalid_path()
@@ -391,7 +390,14 @@ def main(path, expected, command, name="", key=""):
         if command == "init":
             emit(ids)
         elif command in ("collection", "set-collection", "work-mode", "set-work-mode"):
-            profile_access(command, name, key, verify)
+            _, request = read_input(SELECTION_LIMIT)
+            profile_access(command, name, key, verify, request)
+        elif command == "profile-settings":
+            # Both reads can pin a legacy setting. Keep the exclusive lock
+            # and run the complete profile check for each distinct scope.
+            _, settings = read_input(SELECTION_LIMIT)
+            profile_access("collection", name, key, verify, settings["collection"])
+            profile_access("work-mode", name, key, verify, settings["workMode"])
         elif command == "histories":
             legacy_histories(store, verify)
         elif command == "conversations":
