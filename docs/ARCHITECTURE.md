@@ -108,6 +108,13 @@ These are starting points. Add a case for the changed behaviour.
 - **Canonical editing happens in the teacher scene.** Manual input and accepted
   agent/Room commands change the same scene. Do not save Room's reduced projection
   back as the lesson or create another persistence model for an agent.
+- **Each lesson gets a fresh editor.** The teacher marks restored pen points
+  in `canvas-initial-data.ts`. On their first paint, `opening-ink.ts` can
+  supply a matching read-only Path2D. It compares geometry, pressure samples,
+  width, pressure mode and the committed flag. Only the local outline is
+  reused. Position, colour, clipping, selection, files and undo stay with
+  the new editor. Live strokes skip the lookup. See the [build adapter
+  and regression check](DESKTOP_PERFORMANCE.md#returning-to-handwriting).
 - **The archive is the confirmed file store.** Catalogue, boards and assets use
   local server validation and serialised writes. Board writes require a matching
   revision or an explicit first write. The middleware remembers the last

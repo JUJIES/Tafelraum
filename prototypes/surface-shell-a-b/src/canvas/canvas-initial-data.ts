@@ -1,3 +1,4 @@
+import {markOpeningStroke} from "./opening-ink";
 import { convertToExcalidrawElements, FONT_FAMILY } from "@excalidraw/excalidraw";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, DataURL, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
@@ -155,6 +156,9 @@ export async function buildInitialData(
   ]);
 
   const preparedElements = prepareCanvasAnnotationGroups(elements).elements;
+  for (const element of preparedElements) {
+    if (element.type === "freedraw" && !element.isDeleted) markOpeningStroke(element.points);
+  }
   const warm = snapshotElements && cachedRichTextScene(preparedElements, snapshotElements, document.fonts);
   const files = warm?.files.length || transportFile ? { ...storedFiles } : storedFiles;
   if (transportFile) files[transportFileId] = transportFile;

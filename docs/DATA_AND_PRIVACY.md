@@ -37,6 +37,11 @@ associated files. Browser storage also holds caches and unconfirmed drafts.
 Clearing browser data can discard those drafts. Changing browser, profile or
 origin can make a pending draft unavailable even when the saved archive remains.
 
+During a session the teacher window can retain recent pen outlines and
+their stroke coordinates and pressures in memory to speed up return visits.
+This includes strokes from a lesson you have left or deleted until eviction
+or page reload. This cache creates no files and sends no data to the assistant.
+
 ## What does “private lesson notes” mean?
 
 Course names and lesson notes are stored separately under

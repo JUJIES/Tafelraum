@@ -307,6 +307,59 @@ The median longest frame interval changed little (36 → 35 ms). Results
 apply to repeated unchanged saves. Edited scenes still require encoding.
 The probe used a test WebView, with no installed archive or actual input.
 
+### Returning to handwriting
+
+Use a production build. Run these commands in the application directory.
+
+```sh
+npm run build
+CHECK_INK_REUSE=1 INK_STROKES=120 SWITCHES_ONLY=1 RICH_TEXTS=1 ENGINE=webkit node navigation-performance.browser.mjs
+CHECK_INK_REUSE=1 INK_STROKES=120 SWITCHES_ONLY=1 RICH_TEXTS=1 ENGINE=chromium node navigation-performance.browser.mjs
+```
+
+This opt-in check uses 240 distinct strokes across two boards. It counts
+Path2D identities passed to the actual canvas fill operation, then verifies
+repeated paints without additional paths. The ordinary timing fixture
+retains its original three waveforms and avoids this instrumentation.
+`worstP95` is the 95th percentile of each action's longest frame gap.
+
+`excalidraw-ink-plugin.ts` targets the production module of Excalidraw
+0.18.1. Development with Vite's dev server uses the ordinary renderer.
+The package on disk stays intact. A different chunk or digest bypasses
+the adapter. When upgrading, inspect the restored points array identity,
+the outline inputs and path immutability before updating the fingerprint.
+Keep the native renderer if those assumptions no longer hold. The map
+evicts least recently used paths above 512 entries or 96,000 source points.
+Strokes outside 8–4,096 points use the original constructor. First visits
+with new geometry still pay the full outline cost.
+
+Mac comparison with `d35d78c`, synthetic production builds and the local
+desktop server. Alternate two adjacent boards every 510 ms, omit the
+first two switches per run, use two runs per build in opposite orders
+and exclude switches around visibility changes. Each stroke has 225
+points and its own waveform. The first four cases use a nonactivating
+1%-opacity macOS WKWebView at 1,440 × 868, scale 1. The last uses
+Playwright WebKit at scale 2. Times are milliseconds, before → after.
+Use the distribution of per-switch frame gaps as well as draw completion.
+
+| Board | Switches | Longest gap, median | Longest gap, p95 | Last text draw, median |
+| --- | ---: | ---: | ---: | ---: |
+| 120 strokes, 2 images, 1 note | 24 → 24 | 34 → 29 | 43 → 34 | 65 → 67 |
+| 200 strokes, 1 note | 23 → 23 | 73 → 36 | 90 → 46 | 106 → 78 |
+| 5,000 lessons, 54 strokes, 2 images, 1 note | 20 → 19 | 27.5 → 30 | 42 → 41 | 60 → 60 |
+| 6 notes, no ink | 32 → 32 | 27.5 → 28 | 37 → 38 | 43 → 45 |
+| Playwright WebKit, 120 strokes, 2 images, 1 note | 20 → 20 | 33 → 30 | 37 → 37 | 63 → 62 |
+
+On the 120-stroke Mac board, switches with gaps above 33.3 ms fell from
+14 of 24 to 2 of 24. With 200 strokes, 16 of 23 switches still exceeded
+that threshold. On the latter board the median total excess above 33.3 ms
+per frame fell from 39.7 to 2.7 ms per switch. The text-only control
+includes a second comparison with reversed order. Window visibility,
+system load and board composition affect timing. Read these as samples
+of return visits, not physical display measurements. Confirm pixel identity
+on the static canvas and exercise the agent through the production server
+after changing the renderer.
+
 ## Local assistant state
 
 Measure the personal chat host separately from canvas ready. Use the local

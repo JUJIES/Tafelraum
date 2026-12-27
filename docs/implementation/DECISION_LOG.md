@@ -8,6 +8,17 @@ reported Canvas session ID and lesson ID in the live session list.
 Do not repeat the opening command. Manual navigation stays independent.
 The switch test delays host registration through the first ready response.
 
+## 2026-12-27 · Reuse restored pen outlines in the teacher build
+
+Keep remounting the editor for each lesson. Cache the pure pen geometry
+in a bounded window-local map and only consult it on a restored stroke's
+first paint. The locked renderer has no public path-cache hook. A Vite
+adapter checks the exact upstream module before substituting the path
+constructor. Keep the unmodified renderer on an unknown build. Recheck
+the [production probe](../DESKTOP_PERFORMANCE.md#returning-to-handwriting)
+on dependency upgrades. Global render throttling delayed the target draw
+in the Mac test and stays disabled.
+
 ## 2026-12-27 · Persist teacher camera changes against the drawing revision
 
 Use the existing board queue and verify the source on every departure.

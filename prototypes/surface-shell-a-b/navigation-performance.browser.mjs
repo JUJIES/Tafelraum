@@ -34,9 +34,14 @@ function textFixture(id, i) {
 }
 const strokes = Number(process.env.INK_STROKES ?? 0);
 assert.ok(Number.isInteger(strokes) && strokes >= 0 && strokes <= 1000);
+const checkInk = process.env.CHECK_INK_REUSE === '1';
+if (checkInk) assert.ok(switchesOnly && strokes === 120 && width === 1440, 'Use 120 strokes and the standard window');
 function inkFixture(id, i) {
+  // Keep the historical three-shape benchmark available. For the reuse
+  // check every stroke, including its counterpart on the other board, differs.
+  const phase = checkInk ? i * .033 + (id === 'lesson-start' ? 0 : 1.04) : 0;
   const points = Array.from({length: 225}, (_, k) => [
-    Number((k * 1.0654).toFixed(3)), Number(((9 + i % 3) * Math.sin(k * .17)).toFixed(3)),
+    Number((k * 1.0654).toFixed(3)), Number(((9 + i % 3) * Math.sin(k * .17 + phase)).toFixed(3)),
   ]);
   return {
     id: 'ink-' + id + '-' + i, type: 'freedraw', backgroundColor: 'transparent', strokeWidth: 1.75,
@@ -153,6 +158,19 @@ try {
       return put.apply(this, args);
     };
   });
+  if (checkInk) await page.addInitScript(() => {
+    const paths = new Set();
+    const fill = CanvasRenderingContext2D.prototype.fill;
+    window.inkCounts = {distinct: 0, draws: 0};
+    CanvasRenderingContext2D.prototype.fill = function (...args) {
+      if (args[0] instanceof Path2D) {
+        paths.add(args[0]);
+        window.inkCounts.distinct = paths.size;
+        window.inkCounts.draws++;
+      }
+      return fill.apply(this, args);
+    };
+  });
   page.on('request', request => {
     if (['PUT', 'POST'].includes(request.method()) && request.url().endsWith('/board')) boardWrites++;
     if (request.url() === origin + '/api/desktop/performance' && request.method() === 'POST')
@@ -201,7 +219,10 @@ try {
       return [x,y,width,height].join(',');
     };
     for (let run = 0; run <= rounds; run++) {
-      if (run === 1) window.warmWrites = window.snapshotWrites;
+      if (run === 1) {
+        window.warmWrites = window.snapshotWrites;
+        if (window.inkCounts) window.coldInk = {...window.inkCounts};
+      }
       for (const [action, element] of [
         ['archive', '.archive-toggle'], ['archive', '.archive-edge'],
         ['toolbar', '.toolbar-visibility-button'], ['toolbar', '.toolbar-recall'],
@@ -241,6 +262,13 @@ try {
     }
     return results;
   }, {switchesOnly, exerciseAssistant, rounds, richCount, textWidth});
+  if (checkInk) {
+    const [cold, total] = await page.evaluate(() => [window.coldInk, window.inkCounts]);
+    console.log('ink paths after warm-up and at end', cold, total);
+    assert.equal(cold.distinct, 2 * strokes);
+    assert.equal(total.distinct, cold.distinct, 'Unchanged strokes must reuse their outlines');
+    assert.ok(total.draws - cold.draws >= strokes * warmSwitches, 'Reopened boards must paint the ink');
+  }
   // Wait for the next desktop diagnostic sample, including the final ready event.
   await page.waitForTimeout(2200);
   await page.emulateMedia({reducedMotion: 'reduce'});
@@ -343,6 +371,8 @@ try {
     for (const name of ['first', 'last', 'worst', 'changes']) {
       result[name] = stats(rows.map(r => r[name]));
     }
+    const longest = rows.map(row => row.worst).sort((a,b) => a-b);
+    result.worstP95 = Math.round(longest[Math.ceil(longest.length * .95) - 1]);
     result.over33 = rows.filter(row => row.worst > 1000 / 30).length;
     result.actions = rows.length;
     console.log(action, JSON.stringify(result));
