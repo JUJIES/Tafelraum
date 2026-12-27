@@ -162,6 +162,13 @@ Read errors, conflicts, retries and pending file reads still update status.
 Native textarea sizing follows wrapping and zoom where supported, with a
 measured fallback for older WebViews.
 
+On send, show the question immediately with a sending label, keyed by the
+client turn ID in the current connection, conversation and lesson. It is
+transient UI. Keep the durable draft, prevent duplicate sends and wait for
+the matching host receipt or terminal exchange before acknowledging it.
+A running or stored exchange takes over that row. A failed send leaves the
+existing reconciliation and retry flow in charge.
+
 Draft edits reuse unchanged replies. Result controls still follow the
 current connection, archive and undo state. Concurrent previews of the same
 lesson share one path and copy index per material read. Discard the index
@@ -884,7 +891,18 @@ bytes. A state poll uses the chat version from before its asynchronous reads.
 If that version or access changes, the host retries once. A second access
 change returns HTTP 409 so the client requests a full snapshot on its next
 poll. Unchanged polls skip the context listing. Active turns still check
-their tracked sources.
+their tracked sources. Use the same verified settings within this one
+read only. Draft change receipts need just the conversation versions.
+
+The native App Server already emits text deltas. The local host accumulates
+them by message ID. A visible, selected live exchange coalesces updates for
+90 ms before requesting state with its last stream version (`after`). If
+the conversation version and stream are unchanged, wait up to 160 ms for
+text, an input request or cancellation. The wake-up carries no content.
+Recheck the login, archive and permissions before returning the cumulative
+snapshot. Disconnecting cancels only this wait. Other conversations receive
+no stream version or text. Keep a single state request in flight per view.
+Idle, background and approval reads keep their regular polling paths.
 
 ### Transfer from chat
 

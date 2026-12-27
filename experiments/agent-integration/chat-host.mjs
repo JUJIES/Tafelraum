@@ -316,7 +316,13 @@ export async function createLessonChatHost({
     else retire(connection);
   }
 
-  async function checkAccess(current, snapshot) {
+  async function checkAccess(current) {
+    return Boolean(await verifyConnectionSources(current));
+  }
+
+  // Return only this read's verified settings. Failed source checks still
+  // retire the connection. No authorization is reused across requests.
+  async function verifyConnectionSources(current, snapshot, includeMode = false) {
     while (current === connection && current.login === login && !closing) {
       const version = current.rightsVersion;
       try {
@@ -324,14 +330,14 @@ export async function createLessonChatHost({
         const visible = snapshot ?? await visibleCatalog();
         snapshot = undefined;
         const revoked = await materialRevocations(archiveRoot);
-        const [granted] = await Promise.all([
-          collectionGranted(current.login), checkContextSources(contexts, visible), checkChatSources(conversations),
+        const [settings] = await Promise.all([
+          verifySettings(current.login, includeMode), checkContextSources(contexts, visible), checkChatSources(conversations),
           checkMaterials(materials, visible, revoked),
         ]);
         await checkArchive();
         if (current !== connection || current.login !== login || closing) return false;
         if (version !== current.rightsVersion) continue;
-        if (granted !== current.collection) throw Error('Die Sammlungsfreigabe wurde geändert.');
+        if (settings.granted !== current.collection) throw Error('Die Sammlungsfreigabe wurde geändert.');
         if (!personal) {
           // Offline experiments already treat the visible archive as their source scope.
           for (const id of visible.keys()) {
@@ -342,7 +348,7 @@ export async function createLessonChatHost({
         }
         current.materialRevocations = revoked;
         current.visible = visible;
-        return true;
+        return settings;
       } catch {
         if (version !== current.rightsVersion) continue;
         current.nativeSaved = false;
@@ -842,12 +848,21 @@ export async function createLessonChatHost({
     });
   }
 
-  async function readPollSettings(startLogin) {
+  async function verifySettings(account, includeMode) {
+    if (includeMode && usesWorkModes && account === login && !collectionChange && !workModeChange) {
+      const version = workModeVersion;
+      const settings = await files.profileSettings(account.recipient).catch(() => undefined);
+      if (settings && version === workModeVersion && !workModeChange && !collectionChange) return {...settings, version};
+    }
+    // A grant read error must still fail a live source check.
+    return {granted: await collectionGranted(account)};
+  }
+
+  async function readPollSettings(startLogin, verified) {
     const withMode = () => usesWorkModes && startLogin && startLogin === login && connectionStatus().phase === 'connected';
     if (withMode() && !collectionChange && !workModeChange) {
-      const version = workModeVersion;
-      const settings = await files.profileSettings(startLogin.recipient).catch(() => undefined);
-      if (settings && version === workModeVersion && !workModeChange && !collectionChange && withMode()) {
+      const settings = verified || await verifySettings(startLogin, true).catch(() => undefined);
+      if (settings?.version === workModeVersion && !workModeChange && !collectionChange && withMode()) {
         return {...settings, workModeError: blockedWorkModes.has(startLogin.recipient)};
       }
     }
@@ -887,8 +902,8 @@ export async function createLessonChatHost({
       }
     }
     const current = connection;
-    if (current?.turn && navigation) await checkAccess(current, visible);
-    const {granted, workMode, workModeError} = await readPollSettings(startLogin);
+    const verified = current?.turn && navigation ? await verifyConnectionSources(current, visible, true) : undefined;
+    const {granted, workMode, workModeError} = await readPollSettings(startLogin, verified);
     if (workModeError && startLogin === login) connection?.suggestion?.controller.abort();
     // Never stamp an earlier file list with a later revision. Retry once
     // across a concurrent write. Further changes stay visible to the next poll.
@@ -1311,7 +1326,7 @@ export async function createLessonChatHost({
     if (removesSource) invalidateAccess();
     else if (changesStatus || op === 'select' || op === 'create') connection?.suggestion?.controller.abort();
     conversationChange = (async () => {
-      const previous = chats.get(conversationId);
+      const previous = removesSource && chats.version(conversationId);
       if (removesSource && previous && previous.revision === change.revision
         && (op === 'trash' || (previous.status === 'trash' && change.confirmed === true))
         && (connection?.conversationId === conversationId || connection?.chatSources.has(conversationId))) retire(connection);
@@ -1324,7 +1339,7 @@ export async function createLessonChatHost({
           await materialResults?.purge(conversationId);
           await login?.memory?.purge([conversationId]);
         }
-        const detail = chats.get(op === 'create' || op === 'purge' || op === 'order' ? chats.selectedId : conversationId);
+        const detail = chats.version(op === 'create' || op === 'purge' || op === 'order' ? chats.selectedId : conversationId);
         return json(200, {conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion});
       } catch (error) {
         return json(409, {error: error.message});
@@ -2179,6 +2194,19 @@ export async function createLessonChatHost({
         return json(200, {phase, detail, model, effort, models, searchAvailable, busy, chatVersion});
       }
       if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
+        const after = url.searchParams.get('after');
+        if (after && liveTurn && url.searchParams.get('version') === String(chatVersion)
+            && (url.searchParams.get('conversationId') || chats.selectedId) === liveTurn.conversationId) {
+          const account = login;
+          const controller = new AbortController();
+          const disconnect = () => controller.abort();
+          res.once('close', disconnect);
+          try { await liveTurn.waitForUpdate(after, controller.signal); }
+          finally { res.off('close', disconnect); }
+          if (res.destroyed) return;
+          if (closing || account !== login) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+        }
+        // Recheck the archive, login, grants and live sources after waiting.
         return await readChatState(url, json);
       }
       if (req.method !== 'POST' || !Object.hasOwn(postActions, action)) return json(404, {error: 'Seite nicht gefunden.'});

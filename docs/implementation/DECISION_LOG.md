@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-27 · Show pending sends and follow the live reply
+
+Keep the durable send handshake and present its question immediately.
+Coalesce visible text changes through the existing authenticated state
+request. The wake-up contains no data. Verify sources and settings after
+waiting, with no permission cache across reads. Retain the cumulative
+snapshot for reconnects. See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md)
+and [measurement](../DESKTOP_PERFORMANCE.md#visible-chat).
+
 ## 2026-12-27 · Verify both chat settings in one helper call
 
 One private store invocation per stable personal poll checks the separate

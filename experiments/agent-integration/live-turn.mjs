@@ -25,9 +25,34 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
   let revoked = false;
   let stoppedByUser = false;
   let progress = 'Auftrag läuft …';
+  // A notification only wakes a state read. No content or authority is
+  // carried across the wait, and intermediate updates never form a queue.
+  let streamVersion = 0;
+  const waiting = new Set();
+  function notify() {
+    streamVersion++;
+    for (const finish of waiting) finish();
+  }
+  controller.signal.addEventListener('abort', notify, {once: true});
   return {
     id, conversationId,
     signal: controller.signal,
+    waitForUpdate(after, signal) {
+      if (after !== String(streamVersion) || controller.signal.aborted || signal.aborted) return;
+      return new Promise(resolve => {
+        const finish = () => {
+          waiting.delete(finish);
+          clearTimeout(timer);
+          signal.removeEventListener('abort', finish);
+          resolve();
+        };
+        // Together with the client's 90 ms coalescing window, retain the
+        // previous 250 ms quiet interval for status and source checks.
+        const timer = setTimeout(finish, 160);
+        waiting.add(finish);
+        signal.addEventListener('abort', finish, {once: true});
+      });
+    },
     get revoked() { return revoked; },
     get steerable() { return Boolean(sendSteering && !controller.signal.aborted); },
     setSteering(send) { sendSteering = send; },
@@ -107,6 +132,7 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
     message(itemId, text, complete = false) {
       if (revoked) return;
       messages.set(itemId, complete ? text : (messages.get(itemId) ?? '') + text);
+      notify();
     },
     snapshot(selectedId) {
       if (revoked) return undefined;
@@ -120,7 +146,8 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
         if (previewKinds.length >= 5) break;
         if (!draft.expires || draft.expires > Date.now()) previewKinds.push(type);
       }
-      return {id, conversationId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
+      return {id, conversationId, question, attachments, ...(!controller.signal.aborted && {streamVersion}),
+        progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
         ...(!pending && !controller.signal.aborted && steps.length ? {
           activities: steps.map(step => ({...step})), ...(previewKinds.length && {previewKinds}),
         } : {}),
@@ -142,6 +169,7 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
             resolve(value);
           };
           pending = {request: {...request, id: randomUUID()}, nativeRequestId, finish, validate};
+          notify();
           const cancel = () => finish(null);
           controller.signal.addEventListener('abort', cancel, {once: true, signal: listener.signal});
           signal?.addEventListener('abort', cancel, {once: true, signal: listener.signal});

@@ -324,3 +324,26 @@ they were 159 and 158 ms before, 106 and 109 ms after. A separate pair of
 108 ms before, 55 and 54 ms after. The probe used immediate requests to
 isolate the local work. Actual polling includes idle time. These durations
 exclude model execution and are independent of when the board is drawn.
+
+## Visible chat
+
+Test in the teacher view with a local synthetic personal fixture. Use a
+fresh conversation, an open panel, 1,500 lessons (88 in the active class),
+54 pen strokes, two PNGs and a formatted note. The fixture emits 64 text
+pieces, starting after 180 ms and then every 37 ms. Record when the local
+agent produces each piece and the first animation frame whose cumulative
+text contains it. Check the final text, a single question per turn and
+visibility throughout. No account or model is required.
+
+A Mac WKWebView A/B/B/A run against the previous fixed polling frontend
+and host (05330a5) measured eight turns on either side. The first frame
+with the user's question went from 666 to 13.5 ms median. From click to
+the local agent remained about 400 ms. The first reply text appeared at
+666 → 608 ms. Per-piece delay fell from 195 to 85 ms (p95 379 → 156 ms),
+with 7 → 17 visible updates per answer. State requests during a turn rose
+from 10 to 20. The median time from the final piece to its display rose
+from 37 to 105 ms (maximum 422 → 141 ms). Cadence relative to each read
+matters. This measures local delivery and DOM visibility, not model speed
+or presentation on the physical display. Compare a non-streaming fast
+reply and test disclosure, approval, lost receipt, retry and account change
+separately with the chat lifecycle checks.

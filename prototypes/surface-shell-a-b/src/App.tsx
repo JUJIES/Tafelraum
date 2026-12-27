@@ -692,7 +692,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   );
   const chatViewLessonId = sceneReady && visibleLesson
     ? activeLesson.id : undefined;
-  const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
+  const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId, chatOpen || chatWorkspace);
   const chatWorkspaceVisible = lessonChat.enabled && chatWorkspace;
   useEffect(() => {
     if (!lessonChat.enabled) setChatWorkspace(false);

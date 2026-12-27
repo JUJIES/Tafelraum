@@ -62,7 +62,18 @@ browserCheck: try {
   const expand = panel.getByRole('button', {name: 'Arbeitsbereich öffnen'});
   const shrink = panel.getByRole('button', {name: 'Zur Seitenleiste'});
   const selected = panel.locator('.lesson-chat-row[aria-current="true"]');
-  const selectedId = async () => selected.getAttribute('data-conversation-id');
+  // The sidebar mounts its rows only while the overview is open. Inspect
+  // the actual visible list and leave the teacher in the same view.
+  const inspectHistory = async read => {
+    if (await overview.isVisible()) return read();
+    await history.click();
+    await overview.waitFor();
+    const result = await read();
+    await overview.press('Escape');
+    await history.waitFor();
+    return result;
+  };
+  const selectedId = () => inspectHistory(() => selected.getAttribute('data-conversation-id'));
   const row = id => overview.locator(`[data-conversation-id="${id}"]`);
   const screenshots = process.env.TAFELRAUM_CHAT_SCREENSHOT_DIR;
   const captureView = async view => {
@@ -72,7 +83,7 @@ browserCheck: try {
     await history.click();
     await row(id).click();
     await history.waitFor();
-    await row(id).and(selected).waitFor({state: 'attached'});
+    await inspectHistory(() => row(id).and(selected).waitFor());
   };
   const file = {name: 'Merksatz.txt', mimeType: 'text/plain', buffer: Buffer.from('Zuerst beobachten.')};
   const attach = () => panel.locator('input[type="file"]').setInputFiles(file);
@@ -98,7 +109,7 @@ browserCheck: try {
       && response.request().postDataJSON().op === 'create');
     await panel.getByRole('button', {name: 'Neues Gespräch', exact: true}).click();
     const {conversationId} = await (await created).json();
-    await row(conversationId).and(selected).waitFor({state: 'attached'});
+    await inspectHistory(() => row(conversationId).and(selected).waitFor());
     return conversationId;
   };
   const target = 'Zwei Wege zur Bücherei';
@@ -235,8 +246,20 @@ browserCheck: try {
     await prompt.fill(streamPrompt);
     const lostTurn = await holdChatRoute(page, 'turn', () => sent.click(), 10_000);
     try {
+      // A held request has not reached the host. Show the teacher's own
+      // question immediately, with an explicit unconfirmed status.
+      const echo = panel.locator('[data-sending]');
+      await echo.getByText('Wird gesendet …').waitFor();
+      assert.equal(await streamQuestion.count(), 1);
+      const entry = streamQuestion.locator('..');
+      const clientTurnId = lostTurn.request().postDataJSON().clientTurnId;
+      assert.equal(await entry.getAttribute('data-exchange'), clientTurnId);
+      assert.equal(await entry.locator('.lesson-chat-answer').count(), 0);
       assert.equal((await lostTurn.fetch()).status(), 200);
       await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
+      assert.equal(await echo.count(), 0);
+      assert.equal(await streamQuestion.count(), 1);
+      assert.equal(await entry.getAttribute('data-exchange'), clientTurnId);
       await prompt.fill('Nächster Entwurf');
     } finally {
       await Promise.all([
@@ -536,13 +559,16 @@ browserCheck: try {
     await manage('Umbenennen');
     await panel.getByRole('textbox', {name: 'Gesprächstitel'}).fill('Energieplanung');
     await panel.getByRole('button', {name: 'Speichern', exact: true}).click();
-    await row(second).filter({hasText: 'Energieplanung'}).waitFor({state: 'attached'});
+    await inspectHistory(() => row(second).filter({hasText: 'Energieplanung'}).waitFor());
     await manage('Archivieren');
-    await row(second).and(overview.locator('[data-status="archived"]')).waitFor({state: 'attached'});
+    await inspectHistory(() => row(second).and(overview.locator('[data-status="archived"]')).waitFor());
     await manage('In den Papierkorb');
-    await row(second).and(overview.locator('[data-status="trash"]')).waitFor({state: 'attached'});
+    await inspectHistory(async () => {
+      await overview.locator('.lesson-chat-trash:not([open]) > summary').click();
+      await row(second).and(overview.locator('[data-status="trash"]')).waitFor();
+    });
     await manage('Wiederherstellen');
-    await row(second).and(overview.locator('[data-status="archived"]')).waitFor({state: 'attached'});
+    await inspectHistory(() => row(second).and(overview.locator('[data-status="archived"]')).waitFor());
     await manage('Wiederherstellen');
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await expectDraftFile();
@@ -560,6 +586,9 @@ browserCheck: try {
     await prompt.fill(retryText);
     await sent.click();
     await reset.waitFor(); // Browser transport failed before the host received the request.
+    assert.equal(await panel.locator('[data-sending]').count(), 0);
+    assert.equal(await panel.locator('.lesson-chat-question').getByText(retryText, {exact: true}).count(), 0);
+    assert.equal(await prompt.inputValue(), retryText);
     assert.equal(attempts.length, 1);
     await openLesson(previous);
     await sent.click();

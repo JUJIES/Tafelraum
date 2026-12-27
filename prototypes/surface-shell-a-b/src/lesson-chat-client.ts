@@ -1,6 +1,6 @@
 import {teachingSessionHeaders} from './agent-session';
 import {embeddedApps} from './embedded-apps';
-import {createContext, useContext, useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {createContext, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore} from 'react';
 
 export const lessonChatMode = typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>('meta[name="tafelraum-lesson-chat"]')?.content;
 export const lessonChatSettingsReturn = lessonChatMode === 'chatgpt' && new URLSearchParams(location.search).has('agent-settings');
@@ -65,7 +65,7 @@ export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 
   previewKinds?: import('./ChatPreviewLoading').PreviewKind[];
   activities?: {kind: 'boardRead' | 'boardView' | 'boardEdit' | 'boardUndo' | 'boardClip' | 'inspection' | 'image' | 'interactive' | 'read' | 'worksheet' | 'revision' | 'proof' | 'offer' | 'archive' | 'place';
     status: 'running' | 'ended' | 'failed'}[];
-  progress: string; pending?: ChatRequest; steerable?: boolean;
+  progress: string; pending?: ChatRequest; steerable?: boolean; streamVersion?: number;
 };
 export type Conversation = {
   id: string; title: string; revision: number; status: 'active' | 'archived' | 'trash'; updatedAt?: string | null;
@@ -198,7 +198,8 @@ function draftListeners() {
   };
 }
 
-export function useLessonChat(lessonId: string, viewLessonId?: string) {
+export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisible = false) {
+  const followLive = useEffectEvent(() => panelVisible && !document.hidden);
   const example = useContext(PracticeChatContext);
   const practiceMessages: ChatExchange[] | undefined = lessonChatMode === 'practice' && example && example.lessonId === viewLessonId
     ? example.messages : undefined;
@@ -218,7 +219,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const switchingModel = !!modelChangeConnection && modelChangeConnection === snapshot?.connectionId;
   const [changing, setChanging] = useState(false);
   const changingRef = useRef(false);
-  const [pending, setPending] = useState<string>();
+  const [pending, setPending] = useState<{
+    id: string;
+    send?: {turnId: string; connectionId?: string; lessonId?: string; question: string};
+  }>();
   const pendingRef = useRef<string>(undefined);
   const [draftChanges] = useState(draftListeners);
   const [, renderDraftStatus] = useState(0);
@@ -235,6 +239,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     if (!lessonChatMode || lessonChatMode === 'practice') return;
     const controller = new AbortController();
     let version = -1;
+    let streamVersion: number | undefined;
     let lastPartialResponse: string | undefined;
     let next = 0;
     const sync = async () => {
@@ -242,6 +247,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       try {
         const query = new URLSearchParams({lesson: viewLessonId ?? '', version: String(version)});
         if (selection) query.set('conversationId', selection);
+        if (streamVersion !== undefined && followLive()) query.set('after', String(streamVersion));
         const response = await fetch(endpoint + 'state?' + query, {
           headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()}, signal: controller.signal,
         });
@@ -253,6 +259,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         const fresh = await parsed<ChatState>(response);
         if (controller.signal.aborted) return;
         busy = fresh.busy;
+        streamVersion = busy && fresh.running && 'question' in fresh.running && !fresh.running.pending
+          && fresh.running.conversationId === fresh.conversationId ? fresh.running.streamVersion : undefined;
         const full = version !== fresh.chatVersion;
         version = fresh.chatVersion;
         const id = fresh.conversationId;
@@ -290,11 +298,18 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       } catch {
         if (!controller.signal.aborted) {
           version = -1;
+          streamVersion = undefined;
           lastPartialResponse = undefined;
           setSnapshot(previous => previous && {...previous, status: {phase: 'unavailable'}, running: undefined, context: undefined});
         }
       } finally {
-        if (!controller.signal.aborted) next = window.setTimeout(sync, busy && !document.hidden ? 250 : 1600);
+        if (!controller.signal.aborted) {
+          // A send may still be preparing when its first poll sees an idle host.
+          // Keep one request in flight. Coalesce bursts only in the visible turn.
+          const following = streamVersion !== undefined && followLive();
+          const active = !document.hidden && (busy || (version !== -1 && pendingReply.current));
+          next = window.setTimeout(sync, following ? 90 : active ? 250 : 1600);
+        }
       }
     };
     // A remount briefly has no ready lesson. Avoid reading the entire chat
@@ -517,7 +532,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const clientTurnId = draft.clientTurnId;
     if (!id || !edit || edits.current.get(id) !== edit || !clientTurnId || pendingRef.current) return;
     pendingRef.current = id;
-    setPending(id);
+    setPending({id});
     try {
       const fresh = await reconcileSend(id, edit, clientTurnId);
       if (!fresh) return;
@@ -565,7 +580,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const {text, attachments, saved, contextLessonId} = turnDraft;
     const hasLessonContext = saved.length > 0;
     pendingRef.current = id;
-    setPending(id);
+    setPending({id, send: {turnId: clientTurnId, connectionId, lessonId: viewLessonId, question: text.trim()}});
     try {
       if (draft.clientTurnId) {
         const fresh = await reconcileSend(id, edit, clientTurnId);
@@ -616,6 +631,13 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   }
 
   const running = snapshot?.running;
+  // A local echo is presentation only. The saved exchange remains the
+  // acknowledgement, including when a failed send is being reconciled.
+  const submitted = pending?.send;
+  const sending = submitted && pending.id === selected && submitted.lessonId === viewLessonId
+    && snapshot?.status.phase === 'connected' && snapshot.connectionId === submitted.connectionId
+    && conversation?.status === 'active' && !running && !snapshot.messages?.some(row => row.turnId === submitted.turnId)
+    ? submitted : undefined;
   return {
     enabled: Boolean(lessonChatMode),
     suggestionTurnId: snapshot?.suggestionTurnId,
@@ -639,7 +661,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
     canManageDraft, queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),
     readDraft, subscribeDraft: draftChanges.subscribe, draftsSaved, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
-    draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
+    draftConflict: edit?.conflictVersion !== undefined, pending: pending?.id, sending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);
       if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});

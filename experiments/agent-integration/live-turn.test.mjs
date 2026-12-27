@@ -121,3 +121,35 @@ test('board work reports only the public phase to the selected teacher chat',()=
     assert.equal(turn.snapshot('visible').activities.at(-1).status,'ended');
   }
 });
+
+test('the selected conversation can wait for streamed text without consuming a delta', async () => {
+  const turn = createLiveTurn('visible', 'test', []);
+  const before = turn.snapshot('visible').streamVersion;
+  assert.equal(turn.snapshot('other').streamVersion, undefined);
+  const reader = new AbortController();
+  const first = turn.waitForUpdate(String(before), reader.signal);
+  const second = turn.waitForUpdate(String(before), reader.signal);
+  turn.message('answer', 'Ein');
+  turn.message('answer', ' Beispiel.');
+  await Promise.all([first, second]);
+  assert.equal(turn.snapshot('visible').answer, 'Ein Beispiel.');
+  assert.equal(turn.waitForUpdate(String(before), reader.signal), undefined);
+  const correction = turn.waitForUpdate(String(turn.snapshot('visible').streamVersion), reader.signal);
+  turn.message('answer', 'Korrigiert.', true);
+  await correction;
+  assert.equal(turn.snapshot('visible').answer, 'Korrigiert.');
+  const closed = turn.waitForUpdate(String(turn.snapshot('visible').streamVersion), reader.signal);
+  reader.abort();
+  await closed;
+  assert.equal(turn.signal.aborted, false);
+  const otherReader = new AbortController();
+  const question = turn.waitForUpdate(String(turn.snapshot('visible').streamVersion), otherReader.signal);
+  const reply = turn.ask({kind: 'approval'});
+  await question;
+  assert.equal(turn.snapshot('visible').pending.kind, 'approval');
+  const final = turn.waitForUpdate(String(turn.snapshot('visible').streamVersion), otherReader.signal);
+  turn.revoke();
+  await final;
+  assert.equal(await reply, null);
+  assert.equal(turn.snapshot('visible'), undefined);
+});

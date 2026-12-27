@@ -181,8 +181,8 @@ type ReplyActions = {
 };
 
 // Draft edits leave past exchanges intact. Only results need live archive and connection state.
-const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTurn}: {
-  progressTurn?: ActiveChatTurn;
+const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTurn, sending}: {
+  progressTurn?: ActiveChatTurn; sending?: boolean;
   exchange: ChatExchange; anchor?: string; actions?: ReplyActions;
 }) {
   useUiLocale();
@@ -271,6 +271,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
     {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
     {generating && <GeneratingMaterial previews={previews}/>}
+    {sending && <div className="chat-activity" data-sending><span className="lesson-chat-progress" role="status">{t('Wird gesendet …')}</span></div>}
     {progressTurn && !showArtifacts && <TurnProgress turn={progressTurn}/>}
     {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
     <WebSources entries={remaining}/>
@@ -459,7 +460,7 @@ function turnPresentation(chat: LessonChat, stoppingKey: string | undefined) {
   const exchanges: readonly ChatExchange[] = active && !chat.messages.some(message => message.turnId === active.id)
     ? [...chat.messages, {turnId: active.id, question: active.question, answer: active.answer,
         attachments: active.attachments, status: 'running', steering: active.steering}]
-    : chat.messages;
+    : chat.sending ? [...chat.messages, {question: chat.sending.question, turnId: chat.sending.turnId, answer: ''}] : chat.messages;
   const runningLabel = stopping ? stoppingTask : requestId ? 'Antwort nötig' : 'Auftrag läuft …';
   return {request, requestId, requestKey, otherTurn, runningKey, stopping, progressTurn, exchanges, runningLabel};
 }
@@ -557,7 +558,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   // The guide owns this read-only display value. It never enters the draft or send path.
   const source = chat.practicePrompt ?? noPracticePrompt;
   const prompt = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const showComposer = !!chat.practiceModels || prompt !== undefined || (conversation?.status === 'active' && !active);
+  const showComposer = !!chat.practiceModels || prompt !== undefined || (conversation?.status === 'active' && !active && !chat.sending);
   const placeholder = teamwork ? t('Beschreibe, was deine Subagenten tun sollen …') : suggestion.text || t('Nachricht …');
   const input = useChatInput(prompt ?? (draft.text || placeholder), showComposer, workspace ? zoom.size : undefined);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
@@ -1008,6 +1009,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
             {exchanges.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+              sending={!!chat.sending && exchange.turnId === chat.sending.turnId}
               progressTurn={exchange.turnId === progressTurn?.id ? progressTurn : undefined}
               anchor={exchange.turnId ?? String(index)}
               actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
