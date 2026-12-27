@@ -138,3 +138,42 @@ warm-up. Resource comparisons report older behaviour without enforcing
 this count. The separate `node lesson-chat-results.browser.mjs` check holds
 a material list response open across a lesson change to detect duplicate
 requests for visible references.
+
+## Scaling within a class
+
+After `npm run build`, run these in the application folder. Use the same
+script and an optional resources path for the comparison build.
+
+```sh
+npm run test:archive-window-browser
+npm run test:agent-switch-browser
+SWITCHES_ONLY=1 LESSONS=1500 node navigation-performance.browser.mjs
+SWITCHES_ONLY=1 LESSONS=1500 ACROSS_SERIES=1 node navigation-performance.browser.mjs
+SWITCHES_ONLY=1 LESSONS=10000 VISIBLE=100 ACROSS_SERIES=1 node navigation-performance.browser.mjs
+```
+
+`VISIBLE` sets the number of lessons in the current class. The script
+reports the number of mounted buttons separately. `ACROSS_SERIES` places
+the second destination in the next series in the same class. The buttons
+stay adjacent, with their records at opposite ends of the catalog.
+The two launch times measure from page navigation to first canvas and
+buttons, then through the initial catalog PUT. This includes creating
+missing files in a synthetic archive. It does not time the native launch
+or a class-picker action. Switching begins after the PUT succeeds.
+
+One WebKit comparison using production web builds against `b80c7b5d500f`.
+Values are milliseconds, baseline → updated, over ten warm switches.
+Other browser tests ran concurrently. Treat these as samples.
+
+| Archive / active class | Target | Switch through ready, median | Maximum | Largest frame gap, maximum | Mounted rows after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1,500 / 1,500 | Same series | 97 → 52 | 112 → 70 | 76 → 37 | 32 |
+| 1,500 / 1,500 | Next series | 116 → 53 | 136 → 66 | 88 → 46 | 33 |
+| 10,000 / 100 | Next series | 65 → 46 | 76 → 48 | 34 → 34 | 21 |
+
+In the last scenario the initial PUT finished after 3.04 → 3.86 seconds.
+A second run took 4.19 → 3.78 seconds with median switches of 69 → 44 ms.
+There is no consistent startup improvement. With multiple classes the
+script also selects another class and returns after the switches. Time
+to the first frame with the expected row was 13/13 → 17/12 ms in the
+second run. These two samples cover the class list change alone.

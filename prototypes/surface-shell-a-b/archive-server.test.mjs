@@ -1804,3 +1804,88 @@ test("a lost delete acknowledgement cannot undo another tab's subsequent restore
   const fresh = { ...deletion, deletedAt: "2026-12-06T09:05:00.000Z" };
   assert.deepEqual((await save([fresh], "B")).trash, [fresh]);
 });
+
+test("board and asset routes share a lazy catalogue lookup and reread same-size replacements", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const source = await readFile(file, "utf8");
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const read = prototype.readFile;
+  let reads = 0;
+  t.mock.method(prototype, "readFile", async function (...args) {
+    const bytes = await read.apply(this, args);
+    if (bytes === source) reads++;
+    return bytes;
+  });
+  const board = "/lessons/lesson-start/board";
+  const assets = "/lessons/lesson-start/assets";
+  const create = value => api(board, "PUT", {elements: [], value}, {"If-None-Match": "*"});
+  assert.equal((await create("original")).status, 200);
+  assert.equal(reads, 1);
+  assert.equal((await (await api(board)).json()).value, "original");
+  assert.equal((await api(assets, "POST", {fileIds: []})).status, 200);
+  assert.equal(reads, 1, "warm routing retains only lesson coordinates");
+  assert.equal((await api("")).status, 200);
+  assert.equal(reads, 2, "a full catalogue read always sees the file");
+
+  const moved = source.replaceAll("series-start", "series-other");
+  assert.notEqual(source, moved);
+  assert.equal(source.length, moved.length);
+  await writeFile(file + ".new", moved);
+  await rename(file + ".new", file);
+  assert.equal((await api(board)).status, 404);
+  assert.equal((await create("moved")).status, 200);
+  await writeFile(file, source + "\n");
+  assert.equal((await (await api(board)).json()).value, "original");
+  assert.equal(reads, 2);
+});
+
+test("warm routing fails closed on broken catalogues, unsafe coordinates and links", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const source = await readFile(file, "utf8");
+  const board = "/lessons/lesson-start/board";
+  const save = () => api(board, "PUT", {elements: []}, {"If-None-Match": "*"});
+  assert.equal((await api(board)).status, 404);
+  for (const invalid of ["{", "{}", JSON.stringify({...JSON.parse(source), catalog: {lessons: "bad"}}),
+    source.replaceAll("series-start", "..")]) {
+    await writeFile(file, invalid);
+    assert.equal((await save()).status, 500);
+  }
+  await unlink(file);
+  assert.equal((await save()).status, 500);
+  await writeFile(file + ".original", source);
+  await link(file + ".original", file);
+  assert.equal((await save()).status, 500);
+  await unlink(file);
+  if (process.platform !== "win32") {
+    await symlink(file + ".original", file);
+    assert.equal((await save()).status, 500);
+    await unlink(file);
+  }
+  await rename(file + ".original", file);
+  assert.equal((await save()).status, 200, "failed writes never reached a previous or fallback path");
+});
+
+test("concurrent canvas reads adopt a previously unknown lesson after external registration", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  const board = id => "/lessons/" + id + "/board";
+  const ids = ["lesson-start", "late"];
+  for (const id of ids) {
+    assert.equal((await api(board(id), "PUT", {elements: [], id}, {"If-None-Match": "*"})).status, 200);
+  }
+  const staged = path.join(root, "_unassigned", "stunden", "late", "board", "scene.json");
+  assert.equal(JSON.parse(await readFile(staged, "utf8")).id, "late");
+  doc.catalog.lessons.push({...doc.catalog.lessons[0], id: "late"});
+  await writeFile(file + ".new", JSON.stringify(doc));
+  await rename(file + ".new", file);
+  const concurrent = await Promise.all([...ids, ...ids].map(async id => (await (await api(board(id))).json()).id));
+  assert.deepEqual(concurrent, [...ids, ...ids]);
+  await assert.rejects(readFile(staged), {code: "ENOENT"});
+  const adopted = path.join(root, "faecher/subject-start/reihen/series-start/stunden/late/board/scene.json");
+  assert.equal(JSON.parse(await readFile(adopted, "utf8")).id, "late");
+});

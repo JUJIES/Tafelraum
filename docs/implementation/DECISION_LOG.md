@@ -1,5 +1,19 @@
 # Public edition decisions
 
+## 2026-12-27 · Keep repeated lesson switches independent of full catalog parsing
+
+Keep the file archive authoritative. A process-local routing map serves
+board and asset paths after verifying the open catalog file. Rebuild on
+changes to device, inode, ctime, mtime or size. This assumes local file
+metadata reflects edits. Restarting clears the map. Source confirmation,
+staging adoption, revision checks and the agent protocol stay unchanged.
+
+Keep class and series structure available while mounting only nearby
+lesson rows for large classes. Preserve measured heights and native
+disclosure. The active target stays mounted even after a remote jump.
+Browser page search sees only mounted rows. Startup reconciliation and
+catalog edits still process the full archive.
+
 ## 2026-12-27 · Reduce repeated archive work on lesson switches
 
 Start the local draft lookup with the target board and removals after the

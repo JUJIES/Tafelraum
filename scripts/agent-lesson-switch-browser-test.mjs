@@ -24,8 +24,9 @@ const lessons = [
   {id: "lesson-start", title: "Probe A", color: "#36ba75"},
   {id: "lesson-b", title: "Probe B", color: "#6156ce"},
   {id: "lesson-c", title: "Probe C", color: "#e82296"},
+  {id: "lesson-1500", title: "Probe 1500", color: "#b25a09"},
 ];
-const [a, b, c] = lessons;
+const [a, b, c, distant] = lessons;
 let browser, server, releaseAck;
 try {
   await initializeEmptyArchive(archive);
@@ -33,7 +34,11 @@ try {
   const document = JSON.parse(await readFile(catalogFile, "utf8"));
   const [seed] = document.catalog.lessons;
   document.catalog.lessons = lessons.map(({id, title}) => ({...seed, id, title}));
-  document.catalog.lessonOrderBySeriesId[seed.seriesId] = lessons.map(lesson => lesson.id);
+  // Keep the first three markers together and the final one far outside the viewport.
+  const middle = Array.from({length: 1500 - lessons.length}, (_, i) =>
+    ({...seed, materialBase: undefined, id: "lesson-" + (i + 4), title: "Probe " + (i + 4)}));
+  document.catalog.lessons.splice(3, 0, ...middle);
+  document.catalog.lessonOrderBySeriesId[seed.seriesId] = document.catalog.lessons.map(lesson => lesson.id);
   await writeFile(catalogFile, JSON.stringify(document));
 
   server = await createServer({
@@ -261,6 +266,38 @@ try {
   assert.deepEqual(await send("turn"), {id: nextId, bearer: false});
   const remaining = await client.request("/api/teaching-agent/sessions");
   assert.deepEqual(remaining.sessions.map(session => session.id), [nextId]);
+  async function openDistantRow(source, target) {
+    // No Playwright action on the target before the hit test. A click would
+    // scroll the row into view and conceal missing agent-driven navigation.
+    const targetRow = page.locator(`.lesson-link[data-lesson-id="${target.id}"]`);
+    await targetRow.waitFor({state: "detached"});
+    const opened = await runTeachingCommand("open", {url: origin, lesson: target.id, session: nextId, "from-lesson": source.id});
+    assert.equal(opened.context.lessonId, target.id);
+    assert.ok(opened.context.ready && opened.context.revision);
+    await expectLesson(target);
+    await page.waitForFunction(id => {
+      const row = document.querySelector('.lesson-link[aria-current="page"]');
+      if (row?.dataset.lessonId !== id) return false;
+      const {x, y, width, height} = row.getBoundingClientRect();
+      return row.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }, target.id);
+    const sessions = await client.request("/api/canvas-agent/sessions");
+    assert.ok(sessions.sessions.some(s => s.id === opened.context.canvasSessionId && s.lessonId === target.id));
+  }
+  await openDistantRow(c, distant);
+  const renamed = {...distant, title: "Probe 1500 neu"};
+  await button(distant.title).click({button: "right"});
+  await page.getByRole("menuitem", {name: "Umbenennen", exact: true}).click();
+  const name = page.getByRole("textbox", {name: "Unterricht umbenennen"});
+  await name.fill(renamed.title);
+  const saved = page.waitForResponse(r => r.url() === origin + "/api/archive" && r.request().method() === "PUT");
+  await name.press("Enter");
+  assert.equal((await saved).status(), 200);
+  assert.equal((await catalog()).lessons.find(l => l.id === renamed.id).title, renamed.title);
+  await openDistantRow(renamed, a);
+  await openDistantRow(a, renamed);
+  assert.deepEqual(await storedMarkers(), originalMarkers);
+  console.log(engine, "– Agentenwechsel zur letzten von 1500 Stunden, Umbenennen und Rückkehr bestätigt.");
   console.log(engine, "– Manueller Wechsel, Agentenantwort, Archiv und Reload bestätigt.");
 } finally {
   releaseAck?.();

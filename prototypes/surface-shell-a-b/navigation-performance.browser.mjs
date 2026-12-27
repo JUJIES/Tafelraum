@@ -7,6 +7,10 @@ import {pathToFileURL} from 'node:url';
 import {webkit, chromium} from 'playwright';
 
 const switchesOnly = process.env.SWITCHES_ONLY === '1';
+const count = Number(process.env.LESSONS ?? 88);
+const visible = Number(process.env.VISIBLE ?? count);
+assert.ok(Number.isInteger(count) && count >= 2 && Number.isInteger(visible) && visible >= 2 && visible <= count);
+const acrossSeries = process.env.ACROSS_SERIES === '1';
 const dense = process.env.DENSE === '1';
 const resources = process.argv[2] && resolve(process.argv[2]);
 const webRoot = resources ? join(resources, 'web') : join(import.meta.dirname, 'dist');
@@ -19,15 +23,45 @@ try {
   await initializeEmptyArchive(archiveRoot);
   const file = join(archiveRoot, 'archive.json');
   const data = JSON.parse(await readFile(file, 'utf8'));
-  for (let n = 1; n < 88; n++) {
+  const catalog = data.catalog;
+  for (let n = 1; n < count; n++) {
+    const group = Math.floor(n / visible);
+    const classId = group ? 'class-' + group : 'class-start';
+    const subjectId = group ? 'subject-' + group : 'subject-start';
+    const seriesId = group ? 'series-' + group : 'series-start';
+    if (n % visible === 0) {
+      data.classes.push({id:classId, label:'Class ' + group});
+      catalog.subjects.push({id:subjectId, classId, label:'Subject ' + group});
+      catalog.series.push({id:seriesId, classId, subjectId, label:'Series ' + group, archiveRole:'navigation'});
+      catalog.subjectOrderByClassId[classId] = [subjectId];
+      catalog.seriesOrderBySubjectId[subjectId] = [seriesId];
+      catalog.lessonOrderBySeriesId[seriesId] = [];
+    }
     const id = 'lesson-synthetic-' + n;
-    data.catalog.lessons.push({...data.catalog.lessons[0], materialBase: undefined, id, title: 'Lesson ' + n});
-    data.catalog.lessonOrderBySeriesId['series-start'].push(id);
+    catalog.lessons.push({...catalog.lessons[0], materialBasis: undefined, classId, subjectId, seriesId, id, title:'Lesson '+n});
+    catalog.lessonOrderBySeriesId[seriesId].push(id);
   }
+  if (acrossSeries) {
+    // Put the second target at the start of the next series in the same class.
+    const order = catalog.lessonOrderBySeriesId['series-start'];
+    const size = Math.ceil(visible / 10);
+    for (let first = 1; first < visible; first += size) {
+      const seriesId = 'next-' + first;
+      catalog.series.push({...catalog.series[0], id:seriesId, label:'Next series ' + first});
+      catalog.seriesOrderBySubjectId['subject-start'].push(seriesId);
+      catalog.lessonOrderBySeriesId[seriesId] = order.splice(1, size);
+      for (const lesson of catalog.lessons.slice(first, Math.min(first + size, visible))) lesson.seriesId = seriesId;
+    }
+  }
+  const {ensureLessonMaterialBases} = await import('./archive-server.mjs');
+  data.catalog = ensureLessonMaterialBases(catalog);
+  const targets = data.catalog.lessons.slice(0, 2);
+  // Keep the two buttons adjacent, but separate their positions on disk.
+  data.catalog.lessons.push(...data.catalog.lessons.splice(1,1));
   await writeFile(file, JSON.stringify(data));
   server = await createDesktopServer({archiveRoot, webRoot});
   const origin = 'http://127.0.0.1:' + server.address().port;
-  for (const {id} of data.catalog.lessons.slice(0, 2)) {
+  for (const {id} of targets) {
     const marker = {
       id: "marker-" + id, type: "rectangle", x: 420, y: 240, width: 100, height: 90, angle: 0,
       strokeColor: "#253b51", backgroundColor: "#adceec", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
@@ -88,9 +122,16 @@ try {
     if (request.url() === origin + '/api/desktop/performance' && request.method() === 'POST')
       phases.push(...(request.postDataJSON().events ?? []));
   });
+  const sync = page.waitForResponse(r => r.url() === origin + '/api/archive'
+    && r.request().method() === 'PUT', {timeout:120000});
+  const start = performance.now();
   await page.goto(origin + '/?dev=1');
   await page.locator('.canvas-engine .excalidraw').waitFor();
   await page.locator('.lesson-link').nth(1).waitFor();
+  console.log('launch to canvas and navigation ms', Math.round(performance.now()-start));
+  assert.deepEqual(await page.locator('.lesson-link').evaluateAll(rows => rows.slice(0,2).map(row => row.dataset.lessonId)), targets.map(t => t.id));
+  assert.equal((await sync).status(), 200);
+  console.log('launch through catalog sync ms', Math.round(performance.now()-start));
   fullReads = unboundReads = 0;
   const metrics = await page.evaluate(async switchesOnly => {
     const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
@@ -161,6 +202,26 @@ try {
     assert.equal(warmWrites, 20, 'Unexpected cache writes after warm-up');
   }
   assert.ok(fullReads >= 12);
+  const mounted = await page.locator('.lesson-link').count();
+  console.log({count, visible, mounted, acrossSeries});
+  if (!resources && visible >= 1500) assert.ok(mounted < 100);
+  if (visible < count) {
+    for (const [id, lesson] of [['class-1', 'lesson-synthetic-' + visible], ['class-start', targets[0].id]]) {
+      await page.locator('.class-picker-trigger').click();
+      const elapsed = await page.locator('.class-picker-option[data-class-id="' + id + '"]').evaluate(async (option, lesson) => {
+        const start = performance.now();
+        option.click();
+        do {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          if (performance.now() - start > 5000) throw Error('Class selection timed out');
+        } while (!document.querySelector('.lesson-link[data-lesson-id="' + lesson + '"]'));
+        return Math.round(performance.now() - start);
+      }, lesson);
+      console.log('class selection to first row ms', id, elapsed);
+    }
+    await page.locator('.lesson-link[aria-current="page"]').waitFor();
+    assert.deepEqual(errors, []);
+  }
   const switches = phases.filter(e => e.phase === 'switch');
   assert.equal(switches.length, 12);
   const ready = switches.map((e, i) => {

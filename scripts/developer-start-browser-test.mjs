@@ -76,7 +76,16 @@ try {
     for (const entry of ['index.html','room.html']) {
       const response = await fetch(origin + '/' + entry);
       assert.equal(response.headers.get('cache-control'),'no-store',entry);
-      assert.equal(await response.text(),await readFile(path.join(app,'dist',entry),'utf8'));
+      const html = await response.text();
+      const built = await readFile(path.join(app,'dist',entry),'utf8');
+      if (entry === 'index.html') {
+        // Only the teacher receives the per-server diagnostics token.
+        const marker = html.match(/<meta name="tafelraum-performance" content="[a-f0-9]{48}">/);
+        assert.ok(marker, 'Missing teacher diagnostics token');
+        assert.equal(html, built.replace('</head>', marker[0] + '\n</head>'));
+      } else {
+        assert.equal(html, built);
+      }
     }
     await checkPdfAssets(origin);
   } finally {

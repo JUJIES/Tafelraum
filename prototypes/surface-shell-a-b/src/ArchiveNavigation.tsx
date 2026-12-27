@@ -1,4 +1,5 @@
 import "./archive-path.css";
+import { ArchiveLessonWindow } from "./ArchiveLessonWindow";
 import { mountContextMenu, navigateMenu, type MenuAnchor } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
 import { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
@@ -450,9 +451,11 @@ function archiveDragState(item: ArchiveDragItem, draggedItem: ArchiveDragItem | 
 }
 
 // Subscribe once per series. Canvas and chat updates can reuse the whole list.
-const LessonRows = memo(function LessonRows({ series, activeLessonId, archiveEditing, activities,
+const LessonRows = memo(function LessonRows({ series, windowed, menuLessonId, activeLessonId, archiveEditing, activities,
   renamingLessonId, copiedId, draggedItem, dropTarget, actions }: {
   series: LessonSeries;
+  windowed: boolean;
+  menuLessonId?: string;
   activeLessonId: string;
   archiveEditing: boolean;
   activities: LessonActivities;
@@ -462,10 +465,19 @@ const LessonRows = memo(function LessonRows({ series, activeLessonId, archiveEdi
   dropTarget: DropTarget | null;
   actions: React.RefObject<LessonActions>;
 }) {
-  const locale = useUiLocale();
-  const dates = useMemo(() => series.lessons.map(({ metadata }) =>
-    metadata.scheduledFor && formatLessonDate(metadata.scheduledFor)), [series.lessons, locale]);
-  return series.lessons.map((lesson, index) => {
+  useUiLocale();
+  const groups = useMemo(() => {
+    if (!windowed) return;
+    const chunks: TestLesson[][] = [];
+    const byLesson = new Map<string, number>();
+    for (let i = 0; i < series.lessons.length; i += 16) {
+      const chunk = series.lessons.slice(i, i + 16);
+      for (const lesson of chunk) byLesson.set(lesson.id, chunks.length);
+      chunks.push(chunk);
+    }
+    return {chunks, byLesson};
+  }, [series.lessons, windowed]);
+  const renderRow = (lesson: TestLesson) => {
     if (renamingLessonId === lesson.id) return (
       <InlineLessonTitle key={lesson.id} initialValue={lesson.title} scheduledFor={lesson.metadata.scheduledFor}
         onCancel={() => actions.current.setRenamingLessonId(null)}
@@ -476,8 +488,21 @@ const LessonRows = memo(function LessonRows({ series, activeLessonId, archiveEdi
     );
     return <LessonRow key={lesson.id} lesson={lesson} series={series} actions={actions}
       active={lesson.id === activeLessonId} copied={copiedId === lesson.id}
-      date={dates[index]} activity={activities.get(lesson.id)} archiveEditing={archiveEditing}
+      date={lesson.metadata.scheduledFor && formatLessonDate(lesson.metadata.scheduledFor)}
+      activity={activities.get(lesson.id)} archiveEditing={archiveEditing}
       draggedItem={draggedItem} dropTarget={dropTarget}/>;
+  };
+  if (!groups) return series.lessons.map(renderRow);
+  const selected = groups.byLesson.get(activeLessonId);
+  const editing = renamingLessonId && groups.byLesson.get(renamingLessonId);
+  const menu = menuLessonId && groups.byLesson.get(menuLessonId);
+  const dragging = draggedItem?.level === "lesson" && groups.byLesson.get(draggedItem.id);
+  return groups.chunks.map((group, index) => {
+    const pinned = index === editing || index === menu || index === dragging;
+    return <ArchiveLessonWindow key={index} count={group.length} pinned={pinned}
+      active={selected === index ? activeLessonId : undefined}>
+      {() => group.map(renderRow)}
+    </ArchiveLessonWindow>;
   });
 });
 
@@ -561,6 +586,8 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
   const draggedItemRef = useRef<ArchiveDragItem | null>(null);
   const subjectSelectionAnchorRef = useRef<string | null>(null);
   const activeClass = lessonClasses.find((lessonClass) => lessonClass.id === activeClassId) ?? lessonClasses[0];
+  const windowed = useMemo(() => activeClass.subjects.reduce((sum, subject) =>
+    sum + subject.series.reduce((n, series) => n + series.lessons.length, 0), 0) > 80, [activeClass]);
   const archiveEditing = Boolean(createTarget || renamingLessonId || renamingFolder);
 
   useLayoutEffect(() => {
@@ -1038,7 +1065,9 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
                             }}
                           />
                         )}
-                        <LessonRows series={series} activeLessonId={activeLessonId} archiveEditing={archiveEditing}
+                        <LessonRows series={series} windowed={windowed}
+                          menuLessonId={contextMenu?.kind === "lesson" ? contextMenu.lesson.id : undefined}
+                          activeLessonId={activeLessonId} archiveEditing={archiveEditing}
                           activities={activities.size ? activities : noActivities}
                           renamingLessonId={renamingLessonId} copiedId={clipboardItem?.kind === "lesson" ? clipboardItem.lesson.id : undefined}
                           draggedItem={draggedItem} dropTarget={dropTarget} actions={lessonActions}/>

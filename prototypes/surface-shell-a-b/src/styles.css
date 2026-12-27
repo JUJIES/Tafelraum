@@ -1825,6 +1825,11 @@ button {
   padding-left: var(--archive-row-inset);
 }
 
+.archive-lesson-window {
+  display: grid;
+  gap: inherit;
+}
+
 .lesson-list::before {
   position: absolute;
   top: calc(-16px + var(--archive-folder-gap));

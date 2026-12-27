@@ -422,12 +422,12 @@ async function checkedMetadata(file, directory, use) {
     const verify = async () => {
       const current = await handle.stat({bigint: true});
       if (current.dev !== before.dev || current.ino !== before.ino || current.nlink !== before.nlink ||
-          current.ctimeNs !== before.ctimeNs || current.size !== before.size) {
+          current.ctimeNs !== before.ctimeNs || current.mtimeNs !== before.mtimeNs || current.size !== before.size) {
         throw new ArchiveChangedDuringRead("Archivbestand wurde während des Lesens geändert.");
       }
     };
     await verify();
-    const result = await use(handle);
+    const result = await use(handle, before);
     await verify();
     return result;
   } finally { await handle.close(); }
@@ -1358,21 +1358,54 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
   }
 }
 
-async function readArchive(archiveRoot) {
-  const archivePath = path.join(archiveRoot, "archive.json");
+async function readCatalogVersion(archiveRoot, previous) {
+  // A warm lookup still opens the canonical file and checks the handle before
+  // and after use. Replacement changes its identity, in-place edits its times.
+  const read = async () => checkedMetadata(path.join(await realpath(archiveRoot), "archive.json"), false,
+    async (handle, stat) => {
+      const version = [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs, stat.size].join("/");
+      if (previous?.version === version) return previous;
+      return {version, text: await handle.readFile("utf8")};
+    });
   // An atomic catalog replacement can overlap a board load. Discard the
   // interrupted read and reopen once with all path and handle checks intact.
-  let document;
+  let result;
   try {
-    document = await readMaterialJson(archiveRoot, archivePath);
+    result = await read();
   } catch (error) {
     if (!(error instanceof ArchiveChangedDuringRead)) throw error;
-    document = await readMaterialJson(archiveRoot, archivePath);
+    result = await read();
   }
+  if (result === previous) return previous;
+  const document = JSON.parse(result.text);
   if (document.format !== archiveFormat || document.schemaVersion !== 1) {
     throw new Error("Unbekanntes Unterrichtsarchivformat.");
   }
-  return document;
+  return {version: result.version, document};
+}
+
+async function readArchive(archiveRoot) {
+  return (await readCatalogVersion(archiveRoot)).document;
+}
+
+function createCanvasLookup(archiveRoot) {
+  let index;
+  return async lessonId => {
+    const current = await readCatalogVersion(archiveRoot, index);
+    if (!current.document) return current.lessons.get(lessonId);
+    // Keep only routing IDs. Never retain titles, material assignments or
+    // resolved paths. Preserve the first match for older duplicate entries.
+    const entries = current.document.catalog?.lessons;
+    if (!Array.isArray(entries)) throw new Error("Ungültige Katalogstruktur.");
+    const lessons = new Map();
+    for (const {id, subjectId, seriesId} of entries) {
+      if (!isSafeSegment(id) || lessons.has(id)) continue;
+      lessons.set(id, {id, subjectId: typeof subjectId === "string" ? subjectId : undefined,
+        seriesId: typeof seriesId === "string" ? seriesId : undefined});
+    }
+    index = {version: current.version, lessons};
+    return lessons.get(lessonId);
+  };
 }
 
 function checkCatalogHierarchy(current, catalog) {
@@ -1943,8 +1976,9 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   const queueCatalogWrite = createWriteQueue();
   const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
-  // Only remember that these exact bytes parsed successfully. Never cache a
-  // document, a path lookup, a material decision or permission to write.
+  const lookupCanvas = createCanvasLookup(archiveRoot);
+  // Board validation remembers only that these exact bytes parsed successfully.
+  // Never reuse a snapshot, material decision or permission to write.
   const validatedBoard = { revision: null };
 
   function queueLessonCanvas(lessonId, operation) {
@@ -1958,11 +1992,17 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     return result;
   }
 
-  async function resolveCanvasRoot(catalog, lessonId) {
-    const root = lessonRoot(archiveRoot, catalog, lessonId);
+  async function resolveCanvasRoot(lessonId, catalog) {
     const staged = path.join(archiveRoot, "_unassigned", "stunden", safeSegment(lessonId));
-    if (root !== staged && await exists(staged)) {
-      await adoptLessonCanvas(archiveRoot, root, staged, catalog.lessons.find(lesson => lesson.id === lessonId));
+    // Staged copies need the full assignment from the transaction or a fresh
+    // document so that adoption can enforce the material-basis contract.
+    const hasStaging = await exists(staged);
+    if (hasStaging && !catalog) catalog = (await readArchive(archiveRoot)).catalog;
+    const lesson = catalog ? catalog.lessons.find(item => item.id === lessonId) : await lookupCanvas(lessonId);
+    if (!lesson) return staged;
+    const root = catalogLessonRoot(archiveRoot, lesson);
+    if (hasStaging) {
+      await adoptLessonCanvas(archiveRoot, root, staged, lesson);
       await removeEmptyStaging(staged);
     }
     return root;
@@ -1975,7 +2015,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     const copies = [];
     for (const lesson of catalog.lessons) {
       if (!registered.has(lesson.id)) copies.push(lesson);
-      else if (staged.has(lesson.id)) await queueLessonCanvas(lesson.id, () => resolveCanvasRoot(catalog, lesson.id));
+      else if (staged.has(lesson.id)) await queueLessonCanvas(lesson.id, () => resolveCanvasRoot(lesson.id, catalog));
     }
     // Hold each new lesson until the catalog points at its final location. Otherwise
     // a board request can recreate an empty _unassigned copy between two moves.
@@ -2411,8 +2451,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         const method = request.method;
         const body = method === "PUT" || method === "POST" ? await readRequestJson(request) : null;
         return await queueLessonCanvas(lessonId, async () => {
-          const archive = await readArchive(archiveRoot);
-          const root = await resolveCanvasRoot(archive.catalog, lessonId);
+          const root = await resolveCanvasRoot(lessonId);
           if (resource === "assets") return handleCanvasAssets(root, method, body, response);
           return handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard);
         });
