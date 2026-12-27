@@ -478,7 +478,7 @@ export async function createLessonChatHost({
         if (closing) throw Error('Die Vorschau wird beendet.');
         endAutomation();
         grant.openIsolated = signal => openIsolatedThread(grant, signal);
-        await login?.browser?.close();
+        await Promise.all([login?.browser?.close(), files.closeProfileReader()]);
         const memory = nativeHistory && persistentAccountDir && grant.rpc.profile
           ? await openNativeMemory(grant.rpc, recipient) : undefined;
         await memory?.purge(chats.purgedIds()).catch(() => {}); // Retry before learning.
@@ -526,6 +526,7 @@ export async function createLessonChatHost({
     retire(connection);
     chatVersion++;
     await Promise.all([browserClosed, turnReservation?.finished, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired.keys()]);
+    await files.closeProfileReader();
   }
 
   function connectionStatus() {
@@ -2261,7 +2262,7 @@ export async function createLessonChatHost({
     async startFixture(modelEndpoint) {
       retire(connection);
       endAutomation();
-      await login?.browser?.close();
+      await Promise.all([login?.browser?.close(), files.closeProfileReader()]);
       login = {modelEndpoint, recipient: digest(['fixture', modelEndpoint]), id: randomUUID()};
       chatVersion++;
     },
@@ -2273,7 +2274,11 @@ export async function createLessonChatHost({
       retire(connection);
       const browserClosed = login?.browser?.close();
       login = undefined;
-      await Promise.all([turnReservation?.finished, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, browserClosed, ...retired.keys(), session?.close({logout})]);
+      try {
+        await Promise.all([turnReservation?.finished, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, browserClosed, ...retired.keys(), session?.close({logout})]);
+      } finally {
+        await files.closeProfileReader();
+      }
     },
   };
 }

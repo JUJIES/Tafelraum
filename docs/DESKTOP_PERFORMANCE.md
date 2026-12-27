@@ -348,6 +348,40 @@ or presentation on the physical display. Compare a non-streaming fast
 reply and test disclosure, approval, lost receipt, retry and account change
 separately with the chat lifecycle checks.
 
+### Repeated profile checks
+
+Using the same fixture after the stream change, retaining the interpreter
+between checks reduced median click-to-local-agent time from 401 to 185 ms
+(eight turns each). The median delay from the first piece to the DOM went
+from 31 to 101 ms in this pair. Isolate that delay from the earlier model
+start and repeat with different response times.
+
+A separate Mac WKWebView A/B/B/A check against `31ee76f` covered the whole
+change set with eight turns per build. Median times in milliseconds follow.
+
+| Signal | Starting source | With the serial profile reader and live updates |
+| --- | ---: | ---: |
+| Click to visible question | 787 | 14 |
+| Click to local agent | 404 | 192 |
+| Click to first visible answer | 787 | 521 |
+| Piece to first frame containing it, median / p95 | 207 / 429 | 59 / 107 |
+| Gap between visible updates | 440 | 102 |
+| Last piece to visible text | 54 | 42 |
+
+Another six turns each started after 775 ms and emitted 12 pieces. Median
+click to first text went from 1,295 to 1,039 ms. All turns showed one
+question and the complete answer. The 64-piece case made about 27 state
+requests per turn instead of 9. Combined user and system time per
+four-turn host run fell from 13.3–13.7 to 6.4–6.5 seconds, including
+fixture setup and helpers, excluding the separate WebKit and GPU processes.
+
+The serial reader trades startup work for one more live process. Six
+isolated lookups 1.6 seconds apart took 52 ms initially then 3–4 ms
+each, with about 15 MiB resident on this Mac. Connected polls can keep
+the reader running. A gap of 2.5 seconds closes it. Check idle shutdown,
+a killed reader, a changed grant and a replacement directory with
+`lesson-files.test.mjs`.
+
 ## Panning a crowded board
 
 Use the [camera stress test](../scripts/BROWSER_TESTS.md#camera-stress-test)

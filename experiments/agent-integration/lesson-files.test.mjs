@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {subscribe, unsubscribe} from 'node:diagnostics_channel';
+import {once} from 'node:events';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, truncate, writeFile} from 'node:fs/promises';
@@ -116,6 +118,44 @@ test('collection consent is bound to the profile, archive, and verified recipien
   await rename(profile, profile + '-old');
   await mkdir(profile);
   await assert.rejects(files.setCollectionGranted(a, true));
+});
+
+test('a burst of profile checks releases locks, rejects a lost reader and closes on idle', {timeout: 15_000}, async t => {
+  const {root, archive} = await privateFixture(t);
+  const profile = join(root, 'profile');
+  await mkdir(profile, {mode: 0o700});
+  const files = await openLessonFiles(archive, profile);
+  const readers = [];
+  const watch = ({process: child}) => child.once('spawn', () => {
+    if (child.spawnargs.includes('read-profiles')) readers.push(child);
+  });
+  subscribe('child_process', watch);
+  t.after(async () => {
+    unsubscribe('child_process', watch);
+    await files.closeProfileReader();
+  });
+  const a = 'a'.repeat(64), b = 'b'.repeat(64);
+  await files.setCollectionGranted(a, true);
+  await files.setWorkMode(b, 'prepare', 'confirm');
+  assert.deepEqual(await Promise.all([files.collectionGranted(a), files.getWorkMode(b),
+    files.profileSettings(a), files.profileSettings(b)]),
+    [true, 'prepare', {granted: true, workMode: 'confirm'}, {granted: false, workMode: 'prepare'}]);
+  assert.equal(readers.length, 1);
+  // A separate writer takes the exclusive lock between requests.
+  await files.setCollectionGranted(a, false);
+  assert.equal(await files.collectionGranted(a), false);
+  assert.equal(readers.length, 1);
+
+  // Interrupt this test's own helper exactly as the next request is sent.
+  t.mock.method(readers[0].stdin, 'write', () => readers[0].kill('SIGKILL'), {times: 1});
+  await assert.rejects(files.getWorkMode(b));
+  assert.equal(await files.getWorkMode(b), 'prepare');
+  assert.equal(readers.length, 2);
+  assert.deepEqual(await once(readers[1], 'close'), [0, null]);
+  assert.equal(await files.collectionGranted(a), false);
+  assert.equal(readers.length, 3);
+  await files.closeProfileReader();
+  assert.equal(readers[2].exitCode, 0);
 });
 
 test('a joint profile read checks both scopes anew and never returns a partial result', async t => {

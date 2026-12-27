@@ -314,9 +314,8 @@ def profile_access(command, profile, expected, verify, request):
             write_record(folder, filename, SELECTION_LIMIT, verify_profile, json.dumps(value).encode(), expected=None)
             os.fsync(folder)
         if work:
-            work_mode_access(command, folder, scope, request, verify_profile)
-        else:
-            collection_access(command, folder, scope, request, verify_profile)
+            return work_mode_access(command, folder, scope, request, verify_profile)
+        return collection_access(command, folder, scope, request, verify_profile)
 
 
 def collection_allowed(record, scope):
@@ -335,7 +334,7 @@ def collection_access(command, folder, scope, request, verify):
         os.fsync(folder)
     record = read_record(folder, filename, SELECTION_LIMIT)
     verify()
-    emit(collection_allowed(record, scope))
+    return collection_allowed(record, scope)
 
 
 def checked_mode(record, scope):
@@ -360,15 +359,14 @@ def work_mode_access(command, folder, scope, request, verify):
         if desired not in WORK_MODES or expected not in WORK_MODES:
             raise ValueError("Ungültiger Arbeitsmodus.")
         if expected != mode:
-            emit(False)
-            return
+            return False
         if desired != mode:
             data = json.dumps({"version": 1, "scope": scope, "mode": desired}).encode()
             write_record(folder, filename, SELECTION_LIMIT, verify, data, expected=before)
             os.fsync(folder)
             mode = desired
     verify()
-    emit(mode)
+    return mode
 
 
 def checked_order(ids):
@@ -379,7 +377,39 @@ def checked_order(ids):
     return ids
 
 
+def profile_values(command, profile, profile_id, verify, request):
+    if command == "profile-settings":
+        # Both reads may pin a legacy setting. Only return the complete pair.
+        return [profile_access("collection", profile, profile_id, verify, request.get("collection")),
+                profile_access("work-mode", profile, profile_id, verify, request.get("workMode"))]
+    return [profile_access(command, profile, profile_id, verify, request)]
+
+
+def read_profiles(path, expected, profile, profile_id):
+    while True:
+        line = sys.stdin.buffer.readline(SELECTION_LIMIT + 1)
+        if not line:
+            return
+        if len(line) > SELECTION_LIMIT or not line.endswith(b"\n"):
+            raise invalid_path()
+        message = json.loads(line, parse_constant=invalid_constant)
+        if not isinstance(message, list) or len(message) != 3:
+            raise invalid_path()
+        seq, command, request = message
+        if (type(seq) is not int or command not in ("profile-settings", "collection", "work-mode")
+                or not isinstance(request, dict)):
+            raise invalid_path()
+        # Verify again and release every descriptor and lock before replying.
+        with open_store(path, expected, command) as (_, _, _, verify):
+            values = profile_values(command, profile, profile_id, verify, request)
+        emit([seq, values])
+        sys.stdout.flush()
+        del line, message, request, values, verify
+
+
 def main(path, expected, command, name="", key=""):
+    if command == "read-profiles":
+        return read_profiles(path, json.loads(expected), name, key)
     context_commands = ("list-context", "read-context", "save-context", "remove-context")
     if command in context_commands and (not KEY.fullmatch(name) or
             (command != "list-context" and not KEY.fullmatch(key))):
@@ -389,15 +419,10 @@ def main(path, expected, command, name="", key=""):
     with open_store(path, json.loads(expected), command) as (store, conversations, ids, verify):
         if command == "init":
             emit(ids)
-        elif command in ("collection", "set-collection", "work-mode", "set-work-mode"):
+        elif command in ("collection", "set-collection", "work-mode", "set-work-mode", "profile-settings"):
             _, request = read_input(SELECTION_LIMIT)
-            profile_access(command, name, key, verify, request)
-        elif command == "profile-settings":
-            # Both reads can pin a legacy setting. Keep the exclusive lock
-            # and run the complete profile check for each distinct scope.
-            _, settings = read_input(SELECTION_LIMIT)
-            profile_access("collection", name, key, verify, settings["collection"])
-            profile_access("work-mode", name, key, verify, settings["workMode"])
+            for value in profile_values(command, name, key, verify, request):
+                emit(value)
         elif command == "histories":
             legacy_histories(store, verify)
         elif command == "conversations":

@@ -55,6 +55,77 @@ async function operate(archive, identity, command, args, data, decode = value =>
   }
 }
 
+// Reuse just the interpreter across nearby profile reads. The helper opens,
+// locks and checks the store anew for each line. Keep one read in flight.
+function profileReader(archive, identity, profile, profileId) {
+  let worker, idle;
+  let queue = Promise.resolve();
+  function start() {
+    const child = spawn(helperPython, ['-I', '-S', '-B', helper, archive, JSON.stringify(identity), 'read-profiles', profile, profileId],
+      {stdio: ['pipe', 'pipe', 'pipe']});
+    let error = '';
+    child.stderr.setEncoding('utf8').on('data', chunk => { error = (error + chunk).slice(0, 2048); });
+    child.once('error', () => { error = 'Die Einstellungen konnten nicht geprüft werden.'; });
+    child.stdin.on('error', () => child.kill());
+    const closed = new Promise(resolve => child.once('close', resolve));
+    const lines = createInterface({input: child.stdout, crlfDelay: Infinity})[Symbol.asyncIterator]();
+    let sequence = 0;
+    return {
+      async read(command, data) {
+        const id = ++sequence;
+        child.stdin.write(JSON.stringify([id, command, data]) + '\n');
+        const line = await lines.next();
+        if (line.done) {
+          await closed;
+          throw Error(error.trim() || 'Die Einstellungen konnten nicht geprüft werden.');
+        }
+        const [reply, values] = JSON.parse(line.value);
+        if (reply !== id || !Array.isArray(values) || values.length !== (command === 'profile-settings' ? 2 : 1)) {
+          throw Error('Die Einstellungen konnten nicht geprüft werden.');
+        }
+        return values;
+      },
+      get exited() { return child.exitCode !== null || child.signalCode !== null; },
+      async close() {
+        child.stdin.end();
+        const timeout = setTimeout(this.kill, 1000);
+        try { await closed; }
+        finally { clearTimeout(timeout); }
+      },
+      kill() { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); },
+    };
+  }
+  function stop() {
+    clearTimeout(idle);
+    const previous = worker;
+    worker = undefined;
+    return previous?.close();
+  }
+  function serial(task) {
+    const next = queue.then(task);
+    queue = next.then(() => {}, () => {});
+    return next;
+  }
+  return {
+    close: () => serial(stop),
+    read: (command, data) => serial(async () => {
+      clearTimeout(idle);
+      if (worker?.exited) await stop();
+      worker ??= start();
+      const timeout = setTimeout(worker.kill, 10_000);
+      try {
+        const result = await worker.read(command, data);
+        idle = setTimeout(stop, 2500);
+        return result;
+      } catch (error) {
+        worker.kill();
+        await stop();
+        throw error;
+      } finally { clearTimeout(timeout); }
+    }),
+  };
+}
+
 export function materialHeaderType(name, bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
   else if (bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'image/jpeg';
@@ -135,6 +206,7 @@ export async function openLessonFiles(archive, workspace) {
   }
   const info = dirs && dirs.at(-1);
   const profileId = info && `${info.dev}:${info.ino}`;
+  const reader = profileReader(path, identity, profile, profileId);
   function profileScope(kind, recipient) {
     if (profile && typeof recipient === 'string' && keyPattern.test(recipient)) {
       return {
@@ -149,15 +221,16 @@ export async function openLessonFiles(archive, workspace) {
       if (granted === undefined) return false;
       throw Error('Für die Sammlung wird ein verifiziertes Konto benötigt.');
     }
-    const [active] = await run(granted === undefined ? 'collection' : 'set-collection',
-      [profile, profileId], {...scope, granted});
-    return active === true;
+    const [active] = granted === undefined ? await reader.read('collection', scope)
+      : await run('set-collection', [profile, profileId], {...scope, granted});
+    if (typeof active !== 'boolean') throw Error('Die Sammlungsfreigabe konnte nicht geprüft werden.');
+    return active;
   }
   async function workMode(recipient, mode, expectedMode) {
     const scope = profileScope('work-mode', recipient);
     if (!scope) throw Error('Für den Arbeitsmodus wird ein verifiziertes Konto benötigt.');
-    const [saved] = await run(mode === undefined ? 'work-mode' : 'set-work-mode',
-      [profile, profileId], {...scope, mode, expectedMode});
+    const [saved] = mode === undefined ? await reader.read('work-mode', scope)
+      : await run('set-work-mode', [profile, profileId], {...scope, mode, expectedMode});
     if (mode !== undefined && saved === false) return false;
     if (!workModes.includes(saved)) throw Error('Der Arbeitsmodus konnte nicht geprüft werden.');
     return saved;
@@ -168,12 +241,13 @@ export async function openLessonFiles(archive, workspace) {
     return [digest(lessonId), id];
   };
   return {
+    closeProfileReader: reader.close,
     conversationStoreId: identity[3],
     async profileSettings(recipient) {
       const collection = profileScope('collection-read', recipient);
       const workMode = profileScope('work-mode', recipient);
       if (!collection || !workMode) throw Error('Für die Einstellungen wird ein verifiziertes Konto benötigt.');
-      const [granted, mode] = await run('profile-settings', [profile, profileId], {collection, workMode});
+      const [granted, mode] = await reader.read('profile-settings', {collection, workMode});
       if (typeof granted !== 'boolean' || !workModes.includes(mode)) throw Error('Die Einstellungen konnten nicht geprüft werden.');
       return {granted, workMode: mode};
     },

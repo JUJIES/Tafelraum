@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-27 · Reuse the interpreter for nearby profile checks
+
+Repeated Python startup delayed both sending and streamed responses.
+Keep one serial profile reader per open file store. Reopen, lock and
+verify the store for each request and release it before each reply.
+Discard the process on error or idle. Keep mutations and conversation
+access on separate one-shot invocations. See [local measurements](../DESKTOP_PERFORMANCE.md#visible-chat).
+
 ## 2026-12-27 · Bound history metadata reads on ordinary board saves
 
 Stop once a file proves the existing interval still applies. Use names only

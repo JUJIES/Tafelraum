@@ -515,12 +515,21 @@ store lock the first lookup imports only the exact current v1 scope or saves
 the safe default. A revocation stores an explicit denial. Never search across
 old device numbers. Older builds cannot see these new decisions.
 
-A connected personal state poll can read both settings with a single
-invocation of the local store helper. The exclusive lock also covers the
-first lookup. Recheck each profile and scope separately on every poll.
-During a change or after a failed joint read, use the independent paths.
-A missing or invalid grant denies collection access. A damaged mode blocks
-work that needs the mode. Never cache either setting to authorize a turn.
+A connected personal state poll reads both settings in one request. The
+local helper can reuse its Python interpreter for nearby profile reads.
+Each request reopens the store, takes the exclusive lock, checks each
+profile and scope separately, verifies the store again and releases all
+handles and locks before replying. The first lookup can still pin a legacy
+value. Never reuse a previous decision to authorize a turn.
+
+Only profile lookups use this serial pipe. Match each reply to its request
+and reject incomplete results. A failed read discards the helper. During
+a change or after a failed joint read, use independent checks. A missing
+or invalid grant denies collection access. A damaged mode blocks work
+that needs it. Explicit writes, conversation and file operations keep
+their one-shot helpers. Close the reader on login replacement, disconnect
+and host shutdown, or after 2.5 seconds without reads. Connected polling
+can keep it alive throughout a session.
 
 Uploaded and saved context documents report the exact text span supplied.
 PDF reads report the total number of pages and the selected page. Use
@@ -1632,7 +1641,8 @@ for applicability to local applications.
 Colleagues bundle a standalone Python file helper. Personal and QA require a working `/usr/bin/python3` with POSIX
 descriptor-relative file operations. Keep `workspace_paths.py`,
 `private_lesson_store.py` and `workspace-copy.py` together in trusted
-resources. The private store binds the archive and parent directories,
+resources. Stage the host and helper together as their pipe protocol is internal.
+The private store binds the archive and parent directories,
 rejects links and uses atomic replacement. The shell gets its own scratch
 directory. Host tools process checked copies outside it. This assumes the
 OS protects the host and private directories from independent writers.
