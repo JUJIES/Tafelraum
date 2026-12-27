@@ -408,6 +408,12 @@ Seeing a lesson title does not prove that its files were restored. Keep
 both copies and check the actual boards and materials. Clearing browser
 storage can destroy unsaved recovery data.
 
+If a different archive reuses both a lesson ID and an image ID for
+different bytes, a previously cached image can appear on the board.
+This required deliberately reused IDs in tests. Regular imports assign
+new IDs. If a board appears inconsistent, keep both folders and verify
+the actual files in a separate test profile before editing further.
+
 For scripted backups, developers can use the existing
 [backup tools](../scripts/README.md) with an **explicit** `--archive-root` and
 external output directory. Detailed integrity and isolated restore checks are

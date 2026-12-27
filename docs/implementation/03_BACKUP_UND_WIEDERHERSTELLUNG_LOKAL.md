@@ -83,6 +83,13 @@ Rein additive Arbeit — etwa ein neu erzeugtes Material in einem neuen Dateinam
 
 ## Wiederherstellung
 
+**Prüfhinweis vom 27.12.2026.** Maßgeblich sind der Datenordner der jeweiligen
+Edition und die [aktuellen Grenzen der Wiederherstellung](../DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+Ein altes Profil kann nach der Rückkehr zu einer Sicherung jüngere Stundentitel
+wieder eintragen. Zwei unterschiedliche Archive mit absichtlich identischer
+Stunden- und Bild-ID zeigten im selben Profil das zuvor geladene Bild.
+Beide Ordner aufbewahren. Offene Entwürfe vor jeder Bereinigung schützen.
+
 1. Tafelraum und schreibende Browserfenster schließen.
 2. Gewünschtes Backup mit `verify-archive-backup.mjs` prüfen.
 3. Backup in einen neuen, getrennten Ordner extrahieren; niemals direkt über das aktive App-Archiv.

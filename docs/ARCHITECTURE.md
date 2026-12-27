@@ -129,7 +129,16 @@ These are starting points. Add a case for the changed behaviour.
   archive folder at the same origin. On reopening in WebKit and Chromium
   the third entry returned to disk without a pending edit. Preserve legacy
   browser imports and dirty edits when separating confirmed catalogue
-  copies from recovery data. See [restore limits](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+  copies from recovery data.
+- **Check image identity across archives.** `canvas-persistence.ts` keys
+  confirmed images by lesson ID and file ID. Reopen two synthetic archives
+  at the same origin with the same IDs and deliberately different pixels.
+  Both engines can display the first image without requesting the second.
+  Check the actual canvas pixel and the server response separately. Repeat
+  with a fresh browser context and then a new file ID as controls. Normal
+  imports mint UUIDs and the server rejects conflicting bytes in one archive.
+  Preserve unconfirmed uploads when scoping any cache to an archive or its
+  generation. See [restore limits](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
 - **Materials enter the archive before use.** Source assets and rendered content
   follow existing imports; canvas geometry references those materials. Images/PDF
   pages use raster objects, while HTML/media use host projections over persistent

@@ -469,3 +469,48 @@ copies measured 18.7 → 12.1 ms median across 36 changed saves each. The
 p95 remained 19.4 ms. This isolates server time. A changed viewport still
 saves the entire board, and directory listing still scales with history.
 See the modification-time and recovery cases in `archive-server.test.mjs`.
+
+## Combined Mac comparison, 27 December 2026
+
+Compare `31ee76f` with `d046aec`. Use the production web build and matching
+local server with disposable archives in a fresh system WKWebView. The
+test window was nonactivating at 1% opacity, 1,440 × 868 at scale 1.
+Alternate two neighbouring lessons in one series every 510 ms, omit the
+first two switches in each run, and repeat A/B/B/A then B/A/A/B. No
+visibility changes affected this sample. Verify the saved scene, all
+pressures, text sources and rendered images. Results are milliseconds,
+median / p95. These runs measure renderer activity on one Mac. Repeat
+with desktop diagnostics to assess physical display and system load.
+
+| Scene | Switches per build | Source flush | Canvas ready | All formatted notes drawn | Longest frame per switch |
+| --- | ---: | --- | --- | --- | --- |
+| Six notes | 56 | 7.5 / 16 → 7 / 15 | 43.5 / 67 → 45 / 62 | 58 / 84 → 48.5 / 65 | 27 / 38 → 28 / 37 |
+| One note and 120 strokes of 225 points | 56 | 51.5 / 61 → 32 / 47 | 98 / 112 → 81 / 101 | 133 / 148 → 82.5 / 105 | 39 / 56 → 38 / 60 |
+| One note, 54 strokes, two PNGs, 5,000 lessons | 40 | 23 / 31 → 15.5 / 27 | 73.5 / 86 → 62 / 85 | 93 / 107 → 64 / 86 | 29 / 35 → 29 / 36 |
+
+The first two cases had 88 lessons and 18 synthetic chat exchanges.
+Six notes showed the first busy or selected row after 22 → 27 ms median.
+With dense ink, 53 of 56 switches on each side still had an interval
+above 33.3 ms. Faster completion does not eliminate the main-thread pause.
+
+With 5,000 lessons, keep 88 in the active class. Use an isolated personal
+chat host with a local fixture and a context file in only one target. All
+80 full replies matched their lessons. Time from state request to the
+host response was 211 → 70 ms median and 226 → 79 ms p95. Measure this
+separately from the click. Across startup, warm-up and measurement, the
+104 teaching catalogue reads went from 104 full responses to four full
+responses and 100 verified 304s. All PNG draws completed after 76.5 → 64.5
+ms median.
+
+### Conversation size
+
+Start a fresh local Node process per synthetic dataset. Measure
+`createConversations` after opening the private test store, with garbage
+collection before and after the call. A five-exchange conversation alone
+took 160–189 ms across two runs. Add 249 archived or trashed conversations
+with 36 synthetic exchanges each. About 30 MiB of JSON raised that time
+to 277–299 ms and retained about 31 MiB more on the JS heap. A draft
+edit rewrites its own conversation, about 17 KiB with five exchanges and
+1 MiB with 300 in this test. Test metadata-only loading separately from
+active conversation length and preserve version conflicts, recovery and
+previous-turn access in any future split.
