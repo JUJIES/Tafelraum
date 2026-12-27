@@ -414,6 +414,38 @@ panel leaves integral canvas dimensions. In WebKit at scale 2, rounding
 the panel width removed nearly one redundant canvas width assignment
 per frame. Frame intervals in that test stayed at 13 ms median.
 
+### Panning and persistence
+
+A stationary document still incurs a full save when the camera moves.
+With the same 400 objects, pan 94 CSS pixels using the hand tool, pause
+1.65 seconds, return and repeat. In WebKit and Chromium each of three
+moves produced a pending 400-element snapshot about 166 ms after the
+last pointer movement, a board PUT about 980 ms after it (1.16 MB of
+JSON excluding image bytes), then a confirmed 400-element snapshot.
+This is separate from movement cost. Verify the final camera position,
+pen points and pressure, image references and restart recovery before
+considering any change to how the camera is stored.
+
+## Sliding the assistant over a busy board
+
+The workspace owns clipping and hit testing. Its right edge follows the
+panel. Where CSS rounding is supported, the canvas keeps the larger
+width until the panel is fully open. Closing starts by enlarging the
+canvas. The divider still adjusts the width synchronously. Do not extend
+this directly to the top or left where the input origin also moves.
+
+Count bitmap dimension changes and `drawImage` calls through opening and
+closing. They include cached strokes. Two Mac WKWebView A/B/B/A trials
+used 12 actions per variant with one formatted note and 24 shapes. At
+1,080 px, 120 strokes, two PNGs and 78 chat exchanges, median calls per
+action fell from 1,620 to 135. The median longest frame went from 23 to
+18 ms, with a 31 ms maximum in both runs. At 1,440 px, 172 strokes, ten
+PNGs and 48 exchanges, calls fell from 2,277 to 207. The median longest
+frame went from 23.5 to 22 ms, the maximum from 28 to 31 ms. Both trials
+ended with one bitmap resize per action. Actual frame pacing also depends
+on chat layout, painting and machine load. Check both directions halfway
+through the transition in `lesson-chat-shell.browser.mjs`.
+
 ## Repeated saves with a long lesson history
 
 For the five-minute board history interval, check likely recent names

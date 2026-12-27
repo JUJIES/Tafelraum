@@ -184,7 +184,11 @@ try {
             const rowLayout = ['--archive-progress', '--archive-offset', '--lesson-chat-progress',
               '--lesson-chat-expanded-width', '--lesson-chat-width', '--canvas-right', '--right-edge']
               .map(name => row.getPropertyValue(name));
-            return {rowLayout, left: board.left, right: board.right, archive: rect('.archive-panel').right,
+            const engine = rect('.workspace > .canvas-engine');
+            const outside = document.elementFromPoint(board.right + 4, board.top + board.height / 2);
+            return {rowLayout, engineLeft: engine.left, engineRight: engine.right,
+              leaks: Boolean(outside?.closest('.canvas-engine')),
+              left: board.left, right: board.right, archive: rect('.archive-panel').right,
               chat: rect('.lesson-chat-panel').left, content: rect('.lesson-chat-content').width};
           };
           const before = geometry();
@@ -205,6 +209,16 @@ try {
         assert.equal(during.content, after.content);
         assert.deepEqual(during.rowLayout, before.rowLayout);
         assert.deepEqual(after.rowLayout, before.rowLayout);
+        if (property === '--lesson-chat-progress') {
+          for (const frame of [before, during, after]) {
+            assert.equal(frame.engineLeft, frame.left, 'Keep the pointer origin fixed');
+            assert.equal(frame.leaks, false, 'The covered area must not accept canvas input');
+          }
+          assert.equal(before.engineRight, before.right);
+          assert.equal(after.engineRight, after.right);
+          assert.ok(Math.abs(during.engineRight - Math.max(before.right, after.right)) < 1,
+            'Use the wider canvas throughout the slide ' + JSON.stringify(sample));
+        }
       };
       await checkSlide('.archive-toggle', '--archive-progress');
       await checkSlide('.archive-edge', '--archive-progress');

@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-27 · Resize the canvas once during assistant slides
+
+Clip the canvas inside the moving workspace until the right panel reaches
+its open width. Keep the pointer origin fixed and preserve interactive
+divider resizing. See [measurements](../DESKTOP_PERFORMANCE.md#sliding-the-assistant-over-a-busy-board).
+
 ## 2026-12-27 · Reuse the interpreter for nearby profile checks
 
 Repeated Python startup delayed both sending and streamed responses.

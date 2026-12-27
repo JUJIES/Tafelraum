@@ -5,6 +5,18 @@
   overflow: clip;
 }
 .app-shell[data-lesson-chat="open"] { --lesson-chat-progress: 1; }
+/* The right edge moves without changing the canvas origin. Clip the wider
+   bitmap inside the workspace during the slide. Resize once at the fully
+   open end, including when reversing. Dragging the separator stays live. */
+@supports (width: round(down, 9.5px, 1px)) {
+  .app-shell[data-lesson-chat] .workspace {
+    --chat-clip: calc((var(--lesson-chat-expanded-width) - 48px) *
+      (round(down, var(--lesson-chat-progress), 1) - var(--lesson-chat-progress)));
+  }
+  .app-shell[data-lesson-chat] .workspace > .canvas-engine { right: var(--chat-clip); }
+  .workspace > :not(.canvas-engine), .workspace > .canvas-engine > * { --chat-clip: initial; }
+}
+
 .lesson-chat-settings .settings-option svg { flex: 0 0 auto; }
 .lesson-chat-account > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .lesson-chat-settings .lesson-chat-account small { color: var(--text-muted); font-weight: 400; }
