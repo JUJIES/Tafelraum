@@ -139,6 +139,7 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
     <>
       <button
         className="tool-button cover-tool"
+        data-action={reveal ? "uncover" : "cover"}
         type="button"
         aria-label={label}
         aria-keyshortcuts="^"

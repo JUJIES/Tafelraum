@@ -27,7 +27,7 @@ export const targets = {
   marker: '[data-tool="marker"]',
   text: '[data-tool="text"]',
   selection: '[data-tool="selection"]',
-  cover: 'button.image-cover-button[aria-pressed="true"]',
+  cover: 'button[data-action="uncover"]',
   hand: '[data-tool="hand"]',
   fit: '[data-action="fit"]',
   material: 'button[data-chat-archive]',

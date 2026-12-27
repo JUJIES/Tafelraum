@@ -85,7 +85,7 @@ async function verify(engine, url) {
     const { marks: actual, covered } = await saved();
     assert.deepEqual(covered, ['video'], 'Reveal only the question before marking');
     await frame.locator('.pil.video[data-beat="uncover"]').waitFor();
-    await frame.locator('button.image-cover-button[aria-pressed="true"][data-guide-icon]').waitFor();
+    await frame.locator('button[data-action="uncover"][data-guide-icon]').waitFor();
     await frame.locator('.pil.lens').waitFor();
     assert.deepEqual((await saved()).covered, [], 'Reveal the presentation before using the lens');
     assert.equal(actual.length, 2);

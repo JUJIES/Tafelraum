@@ -433,7 +433,7 @@ function create(): TutorialSession {
           release();
         }
         board.selectCovered(id);
-        const eye = await until(() => find(targets.cover));
+        const eye = await tool(targets.cover);
         if (animate) {
           mark('uncover');
           await glide(() => middle(eye));
