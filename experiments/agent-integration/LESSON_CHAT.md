@@ -156,8 +156,14 @@ edits are temporary. Existing explicit board actions and authorized agent
 writes still affect the real lesson.
 
 The chat panel subscribes to the selected draft in the controller's edit
-map. Each edit replaces the value. Read that value at send time. An ordinary
-save receipt advances the version without rerendering the teacher shell.
+map. Each edit replaces the value immediately. While visible, group plain
+text edits for 200 ms from the first edit. Continuous typing must still
+save periodically. Clearing the draft, changing attachments, switching
+conversations, sending and the desktop exit check release the wait. Keep
+the serialized, versioned writer and read the latest value when it runs.
+Only an acknowledged write is durable. A forced quit may lose recent edits.
+An ordinary save receipt advances the version without rerendering the
+teacher shell.
 Read errors, conflicts, retries and pending file reads still update status.
 Native textarea sizing follows wrapping and zoom where supported, with a
 measured fallback for older WebViews.
@@ -168,6 +174,12 @@ transient UI. Keep the durable draft, prevent duplicate sends and wait for
 the matching host receipt or terminal exchange before acknowledging it.
 A running or stored exchange takes over that row. A failed send leaves the
 existing reconciliation and retry flow in charge.
+
+The first state read can finish before the host reports a running turn.
+For a connected, visible chat awaiting its own send, allow one follow-up
+at the existing 90 ms live cadence. Keep the 250 ms active and 1,600 ms
+idle or hidden intervals, one request in flight, and the same checks for
+connection, grants and source access.
 
 Draft edits reuse unchanged replies. Result controls still follow the
 current connection, archive and undo state. Concurrent previews of the same

@@ -75,7 +75,21 @@ export type ChatDraft = {
   text: string; attachments: DraftFile[]; saved: string[]; keep: boolean; contextLessonId?: string; clientTurnId?: string;
 };
 export const emptyDraft: ChatDraft = {text: '', attachments: [], saved: [], keep: false};
-type DraftEdit = {value: ChatDraft; version: number; saved?: ChatDraft; writing?: Promise<void>; error?: string; conflictVersion?: number};
+type DraftEdit = {
+  value: ChatDraft; version: number; saved?: ChatDraft; writing?: Promise<void>;
+  typing?: ReturnType<typeof collectTyping>; error?: string; conflictVersion?: number;
+};
+
+// Each write starts a protected file helper. Group text in a fixed window
+// from the first edit so continuous typing cannot postpone saves indefinitely.
+function collectTyping() {
+  let flush!: () => void;
+  const ready = new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, 200);
+    flush = () => { clearTimeout(timer); resolve(); };
+  });
+  return {ready, flush};
+}
 
 function restoredDraft(draft?: ChatDraft | null) {
   // Retain existing context references without restoring a legacy opt-in.
@@ -261,6 +275,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     let next = 0;
     const sync = async () => {
       let busy = false;
+      let awaitingStart = false;
       try {
         const query = new URLSearchParams({lesson: viewLessonId ?? '', version: String(version)});
         if (selection) query.set('conversationId', selection);
@@ -279,6 +294,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         const live = busy && fresh.running && 'question' in fresh.running && !fresh.running.pending
           && fresh.running.conversationId === fresh.conversationId ? fresh.running : undefined;
         streamVersion = live?.streamVersion;
+        // The first state request after send can finish before the host
+        // registers the turn. Use the live cadence for just its first retry.
+        awaitingStart = version === -1 && !fresh.running && fresh.status.phase === 'connected'
+          && !!pendingReply.current && pendingReply.current.conversationId === fresh.conversationId;
         const full = version !== fresh.chatVersion;
         version = fresh.chatVersion;
         const id = fresh.conversationId;
@@ -320,6 +339,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
       } catch {
         if (!controller.signal.aborted) {
           version = -1;
+          awaitingStart = false;
           streamVersion = undefined;
           lastPartial = undefined;
           setSnapshot(previous => previous && {
@@ -328,9 +348,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         }
       } finally {
         if (!controller.signal.aborted) {
-          // A send may still be preparing when its first poll sees an idle host.
           // Keep one request in flight. Coalesce bursts only in the visible turn.
-          const following = streamVersion !== undefined && followLive();
+          const following = (streamVersion !== undefined || awaitingStart) && followLive();
           const active = !document.hidden && (busy || (version !== -1 && pendingReply.current));
           next = window.setTimeout(sync, following ? 90 : active ? 250 : 1600);
         }
@@ -360,11 +379,17 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     return request;
   }
 
-  function flushDraft(id: string, item: DraftEdit): Promise<void> {
+  function flushDraft(id: string, item: DraftEdit, typing = false): Promise<void> {
+    if (typing && !document.hidden) item.typing ??= collectTyping();
+    else item.typing?.flush();
     if (item.writing) return item.writing;
     const recovering = !!item.error;
     item.writing = (async () => {
       while (item.saved !== item.value) {
+        if (item.typing) {
+          await item.typing.ready;
+          item.typing = undefined;
+        }
         const value = item.value;
         const hasDraft = value.text || value.attachments.length || value.saved.length;
         const result = await postConversation({
@@ -379,6 +404,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
       item.error = (error as Error).message;
       throw error;
     }).finally(() => {
+      item.typing?.flush();
+      item.typing = undefined;
       item.writing = undefined;
       item.conflictVersion = undefined;
       // A successful ordinary write changes only the private receipt.
@@ -410,18 +437,19 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     const reads = await Promise.all(fileReads.current.values());
     while (true) {
       const items = [...edits.current.values()];
+      for (const item of items) item.typing?.flush();
       const writers = items.flatMap(item => item.writing ? [item.writing] : []);
       if (!writers.length) return reads.every(Boolean) && items.every(item => item.saved === item.value);
       await Promise.allSettled(writers);
     }
   }
 
-  function updateDraft(id: string, value: ChatDraft) {
+  function updateDraft(id: string, value: ChatDraft, typing = false) {
     const item = edits.current.get(id);
     if (!item) return;
     item.value = value;
     draftChanges.notify();
-    if (!item.error) void flushDraft(id, item).catch(() => undefined);
+    if (!item.error) void flushDraft(id, item, typing).catch(() => undefined);
   }
 
   function adoptDraft(id: string, version: number, value: ChatDraft) {
@@ -689,7 +717,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     draftConflict: edit?.conflictVersion !== undefined, pending: pending?.id, sending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);
-      if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});
+      if (!item || item.value.clientTurnId || pendingRef.current === id) return;
+      const change = patch(item.value);
+      const typing = Boolean(change.text) && Object.keys(change).length === 1;
+      updateDraft(id, {...item.value, ...change, clientTurnId: undefined}, typing);
     },
     retryTeamwork: !!edit?.value.clientTurnId && attempts.current.get(edit.value.clientTurnId)?.teamwork === true,
     retryDraft, resetSend, send, refresh, switchingModel, changeModel,

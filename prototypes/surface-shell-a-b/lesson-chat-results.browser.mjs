@@ -43,6 +43,7 @@ const server = await createServer({
           useLayoutEffect(() => {
             window.hostCommits = (window.hostCommits ?? 0) + 1;
             window.workMode = chat.workMode;
+            window.chatFixture = chat;
           });
           window.setScene = setScene;
           return <div style={{'--lesson-chat-width': width + 'px'}}>
@@ -213,6 +214,48 @@ function silence() {
   wav.writeUInt32LE(wav.length - 44, 40);
   wav.fill(128, 44);
   return wav.toString('base64');
+}
+
+async function checkDraftWrites(browser, origin) {
+  const page = await browser.newPage({viewport});
+  const requests = [];
+  let version = 0;
+  await page.route('**/_agent-experiment/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/state')) return route.fulfill({json: {
+      lessonId: 'lesson', status: {phase: 'connected'}, busy: false, connectionId: 'alpha', chatVersion: 1,
+      conversationId: 'current', revision: 1, draftVersion: 0, messages: [],
+      conversations: [{id: 'current', title: 'Tau am Glas', revision: 1, status: 'active'}],
+    }});
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (path.endsWith('/conversation')) return route.fulfill({json: {conversationId: 'current', draftVersion: ++version}});
+    if (path.endsWith('/turn')) return route.fulfill({json: {conversationId: 'current', turnId: body.clientTurnId}});
+    return route.abort();
+  });
+  await page.goto(origin + '/?lang=de');
+  await page.waitForFunction(() => window.chatFixture?.conversation?.id === 'current');
+  // Exercise the same save barrier that precedes desktop exit.
+  assert.deepEqual(await page.evaluate(async () => {
+    const chat = window.chatFixture;
+    for (const text of ['T', 'Tau', 'Tau am Glas']) chat.editDraft('current', () => ({text}));
+    return [chat.readDraft().text, await chat.draftsSaved()];
+  }), ['Tau am Glas', true]);
+  assert.deepEqual(requests.map(r => [r.draftVersion, r.draft.text]), [[0, 'Tau am Glas']]);
+  // Send in the same task as the last keystroke. Save the turn ID with
+  // the latest text before handing it to the host, then clear that draft.
+  await page.evaluate(async () => {
+    const chat = window.chatFixture;
+    chat.editDraft('current', () => ({text: 'Warum Tau?'}));
+    await chat.send();
+  });
+  assert.equal(requests.length, 4);
+  const [, draft, turn, cleared] = requests;
+  assert.ok(draft.draft.clientTurnId);
+  assert.deepEqual([draft.draftVersion, draft.draft.text, draft.draft.clientTurnId], [1, 'Warum Tau?', turn.clientTurnId]);
+  assert.equal(turn.text, draft.draft.text);
+  assert.deepEqual([cleared.draftVersion, cleared.draft], [2, null]);
+  await page.close();
 }
 
 async function checkStreaming(browser, origin) {
@@ -974,6 +1017,7 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
+      await checkDraftWrites(browser, origin);
       await checkStreaming(browser, origin);
       console.log(engine.name(), 'live text, permission changes and final snapshot passed');
       for (const workspace of [false, true]) {
