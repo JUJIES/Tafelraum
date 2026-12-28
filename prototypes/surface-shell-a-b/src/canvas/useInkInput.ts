@@ -119,18 +119,23 @@ export function useInkInput(
     // the native draft once and paint only the moving nib locally.
     if (current.kind === "marker" && current.sampler.points.length >= 192) {
       if (current.mask === undefined && !current.straight) {
+        const schedulePreview = () => {
+          if (animation.current === null) animation.current = requestAnimationFrame(render);
+        };
         current.mask = startMarkerPreview(api, current.target, current.color, current.width, current.sampler.points, geometry => {
           if (gesture.current !== current) return;
           // A fast sweep may have paused while the worker was starting.
-          if (!current.masked) {
-            if (animation.current === null) animation.current = requestAnimationFrame(render);
-            return;
-          }
+          if (!current.masked) return schedulePreview();
           if (current.straight || onTransientElement) return;
           const element = current.element as ExcalidrawLinearElement;
           onLivePreviewChange?.(element.id, newElementWith(element, {
             ...geometry, points: geometry.points as ExcalidrawLinearElement["points"],
           }));
+        }, () => {
+          if (gesture.current !== current) return;
+          current.mask = null;
+          // Restore a withdrawn draft even when the pointer is stationary.
+          if (current.masked) schedulePreview();
         }) ?? null;
       }
       current.mask?.update(current.sampler.tip, current.straight);

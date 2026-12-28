@@ -32,6 +32,8 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 19, pen centerline (tafelraum/webkit-ink-28) | 6b70898218ef8b643b9b92a930fadc10011fb239 |
 | Revision 20, pen outline (tafelraum/pen-outline-28) | 7c0e529e8b9c8828cb5f8f3936a727fc7ccb290e |
 | Revision 21, combined (tafelraum/gesamt-28) | 535a099134dae866e9730a5ead93ec5b9acc2251 |
+| Revision 22, display density (tafelraum/gesamt-28) | ca56b6f838c809bcd05a4a0c4ec9e3773ba2e49f |
+| Revision 23, eraser sampling (tafelraum/gesamt-28) | 0374e9ae8e2cd1eaa1d133b787eed357fef5c157 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -50,7 +52,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 535a099134dae866e9730a5ead93ec5b9acc2251
+  test "$(git rev-parse HEAD)" = 0374e9ae8e2cd1eaa1d133b787eed357fef5c157
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -87,7 +89,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host pins revision 21 and needs the
+and build their own tarball. This host pins revision 23 and needs the
 getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.
@@ -135,7 +137,14 @@ before the provisional tip and complete any remainder on release. The
 teacher projects worker outlines through the existing public ink sanitizer.
 Room input still commits a bounded gesture. Never persist the mask or give
 the worker ownership of history. Short marks and unavailable workers use
-the native preview throughout.
+the native preview throughout. A worker error after mask activation returns
+the current stroke to native preview on the next frame, even with a stationary
+pointer. Run `node marker-preview.browser.mjs` in the app directory.
+
+Revision 23 measures each eraser sample from the start of the current
+pointer segment. The hit distance and number of checks stay constant.
+The ink hit tests cover fast sweeps at three zoom levels, locked lines
+and a partial reversal with Alt.
 
 This baseline includes the Room input canvas, marker worker and independent toolbar. Apply the
 teacher hint only where the host actually calls `updateScene`. Keep pending
@@ -295,6 +304,15 @@ follow the existing paths.
 Run the [camera checks](../scripts/BROWSER_TESTS.md#camera-stress-test).
 Read both the visible DOM geometry and the settled bitmap. A bitmap hash
 cannot detect a CSS transform or a displaced input surface.
+
+## Moving between displays
+
+Revision 22 listens for resolution changes in the configured teacher and
+Room editors. A display change can leave CSS bounds unchanged. Refresh the
+backing layers, reject old-density bitmaps and require a complete paint
+before reusing local damage bounds. Camera, history, document coordinates
+and the 2× logical Room viewport stay unchanged. Run the motion and static
+edit tests in the fork before testing a physical display transition.
 
 ## Room clip changes
 

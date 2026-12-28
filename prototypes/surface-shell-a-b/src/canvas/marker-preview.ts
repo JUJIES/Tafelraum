@@ -76,7 +76,7 @@ function createMask(target: HTMLElement, color: string, width: number) {
 }
 
 export function startMarkerPreview(api: ExcalidrawImperativeAPI, target: HTMLElement, color: string, width: number,
-  points: readonly MarkerPoint[], publish: (geometry: Geometry) => void) {
+  points: readonly MarkerPoint[], publish: (geometry: Geometry) => void, onFailure: () => void) {
   const mask = createMask(target, color, width);
   if (!mask) return;
   let worker: Worker;
@@ -119,11 +119,14 @@ export function startMarkerPreview(api: ExcalidrawImperativeAPI, target: HTMLEle
     resize.disconnect();
     mask!.remove();
   }
-  worker.onerror = event => {
+  function fail(event: Event) {
     event.preventDefault();
+    if (stopped) return;
     stop();
-  };
-  worker.onmessageerror = stop;
+    onFailure();
+  }
+  worker.addEventListener("error", fail);
+  worker.addEventListener("messageerror", fail);
   worker.onmessage = ({data}: MessageEvent<Reply>) => {
     if (stopped) return;
     prepared = data;
