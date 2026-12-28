@@ -115,3 +115,40 @@ density between blocks and waits 450 ms. The steady variant has no still
 or native input queue during the gesture. Its latency measures arrival
 of the enlarged line at the destination, including the camera update.
 The handoff misalignment count applies only to dynamic runs.
+
+### Multi-sheet load comparison
+
+Run each case separately on macOS with other WebKit apps idle. Use the same
+display setup throughout. The first number is constant density, the second is
+the grid side. Each invocation gets a fresh synthetic archive and native host.
+
+```sh
+for side in 2 3; do
+  for density in 1 2; do
+    node scripts/html-zoom-lab/run.mjs "$density" "$side" --load
+    node scripts/html-zoom-lab/run.mjs "$density" "$side" --load --room
+  done
+done
+```
+
+The board contains four or nine animated worksheets and 125 text, line and
+rectangle elements per sheet. Both densities use the same fixed 1160 × 840
+shell. Room opens the real projection in a second WKWebView with the same
+density and data store. Both nonactivating windows sit at the screen edges.
+The probe checks the frame layout after three zoom and pan cycles against
+each view's initial layout. The smaller grid travels from 100% to 300%,
+the larger from 67% to 200% to fit all sheets at the start. Compare
+densities within a grid. The motion phase takes six seconds with two
+seconds of stationary camera on each side. The worksheets keep animating.
+
+Inspect raw.log and summary.json under output/html-zoom-lab/load-*.
+Frame times in ms are animation callback intervals in the two shells.
+They measure scheduling stalls and can differ from presented frames or
+Room update latency. The host samples physical footprint and CPU time
+every 250 ms and at phase boundaries using proc_pid_rusage. This includes
+the native process and newly started WebKit GPU, network and content
+helpers. The runner rejects unexpected helper counts or lost processes.
+Repeat an ambiguous run in isolation. CPU percentages use one logical
+core as 100%. Peaks are sampled estimates. The totals exclude the Vite
+server and WindowServer and do not isolate GPU memory. Short runs cannot
+establish whether cached allocations will be released over longer periods.

@@ -1480,3 +1480,35 @@ the last zoom request across four trials. Both reference and constant 2×
 averaged 16.7 ms per animation callback while zooming in that comparison.
 Compare within a run because display cadence varied between runs. This
 tests one worksheet, with no GPU memory or classroom hardware measurements.
+
+### Constant 2× under load
+
+The [multi-sheet comparison](../scripts/html-zoom-lab/README.md#multi-sheet-load-comparison)
+uses a fresh process for each case. The prototype scales the whole view,
+including drawing layers. The figures therefore apply to that architecture.
+A selective increase in worksheet resolution would need a separate test.
+
+On an Apple M4 with 16 GB, four animated sheets plus 500 drawing elements
+and nine sheets plus 1,125 elements both increased memory at constant 2×.
+Each cell below compares 1× → 2×. Times are mean animation callback
+intervals during zoom and pan. Memory covers the host and WebKit helpers
+in MiB. The final column is sampled two seconds after the camera stops.
+
+| Sheets | Room | Teacher ms | Room ms | Motion peak MiB | Settled MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 | off | 41 → 36 | — | 2388 → 2789 | 808 → 1142 |
+| 9 | off | 70 → 76 | — | 1904 → 2294 | 868 → 1279 |
+| 4 | on | 46 → 60 | 19 → 31 | 2625 → 3097 | 1065 → 1589 |
+| 9 | on | 104 → 128 | 43 → 48 | 2290 → 3190 | 1515 → 1938 |
+
+Solo figures use one run per density. Room figures average two runs per
+density with reversed order. With nine sheets and Room, teacher intervals
+varied from 72 to 136 ms at 1× and 126 to 131 ms at 2×. Treat the timing
+difference cautiously. CPU time during motion averaged about 2.3 cores
+with Room at either density. Every case restored the initial worksheet
+rectangles in each view. This checks final geometry only. The two grids
+have different zoom ranges, which also affects peak memory.
+
+Keep full-view 2× experimental. The higher footprint persisted across
+comparisons and both densities stalled on the heavier board. Profile the
+base projection and drawing work before enabling extra pixel density.

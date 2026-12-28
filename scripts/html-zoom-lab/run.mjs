@@ -1,6 +1,6 @@
 // macOS-only isolated renderer experiment. No production archive or running app.
 import { spawn, execFileSync } from "node:child_process";
-import { summarize } from "./summary.mjs";
+import { summarize, summarizeLoad } from "./summary.mjs";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,24 +15,34 @@ const root = fileURLToPath(new URL("../../prototypes/surface-shell-a-b/", import
 const require = createRequire(path.join(root, "package.json"));
 const { createServer } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
+const load = process.argv.includes("--load");
+const room = process.argv.includes("--room");
+const side = Number(process.argv[3]);
 const factor = process.argv[2] ?? "3";
-if (!["2", "3"].includes(factor)) throw Error("Use 2 or 3");
+if (load ? !["1", "2"].includes(factor) || ![2, 3].includes(side) : !["2", "3"].includes(factor))
+  throw Error("Use 2 or 3, or 1|2 2|3 --load [--room]");
 const input = process.argv.includes("--input");
 const steady = process.argv.includes("--steady");
 const framed = steady || input || process.argv.includes("--framed");
+if ((room && !load) || (load && framed))
+  throw Error("Use --room only with --load and omit gesture flags");
 if (framed && factor !== "2") throw Error("Input probe uses factor 2");
 const temporary = await mkdtemp(path.join(tmpdir(), "html-zoom-"));
 const archive = path.join(temporary, "archive");
 const output = path.resolve(
   cwd,
   "../../output/html-zoom-lab",
-  factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
+  load
+    ? `load-${side}-${room ? "room" : "solo"}-${factor}x`
+    : factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
 );
 await mkdir(output, { recursive: true });
 let server;
 try {
   const meter = path.join(temporary, "meter");
-  execFileSync("swiftc", ["-swift-version", "6", "Meter.swift", "-o", meter], { cwd });
+  execFileSync("swiftc", ["-swift-version", "6", load ? "Load.swift" : "Meter.swift", "-o", meter], {
+    cwd,
+  });
   await initializeEmptyArchive(archive);
   const catalogPath = path.join(archive, "archive.json");
   const catalog = JSON.parse(await readFile(catalogPath, "utf8"));
@@ -67,12 +77,16 @@ try {
       localExcalidrawFonts(),
       {
         name: "test-archive",
+        transform(code, id) {
+          if (load && id.endsWith("/src/live/clip.browser.tsx"))
+            return code + "\nwindow.labElements=convertToExcalidrawElements;";
+        },
         configureServer(vite) {
           vite.middlewares.use((req, res, next) => {
             if (req.url?.split("?")[0] !== "/input-lab") return next();
             res.setHeader("Content-Type", "text/html");
             res.end(
-              `<!doctype html><style>body{margin:0;overflow:hidden}iframe{position:fixed;left:0;top:0;display:block;border:none;transform-origin:0 0}</style><iframe width="1160" height="840" src="/src/live/clip.browser.html?lesson=lesson-start"></iframe>`,
+              `<!doctype html><style>body{margin:0;overflow:hidden}iframe{position:fixed;left:0;top:0;display:block;border:none;transform-origin:0 0}</style><iframe width="1160" height="840" ${load ? "" : 'src="/src/live/clip.browser.html?lesson=lesson-start"'}></iframe>`,
             );
           });
           vite.middlewares.use(createArchiveMiddleware(archive));
@@ -84,9 +98,11 @@ try {
   const url =
     "http://127.0.0.1:" +
     server.httpServer.address().port +
-    (framed
-      ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
-      : "/src/live/clip.browser.html?lesson=lesson-start");
+    (load
+      ? `/input-lab?side=${side}&live=${Number(room)}`
+      : framed
+        ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
+        : "/src/live/clip.browser.html?lesson=lesson-start");
   const child = spawn(meter, [url, path.join(output, "board"), factor], {
     cwd,
     stdio: ["ignore", "pipe", "inherit"],
@@ -97,39 +113,46 @@ try {
   });
   const code = await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
   await writeFile(path.join(output, "raw.log"), log);
-  const results = summarize(log);
-  if (!input)
-    console.log(
-      output,
-      results.improvementMs,
-      results.liveMs,
-      results.misalignedSamples,
-      results.timings,
-    );
-  await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
-  if (code !== 0) throw Error("Native measurement failed. See raw.log in " + output);
-  const clicks = results.checks.filter((event) => event.lab === "click");
-  const states = results.checks.filter((event) => event.lab === "state");
-  if (
-    states.length !== (input ? 4 : 10) ||
-    !states.every(
-      (s) => s.width === 360 && s.height === 320 && s.value === "XYZ" && s.scrollY === 100,
-    ) ||
-    clicks.length !== (input ? 3 : 6) ||
-    !clicks.every((c) => c.target === "BUTTON" && c.x === clicks[0].x && c.y === clicks[0].y)
-  ) {
-    throw Error("Unexpected iframe layout, scroll, field value or click. Inspect summary.json");
+  if (load) {
+    if (code !== 0) throw Error("Native load probe failed. See raw.log in " + output);
+    const results = summarizeLoad(log, room);
+    await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
+    console.log(output, results);
+  } else {
+    const results = summarize(log);
+    if (!input)
+      console.log(
+        output,
+        results.improvementMs,
+        results.liveMs,
+        results.misalignedSamples,
+        results.timings,
+      );
+    await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
+    if (code !== 0) throw Error("Native measurement failed. See raw.log in " + output);
+    const clicks = results.checks.filter((event) => event.lab === "click");
+    const states = results.checks.filter((event) => event.lab === "state");
+    if (
+      states.length !== (input ? 4 : 10) ||
+      !states.every(
+        (s) => s.width === 360 && s.height === 320 && s.value === "XYZ" && s.scrollY === 100,
+      ) ||
+      clicks.length !== (input ? 3 : 6) ||
+      !clicks.every((c) => c.target === "BUTTON" && c.x === clicks[0].x && c.y === clicks[0].y)
+    ) {
+      throw Error("Unexpected iframe layout, scroll, field value or click. Inspect summary.json");
+    }
+    if (input) {
+      const geometry = results.checks.filter((event) => event.lab === "geometry");
+      console.log(
+        output,
+        geometry.length,
+        "geometry checks, max deviation (px)",
+        Math.max(...geometry.map((event) => event.error)),
+      );
+    } else if (results.improvementMs.length !== 4)
+      console.warn("Check screenshots and raw scanlines before interpreting latency.");
   }
-  if (input) {
-    const geometry = results.checks.filter((event) => event.lab === "geometry");
-    console.log(
-      output,
-      geometry.length,
-      "geometry checks, max deviation (px)",
-      Math.max(...geometry.map((event) => event.error)),
-    );
-  } else if (results.improvementMs.length !== 4)
-    console.warn("Check screenshots and raw scanlines before interpreting latency.");
 } finally {
   await server?.close();
   await rm(temporary, { recursive: true, force: true });

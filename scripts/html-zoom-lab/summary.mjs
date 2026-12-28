@@ -95,3 +95,40 @@ export function summarize(log) {
   }
   return { improvementMs, liveMs, misalignedSamples, timings, checks, buffered };
 }
+
+// Physical footprint is sampled across the host and its WebKit helpers.
+// CPU seconds per second are expressed as a percentage of one logical core.
+export function summarizeLoad(log, room) {
+  const phases = {};
+  let current;
+  for (const line of log.split("\n")) {
+    if (line.startsWith("phase ")) {
+      current = phases[line.slice(6)] = { samples: [] };
+    } else if (line.startsWith("sample ") && current) {
+      current.samples.push(line.split(" ").slice(1).map(Number));
+    } else if (line.startsWith("{")) {
+      const { phase, role, ...timing } = JSON.parse(line);
+      phases[phase][role] = timing;
+    }
+  }
+  if (!log.includes("\ndone\n")) throw Error("Incomplete load measurement");
+  return Object.fromEntries(
+    ["idle", "motion", "settled"].map((name) => {
+      const { samples, teacher, room: projection } = phases[name];
+      if (!teacher?.frames || (room && !projection?.frames) || samples.length < 2)
+        throw Error("Missing samples during " + name);
+      const [start, , cpu] = samples[0],
+        [end, lastMiB, total] = samples.at(-1);
+      return [
+        name,
+        {
+          teacher,
+          room: projection,
+          peakMiB: Math.max(...samples.map((s) => s[1])),
+          lastMiB,
+          cpuPercent: (100 * (total - cpu)) / (end - start),
+        },
+      ];
+    }),
+  );
+}
