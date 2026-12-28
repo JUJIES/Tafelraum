@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts';
-import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
+import {createArchiveMiddleware, renderInteractiveMaterialHtml} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 
 const root = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.meta.url));
@@ -42,7 +42,8 @@ try {
     errors.push(url.pathname);
     return route.abort();
   });
-  await context.route(origin+'/api/archive/lessons/synthetic-clips/materials/interactive/live-canvas-html/index.html*',
+  const worksheetURL = origin+'/api/archive/lessons/synthetic-clips/materials/interactive/live-canvas-html/index.html*';
+  await context.route(worksheetURL,
     route => route.fulfill({contentType:'text/html',body:'<!doctype html><style>html{background:#ff00ff}</style><main>Room cover fixture</main>'}));
   const host = await context.newPage();
   const button = (page,name) => page.getByRole('button',{name,exact:true});
@@ -196,6 +197,33 @@ try {
   await host.waitForFunction(()=>window.clipFixture.room.state.ready &&
     window.clipFixture.room.state.target.kind==='material');
   await expect.poll(centrePixel).toEqual([255,0,255]);
+
+  // Returning from another material reuses the teacher's instance ID but mounts
+  // a fresh Room document. Hold its response until the clip camera has settled.
+  await clip.click();
+  await worksheet.waitFor({state:'detached'});
+  await host.waitForFunction(() => window.clipFixture.room.state.ready);
+  const worksheetResponse = Promise.withResolvers();
+  await room.route(worksheetURL, async route => {
+    await worksheetResponse.promise;
+    const body = renderInteractiveMaterialHtml({}, '<!doctype html><main style="height:2500px">Worksheet</main>',
+      {entry:'index.html'}, 'index.html', new URL(route.request().url()));
+    await route.fulfill({contentType:'text/html', body});
+  }, {times:1});
+  try {
+    const requested = room.waitForRequest(worksheetURL);
+    await host.evaluate(() => {
+      const {api, room} = window.clipFixture;
+      const {id,x,y,width,height} = api.getSceneElements().find(e => e.customData?.materialKind === 'interactive-html');
+      room.showClip({id:'html-cover',number:8,x,y,width,height},{elementId:id,x:0,y:380});
+    });
+    await requested;
+    await room.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await host.evaluate(() => window.clipFixture.room.state.ready), false, 'Wait for the new Room document');
+  } finally { worksheetResponse.resolve(); }
+  await host.waitForFunction(() => window.clipFixture.room.state.ready);
+  await expect.poll(() => iframe.contentFrame().locator('main').evaluate(() => window.scrollY)).toBe(380);
+  console.log(engine.name()+': returning to a worksheet waits for its new document and restores the clip offset.');
 
   await room.evaluate(() => {
     const create = URL.createObjectURL, revoke = URL.revokeObjectURL;

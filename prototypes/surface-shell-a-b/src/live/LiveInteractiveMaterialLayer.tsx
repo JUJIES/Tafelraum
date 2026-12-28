@@ -5,7 +5,7 @@ import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import {bindRoomWorksheet} from './room-surface';
 import {htmlPageProjection} from "../canvas/interactive-html-pages";
-import { lazy, memo, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { createPortal } from "react-dom";
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
@@ -28,10 +28,10 @@ type MaterialProps = {
   onAction?(material:LiveInteractiveMaterial,edit:RoomMaterialEdit):void;
   inputReady?:boolean;
   playbackOutput?:boolean;
-  onReady?(id:string):void;
+  onReadyChange?(id:string, ready:boolean):void;
 };
 
-function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=false,onReady}:MaterialProps & {material:RoomInteractiveMaterial}) {
+function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=false,onReadyChange}:MaterialProps & {material:RoomInteractiveMaterial}) {
   useUiLocale();
   const iframe = useRef<HTMLIFrameElement>(null); const [,render] = useState(0);
   const contentZoom=normalizeInteractiveHtmlContentZoom(material.roomContentZoom??1);
@@ -122,6 +122,17 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
     transform:`scale(${surface.scale})`} as CSSProperties;
   const source = material.roomSourceUrl ?? '';
   const src=playbackOutput&&material.roomPlayback?`${source}?tafelraum-playback=output`:!material.roomPlayback?`${source}?tafelraum-playback=passive`:source;
+  // Returning to a clip can mount a new document with the same material ID.
+  // Don't restore its scroll position until the new document is ready.
+  const documentKey = material.roomAppChannel ?? src;
+  const readyFrame = useRef<number | null>(null);
+  useLayoutEffect(() => () => {
+    if (readyFrame.current !== null) {
+      cancelAnimationFrame(readyFrame.current);
+      readyFrame.current = null;
+    }
+    onReadyChange?.(material.instanceId, false);
+  }, [material.instanceId, documentKey, onReadyChange]);
   useInteractiveHtmlDensity(iframe, material.roomAppChannel ? null : src, surface.scale, cover.fullyCovered);
   const syncInput = useInteractiveHtmlInputGate(iframe, roomEnabled, true,
     material.cover ?? null, material.width*zoom, material.height*zoom, titlebar.viewportHeight, surface.scale);
@@ -133,7 +144,7 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
     className={`live-interactive-material is-borderless-room${cover.fullyCovered?' is-fully-covered':''}`} style={style} data-room-material-id={material.roomLocalId}>
     <div className="live-interactive-material__visibility" style={{clipPath:cover.clipPath}}>
       <div inert={!roomEnabled} className="live-interactive-material__surface" style={surfaceStyle} aria-busy={!inputReady||undefined}>
-        {material.roomAppChannel?<Suspense fallback={null}><AppMirrorSurface channel={material.roomAppChannel} onReady={()=>onReady?.(material.instanceId)}/></Suspense>:<iframe ref={iframe} src={src} title={material.title} sandbox="allow-scripts"
+        {material.roomAppChannel?<Suspense fallback={null}><AppMirrorSurface channel={material.roomAppChannel} onReady={()=>onReadyChange?.(material.instanceId,true)}/></Suspense>:<iframe ref={iframe} src={src} title={material.title} sandbox="allow-scripts"
           allow={playbackOutput&&material.roomPlayback?'fullscreen *':undefined}
           allowFullScreen={Boolean(playbackOutput&&material.roomPlayback)} referrerPolicy="no-referrer" onLoad={()=>{
           synchronized.current=false;
@@ -142,7 +153,12 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
           oversized.current=false;setInputError(false);
           syncInput();
           iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-room-input'},'*');
-          sync();requestAnimationFrame(()=>onReady?.(material.instanceId));
+          sync();
+          if (readyFrame.current !== null) cancelAnimationFrame(readyFrame.current);
+          readyFrame.current = requestAnimationFrame(() => {
+            readyFrame.current = null;
+            onReadyChange?.(material.instanceId, true);
+          });
         }}/>}
       </div>
     </div>

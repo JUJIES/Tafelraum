@@ -130,7 +130,14 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
     onSceneReady(current.generation,current.revision);
   },[onSceneReady]);
   const reportRoomReadyRef=useRef(reportRoomReady);reportRoomReadyRef.current=reportRoomReady;
-  const materialLoaded=useCallback((id:string)=>{loadedRoomMaterials.current.add(id);reportRoomReady();},[reportRoomReady]);
+  const materialReadiness=useCallback((id:string, ready:boolean)=>{
+    if (!ready) {
+      loadedRoomMaterials.current.delete(id);
+      return;
+    }
+    loadedRoomMaterials.current.add(id);
+    reportRoomReadyRef.current();
+  },[]);
   const mediaLoaded=useCallback(()=>{
     if(roomMedia)loadedRoomMedia.current=`${sceneRef.current.generation}:${roomMedia.id}:${roomMedia.attempt??0}`;
     reportRoomReady();
@@ -382,7 +389,7 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
         langCode={uiLanguageTag()} theme="light" handleKeyboardGlobally={false}
         onLinkOpen={preventViewerLink}
         UIOptions={canvasUIOptions}/>
-      {api && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} api={api} onAction={onMaterialAction} inputReady={roomInputReady} playbackOutput={roomPlaybackOutput} onReady={materialLoaded}/> : null}
+      {api && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} api={api} onAction={onMaterialAction} inputReady={roomInputReady} playbackOutput={roomPlaybackOutput} onReadyChange={materialReadiness}/> : null}
       {/* RoomView gates input on its confirmed target. A cosmetic native
           re-render of that same scene must not unmount the active gesture. */}
       {api && ready && <JadeLayer api={api} projected={scene.jade??{}} reveal={scene.jadeReveal}/>}

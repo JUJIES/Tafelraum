@@ -26,11 +26,13 @@ export function useInteractiveHtmlDensity(
       if (event.data?.type !== "tafelraum:density-ready" || event.source !== element?.contentWindow) return;
       current = 1;
       if (!observer) {
+        // Edge contact counts as intersecting even with zero area. A positive
+        // threshold also reports the first and last visible pixels on a pan.
         observer = new IntersectionObserver(entries => {
           const entry = entries[entries.length - 1];
           visible = entry.isIntersecting && entry.intersectionRatio > 0;
           schedule();
-        });
+        }, { threshold: Number.EPSILON });
         observer.observe(element);
         document.addEventListener("visibilitychange", schedule);
       }
