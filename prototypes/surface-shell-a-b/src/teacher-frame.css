@@ -61,10 +61,18 @@
   position: absolute;
   pointer-events: none;
   inset: 68px var(--right-edge) 0 var(--archive-offset);
-  box-shadow: -1px 0 var(--line), 1px 0 var(--line);
+  box-shadow: -1px 0 var(--left-seam, var(--line)), 1px 0 var(--right-seam, var(--line));
 }
 .app-shell .workspace { box-shadow: 0 1px var(--rim); }
-.app-shell .workspace::before {
+/* On close the compositor can expose the wider board before layout catches
+   up. Carry the inset with the engine and its right edge with the clip.
+   Leave the stationary rail seam intact, including below the canvas. */
+:root[data-archive="closed"] .app-shell[data-sliding-archive]::after { --left-seam: transparent; }
+.app-shell[data-lesson-chat="closed"][data-sliding-lesson-chat]::after { --right-seam: transparent; }
+
+.app-shell .workspace::before,
+:root[data-archive="closed"] .app-shell[data-sliding-archive] .canvas-engine::before,
+.app-shell[data-lesson-chat="closed"][data-sliding-lesson-chat] :is(.canvas-engine, .canvas-viewport)::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -74,6 +82,17 @@
     inset 0 0 0 1px color-mix(in srgb, var(--contact) 60%, transparent),
     inset 0 1px 4px var(--contact),
     inset 0 5px 13px -3px var(--contact);
+}
+:root[data-archive="closed"] .app-shell[data-sliding-archive] .workspace::before,
+.app-shell[data-lesson-chat="closed"][data-sliding-lesson-chat] .workspace::before {
+  content: none;
+}
+/* Keep the other edges of each inset outside the clip, past the blur. */
+.app-shell[data-lesson-chat="closed"][data-sliding-lesson-chat] .canvas-engine::before {
+  right: -24px;
+}
+.app-shell[data-lesson-chat="closed"][data-sliding-lesson-chat] .canvas-viewport::before {
+  inset: -24px 0 -24px -24px;
 }
 /* Let WebKit animate the layer itself. Interpolating a custom property
    inside transform would couple the slide to style updates on every frame. */

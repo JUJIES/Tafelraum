@@ -291,7 +291,12 @@ try {
             const engine = rect('.canvas-viewport > .canvas-engine');
             const viewport = rect('.canvas-viewport');
             const outside = document.elementFromPoint(board.right + 4, board.top + board.height / 2);
-            return {rowLayout, engineLeft: engine.left, engineRight: engine.right, clipRight: viewport.right,
+            const inset = selector => {
+              const style = getComputedStyle(document.querySelector(selector), '::before');
+              return style.content === 'none' ? 'none' : style.boxShadow;
+            };
+            const shadows = [inset('.workspace'), inset('.canvas-engine'), inset('.canvas-viewport')];
+            return {rowLayout, shadows, engineLeft: engine.left, engineRight: engine.right, clipRight: viewport.right,
               leaks: Boolean(outside?.closest('.canvas-engine')),
               left: board.left, right: board.right, archive: rect('.archive-panel').right,
               chat: rect('.lesson-chat-panel').left, content: rect('.lesson-chat-content').width};
@@ -318,12 +323,21 @@ try {
           }
           const during = geometry();
           for (const animation of motion) animation.finish();
-          return {before, during, after: geometry()};
+          const after = geometry();
+          await new Promise(requestAnimationFrame);
+          return {before, during, after, settledShadows: geometry().shadows};
         }, {control, property});
         const {before, during, after} = sample;
         const side = property === '--archive-progress' ? 'left' : 'right';
         assert.ok((during[side] - before[side]) * (after[side] - during[side]) > 0, JSON.stringify(sample));
         assert.ok(Math.abs(during.left - during.archive) < 1 && Math.abs(during.right - during.chat) < 1);
+        // A layout-owned inset can trail the composited edge on a busy frame.
+        // On close, only the moving canvas layers should paint the shadow.
+        const [inset] = before.shadows;
+        assert.notEqual(inset, 'none');
+        assert.deepEqual(sample.settledShadows, [inset, 'none', 'none']);
+        if (after.left < before.left) assert.deepEqual(during.shadows, ['none', inset, 'none']);
+        if (after.right > before.right) assert.deepEqual(during.shadows, ['none', inset, inset]);
         assert.equal(during.content, after.content);
         assert.deepEqual(during.rowLayout, before.rowLayout);
         assert.deepEqual(after.rowLayout, before.rowLayout);
