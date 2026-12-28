@@ -67,6 +67,8 @@ menus. Move them without scaling their text. Archive and assistant
 toggles share a 190 ms curve with the visible canvas edge. A toolbar fold
 uses 140 ms ease-out. A rail shared with a moving sidebar follows that
 sidebar. Keep startup, window resizing and divider drags immediate.
+Remove the temporary panel gradient and its base colour together when the
+slide ends. A separate colour fade briefly hides the continuous frame lighting.
 Fade in archive and chat menus without moving focus or drop targets. Respect reduced motion. Do not delay commands,
 animate ink or change the projected scene to provide control feedback.
 

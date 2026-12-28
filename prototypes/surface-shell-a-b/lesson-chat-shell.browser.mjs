@@ -318,6 +318,15 @@ try {
           }
           const during = geometry();
           for (const animation of motion) animation.finish();
+          if (control === '.archive-edge') {
+            // Complete the panel layers before the slide drops its temporary gradient.
+            const panel = shell.querySelector('.archive-panel');
+            for (const animation of panel.getAnimations()) animation.finish();
+            await slide.finished;
+            if (panel.getAnimations().some(a => a.transitionProperty === 'background-color')) {
+              throw Error('Archive background still fading over the frame after opening');
+            }
+          }
           return {before, during, after: geometry()};
         }, {control, property});
         const {before, during, after} = sample;
