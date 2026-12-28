@@ -110,6 +110,7 @@ import {
   type ArchivePasteTarget,
   type ArchiveTrashItem,
   type CatalogOrderLevel,
+  type LessonClass,
   type LessonSeries,
   type LessonSubject,
   type LocalLessonCatalog,
@@ -605,6 +606,18 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
+// Keep the catalog lookup independent of the current editor and its event handlers.
+function chatLessonNames(lessonClasses: LessonClass[]) {
+  return (id: string) => {
+    const lesson = findVisibleLesson(id, lessonClasses);
+    if (!lesson) return;
+    const group = lessonClasses.find(item => item.id === lesson.classId);
+    const subject = group?.subjects.find(item => item.id === lesson.subjectId);
+    const series = subject?.series.find(item => item.id === lesson.seriesId);
+    return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
+  };
+}
+
 const noSceneSubscription = () => () => {};
 
 export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas }: {
@@ -627,6 +640,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
+  const chatLessonName = useMemo(() => chatLessonNames(lessonClasses), [lessonClasses]);
   const [openingBoard, setOpeningBoard] = useState<OpeningScene>();
   const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
   const visibleLesson = useMemo(
@@ -670,7 +684,11 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
   const [deletionRequest, setDeletionRequest] = useState<MaterialDeletionRequest>();
   useEffect(() => { setDeletionRequest(undefined); }, [activeLesson.id]);
-  const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
+  // Mount on the opening click. Only the exit animation needs an intermediate state.
+  const [materialPanel, setMaterialPanel] = useState<"closed" | "open" | "closing">("closed");
+  const materialPanelOpen = materialPanel === "open";
+  const materialPanelPresent = materialPanel !== "closed";
+  const closeMaterialPanel = () => setMaterialPanel(current => current === "open" ? "closing" : current);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatWorkspace, setChatWorkspace] = useState(false);
   const [preferredChatWidth, setChatWidth] = useState<number>();
@@ -705,7 +723,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [insertMenuAnchor, setInsertMenuAnchor] = useState<InsertMenuAnchor | null>(null);
   const [compactDock, setCompactDock] = useState(false);
   const [toolbarOverflow, setToolbarOverflow] = useState<ToolbarOverflowState>({ backward: false, forward: false });
-  const [materialPanelPresent, setMaterialPanelPresent] = useState(false);
   const [materialRefreshRevision, setMaterialRefreshRevision] = useState(0);
   const mobileCapture = useMobileCapture();
   const [mobileCaptureOpen, setMobileCaptureOpen] = useState(false);
@@ -927,15 +944,13 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   }, [activeLesson.id, materialPanelOpen, requestedMaterial]);
 
   useEffect(() => {
-    if (materialPanelOpen) {
-      setMaterialPanelPresent(true);
-      return;
-    }
-    if (!materialPanelPresent) return;
+    if (materialPanel !== "closing") return;
     const exitDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180;
-    const timer = window.setTimeout(() => setMaterialPanelPresent(false), exitDelay);
+    const timer = window.setTimeout(() => {
+      setMaterialPanel(current => current === "closing" ? "closed" : current);
+    }, exitDelay);
     return () => window.clearTimeout(timer);
-  }, [materialPanelOpen, materialPanelPresent]);
+  }, [materialPanel]);
 
   useLayoutEffect(() => {
     const workspace = workspaceRef.current;
@@ -1552,7 +1567,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     showMaterial(lessonId, path) {
       setNotesAnchor(null);
       setRequestedMaterial({lessonId, path});
-      setMaterialPanelOpen(true);
+      setMaterialPanel("open");
     },
   });
 
@@ -1649,7 +1664,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       const identity = lessonMaterialIdentities(materials, basis.archivePath)(material);
       const placements = guard().countArchiveMaterial(identity.archivePath, identity.legacyFileName);
       setDeletionRequest({lessonId: command.lessonId, basis, material, placements, revision: command.expectedRevision});
-      setMaterialPanelOpen(true);
+      setMaterialPanel("open");
       return {ok: true, confirmationRequested: true, persisted: false};
     }
     if (command.type === 'openLesson') {
@@ -1718,7 +1733,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     try {
       await result;
       if ('files' in input && input.archiveOnly) {
-        setMaterialPanelOpen(true);
+        setMaterialPanel("open");
         setChatTransferNotice({message:t('Im Materialarchiv gespeichert')});
       }
     } catch (error) {
@@ -2285,7 +2300,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             materialUsage={canvasMaterialUsage}
             refreshRevision={materialRefreshRevision}
             onAddLink={addLessonMaterialLink}
-            onClose={() => setMaterialPanelOpen(false)}
+            onClose={closeMaterialPanel}
             onInsert={(material, archiveMaterialPath) => void importLessonMaterial(
               activeLesson.id,
               material,
@@ -2412,7 +2427,10 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
               label={isImportingMaterial ? t("Wird importiert") : t("Material hinzufügen")}
               disabled={!canvasPort || isImportingMaterial}
               expanded={materialPanelOpen}
-              onClick={() => { setNotesAnchor(null); setMaterialPanelOpen((current) => !current); }}
+              onClick={() => {
+                setNotesAnchor(null);
+                setMaterialPanel(current => current === "open" ? "closing" : "open");
+              }}
             />
             {embeddedApps.length > 0 && <div className="embedded-app-menu" ref={appsMenuRef}>
               <ActionButton
@@ -2438,7 +2456,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           <button type="button" className="lesson-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
             onClick={event => {
               const anchor = event.currentTarget.getBoundingClientRect();
-              setMaterialPanelOpen(false);
+              closeMaterialPanel();
               setNotesAnchor(current => current ? null : {left:anchor.left,top:anchor.top,right:anchor.right,bottom:anchor.bottom,dock:toolbar});
             }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
           <ActionButton icon="undo" shortcut={{aria:`${mac?"Meta":"Control"}+Z`,display:`${command} Z`}} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
@@ -2546,14 +2564,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       </div>
 
       {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
-        lessonName={id => {
-          const lesson = findVisibleLesson(id, lessonClasses);
-          if (!lesson) return;
-          const group = lessonClasses.find(item => item.id === lesson.classId);
-          const subject = group?.subjects.find(item => item.id === lesson.subjectId);
-          const series = subject?.series.find(item => item.id === lesson.seriesId);
-          return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
-        }}
+        lessonName={chatLessonName}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
       {externalDrop.preview}

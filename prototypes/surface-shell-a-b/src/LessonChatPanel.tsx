@@ -20,7 +20,7 @@ import {ChatAudio} from './ChatAudio';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
 import {ChatSteering, ChatSteeringHistory, stoppingTask} from './ChatSteering';
 import {ChatArtifacts, GeneratingMaterial} from './ChatArtifacts';
-import {ChatTransfers, type ChatMaterialActions} from './chat-material-transfer';
+import {ChatTransfers, type ChatMaterialActions, type ChatResultSession} from './chat-material-transfer';
 import {TurnQuestion, useQuestionReply} from './ChatQuestion';
 import {chatMarkdown, observeChatTables} from './lesson-chat-markdown';
 import {openExternalWebUrl} from './canvas/external-link';
@@ -178,7 +178,7 @@ type ReplyActions = {
   materialActions: ChatMaterialActions;
   mediaPreview?: {connectionId: string; conversationId: string};
   undoHintEffectId?: string; onOpen(ref: ChatReference): void;
-  chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
+  chat: ChatResultSession; lessonId?: string; lessonName(id: string): string | undefined;
 };
 
 const ResultActions = createContext<ReplyActions | undefined>(undefined);
@@ -638,13 +638,24 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const undoHintEffectId = chat.workMode && chat.workMode !== 'draft' && !chat.workModeError
     ? chat.undoEffectId : undefined;
-  const transfers = useMemo(() => ({actions: materialActions, chat, lessonId}), [materialActions, chat, lessonId]);
+  // Canvas tool changes recreate the app's chat callbacks. Invalidate past results
+  // only for visible data changes and route events to the latest committed handlers.
+  const {connected, connectionId, busy, isCurrent} = chat;
+  const replyHandlers = useRef({materialActions, openReference, isCurrent});
+  useLayoutEffect(() => { replyHandlers.current = {materialActions, openReference, isCurrent}; });
   const replyActions = useMemo<ReplyActions>(() => ({
-    materialActions, chat, lessonId, lessonName, undoHintEffectId,
-    mediaPreview: chat.connected && chat.connectionId && conversationId
-      ? {connectionId: chat.connectionId, conversationId} : undefined,
-    onOpen: reference => void openReference(reference),
-  }), [materialActions, chat, lessonId, lessonName, undoHintEffectId, conversationId, onFollow, onWorkspaceChange]);
+    materialActions: {
+      onDrag: offer => replyHandlers.current.materialActions.onDrag(offer),
+      onPlace: offer => replyHandlers.current.materialActions.onPlace(offer),
+    },
+    chat: {connected, connectionId, busy, conversation, isCurrent: (...args) => replyHandlers.current.isCurrent(...args)},
+    lessonId, lessonName, undoHintEffectId,
+    mediaPreview: connected && connectionId && conversationId ? {connectionId, conversationId} : undefined,
+    onOpen: reference => void replyHandlers.current.openReference(reference),
+  }), [connected, connectionId, busy, conversation, conversationId, lessonId, lessonName, undoHintEffectId]);
+  const transfers = useMemo(() => ({
+    actions: replyActions.materialActions, chat: replyActions.chat, lessonId,
+  }), [replyActions, lessonId]);
   const saved = chat.context;
   const manageable = (item: Conversation) => !chat.changing && chat.running?.conversationId !== item.id
     && chat.canManageDraft(item.id);

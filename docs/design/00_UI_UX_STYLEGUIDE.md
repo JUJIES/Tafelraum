@@ -58,8 +58,12 @@ Review the change using the real task. Confirm that the action is discoverable, 
 
 ## Control motion
 
-Use the shared CSS timings for press (70 ms), hover (100 ms), selection
-(140 ms), menus (110 ms) and previews (180 ms). Archive and assistant
+Show contact on teacher icons and folded rails on the first paint. Reuse
+the existing hover shape. Keep activation on click so dragging away still
+cancels the command. Use the shared timings for press motion (70 ms),
+hover (100 ms), selection (140 ms), menus (110 ms) and previews (180 ms).
+Settings and material start partially visible like the archive and chat
+menus. Move them without scaling their text. Archive and assistant
 toggles share a 190 ms curve with the visible canvas edge. A toolbar fold
 uses 140 ms ease-out. A rail shared with a moving sidebar follows that
 sidebar. Keep startup, window resizing and divider drags immediate.

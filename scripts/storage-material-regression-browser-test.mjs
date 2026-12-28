@@ -92,7 +92,7 @@ const archiveRoute = async route => {
     if (resource === 'board' && request.method() === 'GET') {
       const saved = boards.get(lesson);
       return saved ? route.fulfill({status:200,contentType:'application/json',headers:{ETag:saved.revision,
-        ...(lesson === 'no-cache' ? {'X-Tafelraum-Archive-Session': 'archive-test'} : {})},body:JSON.stringify(saved.snapshot)}) : reply(route,{},404);
+        ...(lesson === 'no-cache' || lesson === 'projected' ? {'X-Tafelraum-Archive-Session': 'archive-test'} : {})},body:JSON.stringify(saved.snapshot)}) : reply(route,{},404);
     }
     if (resource === 'board') {
       const entry={lesson,resource,headers:request.headers(),snapshot:request.postDataJSON()};writes.push(entry);
@@ -221,6 +221,31 @@ try {
 
   const original={schemaVersion:1,elements:[],viewport:{scrollX:11,scrollY:0,zoom:{value:1}}};
   const draft={...original,elements:[{type:'image',id:'draft-image',fileId:asset.id}],viewport:{...original.viewport,scrollX:22}};
+  // Same revision and element versions, but the GET projection can change.
+  const projected = {...original, elements:[{id:'p', type:'rectangle', x:12, version:1}]};
+  const readProjected = () => page.evaluate(async () => {
+    const put = IDBObjectStore.prototype.put;
+    let writes = 0;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'canvas-snapshots' && args[1] === 'projected') writes++;
+      return put.apply(this, args);
+    };
+    try {
+      const snapshot = await window.persistence.loadCanvasSnapshot('projected');
+      return {snapshot, writes};
+    } finally { IDBObjectStore.prototype.put = put; }
+  });
+  boards.set('projected', {snapshot:projected, revision:'"fixed"'});
+  assert.deepEqual(await readProjected(), {snapshot:projected, writes:1});
+  const moved = {...projected, viewport:draft.viewport};
+  boards.get('projected').snapshot = moved;
+  assert.deepEqual(await readProjected(), {snapshot:moved, writes:0});
+  const changed = {...moved, elements:[{...projected.elements[0], x:31}]};
+  boards.get('projected').snapshot = changed;
+  assert.deepEqual(await readProjected(), {snapshot:changed, writes:1});
+  assert.deepEqual(await readProjected(), {snapshot:changed, writes:0});
+  record('A clean replica reuses its content after a pan and replaces a changed projection at the same revision');
+
   boards.set('recovery',{snapshot:original,revision:'"original"'});
   await page.evaluate(()=>window.persistence.loadCanvasSnapshot('recovery'));
   failAssets=true;

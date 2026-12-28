@@ -316,6 +316,9 @@ try {
     assert.equal(cleared.persistence.pending, false);
     if (cycle < 3) await button(page, 'Radierer').click();
   }
+  await button(page, 'Stift').click();
+  await button(page, 'Auswahl').click();
+  await expectNoSelectionWrite('Switching tools after leaving the eraser');
   console.log(`${engine}: three confirmed selection cycles left the archive unchanged beyond the save debounce`);
   assert.equal(await roomTool.getAttribute('aria-pressed'), 'true');
   assert.equal(await roomUndo.isDisabled(), true);

@@ -44,13 +44,19 @@ const server = await createServer({
             window.hostCommits = (window.hostCommits ?? 0) + 1;
             window.workMode = chat.workMode;
             window.chatFixture = chat;
+            window.sceneRevision = scene.revision;
           });
           window.setScene = setScene;
           return <div style={{'--lesson-chat-width': width + 'px'}}>
             <LessonChatPanel chat={chat} lessonId={scene.lessonId} canvasUsage={canvasMaterialUsageFromElements(scene.elements)} open width={width} lessonName={lessonName}
               workspace={params.has('workspace')} onResize={noop} onOpenChange={noop} onWorkspaceChange={noop}
               onFollow={async reference => { window.openedReference = reference; }} onAgentRights={noop}
-              materialActions={{onDrag: offer => { if (offer) {window.dragged = offer.artifactId; window.draggedOffer = offer;} },
+              materialActions={{onDrag: offer => {
+                  if (!offer) return;
+                  window.dragged = offer.artifactId;
+                  window.draggedOffer = offer;
+                  window.dragRevision = scene.revision;
+                },
                 onPlace: ({connectionId, conversationId, artifactId, lessonId, recoverMaterial}) =>
                   chatAction('artifact-adopt', {conversationId, artifactId, lessonId, recoverMaterial}, connectionId)}}/>
           </div>;
@@ -743,6 +749,9 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   version++;
   await cards.nth(offers.length - 1).waitFor();
   assert.equal(await cards.count(), offers.length);
+  // The result cards can stay unchanged while the editor replaces its event handlers.
+  await page.evaluate(() => window.setScene(scene => ({...scene, revision: 1})));
+  await page.waitForFunction(() => window.sceneRevision === 1);
   for (const [index, offer] of offers.entries()) {
     const drag = cards.nth(index).locator('[draggable=true]').first();
     if (offer.status === 'ready') {
@@ -762,7 +771,8 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
         node.dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:new DataTransfer()}));
         node.dispatchEvent(new DragEvent('dragend', {bubbles:true}));
       });
-      assert.equal(await page.evaluate(() => window.dragged), offer.id);
+      assert.deepEqual(await page.evaluate(() => [window.dragged, window.dragRevision]), [offer.id, 1],
+        'drag uses the latest scene handler in the same lesson');
     } else assert.equal(await drag.count(), 0);
     assert.equal(await cards.nth(index).locator('.chat-result-title bdi').textContent(), offer.title);
     assert.equal(await cards.nth(index).evaluate(element => getComputedStyle(element).borderBlockStartWidth), '0px');

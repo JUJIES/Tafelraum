@@ -42,6 +42,7 @@ button:focus-visible {
 
 :root {
   --icon-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --icon-press: color-mix(in srgb, var(--text) 16%, transparent);
   --row-hover: color-mix(in srgb, var(--text) 5%, transparent);
   --row-current: color-mix(in srgb, var(--text) 8%, transparent);
 }
@@ -67,7 +68,11 @@ button:focus-visible {
     --icon-tint: color-mix(in srgb, var(--text) 14%, transparent);
   }
 
-  &:active:not(:disabled) { transition-duration: var(--control-press); }
+  /* Show contact on the first paint. Keep the existing colour and scale motion. */
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    --icon-tint: var(--icon-press);
+    transition-duration: 0s, var(--control-press), var(--control-press);
+  }
 }
 
 /* Text actions keep the shape of the entry, including labelled plus actions. */

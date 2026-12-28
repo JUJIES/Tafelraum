@@ -7,7 +7,7 @@ import {
   archiveFileCanvasFiles,
   archiveFileCanvasSnapshot,
   loadFileCanvasFiles,
-  loadFileCanvasSnapshot,
+  loadFileCanvasSnapshotWithEncoding,
   beginBoardRead,
   fileCanvasSaveStatus,
   queueFileCanvasSnapshot,
@@ -158,12 +158,6 @@ export function beginSnapshotRead(lessonId: string) {
   return {board: beginBoardRead(lessonId), local: localRecord(lessonId).catch(() => null)};
 }
 
-// Full legacy drafts also include the camera. A clean replica, in contrast,
-// only needs replacing when its persisted content or revision changed.
-function sameSnapshot(a: StoredCanvasSnapshot, b: StoredCanvasSnapshot) {
-  return encodeSnapshot(a) === encodeSnapshot(b);
-}
-
 export async function loadCanvasSnapshot(
   lessonId: string,
   resolveConflict?: ResolveCanvasRecovery,
@@ -171,13 +165,18 @@ export async function loadCanvasSnapshot(
   opening?: ReturnType<typeof beginSnapshotRead>,
 ) {
   const localRead = opening?.local ?? localRecord(lessonId).catch(() => null);
-  const fileSnapshot = await loadFileCanvasSnapshot(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening?.board);
+  const board = await loadFileCanvasSnapshotWithEncoding(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening?.board);
+  const fileSnapshot = board?.snapshot;
   const local = await localRead;
   const revision = fileCanvasRevision(lessonId);
+  // Pending drafts include the camera. For a clean replica only the content
+  // needs to match, even if the archive now has another viewport.
+  const matchesFile = (cached: StoredCanvasSnapshot, viewport = cached.viewport) => board
+    && (board.encoded ?? encodeSnapshot(board.snapshot)) === encodeSnapshot(cached, viewport);
+
   if (local?.pending) {
-    // A lost acknowledgement is not a conflict. Compare only during recovery.
-    const alreadySaved = fileSnapshot && sameSnapshot(fileSnapshot, local.snapshot);
-    if (!alreadySaved) {
+    // A lost acknowledgement is not a conflict.
+    if (!matchesFile(local.snapshot)) {
       const conflict = revision !== undefined && revision !== local.baseRevision;
       if (conflict && !resolveConflict) throw new Error("Ein ungespeicherter Entwurf und eine andere Archivfassung liegen vor. Bitte die Stunde öffnen und eine Fassung auswählen.");
       const choice = conflict ? await resolveConflict!() : "draft";
@@ -203,7 +202,7 @@ export async function loadCanvasSnapshot(
   if (fileSnapshot) {
     // Removed materials can change the GET projection even at the same revision.
     if (local && !local.pending && local.baseRevision === revision
-        && encodeSnapshot(local.snapshot, fileSnapshot.viewport) === encodeSnapshot(fileSnapshot)) return fileSnapshot;
+        && matchesFile(local.snapshot, fileSnapshot.viewport)) return fileSnapshot;
     await updateLocalSnapshot(lessonId, { snapshot: fileSnapshot, baseRevision: revision, pending: false, sequence: crypto.randomUUID() }).catch(error => console.warn("Archiv geladen; Canvascache nicht verfügbar.", error));
     return fileSnapshot;
   }
@@ -219,7 +218,7 @@ async function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnap
     const preservePrevious = recoveryWrites.has(lessonId);
     if (initial && current && !current.pending && !preservePrevious && current.baseRevision
       && current.baseRevision === fileCanvasRevision(lessonId) && !fileCanvasSaveStatus(lessonId).pending
-      && sameSnapshot(current.snapshot, snapshot)) {
+      && encodeSnapshot(current.snapshot) === encodeSnapshot(snapshot)) {
       unchanged = true;
       return null;
     }

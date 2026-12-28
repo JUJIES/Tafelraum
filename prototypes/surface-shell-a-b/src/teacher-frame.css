@@ -108,11 +108,11 @@
 }
 .app-shell :is(.archive-edge,.lesson-chat-edge) { width:48px; isolation:isolate; }
 .app-shell :is(.archive-edge, .lesson-chat-edge, .toolbar-recall) {
-  &:is(:hover, :focus-visible, [data-guide-hover]) {
+  &:is(:hover, :focus-visible, :active, [data-guide-hover]) {
     background: transparent;
     outline: none;
   }
-  &:is(:hover, :focus-visible, [data-guide-hover])::before {
+  &:is(:hover, :focus-visible, :active, [data-guide-hover])::before {
     content: "";
     position: absolute;
     inline-size: min(196px, 96%);
@@ -121,6 +121,7 @@
     background: var(--icon-hover);
     z-index: -1;
   }
+  &:active::before { background: var(--icon-press); }
   &:focus-visible::before { box-shadow: inset 0 0 0 1px var(--line-strong); }
 }
 .app-shell :is(.archive-edge,.lesson-chat-edge)[inert] {
