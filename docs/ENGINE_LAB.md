@@ -13,6 +13,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 3, camera | 329e1ec22cba0dd02175c94bbc7c3e8b54faf588 |
 | Revision 4, live updates (tafelraum/motion-28) | 6f3c11b32c8db5c02add19b30974508d141ff887 |
 | Revision 6, wheel (tafelraum/wheel-28) | bc890cf9aa773bc3f0157d4c902334d0ab2f596d |
+| Revision 7, viewport (tafelraum/viewport-28) | 2cc0c9ec88a910d74fe032d3e449403a0b660d65 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -31,7 +32,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = bc890cf9aa773bc3f0157d4c902334d0ab2f596d
+  test "$(git rev-parse HEAD)" = 2cc0c9ec88a910d74fe032d3e449403a0b660d65
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -110,3 +111,12 @@ queued zoom. Test three Ctrl-wheel events with deltaY 2 in a single task startin
 at 100%. The expected zoom is 94%. Revision 4 produced 98%. Also test direction
 changes and moving pointers with tafelraumWheel.test.tsx. The timings above
 describe revision 4. Repeat measurements before adopting this separate change.
+
+## Moving the teacher viewport
+
+Revision 7 builds on revision 6. The static bitmap and visible scene bounds
+depend on the local viewport. The host can move it on screen without changing
+width, height, zoom or scroll. Preserve live offsets in AppState, pointer
+conversion and the interactive layer. Verify both a true resize and a pan
+still repaint after several fractional translations. See
+`tafelraumMotion.test.tsx` and the [host motion checks](DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board).
