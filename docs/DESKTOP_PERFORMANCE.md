@@ -1545,3 +1545,30 @@ board canvases during those stops. The host still requests the final
 pass after 300 ms. Scheduling and rendering can take longer. Treat the
 small Room timing difference as variation. This test does not measure
 HTML compositor sharpness, physical input or display scanout.
+
+### Selective HTML density (lab only)
+
+In WKWebView, doubling a worksheet iframe changed a 360 × 320 viewport
+to 720 × 640 and switched the responsive layout. Compensating inside
+the document left the button's reported width at 65 instead of 130 in
+the root-transform experiment. Both approaches can break pointer math.
+
+The [visible layer probe](../scripts/html-zoom-lab/README.md#visible-worksheet-layers)
+keeps the document at 1×. It requires worksheet cooperation. A dedicated
+text layer with explicit line height scales independently of hit targets.
+The animation repaints from its own model at twice the buffer dimensions.
+Never resize an arbitrary package canvas this way. That clears its pixels.
+
+In one M4 run with Room, 1,125 drawing elements and nine sheets, four
+intersected each viewport. The lab requested 2× after 100 ms. Mean callback
+intervals during the 550 ms probes were 16.18 → 16.21 ms for the teacher
+and 13.24 → 13.07 ms for Room. The largest gaps during the 2× switch were
+19 and 21 ms. Combined footprint samples near the end of baseline, 2× and
+reset were 1052, 1112 and 1093 MiB. Short samples include other rendering
+work and capture overhead. They do not establish persistent memory costs.
+
+The static text became visibly sharper. The synthetic button received
+(270, 105) in both views. The local drag endpoints and each view's form
+value, scroll and geometry remained stable. Room treats unmarked drag
+surfaces as scrolling areas. These checks cover an opted-in interactive
+canvas, not arbitrary package scripts or every host drawing tool.

@@ -1,6 +1,6 @@
 // macOS-only isolated renderer experiment. No production archive or running app.
 import { spawn, execFileSync } from "node:child_process";
-import { summarize, summarizeLoad } from "./summary.mjs";
+import { summarize, summarizeLoad, verifySelective } from "./summary.mjs";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +15,8 @@ const root = fileURLToPath(new URL("../../prototypes/surface-shell-a-b/", import
 const require = createRequire(path.join(root, "package.json"));
 const { createServer } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
+const side = Number(process.argv[3]);
+const selective = process.argv.includes("--selective");
 const settle = process.argv.includes("--settle");
 const load = process.argv.includes("--load");
 const control = process.argv.includes("--drawing")
@@ -35,8 +37,9 @@ if (
   throw Error("Choose one load scene and one camera method");
 if (settle && (!load || control === "html" || method !== "gesture"))
   throw Error("Use --settle with --load and drawing elements");
+if (selective && (side !== 3 || !load || settle || control === "drawing" || process.argv[2] !== "1"))
+  throw Error("Use 1 3 --load --selective [--room]");
 const room = process.argv.includes("--room");
-const side = Number(process.argv[3]);
 const factor = process.argv[2] ?? "3";
 if (load ? !["1", "2"].includes(factor) || ![2, 3].includes(side) : !["2", "3"].includes(factor))
   throw Error("Use 2 or 3, or 1|2 2|3 --load [--room]");
@@ -52,7 +55,7 @@ const output = path.resolve(
   cwd,
   "../../output/html-zoom-lab",
   load
-    ? `${settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
+    ? `${selective ? "visible-" : ""}${settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
     : factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
 );
 await mkdir(output, { recursive: true });
@@ -84,7 +87,9 @@ try {
       defaultViewport: { width: 360, height: 320 },
     }),
   );
-  await writeFile(path.join(pkg, "index.html"), await readFile(path.join(cwd, "sheet.html")));
+  const sheet = await readFile(path.join(cwd, "sheet.html"), "utf8");
+  const extra = selective ? await readFile(path.join(cwd, "selective.html"), "utf8") : "";
+  await writeFile(path.join(pkg, "index.html"), sheet + extra);
   server = await createServer({
     configFile: false,
     root,
@@ -126,7 +131,7 @@ try {
     "http://127.0.0.1:" +
     server.httpServer.address().port +
     (load
-      ? `/input-lab?settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
+      ? `/input-lab?selective=${Number(selective)}&settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
       : framed
         ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
         : "/src/live/clip.browser.html?lesson=lesson-start");
@@ -143,6 +148,7 @@ try {
   if (load) {
     if (code !== 0) throw Error("Native load probe failed. See raw.log in " + output);
     const results = summarizeLoad(log, room, settle);
+    if (selective) results.selective = verifySelective(log, room);
     await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
     console.log(output, results);
   } else {

@@ -1,0 +1,67 @@
+<!-- Additional fixture for --selective. Only the visual layer opts in. -->
+<style>
+  section {
+    height: 132px;
+    position: relative;
+    overflow: clip;
+  }
+  article {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 360px;
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+  .dense article {
+    font: 600 30px/44px system-ui;
+    zoom: 2;
+    transform: scale(0.5);
+  }
+</style>
+<script>
+  const lines = document.querySelectorAll("body > div");
+  const section = document.createElement("section");
+  const article = document.createElement("article");
+  lines[0].before(section);
+  section.append(article);
+  article.append(...lines);
+  ctx.canvas.setAttribute("data-tafelraum-interactive", "");
+  addEventListener("message", (e) => {
+    // The probe lives in the outer lab window above the board.
+    if (e.source !== top) return;
+    if (e.data?.probe) {
+      const mode = e.data.probe;
+      const d = mode === "paint" ? 2 : 1;
+      document.body.classList.toggle("dense", d === 2);
+      if (ctx.canvas.width !== 105 * d) {
+        ctx.canvas.width = 105 * d;
+        ctx.canvas.height = 80 * d;
+        ctx.scale(d, d);
+      }
+      const b = document.querySelector("button").getBoundingClientRect();
+      parent.postMessage(
+        {
+          lab: "size",
+          mode,
+          buffer: ctx.canvas.width,
+          w: innerWidth,
+          h: innerHeight,
+          x: b.x,
+          y: b.y,
+          bw: b.width,
+          scrollY,
+          extent: document.documentElement.scrollHeight,
+          value: answer.value,
+          wide: matchMedia("(min-width:450px)").matches,
+        },
+        "*",
+      );
+    }
+  });
+  for (const type of ["pointerdown", "pointerup"])
+    ctx.canvas.addEventListener(type, (e) => {
+      const r = ctx.canvas.getBoundingClientRect();
+      parent.postMessage({ lab: type, x: e.clientX - r.left, y: e.clientY - r.top }, "*");
+    });
+</script>

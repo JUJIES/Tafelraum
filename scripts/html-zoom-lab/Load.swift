@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import WebKit
 
 // XPC helpers can be launched by launchd. Restrict the cohort to new WebKit
@@ -72,6 +73,72 @@ let url = URL(string: CommandLine.arguments[1])!
   ) {
     guard message.frameInfo.isMainFrame, let s = message.body as? String else { return }
     print(s)
+    if s.hasPrefix("check "), let web = message.webView, let win = web.window {
+      let args = s.split(separator: " ")
+      guard args.count == 6, args[1].allSatisfy({ $0.isLetter || $0 == "-" }),
+        let x = Double(args[2]), let y = Double(args[3]), let sx = Double(args[4]),
+        let sy = Double(args[5])
+      else { exit(1) }
+      let pt = NSPoint(x: x, y: 840 - y)
+      let start = NSPoint(x: sx, y: 840 - sy)
+      Task {
+        do {
+          if let view = web.hitTest(start) {
+            for i in 0...6 {
+              let point = NSPoint(x: start.x + CGFloat(i) * 8, y: start.y - CGFloat(i) * 6)
+              let kind: NSEvent.EventType =
+                i == 0 ? .leftMouseDown : i == 6 ? .leftMouseUp : .leftMouseDragged
+              let ev = NSEvent.mouseEvent(
+                with: kind, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                context: nil, eventNumber: i, clickCount: 1, pressure: kind == .leftMouseUp ? 0 : 1)!
+              if i == 0 {
+                view.mouseDown(with: ev)
+              } else if i == 6 {
+                view.mouseUp(with: ev)
+              } else {
+                view.mouseDragged(with: ev)
+              }
+              try await Task.sleep(for: .milliseconds(20))
+            }
+          }
+          if let target = web.hitTest(pt) {
+            for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+              let event = NSEvent.mouseEvent(
+                with: kind, location: pt, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+              if kind == .leftMouseDown {
+                target.mouseDown(with: event)
+              } else {
+                target.mouseUp(with: event)
+              }
+            }
+          }
+          let content = try await SCShareableContent.excludingDesktopWindows(
+            true, onScreenWindowsOnly: false)
+          guard
+            let window = content.windows.first(where: {
+              $0.windowID == CGWindowID(win.windowNumber)
+                && $0.owningApplication?.processID == getpid()
+            })
+          else { exit(1) }
+          let config = SCStreamConfiguration()
+          config.width = 1160
+          config.height = 840
+          config.showsCursor = false
+          config.ignoreShadowsSingleWindow = true
+          let cg = try await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: config)
+          let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])!
+          try png.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + "-" + args[1] + ".png"))
+          _ = try await web.evaluateJavaScript("window.captured()")
+        } catch {
+          print(error)
+          exit(1)
+        }
+      }
+    }
     if s.hasPrefix("/room.html?"), windows.count == 1 {
       var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
       parts.queryItems = [URLQueryItem(name: "room", value: s)]

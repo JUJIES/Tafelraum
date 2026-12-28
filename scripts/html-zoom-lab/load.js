@@ -123,9 +123,92 @@
     );
     if (!sample.ms || canvas.style.transform) post("error missing sharp paint");
   }
+  async function checkVisible(mode) {
+    const role = roomURL ? "room" : "teacher";
+    const list = frames().filter((f) => {
+      const r = f.getBoundingClientRect();
+      return r.right > 0 && r.bottom > 0 && r.left < 1160 && r.top < 840;
+    });
+    const first = list[0],
+      r = first.getBoundingClientRect();
+    const send = (f, msg) => f.contentWindow.postMessage(msg, "*");
+    const listen = (e) => {
+      if (e.source === first.contentWindow && e.data?.lab)
+        post("visible " + JSON.stringify({ role, mode, ...e.data }));
+    };
+    board.addEventListener("message", listen);
+    const sizes = new Map();
+    const record = (e) => {
+      if (
+        e.data?.lab === "size" &&
+        e.data.mode === mode &&
+        list.some((f) => f.contentWindow === e.source)
+      )
+        sizes.set(e.source, e.data.buffer);
+    };
+    board.addEventListener("message", record);
+
+    post("measure " + role + " " + mode);
+    const start = performance.now();
+    const gaps = [];
+    let last = start;
+    for (const f of list) send(f, { probe: mode });
+    while (performance.now() - start < 550) {
+      await next();
+      gaps.push(performance.now() - last);
+      last = performance.now();
+    }
+    board.removeEventListener("message", record);
+    if (
+      sizes.size !== list.length ||
+      [...sizes.values()].some((w) => w !== (mode === "paint" ? 210 : 105))
+    )
+      throw Error("missing visible buffer");
+    const x = r.left + (270 * r.width) / 360,
+      y = r.top + (105 * r.height) / 320;
+    post(
+      "visible " +
+        JSON.stringify({
+          role,
+          mode,
+          visible: list.length,
+          rect: [r.x, r.y, r.width, r.height],
+          x,
+          y,
+          max: Math.max(...gaps),
+          mean: (last - start) / gaps.length,
+        }),
+    );
+    if (roomURL) await wait(600);
+    await new Promise((resolve) => {
+      window.captured = resolve;
+      post(
+        "check " +
+          role +
+          "-" +
+          mode +
+          " " +
+          x +
+          " " +
+          y +
+          " " +
+          (r.left + (260 * r.width) / 360) +
+          " " +
+          (r.top + (24 * r.height) / 320),
+      );
+    });
+    await wait(120);
+    board.removeEventListener("message", listen);
+  }
   try {
     if (roomURL) {
       channel.onmessage = ({ data }) => {
+        if (data.probe) {
+          checkVisible(data.probe)
+            .then(() => channel.postMessage({ ack: data.probe }))
+            .catch((e) => post("error " + e));
+          return;
+        }
         if (data.stop) {
           measureStop(data.stop)
             .then(() => channel.postMessage({ ack: "stop" }))
@@ -263,6 +346,21 @@
         await measureStop(stop);
         if (live) while (ack !== "stop") await wait(5);
         await wait(150);
+      }
+    }
+    if (params.get("selective") === "1") {
+      board.labZoom(api, { zoom: { value: 2 }, scrollX: -45, scrollY: 30 });
+      await wait(750);
+      frames()[0].contentWindow.postMessage("init", "*");
+      await wait(500);
+      for (const mode of ["base", "paint", "reset"]) {
+        board.labZoom(api, { zoom: { value: 1.75 }, scrollX: -45, scrollY: 30 });
+        await wait(90);
+        board.labZoom(api, { zoom: { value: 2 }, scrollX: -45, scrollY: 30 });
+        await wait(100);
+        if (live) channel.postMessage({ probe: mode });
+        await checkVisible(mode);
+        if (live) while (ack !== mode) await wait(5);
       }
     }
     post("done");

@@ -151,3 +151,45 @@ export function summarizeLoad(log, room, settle = false) {
   }
   return results;
 }
+
+// Compare each view to its own unscaled input. Room uses a fitted camera.
+export function verifySelective(log, room) {
+  const events = log
+    .split("\n")
+    .filter((l) => l.startsWith("visible "))
+    .map((l) => JSON.parse(l.slice(8)));
+  const reports = [];
+  for (const role of room ? ["teacher", "room"] : ["teacher"]) {
+    let baseline;
+    for (const mode of ["base", "paint", "reset"]) {
+      const samples = events.filter((e) => e.role === role && e.mode === mode);
+      const timing = samples.find((e) => e.visible);
+      const size = samples.find((e) => e.lab === "size");
+      const button = samples.find((e) => e.target === "BUTTON");
+      const start = samples.find((e) => e.lab === "pointerdown");
+      const end = samples.find((e) => e.lab === "pointerup");
+      if (
+        timing?.visible !== 4 ||
+        size?.w !== 360 ||
+        size.h !== 320 ||
+        size.scrollY !== 100 ||
+        size.extent !== 750 ||
+        size.wide ||
+        size.bw !== 130 ||
+        size.x !== 210 ||
+        size.y !== 70 ||
+        size.buffer !== (mode === "paint" ? 210 : 105) ||
+        button?.x !== 270 ||
+        button.y !== 105 ||
+        !start ||
+        !end
+      )
+        throw Error("Invalid selective input: " + role + " " + mode);
+      const state = JSON.stringify([timing.rect, size.value, start.x, start.y, end.x, end.y]);
+      baseline ??= state;
+      if (state !== baseline) throw Error("Selective geometry or form changed: " + role + " " + mode);
+      reports.push({ ...timing, buffer: size.buffer, drag: [start.x, start.y, end.x, end.y] });
+    }
+  }
+  return reports;
+}

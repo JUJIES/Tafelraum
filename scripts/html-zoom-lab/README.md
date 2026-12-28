@@ -191,3 +191,26 @@ and the contents of HTML frames. The usual motion and settled metrics
 still cover the preceding continuous run. Read the separate stops array
 for individual sharp paint times (ms), worst gaps (max) and board canvas
 creation counts (created).
+
+### Visible worksheet layers
+
+```sh
+node scripts/html-zoom-lab/run.mjs 1 3 --load --selective --room
+```
+
+This macOS-only probe needs ScreenCaptureKit access. The ordinary sheet
+remains unchanged. The additional selective.html fixture separates the
+non-interactive text from its layout and enlarges the private drawing
+buffer at a fixed CSS size. Its canvas claims drag input with
+`data-tafelraum-interactive`. Otherwise Room scrolls neutral content.
+
+In each view the lab checks the four intersecting frames of a nine-sheet
+grid 100 ms after a zoom to 200%. The fixed test viewport uses axis-aligned
+rectangles without covers. This is a one-shot comparison of 1×, 2× and
+reset. Only visible sheets receive the density message. The probe checks
+their buffer sizes and tests the first sheet's viewport, scroll position,
+form state, native button click and drag endpoints. Compare the six PNGs
+and summary.selective in the visible-gesture-mixed-load-3-room-1x folder.
+Callback intervals cover 550 ms per switch before interaction and capture.
+The regular motion data precedes this comparison. The app has no new
+message handler or general-purpose worksheet scaling mode.
