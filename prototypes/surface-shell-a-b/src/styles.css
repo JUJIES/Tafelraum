@@ -1223,7 +1223,7 @@ button {
   overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  transition: translate var(--archive-motion, 0s), opacity var(--archive-motion, 0s), background-color 180ms ease;
+  transition: translate var(--archive-motion, 0s), opacity var(--archive-motion, 0s);
 }
 
 .archive-panel-header {
