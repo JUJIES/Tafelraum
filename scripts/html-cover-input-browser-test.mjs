@@ -12,6 +12,7 @@ const require = createRequire(path.join(root,'package.json'));
 const {createServer} = await import(require.resolve('vite'));
 const {default:react} = await import(require.resolve('@vitejs/plugin-react'));
 const {chromium,webkit} = require('playwright');
+const {expect} = require('playwright/test');
 const cacheDir = await mkdtemp(path.join(tmpdir(),'html-cover-'));
 const entry = path.join(root,'cover-check.tsx');
 const fixture = `
@@ -67,6 +68,33 @@ try {
       for (const [selector,x] of [['.interactive-html-canvas-frame',60],['.live-interactive-material',540]]) {
         const frame=page.locator(selector), child=frame.frameLocator('iframe');
         const top=child.getByLabel('Top'), bottom=child.getByLabel('Bottom');
+        // A remote caret must follow a positioned, scrolled body without
+        // making the entire iframe a fixed compositing layer in WebKit.
+        await top.evaluate(input=>{
+          Object.assign(input.ownerDocument.body.style,{position:'relative',height:'500px',margin:'10px'});
+        });
+        const focus=active=>frame.locator('iframe').evaluate((el,active)=>el.contentWindow.postMessage({
+          type:'tafelraum:interactive-teacher-focus',key:active?'input:text:Bottom':null,active,
+          presence:{caret:true,text:'',scroll:{x:0,y:0},rects:[{x:0.25,y:0,width:0.02,height:1}]}
+        },'*'),active);
+        await focus(true);
+        const caret=child.locator('[data-tafelraum-peer-caret]');
+        await caret.waitFor();
+        for(const y of [0,70]){
+          await bottom.evaluate((input,y)=>input.ownerDocument.defaultView.scrollTo(0,y),y);
+          await expect.poll(()=>bottom.evaluate((input,y)=>{
+            const win=input.ownerDocument.defaultView;
+            const box=input.getBoundingClientRect();
+            const mark=input.ownerDocument.querySelector('[data-tafelraum-peer-caret]').getBoundingClientRect();
+            const badge=input.ownerDocument.getElementById('tafelraum-peer-focus-badge');
+            return win.scrollY===y && win.getComputedStyle(badge).position==='absolute' &&
+              Math.abs(badge.getBoundingClientRect().top-box.top+27)<1 &&
+              Math.abs(mark.left-box.left-box.width/4)<1 && Math.abs(mark.top-box.top)<1;
+          },y),{message:'Peer caret and badge stay aligned during scroll'}).toBe(true);
+        }
+        await focus(false);
+        await caret.waitFor({state:'detached'});
+        await top.evaluate(input=>{input.ownerDocument.body.removeAttribute('style');input.ownerDocument.defaultView.scrollTo(0,0);});
         await top.tap();
         await page.keyboard.type('A');
         await draw(0.5);
@@ -100,8 +128,12 @@ try {
       await page.locator('.live-interactive-material:not(.is-fully-covered) .live-interactive-material__surface[inert]').waitFor();
       await draw(0,true);
       await page.locator('.live-interactive-material__surface:not([inert])').waitFor();
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      const roomSurface=page.locator('.live-interactive-material__surface');
+      assert.equal(await roomSurface.evaluate(el=>getComputedStyle(el).transitionDuration),'0s',
+        'The material must follow the camera without an independent zoom transition');
       assert.deepEqual(errors,[]);
-      console.log(engine.name()+': partial and full covers, native hits, focus, input gate and reveal passed');
+      console.log(engine.name()+': partial and full covers, native hits, peer cursor, immediate zoom, input gate and reveal passed');
     } finally { await browser.close(); }
   }
 } finally {

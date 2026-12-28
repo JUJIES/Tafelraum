@@ -1445,3 +1445,17 @@ Repeat at 300% with the wheel and calculator. Check the names, keys and LCD
 during movement. Compare the wheel halo on a dark background and check the
 return to 100%. The housing PNG has fixed source detail. Ring buffers step
 up to 1200 × 1168 immediately, with no idle sharpening timer.
+
+### Interactive HTML
+
+In macOS WKWebView, compare a synthetic non-scrolling form at 300% in the
+teacher and Room views. Toggle a remote caret and compare static text away
+from the field. Check the first frame after zoom and the settled view.
+`scripts/html-cover-input-browser-test.mjs` checks marker alignment during
+scroll and immediate Room scaling. It cannot verify native raster quality.
+
+Keep the transform on the iframe or its page wrapper. Applying CSS zoom
+like the widgets changed a 360px child viewport to 1080px and altered
+pointer coordinates. Fixed overlays, animated transforms, scrolling and
+canvas redraws inside a package can still trigger low-resolution WebKit
+compositing. Check those separately from the static board bitmap.

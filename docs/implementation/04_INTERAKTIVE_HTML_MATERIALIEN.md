@@ -208,6 +208,8 @@ Das native transparente Canvasobjekt besitzt Position, Größe, Drehung, Auswahl
 
 Der Frame läuft mit `sandbox="allow-scripts"` ohne `allow-same-origin`, `no-referrer`, gesperrten Geräteberechtigungen und restriktiver CSP. Der Server liefert ausschließlich validierte Paketpfade, setzt `nosniff` und zeigt bei fehlendem Paket eine echte Fehlerfläche. Beliebige fremde HTML-Inhalte gelten damit nicht automatisch als sicher oder unterstützt.
 
+Room übernimmt den Tafelzoom direkt. Die Zustandsbrücke positioniert Namensschild und Textmarkierung der Gegenseite absolut im Dokument und aktualisiert sie beim Scrollen. Fixierte Ebenen können in WebKit den gesamten vergrößerten Frame unscharf machen. Die logische Inhaltsbreite bleibt beim Tafelzoom erhalten.
+
 ## Lokaler Inhaltszustand
 
 Nach Auswahl eines HTML-Materials schaltet das Speicher-Icon die lokale Inhaltspersistenz dieser Instanz ein oder aus. Sie ist beim Bereitwerden einer Instanz standardmäßig aktiv. Der Zustand wird nach Element-ID als höchstens 64 KiB großes JSON im normalen Stunden-Snapshot geführt; Eingaben lösen keinen Excalidraw-Verlaufsschritt aus. Ausschalten entfernt den gespeicherten Stand, ohne die laufende Instanz zu leeren. Solange der sichtbare Zustand danach vom beim Laden erfassten Startzustand abweicht, blockiert eine bestätigbare Warnung den Stundenwechsel; Reload und Schließen verwenden die native Browserwarnung. Unveränderte Instanzen warnen nicht. Das Zurücksetzen-Icon verlangt eine Bestätigung und wendet anschließend den Startzustand an. Dasselbe Paket kann deshalb mehrfach mit voneinander unabhängigen Ständen auf der Fläche liegen.

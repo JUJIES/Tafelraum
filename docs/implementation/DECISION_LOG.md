@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Interactive HTML at high zoom
+
+Room follows the camera without a separate transform transition. Position
+remote focus markers in document coordinates to avoid a WebKit layer that
+can blur the entire iframe. Keep the iframe viewport stable for input and
+annotations. See [native checks](../DESKTOP_PERFORMANCE.md#interactive-html).
+
 ## 2026-12-28 · Independent timer sounds
 
 New timers enable the end alarm and leave ticking off. Preserve the existing
