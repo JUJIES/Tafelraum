@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-29 · Widget placement at fractional zoom
+
+Centre widgets in layout before rotation and scaling. A percentage translation
+can soften the entire widget in macOS WKWebView, even at constant Jade
+buffer density. Keep the scene centre and pointer coordinates unchanged.
+
 ## 2026-12-29 · Teacher toolbar paging during resize
 
 Keep the page width local to the dock observer. Commit both pagers and

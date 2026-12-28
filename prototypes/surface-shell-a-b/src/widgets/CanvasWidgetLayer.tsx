@@ -87,11 +87,15 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
       const show = calculator ? t('Taschenrechner zeigen') : wheel ? t('Glücksrad zeigen') : t('Timer zeigen');
       const scale = Math.min(display.width / width, display.height / height) * state.zoom.value;
       const { zoom, transformScale } = surfaceScale(scale);
-      const style = { left: (center.x - (rect?.left ?? 0)) / zoom, top: (center.y - (rect?.top ?? 0)) / zoom,
+      // Centre in layout. A half-size translation can resample the whole
+      // painted widget at fractional CSS zoom in WKWebView.
+      const style = {
+        left: (center.x - (rect?.left ?? 0)) / zoom - width / 2,
+        top: (center.y - (rect?.top ?? 0)) / zoom - height / 2,
         zoom,
         width, height,
         '--timer-edge-scale': 1 / scale,
-        transform: `translate(-50%, -50%) rotate(${display.angle}rad) scale(${transformScale})` } as CSSProperties;
+        transform: `rotate(${display.angle}rad) scale(${transformScale})` } as CSSProperties;
       const movable = !readOnly && !disabled && !locked && Boolean(onMoveStart || onTransform);
       const selectionMode = onTransform ? true : state.activeTool.type === 'selection';
       const selected = Boolean(state.selectedElementIds[widget.id]);
