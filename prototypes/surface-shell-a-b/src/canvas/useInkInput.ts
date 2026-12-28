@@ -6,6 +6,7 @@ import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-anno
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
 import { canStraightenMarker, markerGeometry, markerOpacity, markerRole, type MarkerUnionCache } from "./marker-stroke";
 import { createStrokeSampler, sampleStrokePoint, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
+import { panelTransitions } from "../panel-motion";
 import { penDiameter, penEngineWidth, penGeometry, penRole } from "./pen-stroke";
 import { inkExitFraction, materialContainsPoint, type InkBounds } from "./material-annotation-targets";
 import type { CanvasTool } from "./canvas-port";
@@ -21,14 +22,6 @@ export type ExternalInkCommit = {
 // During a panel transition the browser may dispatch input before Excalidraw
 // receives its resize. Read the actual origin once per pointer event in that
 // case, never per coalesced sample or on the independent Room surface.
-function followsMovingPanel(target: HTMLDivElement) {
-  return [target.closest(".workspace"), target.closest(".app-shell")].some(node =>
-    node?.getAnimations().some(animation => animation instanceof CSSTransition
-      && (animation.transitionProperty.startsWith("--dock-")
-        || animation.transitionProperty === "--archive-progress"
-        || animation.transitionProperty === "--lesson-chat-progress")));
-}
-
 function inkViewport(api: ExcalidrawImperativeAPI, target: HTMLDivElement, moving: boolean) {
   const state = api.getAppState();
   if (!moving) return state;
@@ -259,7 +252,7 @@ export function useInkInput(
     if (!canStart) return false;
     event.preventDefault();
     event.stopPropagation();
-    const movingPanel = !onExternalCommit && followsMovingPanel(event.currentTarget);
+    const movingPanel = !onExternalCommit && panelTransitions(event.currentTarget).length > 0;
     const point = viewportCoordsToSceneCoords(event, inkViewport(api, event.currentTarget, movingPanel));
     if (bounds && !materialContainsPoint(bounds, point)) return true;
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;

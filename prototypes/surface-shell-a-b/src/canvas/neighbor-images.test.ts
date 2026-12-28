@@ -141,3 +141,59 @@ test("a switch during decode can validate the entire response but draws only com
   matchOpeningImages("next",loaded);
   assert.deepEqual(loaded.map(f=>Boolean(takePreparedImage(f))),[true,false,false]);
 });
+
+test("preparation yields before a request, parsing and each decode, with cancellation while waiting", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const old = Object.getOwnPropertyDescriptor(globalThis, "Image");
+  const work: string[] = [];
+  class Picture {
+    src = "";
+    async decode() { work.push(this.src.slice(-4)); }
+  }
+  Object.defineProperty(globalThis, "Image", {value: Picture, configurable: true});
+  t.after(() => {
+    clearNeighborImages();
+    if (old) Object.defineProperty(globalThis, "Image", old);
+    else Reflect.deleteProperty(globalThis, "Image");
+  });
+  const files = ["AAAA", "BBBB"].map(id => ({id, version: id, dataURL: "data:image/png;base64," + id}));
+  t.mock.method(globalThis, "fetch", async () => {
+    work.push("request");
+    return {ok: true, async json() { work.push("parse"); return {files}; }};
+  });
+  let resume!: () => void;
+  const wait = () => new Promise<void>(resolve => { resume = resolve; });
+  const step = async () => { resume(); await setImmediate(); };
+  const cancel = prepareNeighbors("active", ["next"], () => false, wait);
+  t.mock.timers.tick(351);
+  assert.deepEqual(work, []);
+  await step();
+  assert.deepEqual(work, ["request"]);
+  await step();
+  assert.deepEqual(work, ["request", "parse"]);
+  await step();
+  assert.deepEqual(work, ["request", "parse", "AAAA"]);
+  cancel();
+  await step();
+  assert.deepEqual(work, ["request", "parse", "AAAA"]);
+  assert.equal(preparedAssets("next", ["AAAA", "BBBB"])?.versions.length, 2);
+});
+
+test("resuming a deferred preparation rechecks ink, cancellation and timeout", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  t.after(clearNeighborImages);
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json({files: []}));
+  for (const reason of ["ink", "cancel", "timeout"]) {
+    let busy = false, resume!: () => void;
+    const cancel = prepareNeighbors("active", ["target"], () => busy,
+      () => new Promise<void>(resolve => { resume = resolve; }));
+    t.mock.timers.tick(351);
+    if (reason === "ink") busy = true;
+    if (reason === "timeout") t.mock.timers.tick(8000);
+    if (reason === "cancel") cancel();
+    resume();
+    await setImmediate();
+    assert.equal(request.mock.callCount(), 0, reason);
+    cancel();
+  }
+});

@@ -2,17 +2,16 @@
    Changing the separator width remains synchronous. */
 .app-shell[data-lesson-chat] {
   --lesson-chat-width: calc(48px + (var(--lesson-chat-expanded-width) - 48px) * var(--lesson-chat-progress));
-  overflow: clip;
 }
 .app-shell[data-lesson-chat="open"] { --lesson-chat-progress: 1; }
-/* The right edge moves without changing the canvas origin. Clip the wider
-   bitmap inside the workspace during the slide. Resize once at the fully
-   open end, including when reversing. Dragging the separator stays live. */
-@supports (width: round(down, 9.5px, 1px)) {
-  .app-shell[data-lesson-chat] .workspace {
-    --chat-clip: calc((var(--lesson-chat-expanded-width) - 48px) *
-      (round(down, var(--lesson-chat-progress), 1) - var(--lesson-chat-progress)));
-  }
+/* The open panel stays at its final measure even while folded. A drag
+   therefore still changes the open width and divider synchronously. */
+.app-shell[data-lesson-chat] .lesson-chat-panel:not([data-workspace]) {
+  width: var(--lesson-chat-expanded-width);
+  transition: transform var(--chat-motion, 0s);
+}
+.app-shell[data-lesson-chat="closed"] .lesson-chat-panel:not([data-workspace]) {
+  transform: translateX(calc(100% - 48px));
 }
 
 .lesson-chat-settings .settings-option svg { flex: 0 0 auto; }
@@ -144,11 +143,14 @@
 .lesson-chat-content { container-type: inline-size; }
 .app-shell[data-lesson-chat] .lesson-chat-panel:not([data-workspace]) .lesson-chat-content {
   width: calc(var(--lesson-chat-expanded-width) - 1px);
-  opacity: var(--lesson-chat-progress);
+  transition: opacity var(--chat-motion, 0s);
+}
+.app-shell[data-lesson-chat="closed"] .lesson-chat-panel:not([data-workspace]) .lesson-chat-content {
+  transition: opacity var(--chat-motion, 0s), visibility var(--chat-motion, 0s);
 }
 .lesson-chat-content[inert] {
   visibility: hidden;
-  transition: visibility var(--panel-motion);
+  opacity: 0;
 }
 @container (min-width: 300px) and (max-width: 355px) {
   .lesson-chat-header h2 { font-size: 12px; gap: 5px; margin-inline: 6px 0; }

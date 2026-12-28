@@ -1,3 +1,4 @@
+import { beginPanelSlide } from "./panel-motion";
 import "./archive-path.css";
 import { ArchiveLessonWindow } from "./ArchiveLessonWindow";
 import { mountContextMenu, navigateMenu, type MenuAnchor } from "./menu-navigation";
@@ -247,6 +248,7 @@ function ArchivePanel({ children }: { children: ReactNode }) {
 
   const toggleArchive = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const next = archiveOpen ? archiveEdgeRef : archiveToggleButtonRef;
+    beginPanelSlide(event.currentTarget, "archive");
     setArchiveOpen(!archiveOpen);
     if (!event.detail) requestAnimationFrame(() => next.current?.focus({preventScroll: true}));
   };
@@ -262,20 +264,20 @@ function ArchivePanel({ children }: { children: ReactNode }) {
     <>
       <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!archiveOpen} inert={!archiveOpen}>
         {children}
+        <button
+          ref={archiveToggleButtonRef}
+          className="archive-toggle"
+          type="button"
+          aria-controls="archive-navigation"
+          aria-expanded={archiveOpen}
+          inert={!archiveOpen}
+          aria-label={t("Unterricht schließen")}
+          title={t("Unterricht schließen")}
+          onClick={toggleArchive}
+        >
+          <PanelLeftClose aria-hidden="true" strokeWidth={1.8}/>
+        </button>
       </aside>
-      <button
-        ref={archiveToggleButtonRef}
-        className="archive-toggle"
-        type="button"
-        aria-controls="archive-navigation"
-        aria-expanded={archiveOpen}
-        inert={!archiveOpen}
-        aria-label={t("Unterricht schließen")}
-        title={t("Unterricht schließen")}
-        onClick={toggleArchive}
-      >
-        <PanelLeftClose aria-hidden="true" strokeWidth={1.8}/>
-      </button>
       <button ref={archiveEdgeRef} className="archive-edge" type="button" inert={archiveOpen}
         aria-controls="archive-navigation" aria-expanded={archiveOpen}
         aria-label={t("Unterricht öffnen")} title={t("Unterricht öffnen")} onClick={toggleArchive}>

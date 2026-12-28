@@ -56,12 +56,20 @@ export function takePreparedImage(file: BinaryFileData) {
   return image;
 }
 
-async function prepare(id: string, signal: AbortSignal) {
+type WaitForMotion = (signal: AbortSignal) => Promise<void>;
+
+async function prepare(id: string, signal: AbortSignal, busy: () => boolean, waitForMotion?: WaitForMotion) {
+  if (waitForMotion) await waitForMotion(signal);
+  if (signal.aborted || busy()) return;
   const response = await fetch(`/api/archive/lessons/${encodeURIComponent(id)}/assets`, {
     signal, method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({prepareImages: true}),
   });
   if (!response.ok || signal.aborted) return;
+  // A slide can start while the response or an earlier image is in flight.
+  // Never gate a real lesson open, save, or Room update behind this check.
+  if (waitForMotion) await waitForMotion(signal);
+  if (signal.aborted || busy()) return;
   const {files}: {files: Prepared[]} = await response.json();
   if (signal.aborted) return;
   const images = new Map<string, NeighborImage>();
@@ -73,7 +81,8 @@ async function prepare(id: string, signal: AbortSignal) {
   // bytes can already be offered for validation, only finished images for paint.
   sets.set(id, images);
   for (const entry of images.values()) {
-    if (signal.aborted) return;
+    if (waitForMotion) await waitForMotion(signal);
+    if (signal.aborted || busy()) return;
     const image = new Image();
     image.src = entry.dataURL;
     try { await image.decode(); } catch { continue; }
@@ -86,7 +95,7 @@ export function clearNeighborImages() {
   skipUntil.clear();
 }
 
-export function prepareNeighbors(active: string, ids: string[], busy: () => boolean) {
+export function prepareNeighbors(active: string, ids: string[], busy: () => boolean, waitForMotion?: WaitForMotion) {
   const controller = new AbortController();
   for (const key of sets.keys()) if (key !== active && !ids.includes(key)) sets.delete(key);
   // Never fetch the lesson we just left solely to reconstruct its cache.
@@ -96,7 +105,7 @@ export function prepareNeighbors(active: string, ids: string[], busy: () => bool
     for (const id of ids) {
       if (controller.signal.aborted || busy()) break;
       if (sets.has(id) || (skipUntil.get(id) ?? 0) > Date.now()) continue;
-      try { await prepare(id, controller.signal); }
+      try { await prepare(id, controller.signal, busy, waitForMotion); }
       catch { /* Optional work must not change foreground archive status. */ }
     }
     clearTimeout(timeout);

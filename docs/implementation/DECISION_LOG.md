@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-28 · Move both teacher sidebars with the visible canvas edge
+
+Use matching compositor transforms on an explicit toggle and keep workspace
+layout for fit and controls. A separate clip lets the assistant move without
+shifting ink. Defer optional neighbor preparation while panels move.
+Keep existing editor lifetimes and archive semantics. See the
+[measurement and input checks](../DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board).
+
 ## 2026-12-28 · Keep panel motion and canvas input aligned
 
 Extend [workspace clipping](../DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board) to moving origins. Synchronise editor offsets on workspace resize because the editor bitmap can now retain its dimensions. Keep existing panel timings and reduced motion.

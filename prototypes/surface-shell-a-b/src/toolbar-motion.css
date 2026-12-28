@@ -6,7 +6,12 @@
 @property --dock-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --shared-strip { syntax: "<number>"; inherits: false; initial-value: 0; }
 
-.app-shell { --tool-motion: var(--panel-motion); }
+/* An independent fold moves just 12 px. When the rail is shared,
+   its split and the dock offset must follow the moving sidebar. */
+.app-shell { --tool-motion: 140ms ease-out; }
+.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat]) {
+  --tool-motion: var(--panel-motion);
+}
 .app-shell .lesson-chat-teacher-shell > .workspace {
   transition: --dock-left var(--tool-motion), --dock-right var(--tool-motion),
     --dock-top var(--tool-motion), --dock-bottom var(--tool-motion), background-color 180ms ease;
@@ -37,7 +42,7 @@
 .app-shell .toolbar {
   border: none;
   background: transparent;
-  transition: opacity 160ms ease, translate var(--tool-motion);
+  transition: opacity 140ms ease, translate var(--tool-motion);
 }
 .app-shell .toolbar.is-concealed {
   filter: none;

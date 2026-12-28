@@ -9,7 +9,7 @@
   --preview-motion: 180ms ease-out;
 }
 
-/* Animate the available space once so panels, canvas and docks share each frame. */
+/* Logical bounds for tools, fitting and hit testing. Panel motion uses the same timing. */
 @property --archive-progress {
   syntax: "<number>";
   inherits: true;
@@ -48,11 +48,17 @@ button {
   height: 100%;
   min-width: 760px;
   min-height: 600px;
+  /* Keep the decorative falloff out of the root scroll range even without chat. */
+  overflow: clip;
   color: var(--text);
   background: var(--app-bg);
-  --panel-motion: 160ms ease-out;
+  --panel-motion: 190ms cubic-bezier(.53, .04, .57, 1);
   /* WebKit can apply page zoom twice to a registered length. */
   --archive-offset: calc(48px + (var(--archive-panel-width) - 48px) * var(--archive-progress));
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat]) {
   transition: --archive-progress var(--panel-motion), --lesson-chat-progress var(--panel-motion),
     color 180ms ease, background-color 180ms ease;
 }
@@ -102,7 +108,7 @@ button {
   position: absolute;
   z-index: 32;
   top: 10px;
-  left: calc(var(--archive-offset) - 62px);
+  right: 14px;
   display: grid;
   width: 48px;
   height: 48px;
@@ -1224,8 +1230,7 @@ button {
   overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  transform: translateX(calc(var(--archive-offset) - 100%));
-  transition: background-color 180ms ease;
+  transition: translate var(--archive-motion, 0s), opacity var(--archive-motion, 0s), background-color 180ms ease;
 }
 
 .archive-panel-header {
@@ -2005,25 +2010,14 @@ button {
   inset: 0;
 }
 
-/* The archive moves the origin with the workspace. Keep the wider bitmap
-   until the fully open stop, including when a slide reverses. */
-@supports (width: round(down, 9.5px, 1px)) {
-  .app-shell .workspace {
-    --archive-clip: calc((var(--archive-panel-width) - 48px) *
-      (round(down, var(--archive-progress), 1) - var(--archive-progress)));
-  }
-}
-
-/* During a slide keep the larger backing bitmap inside the workspace
-   clip. At rest both offsets are zero, including on shared rails. */
-.workspace > .canvas-engine {
-  right: calc(var(--archive-clip, 0px) + var(--chat-clip, 0px)
-    - var(--dock-clip-left, 0px) - var(--dock-clip-right, 0px));
-  bottom: calc(0px - var(--dock-clip-top, 0px) - var(--dock-clip-bottom, 0px));
-}
-.workspace > :not(.canvas-engine), .workspace > .canvas-engine > * {
+/* Keep the logical workspace available to overlays. Only the teacher canvas
+   needs to move independently of the main thread. */
+.workspace > :not(.canvas-viewport), .canvas-viewport > .canvas-engine > * {
   --archive-clip: initial;
   --chat-clip: initial;
+  --chat-travel: initial;
+  --archive-motion: initial;
+  --chat-motion: initial;
   --dock-clip-left: initial;
   --dock-clip-top: initial;
   --dock-clip-right: initial;

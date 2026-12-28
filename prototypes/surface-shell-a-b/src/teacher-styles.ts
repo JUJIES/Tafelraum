@@ -2,3 +2,4 @@
 import "@excalidraw/excalidraw/index.css";
 import "./styles.css";
 import "./teacher-frame.css";
+import "./canvas-viewport.css";
