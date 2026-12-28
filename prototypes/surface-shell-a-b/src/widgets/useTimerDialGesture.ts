@@ -1,3 +1,4 @@
+import { surfaceClientRect } from '../canvas/surface-scale';
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { timerDialAngleAtPoint, timerDialDuration, timerDialFraction, timerDialFractionAtPoint, timerDialLocalPoint } from './timer-dial';
 import type { TimerWidget } from './timer';
@@ -18,7 +19,7 @@ export function useTimerDialGesture(widget: TimerWidget, blocked: boolean, commi
   }, [widget.id, widget.revision, blocked]);
 
   function pointerDuration(event: DialEvent, previousAngle?: number) {
-    const point = timerDialLocalPoint({ x: event.clientX, y: event.clientY }, event.currentTarget.getBoundingClientRect(), widget.angle);
+    const point = timerDialLocalPoint({ x: event.clientX, y: event.clientY }, surfaceClientRect(event.currentTarget), widget.angle);
     return { seconds: timerDialDuration(timerDialFractionAtPoint(point, previousAngle)), angle: timerDialAngleAtPoint(point, previousAngle) };
   }
   function onPointerDown(event: DialEvent) {

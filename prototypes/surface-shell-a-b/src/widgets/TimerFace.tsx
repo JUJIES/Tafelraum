@@ -8,10 +8,10 @@ import { parseTimerDuration, timerDialArc, timerDialFraction,
   timerDialLabels, timerDialPoint, timerDialStops, timerDurationLabel } from './timer-dial';
 
 type Props = { widget: TimerWidget; onAction?(id: string, action: TimerAction, revision: number): void;
-  disabled: boolean; configurationDisabled: boolean; readOnly?: boolean; jade?: boolean };
+  disabled: boolean; configurationDisabled: boolean; readOnly?: boolean; jade?: boolean; scale?: number };
 
 /** Shared teacher/Room surface: gestures preview locally and commit once. */
-export function TimerFace({ widget, onAction, disabled, configurationDisabled, readOnly = false, jade = false }: Props) {
+export function TimerFace({ widget, onAction, disabled, configurationDisabled, readOnly = false, jade = false, scale = 1 }: Props) {
   useUiLocale();
   const timeId = useId();
   const [editing, setEditing] = useState(false);
@@ -38,7 +38,7 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
   const selection = draft ?? typedDuration ?? widget.durationSeconds;
   const StartIcon = running ? Pause : Play;
   const fraction = timerDialFraction(selection);
-  const { dial, surface, progress } = useTimerDisplay(widget, fraction, jade);
+  const { dial, surface, progress } = useTimerDisplay(widget, fraction, jade, scale);
   const caption = widget.status === 'finished' ? t("Zeit abgelaufen") : widget.status === 'paused' && draft === null ? t("Pausiert") : t("Minuten");
   const previousCaption = useRef(caption);
   useLayoutEffect(() => { if (!running) previousCaption.current = caption; }, [caption, running]);

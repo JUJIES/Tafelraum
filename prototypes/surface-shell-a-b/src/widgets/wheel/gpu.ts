@@ -68,6 +68,7 @@ export function createGpu(seed:Float32Array):FlowRenderer|null{
     let src=target(gl),dst=target(gl);
     const velocity=new Float32Array(13);
     ring.use();
+    gl.uniform1f(ring.uniform('density'),2);
     gl.uniform4f(ring.uniform('material'),balance.halfWidth,balance.gloss,balance.shadow,balance.glow);
     gl.uniform4f(ring.uniform('response'),1,balance.spring,0,balance.fluid);
     for(const name of ['selection','motion','remaining'])gl.uniform1f(ring.uniform(name),1);

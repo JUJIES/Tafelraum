@@ -1425,3 +1425,18 @@ to 50–50.1 ms. The latter remains slow. Both pairs had identical final
 bitmap hashes. The WebKit path stays unchanged. Check fractional travel
 and release the hint without resetting the translation, including after
 a new gesture cancels the previous timeout.
+
+## Native overlay sharpness
+
+Use a synthetic lesson in macOS WKWebView. Enlarge a 300-unit timer to
+800 units and zoom the board to 300%. Compare the same paused digits
+immediately, during pointer movement and after six seconds. Also check
+a local video toolbar at 300%, fullscreen and back. Browser automation
+alone can miss native compositing differences.
+
+With transform-only enlargement the digits blurred when the glass canvas
+was visible and cleared when it was hidden. Disabling static canvas zoom
+reuse did not clear them. Keep enlargement in CSS layout zoom via
+`surface-scale.ts`. Check dial targeting as some web views report bounds
+before zoom. The glass itself has a separate pixel budget and can look
+softer than text at extreme magnification.

@@ -17,7 +17,7 @@
 
 - MP4 als eigener Materialtyp `Video`; die Datei bleibt Original in `stunden/<lesson-id>/material/`. WebM bleibt wegen der ohne Zusatzmetadaten nicht eindeutig unterscheidbaren Audio-/Videocontainer vorerst im bestehenden Audiopfad.
 - `Vom Gerät`, Desktop-Drop und Materialliste verwenden denselben additiven Archiv- und Platzierungspfad wie Audio.
-- Eine feste innere 16:9-Geometrie von `640 × 360`, die gemeinsam mit dem Canvasobjekt skaliert und gedreht wird.
+- Eine feste innere 16:9-Geometrie von `640 × 360`, die gemeinsam mit dem Canvasobjekt skaliert und gedreht wird. Vergrößerung per CSS-Zoom hält die Bedienelemente in WebKit scharf. Im Vollbild gilt wieder Zoom 1.
 - Die Videofläche selbst, ein zentraler Play-/Pause-Button sowie eine ruhige untere Bedienleiste mit Zeitleiste, Zeit, 10-Sekunden-Sprüngen, Lautstärke und Vollbild.
 - Der Dateiname erscheint knapp in der unteren Leiste und wird bei Platzmangel gekürzt.
 - Neutrale Videoflächen wählen und verschieben das Canvasobjekt; Controls reagieren beim ersten Klick.

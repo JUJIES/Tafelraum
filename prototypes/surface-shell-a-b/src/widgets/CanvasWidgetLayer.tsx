@@ -1,3 +1,4 @@
+import { surfaceClientRect, surfaceScale } from '../canvas/surface-scale';
 import { calculatorWidth, calculatorHeight, type CalculatorAction, type CalculatorRuntime, type CalculatorWidget } from './calculator/runtime';
 import { CalculatorFace } from './calculator/CalculatorFace';
 import { t, useUiLocale } from "../i18n";
@@ -85,14 +86,12 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
       const title = calculator ? t('Taschenrechner') : wheel ? t('Glücksrad') : 'Timer';
       const show = calculator ? t('Taschenrechner zeigen') : wheel ? t('Glücksrad zeigen') : t('Timer zeigen');
       const scale = Math.min(display.width / width, display.height / height) * state.zoom.value;
-      // Lay out enlarged text and controls at display resolution. A composited
-      // transform alone can magnify a low-resolution layer during animation.
-      const zoom = Math.max(1, scale);
+      const { zoom, transformScale } = surfaceScale(scale);
       const style = { left: (center.x - (rect?.left ?? 0)) / zoom, top: (center.y - (rect?.top ?? 0)) / zoom,
         zoom,
         width, height,
         '--timer-edge-scale': 1 / scale,
-        transform: `translate(-50%, -50%) rotate(${display.angle}rad) scale(${scale / zoom})` } as CSSProperties;
+        transform: `translate(-50%, -50%) rotate(${display.angle}rad) scale(${transformScale})` } as CSSProperties;
       const movable = !readOnly && !disabled && !locked && Boolean(onMoveStart || onTransform);
       const selectionMode = onTransform ? true : state.activeTool.type === 'selection';
       const selected = Boolean(state.selectedElementIds[widget.id]);
@@ -105,12 +104,12 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
         const point = viewportCoordsToSceneCoords(event, api.getAppState());
         setDrag({ widget, pointerId: event.pointerId, startX: point.x, startY: point.y, dx: 0, dy: 0 });
       };
-      return <div key={widget.id} data-calculator-id={calculator ? widget.id : undefined} className={calculator ? 'calculator-widget' : wheel ? 'wheel-widget' : `timer-widget${readOnly ? ' is-readonly' : ' is-jade'}`} data-timer-id={wheel || calculator ? undefined : widget.id} data-wheel-id={wheel ? widget.id : undefined} style={style}
+      return <div key={widget.id} data-surface-zoom={zoom} data-calculator-id={calculator ? widget.id : undefined} className={calculator ? 'calculator-widget' : wheel ? 'wheel-widget' : `timer-widget${readOnly ? ' is-readonly' : ' is-jade'}`} data-timer-id={wheel || calculator ? undefined : widget.id} data-wheel-id={wheel ? widget.id : undefined} style={style}
         onPointerDownCapture={event => {
           const target = event.target as Element;
           if (target.closest('button,input,form,select,textarea,.timer-widget__move-edge')) return;
           if (wheel || calculator) { startMove(event); return; }
-          const rect = event.currentTarget.getBoundingClientRect();
+          const rect = surfaceClientRect(event.currentTarget);
           const matrix = new DOMMatrix().rotate(display.angle * 180 / Math.PI).scale(scale);
           const inverse = matrix.inverse();
           const point = new DOMPoint(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2)).matrixTransform(inverse);
@@ -143,7 +142,7 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
         {calculator ? <CalculatorFace widget={widget} onAction={disabled || readOnly ? undefined : calculatorRuntime
           ? (item,key) => { void calculatorRuntime.apply(item.id,key,item.revision); } : onCalculatorAction}/> :
         wheel ? <WheelFace widget={widget} teacher={!!wheelRuntime} onAction={disabled || readOnly ? undefined : onWheelAction}/> :
-        <TimerFace jade={!readOnly} widget={widget} readOnly={readOnly} disabled={disabled || !onAction} configurationDisabled={runtime?.isConfigurationBusy() ?? false} onAction={onAction}/>}
+        <TimerFace scale={scale} jade={!readOnly} widget={widget} readOnly={readOnly} disabled={disabled || !onAction} configurationDisabled={runtime?.isConfigurationBusy() ?? false} onAction={onAction}/>}
       </div>;
     })}
   </div>;

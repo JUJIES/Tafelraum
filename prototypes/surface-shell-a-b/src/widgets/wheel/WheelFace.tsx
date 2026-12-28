@@ -103,7 +103,7 @@ export function WheelFace({widget,teacher,onAction}:Props){
       fluid.gpu.paint(fluid.turn,bright.current,flash,ambient.current,fluid.fraction);
     }else{
       const ctx=canvas.getContext('2d')!;
-      const ok=paintJade(ctx,{light:bright.current,phase:1,motion:1,selection:1,remaining:1,time:0,
+      const ok=paintJade(ctx,2,{light:bright.current,phase:1,motion:1,selection:1,remaining:1,time:0,
         drift:0,flash:0,intro:0,glint:flash,x:0,y:-96,intensity:flash,warmth:0,beat:0});
       if(ok)fluid.traces(ctx,ambient.current);
       ctx.canvas.hidden=!ok;

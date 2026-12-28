@@ -34,7 +34,7 @@
 .timer-widget__stop:focus-visible:not(:disabled)>span,.timer-widget__stop:active:not(:disabled)>span{color:var(--text);transform:translateY(-2px) scale(1.12);text-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
 @media(hover:hover) and (pointer:fine){
   .timer-widget__stop:hover:not(:disabled)::before{opacity:1;transform:scale(1)}
-  .timer-widget__stop:hover:not(:disabled)>span{color:var(--text);transform:translateY(-2px) scale(1.12);text-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
+  .timer-widget__stop:hover:not(:disabled)>span{color:var(--text)}
 }
 @media(prefers-reduced-motion:reduce){
   .timer-widget__stop::before,.timer-widget__stop>span{transition:none!important;transform:none!important}

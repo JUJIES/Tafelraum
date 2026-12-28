@@ -125,6 +125,23 @@ try {
   await button(host,'Testvideo').click();
   const local = host.locator('.local-video-canvas-player');
   await host.waitForFunction(() => document.querySelector('.local-video-canvas-player video')?.readyState >= 1);
+  const surface = local.locator('.local-video-canvas-player__surface');
+  const zoomPlayer = value => host.evaluate(value => {
+    const { api } = window.clipFixture;
+    api.updateScene({appState:{zoom:{value},scrollX:500/value-500,scrollY:330/value-330}});
+  }, value);
+  await zoomPlayer(1.5);
+  await host.waitForFunction(() => document.querySelector('.local-video-canvas-player').offsetWidth === 960);
+  assert.equal((await surface.boundingBox()).width, 960);
+  assert.equal(await surface.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a), 1);
+  await button(local,'Vollbild').click();
+  await host.waitForFunction(() => document.fullscreenElement);
+  assert.equal(await surface.evaluate(el => Number(getComputedStyle(el).zoom)), 1);
+  await button(local,'Vollbild verlassen').click();
+  await host.waitForFunction(() => !document.fullscreenElement);
+  assert.equal((await surface.boundingBox()).width, 960);
+  await zoomPlayer(1);
+  record('Local video enlarges at layout resolution and restores the zoomed surface after fullscreen');
   await local.locator('video').evaluate(v => { v.currentTime = 3; });
   await host.waitForFunction(() => {
     const v = document.querySelector('.local-video-canvas-player video');

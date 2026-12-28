@@ -7,12 +7,14 @@ New timers enable the end alarm and leave ticking off. Preserve the existing
 Only the teacher schedules sounds, with no tick messages or per-second saves.
 [Timer brief (German)](../design/21_TIMER_WIDGET_UI_BRIEF.md).
 
-## 2026-12-28 · Widget zoom
+## 2026-12-28 · Widget and local video zoom
 
 Use layout zoom for enlargement so animated widget layers have full-size
 text. Keep rotation and reduction in the transform. WebKit double-scales
 container units under zoom, so calculator geometry uses the base sprite
-grid. This is separate from the editor's static bitmap preview.
+grid. Local video uses the same scale split and resets zoom in fullscreen.
+Normalize pointer geometry when the native view reports pre-zoom bounds.
+The timer glass uses bounded resolution steps. See the [native check](../DESKTOP_PERFORMANCE.md#native-overlay-sharpness).
 
 ## 2026-12-28 · Canvas selection
 

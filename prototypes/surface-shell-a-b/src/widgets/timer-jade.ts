@@ -48,8 +48,22 @@ function createPainter() {
   const uniforms = scalars.map(key => [key, location(key)] as const);
   const light = location('light'), touch = location('touch'), cue = location('cue'), response = location('response');
   gl.uniform4f(location('material'), balance.halfWidth, balance.gloss, balance.shadow, balance.glow);
-  return (ctx: CanvasRenderingContext2D, frame: Frame) => {
+  const pixelDensity = location('density');
+  return (ctx: CanvasRenderingContext2D, density: number, frame: Frame) => {
     if (gl.isContextLost()) return false;
+    const width = 300 * density, height = 292 * density;
+    // Keep the shared buffer large enough for mixed-size timers without
+    // reallocating between draws. WebGL's origin is at the bottom left.
+    if (surface.width < width) {
+      surface.width = width;
+      surface.height = height;
+    }
+    if (ctx.canvas.width !== width) {
+      ctx.canvas.width = width;
+      ctx.canvas.height = height;
+    }
+    gl.viewport(0, 0, width, height);
+    gl.uniform1f(pixelDensity, density);
     gl.uniform1i(light, Number(frame.light));
     for (const [key, uniform] of uniforms) gl.uniform1f(uniform, frame[key]);
     gl.uniform4f(response, frame.phase, balance.spring, frame.drift, balance.fluid);
@@ -57,13 +71,13 @@ function createPainter() {
     gl.uniform3f(cue, frame.warmth, frame.beat, frame.glint);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     ctx.globalCompositeOperation = 'copy';
-    ctx.drawImage(surface, 0, 0);
+    ctx.drawImage(surface, 0, surface.height - height, width, height, 0, 0, width, height);
     return true;
   };
 }
 
 let painter: ReturnType<typeof createPainter> | undefined;
-export function paintJade(ctx: CanvasRenderingContext2D, frame: Frame) {
+export function paintJade(ctx: CanvasRenderingContext2D, density: number, frame: Frame) {
   if (painter === undefined) painter = createPainter();
-  return painter?.(ctx, frame) ?? false;
+  return painter?.(ctx, density, frame) ?? false;
 }

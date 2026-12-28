@@ -171,6 +171,25 @@ try {
   await touch('touchEnd',draftEnd);assert.equal(await getDuration(),240,'stale teacher draft cannot replace a newer Room revision');
   record('Competing Room revision cancels a held teacher draft');
   await room.close();
+  if (rendered.painted) {
+    const camera = await page.evaluate(() => {
+      const { api } = window.clipFixture;
+      const { zoom, scrollX, scrollY } = api.getAppState();
+      const timer = api.getSceneElements().find(e => e.customData?.surfaceKind === 'timer-widget');
+      api.updateScene({appState:{zoom:{value:3},scrollX:640/3-timer.x-timer.width/2,scrollY:450/3-timer.y-timer.height/2}});
+      return {zoom, scrollX, scrollY};
+    });
+    const waitForGlass = width => page.waitForFunction(width => {
+      const glass = document.querySelector('.timer-widget__dial[data-painted] canvas');
+      return glass?.width === width && glass.height === width * 292 / 300;
+    }, width);
+    await waitForGlass(900);
+    await page.mouse.move(640, 210);
+    await waitForGlass(900);
+    await page.evaluate(appState => window.clipFixture.api.updateScene({appState}), camera);
+    await waitForGlass(600);
+    record('Timer glass resolution follows zoom and returns to the base size');
+  }
   await page.evaluate(()=>{const api=window.clipFixture.api;api.updateScene({elements:api.getSceneElements().map(e=>({...e,angle:Math.PI/4,version:e.version+1,versionNonce:1001})),appState:{zoom:{value:1.3},selectedElementIds:{}}});});
   await page.getByRole('button',{name:'2 Minuten',exact:true}).tap();await waitDuration(120);
   const r0=await dialPoint(.3),r1=await dialPoint(.4);

@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform float time, selection, remaining, motion, flash, intro;
+uniform float density, time, selection, remaining, motion, flash, intro;
 uniform vec4 material; // half width, reflection, shadow, glow
 uniform vec4 response; // transition phase, spring, fluid displacement, strength
 uniform vec3 touch, cue;
@@ -29,7 +29,7 @@ float ticks(float angle,float radius,float sweep,float count){
   return tick*step(units,count+.1)*(.38+.48*major);
 }
 void main(){
-  vec2 p=gl_FragCoord.xy*.5-vec2(150.,146.);
+  vec2 p=gl_FragCoord.xy/density-vec2(150.,146.);
   p.y=-p.y;
   float r=length(p);
   float nl=dot(p/96.,vec2(-.52,-.85));

@@ -2548,6 +2548,7 @@ button {
 }
 
 .local-video-canvas-player:fullscreen .local-video-canvas-player__surface {
+  zoom: 1 !important;
   position: relative;
   width: min(100vw, calc(100vh * 16 / 9));
   height: min(100vh, calc(100vw * 9 / 16));

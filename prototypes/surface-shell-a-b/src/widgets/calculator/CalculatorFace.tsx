@@ -1,3 +1,4 @@
+import { surfaceClientRect } from '../../canvas/surface-scale';
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { t } from '../../i18n';
@@ -232,7 +233,7 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
               onPointerDown={(e) => {
                 if (e.button !== 0 || !e.isPrimary || !onAction) return;
                 const b = e.currentTarget,
-                  r = b.getBoundingClientRect();
+                  r = surfaceClientRect(b);
                 b.setPointerCapture(e.pointerId);
                 press(b, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
               }}

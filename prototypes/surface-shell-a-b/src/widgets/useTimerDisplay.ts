@@ -1,3 +1,4 @@
+import { surfaceClientRect } from '../canvas/surface-scale';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { timerRemainingMs, type TimerWidget } from './timer';
 import { timerDialLocalPoint } from './timer-dial';
@@ -8,18 +9,20 @@ const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
 // Render the arc at display cadence. React only needs a tick when the printed
 // second changes. Neither renderer advances the clock or emits timer actions.
-export function useTimerDisplay(widget: TimerWidget, fraction: number, jade: boolean) {
+export function useTimerDisplay(widget: TimerWidget, fraction: number, jade: boolean, scale: number) {
   const dial = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLCanvasElement>(null);
   const progress = useRef<SVGCircleElement>(null);
-  const live = useRef({ widget, fraction });
+  // Bucket the visible resolution to avoid reallocating on each wheel event.
+  const density = Math.min(4, Math.max(2, Math.ceil(scale * window.devicePixelRatio)));
+  const live = useRef({ widget, fraction, density });
   const request = useRef<() => void>(() => {});
   const [, refresh] = useState(0);
 
   useLayoutEffect(() => {
-    live.current = { widget, fraction };
+    live.current = { widget, fraction, density };
     request.current();
-  }, [widget.status, widget.durationSeconds, widget.deadline, widget.remainingMs, widget.angle, fraction]);
+  }, [widget.status, widget.durationSeconds, widget.deadline, widget.remainingMs, widget.angle, fraction, density]);
 
   useLayoutEffect(() => {
     const root = dial.current!;
@@ -92,7 +95,7 @@ export function useTimerDisplay(widget: TimerWidget, fraction: number, jade: boo
         const warmth = running ? clamp((30 - seconds) / 20) * motion : 0;
         const beat = seconds <= 5 && !reduced ? warmth * Math.pow(.5 + .5 * Math.cos(seconds * Math.PI * 2), 4) : 0;
         const glint = reduced ? 0 : clamp(1 - (now - locked) / 480);
-        const painted = paintJade(ctx, { light, phase, motion, selection, remaining, time, drift,
+        const painted = paintJade(ctx, live.current.density, { light, phase, motion, selection, remaining, time, drift,
           flash, intro, glint, x, y, intensity, warmth, beat });
         root.toggleAttribute('data-painted', painted);
         moving = painted && (phase !== Number(running) || selection !== target || flash > 0 || intro > 0 ||
@@ -106,7 +109,7 @@ export function useTimerDisplay(widget: TimerWidget, fraction: number, jade: boo
     }
     function shine(event: PointerEvent) {
       if (reduce.matches) return;
-      const point = timerDialLocalPoint({x:event.clientX, y:event.clientY}, root.getBoundingClientRect(), live.current.widget.angle);
+      const point = timerDialLocalPoint({x:event.clientX, y:event.clientY}, surfaceClientRect(root), live.current.widget.angle);
       x = point.x - 150;
       y = point.y - 146;
       aim = clamp(1 - Math.abs(Math.hypot(x, y) - 96) / 58);
