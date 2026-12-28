@@ -1635,6 +1635,14 @@ Tauri commands, keyboard focus, printing, rotated and scrolled annotations,
 tablet input, window resizing and display changes. Never rewrite package CSS
 or resize arbitrary canvases to compensate.
 
+A reverse-order repeat on c2a5470 began at one-minute system loads of
+12.0 and 10.1 (previously about 44). With the same wheel scenario and
+Room fixed at 2×, teacher 1× then 2× in reporting order gave 20.1 and
+27.4 ms mean teacher intervals, 41.7 and 37.2 ms in Room, 1,852 and
+2,730 MiB combined motion peaks and 1,200 and 1,707 MiB settled.
+This was one quieter pair with other work still running. Both pairs
+show higher memory peaks at 2×. Keep global teacher zoom unchanged.
+
 ### Settling at a different scale
 
 The [native stop probe](../scripts/html-zoom-lab/README.md#sharp-paint-after-a-zoom)
@@ -1699,6 +1707,17 @@ WebKit. Combining that buffer with a passive zoomed layer sharpened the digits.
 Measure pointer offsets on the unscaled outer target. Native form controls,
 unmarked SVG and legacy materials still depend on browser rasterization.
 The probe checks the settled result, without a frame-time guarantee.
+
+In a separate synthetic comparison at 200% board zoom on c2a5470,
+the teacher at normal page zoom showed sharper text, SVG strokes and
+redrawn canvas text inside a passive v1 layer. Removing a forced
+translateZ(0) layer alone gave no consistent improvement. Set width,
+font and line height directly on the passive layer. Inheriting a fixed
+line height shifted the baseline in this fixture. Preserve ordinary
+controls outside the layer. Existing native and undeclared packages
+receive no automatic conversion. The [visible layer test](../scripts/html-zoom-lab/README.md#visible-worksheet-layers)
+checks the painted swatch as well as input. A former offset in the
+manual simulation did not affect the production density rule.
 
 ### Fixed Room clips on an external display
 

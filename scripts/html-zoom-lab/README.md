@@ -214,6 +214,12 @@ their buffer sizes and tests the first sheet's viewport, scroll position,
 form state, native button click and drag endpoints. Compare the six PNGs
 and summary.selective in the visible-gesture-mixed-load-3-room-1x folder.
 Callback intervals cover 550 ms per switch before interaction and capture.
+The runner checks green pixels just inside and outside the four corners
+of the first sheet's timer swatch in each captured state. Keep the sample
+points aligned with sheet.html and the 100 px scroll offset. This catches
+paint moving independently of the drag target. The manual density rule
+must match the host transform origin at the top left. Before this correction
+the manual 2× canvas moved 52.5 × 40 logical px even though clicks passed.
 The regular motion data precedes this comparison. For the actual app bridge run
 `node scripts/html-zoom-lab/run.mjs 1 3 --load --host-density --room`.
 The probes only read the buffers in this mode. Check all nine frames
