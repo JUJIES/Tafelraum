@@ -121,7 +121,25 @@ try {
     api.updateScene({ elements: [...api.getSceneElements()] });
     await frame();
     await frame();
-    return { moving, projectionError, settling, resumed, edited, final, pending, samePixels: pixels === base.toDataURL() };
+    const samePixels = pixels === base.toDataURL();
+
+    // A translated group may be kept indefinitely. Releasing the temporary
+    // compositing hint must neither reset its position nor move the input.
+    const beforePan = api.getAppState().scrollX;
+    for (let i = 0; i < 4; i++) {
+      input.dispatchEvent(new WheelEvent('wheel', { ...point, deltaX: 3.25, deltaY: 1.75 }));
+      await frame();
+    }
+    await frame();
+    const panning = check();
+    const hinted = !!layer.querySelector('[style*="will-change"]');
+    const distance = (beforePan - api.getAppState().scrollX) * panning.zoom;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await frame();
+    const stopped = check();
+    const lingering = !!layer.querySelector('[style*="will-change"]');
+    return { moving, projectionError, settling, resumed, edited, final, pending, samePixels,
+      panning, distance, hinted, stopped, lingering };
   }, edit);
   // Move off the fixture toolbar. The real editor uses the most recent
   // pointer position as the zoom pivot.
@@ -129,13 +147,16 @@ try {
   const result = await zoom(true);
   console.log(engine, input, deviceScaleFactor, result);
   assert.ok(result.moving.projected && result.projectionError < 0.25);
-  for (const step of ['moving', 'settling', 'resumed', 'edited', 'final']) {
+  for (const step of ['moving', 'settling', 'resumed', 'edited', 'final', 'panning', 'stopped']) {
     assert.ok(result[step].error < 0.25, step + ' shadow or hit target misaligned');
   }
   assert.equal(result.edited.projected, false);
   assert.equal(result.final.projected, false);
   assert.equal(result.pending, 0);
   assert.equal(result.samePixels, true);
+  assert.ok(Math.abs(result.distance - 13) < 0.01);
+  assert.equal(result.hinted, engine === 'chromium');
+  assert.equal(result.lingering, false);
 
   await click('Stift');
   const start = { x: 875, y: 715 };

@@ -1369,7 +1369,8 @@ lessons and the next agent context.
 
 ## Dense zoom and sharpening
 
-Compare [revision 14](ENGINE_LAB.md#dense-zoom) with bd298cbe4650dcb1f8474c4fc5674156077fc54c
+Compare [revision 14](ENGINE_LAB.md#dense-zoom) at e3c8eb8cbbb2ae8b56bd70f83dcf855651813fcd
+with bd298cbe4650dcb1f8474c4fc5674156077fc54c
 and revision 13. Use each production build in a separate temporary teacher
 archive. On an M4 Mac with 16 GB and macOS 26.2, the headless browsers
 had a 1,440 × 868 window, a 1,136 × 740 board and device scale 2. Keep
@@ -1412,3 +1413,15 @@ dense, rectangular and framed scenes the two builds matched at rest
 before and after zooming in and back out. Intermediate pixels do change.
 Dense WebKit runs also produced two static hashes on the same baseline.
 Treat a single hash as a diagnostic only.
+
+### Temporary compositor hint for fractional panning
+
+The static zoom preview stays off for translation alone. In a separate
+Chrome comparison with only the pan hint changed, use 68 wheel steps of
+3.25 × 1.75 CSS pixels, reversing both deltas every 24 steps. In two
+runs per build, the active p95 went from 100–100.1 to 16.7–16.8 ms on
+1,500 rectangles. On the mixed 5,000-element board it went from 66.7
+to 50–50.1 ms. The latter remains slow. Both pairs had identical final
+bitmap hashes. The WebKit path stays unchanged. Check fractional travel
+and release the hint without resetting the translation, including after
+a new gesture cancels the previous timeout.

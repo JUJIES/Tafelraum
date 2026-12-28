@@ -105,12 +105,23 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   // Every frame in a group has the same camera offset. Leave fractional
   // positions on the boxes and compute clipped SVGs in viewport coordinates.
   const { frames: shapeShadowFrames, transform } = shapeShadows;
+  // Chromium is faster with a single repaint. Only WebKit benefits from
+  // splitting dense groups. Keep the same groups mounted throughout motion.
+  const large = shapeShadowFrames.length >= 2 * minRectangleGroupSize;
+  const split = large && isWebKitCanvas();
+  // A pan can retain its final translation indefinitely. Drop the
+  // compositing hint at rest without rebuilding or moving any boxes.
+  const pan = large && !split && transform?.scale === 1 ? transform : null;
+  const [resting, setResting] = useState<typeof pan>(null);
+  useEffect(() => {
+    if (!pan) return;
+    const timer = window.setTimeout(() => setResting(pan), 160);
+    return () => window.clearTimeout(timer);
+  }, [pan]);
+
   const first = materialShadowFrames[0] ?? shapeShadowFrames[0];
   if (!first) return null;
   const { x: originX, y: originY } = first.origin;
-  // Chromium is faster with a single repaint. Only WebKit benefits from
-  // splitting dense groups. Keep the same groups mounted throughout motion.
-  const split = shapeShadowFrames.length >= 2 * minRectangleGroupSize && isWebKitCanvas();
   const zooming = !!transform && transform.scale !== 1;
   const shadows = (
     <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
@@ -118,7 +129,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
       {canGroupRectangles(shapeShadowFrames) ? <div style={{
         position: "absolute", inset: 0, transformOrigin: "0 0",
         // Avoid rerasterising the blurred layer at every intermediate scale.
-        willChange: zooming ? "transform" : undefined,
+        willChange: zooming || (pan && pan !== resting) ? "transform" : undefined,
         transform: transform
           ? `translate3d(${transform.x - originX}px, ${transform.y - originY}px, 0) scale(${transform.scale})`
           : `translate3d(${shapeShadowFrames[0].origin.x - originX}px, ${shapeShadowFrames[0].origin.y - originY}px, 0)`,

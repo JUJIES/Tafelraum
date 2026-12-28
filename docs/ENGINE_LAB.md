@@ -252,9 +252,11 @@ resets the reference. The normal renderer and its culling handle uncovered
 space, mixed changes and the final pass. Keep the pointer layer in place.
 
 The host still owns the idle deadline. Keep rectangle shadows aligned
-with the actual camera. While scaling, hint the group transform to the
-compositor. For WebKit groups of 320 or more rectangles, restore the exact
-CSS boxes in up to four frames. Recheck all boxes before reusing a group.
+with the actual camera. Hint the group transform while scaling. Outside
+WebKit, also hint translations of 320 or more rectangles. After 160 ms
+without a new transform, drop that hint and retain the exact positions.
+For WebKit groups of 320 or more rectangles, restore the exact CSS boxes
+in up to four batches. Recheck all boxes before reusing a group.
 An incompatible edit replaces its geometry in the same render. Cancel a
 pending frame on interruption or disposal. Other shapes and image shadows
 follow the existing paths.

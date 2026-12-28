@@ -6,6 +6,8 @@ Use the last fully covering static paint for a bounded camera-only zoom.
 Keep the interactive surface, document, history and exports independent.
 Restore exact rectangular shadows progressively in WebKit. Chromium keeps
 one group because splitting it increased stalls in the comparison.
+For a dense pan, release the temporary compositing hint at rest and
+preserve the final group position.
 See [revision 14](../ENGINE_LAB.md#dense-zoom) and the
 [measurement limits](../DESKTOP_PERFORMANCE.md#dense-zoom-and-sharpening).
 
