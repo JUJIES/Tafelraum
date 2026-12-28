@@ -781,6 +781,14 @@ layout. Compare each **visible edge** to its panel during a stall.
   and with layout trailing the layer in `ink-preview.browser.mjs`. Room
   uses its own projection.
 
+On close, `teacher-frame.css` moves the workspace inset to the canvas
+engine. The assistant clip owns the right shadow because the engine
+counter-translates. Suppress only the moving rail seam until layout
+catches up. Restoring the workspace inset must leave the same pixels.
+To verify, compare a marked board edge to the dark inset on another
+scanline through several frames beyond the 190 ms transition. The toolbar
+and rail lettering still follow layout and can arrive later.
+
 ### Checking compositor progress during a long task
 
 Measure the visible canvas edge independently of JavaScript. In an isolated
