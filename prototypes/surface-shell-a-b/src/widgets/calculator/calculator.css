@@ -59,11 +59,11 @@
       repeating-linear-gradient(0deg, #162e1c09 0 0.1cqw, transparent 0.1cqw 0.29cqw);
     pointer-events: none;
   }
-  .reflect {
+  .lcd::before {
+    content: '';
     position: absolute;
     inset: -40%;
     background: linear-gradient(115deg, transparent 40%, #fff2 49%, transparent 57%);
-    transition: transform 0.28s;
   }
   .indicators {
     position: absolute;
@@ -196,11 +196,6 @@
     opacity: 1;
     transition-duration: 35ms;
   }
-  @media (hover: hover) {
-    button:hover:enabled:not(.down) .cap {
-      filter: brightness(1.075);
-    }
-  }
   .speaker {
     left: 58%;
     top: 6.4%;
@@ -221,8 +216,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .cap,
-    .light,
-    .reflect {
+    .light {
       transition: none !important;
       transform: none !important;
     }

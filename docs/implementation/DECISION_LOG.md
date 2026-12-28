@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-28 · Calculator hover
+
+Keep the [calculator](../design/35_CALCULATOR_WIDGET_UI_BRIEF.md) still while the pointer crosses it. Both views use a static LCD reflection and reserve key movement and lighting for presses.
+
 ## 2026-12-28 · Personal Mac 0.2.9
 
 Test the paired shadow and ink changes with [fork revision 6](../ENGINE_LAB.md) and the Room and navigation improvements. Keep a fresh editor per lesson. The personal build stages the exact local engine tarball verified against the npm lock before installation. No change to archive format or update channels.

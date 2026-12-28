@@ -124,7 +124,6 @@ const shortcuts: Record<string, string> = {
 };
 
 export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget; onAction?: CalculatorAction }) {
-  const reflection = useRef<HTMLDivElement>(null);
   const timers = useRef(new Map<HTMLElement, number>());
   useLayoutEffect(
     () => () => {
@@ -164,12 +163,6 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
         className="calculator-face"
         role="group"
         aria-label={t('Taschenrechner')}
-        onPointerMove={(event) => {
-          const r = event.currentTarget.getBoundingClientRect();
-          if (reflection.current)
-            reflection.current.style.transform =
-              'translateX(' + ((event.clientX - r.left) / r.width - 0.5) * 24 + '%)';
-        }}
         onKeyDown={(event) => {
           if (!onAction || event.ctrlKey || event.metaKey || event.altKey || event.key === ' ') return;
           const key = shortcuts[event.key] ?? event.key;
@@ -185,7 +178,6 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
         }}
       >
         <div className="lcd">
-          <div className="reflect" ref={reflection} />
           <div className="indicators">
             <span>{widget.shift ? 'SHIFT' : widget.finished && widget.fraction ? '= S⇄D' : ''}</span>
             <span>{widget.deg ? 'DEG' : 'RAD'}</span>
