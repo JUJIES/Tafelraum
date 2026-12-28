@@ -476,8 +476,41 @@ try {
       await page.setViewportSize({width:1500, height:900});
       await handle.press('ArrowDown');
       await settleDock();
-      await dock.locator('.toolbar-visibility-button').click();
-      await settleDock();
+      const checkFold = async side => {
+        const sample = await page.evaluate(async edge => {
+          const workspace = document.querySelector('.workspace');
+          const engine = workspace.querySelector('.canvas-engine');
+          const measure = () => {
+            const board = workspace.getBoundingClientRect();
+            const bitmap = engine.getBoundingClientRect();
+            const x = edge === 'right' ? board.right + 1 : board.left + board.width / 2;
+            const y = edge === 'bottom' ? board.bottom + 1 : board.top + board.height / 2;
+            return {board: board[edge], bitmap: bitmap[edge], offset: [bitmap.left - board.left, bitmap.top - board.top],
+              leaks: !!document.elementFromPoint(x, y)?.closest('.canvas-engine')};
+          };
+          const before = measure();
+          document.querySelector('.toolbar-visibility-button').click();
+          await new Promise(requestAnimationFrame);
+          const slide = workspace.getAnimations().find(animation => animation.transitionProperty === '--dock-' + edge);
+          if (!slide) throw Error('Missing dock transition at ' + edge);
+          slide.pause();
+          slide.currentTime = slide.effect.getTiming().duration / 2;
+          const during = measure();
+          slide.finish();
+          return {before, during, after: measure(), clips: CSS.supports('width', 'mod(9px, 2px)')};
+        }, side);
+        const {before, during, after} = sample;
+        for (const point of [before, during, after]) {
+          assert.deepEqual(point.offset, [0, 0]);
+          assert.equal(point.leaks, false, JSON.stringify(sample));
+        }
+        assert.equal(before.board, before.bitmap);
+        assert.equal(after.board, after.bitmap);
+        assert.ok(before.board < during.board && during.board < after.board, JSON.stringify(sample));
+        if (sample.clips) assert.ok(Math.abs(during.bitmap - after.bitmap) < 1, JSON.stringify(sample));
+        await settleDock();
+      };
+      await checkFold('bottom');
       assert.equal((await page.locator('.workspace').boundingBox()).height, 900 - 68 - 48);
       assert.equal(await page.locator('.toolbar-recall').innerText(), 'Werkzeugleiste');
       await page.locator('.toolbar-recall').click();
@@ -489,8 +522,7 @@ try {
       assert.equal(await page.locator('html').getAttribute('data-toolbar'), 'right');
       await page.getByRole('button', {name:'Assistent einklappen'}).click();
       await settleMotion(page.locator('.app-shell'));
-      await dock.locator('.toolbar-visibility-button').click();
-      await settleDock();
+      await checkFold('right');
       const recall = page.locator('.toolbar-recall');
       await settleMotion(recall);
       const upper = await edge.boundingBox(), lower = await recall.boundingBox();

@@ -2005,6 +2005,18 @@ button {
   inset: 0;
 }
 
+/* During a slide keep the larger backing bitmap inside the workspace
+   clip. At rest both offsets are zero, including on shared rails. */
+.workspace > .canvas-engine {
+  right: calc(var(--chat-clip, 0px) - var(--dock-clip-right, 0px));
+  bottom: calc(0px - var(--dock-clip-bottom, 0px));
+}
+.workspace > :not(.canvas-engine), .workspace > .canvas-engine > * {
+  --chat-clip: initial;
+  --dock-clip-right: initial;
+  --dock-clip-bottom: initial;
+}
+
 .canvas-engine .layer-ui__wrapper,
 .canvas-engine .excalidraw .App-menu,
 .canvas-engine .excalidraw .App-toolbar,

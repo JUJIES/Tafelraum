@@ -13,8 +13,6 @@
     --chat-clip: calc((var(--lesson-chat-expanded-width) - 48px) *
       (round(down, var(--lesson-chat-progress), 1) - var(--lesson-chat-progress)));
   }
-  .app-shell[data-lesson-chat] .workspace > .canvas-engine { right: var(--chat-clip); }
-  .workspace > :not(.canvas-engine), .workspace > .canvas-engine > * { --chat-clip: initial; }
 }
 
 .lesson-chat-settings .settings-option svg { flex: 0 0 auto; }

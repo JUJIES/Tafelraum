@@ -22,6 +22,16 @@
 :root[data-archive="closed"] [data-folded-dock="left"] > .workspace { --dock-left: 0px; }
 [data-lesson-chat="closed"] [data-folded-dock="right"] > .workspace { --dock-right: 0px; }
 
+/* With stops at 0 (shared rail), 48px and --dock-size, the smaller
+   remainder is the distance from the lower stop. Only the right and
+   bottom edges can clip the bitmap without moving the input origin. */
+@supports (width: mod(9px, 2px)) {
+  .app-shell .lesson-chat-teacher-shell > .workspace {
+    --dock-clip-right: min(mod(var(--dock-right), var(--dock-size)), mod(var(--dock-right), 48px));
+    --dock-clip-bottom: min(mod(var(--dock-bottom), var(--dock-size)), mod(var(--dock-bottom), 48px));
+  }
+}
+
 .app-shell .toolbar {
   border: none;
   background: transparent;
