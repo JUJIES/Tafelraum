@@ -474,6 +474,74 @@ within each Mac scenario. The 12-image run still had gaps up to 60 ms.
 These are first editor visits with recently written local files. They
 do not establish cold disk performance or a frame rate guarantee.
 
+## Idle work and ordinary interactions
+
+Separate diagnostics from the idle baseline. An active frame sampler
+schedules work itself. With diagnostics off, use a production build on
+loopback and a temporary, already linked synthetic archive. Compare idle,
+the open assistant, typing, live text, panning and Room. Record both the
+teacher and the receiver. Keep React profiling and listener counters in
+a separate run from CPU comparisons. Two windows may share a renderer.
+
+- The production transform in `excalidraw-renderer-plugin.ts` skips the
+  continuous remote laser check for a local editor. It leaves local trails
+  and Tafelraum's own pointer projection active. Recheck the upstream
+  [laser scheduler](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/laser-trails.ts)
+  before changing Excalidraw or enabling dynamic collaboration. An unknown
+  editor build keeps upstream behavior and emits a warning.
+- For an unchanged conditional agent read, `archive-server.mjs` hashes
+  the verified file in blocks of up to 256 KiB. Only a previously parsed
+  revision can match. A miss reads the full document from the same
+  handle. Do not trade authorization checks for a timer or a metadata hit.
+- Count host renders separately from text updates. In a synthetic
+  64-piece answer the host rendered 30 → 8 times for 24 text updates
+  in both runs. Drafts, pending approvals, steering, connection status
+  and full snapshots still follow their existing paths.
+- After repeated switches inspect retained editor roots, including
+  callbacks for chat scrolling and reference lookups. A released editor
+  does not imply an immediate reduction in resident process memory.
+  For embedded HTML and covers check input after pan and zoom. Binding a
+  listener once must still pick up the latest committed geometry.
+
+For a focused check use `npm run build` first, then run
+`node desktop-performance.browser.mjs`, `node lesson-chat-shell.browser.mjs`,
+`node lesson-chat-results.browser.mjs`, `npm run test:canvas-cover-browser`
+and `npm run test:html-state-browser` in the app directory. Compare the
+[local assistant](#local-assistant-state) with a large synthetic catalog.
+On the development Mac, 88 conditional reads per version of a 4.27 MB
+catalog with 6,500 German lesson titles took a median 7.1 → 1.8 ms.
+Full UI reads still took about 21 ms. These are local samples.
+
+### Room input and projection
+
+Measure the active gesture, the reply from the teacher and the receiver's
+`shown` message separately. The last two are protocol events. Measuring
+contact to visible pixels also requires the target board and display.
+
+- Paint each active stroke on the existing input canvas above HTML. After
+  release keep one local scene element until confirmation. Where worksheets
+  obscure it, clip the temporary overlay to their union so overlapping sheets
+  do not darken a translucent marker. A cancelled stroke leaves no element.
+- The teacher reconstructs ink from a validated gesture. For curved markers
+  a lazy module worker runs the same geometry function on the points and
+  width. Only the head of the action queue can start it. Recheck age, target,
+  bounds, generation and teacher activity on return. Unavailable workers
+  allow synchronous construction. Failed calculations and timeouts reject
+  the stroke. Clear pending work on lesson change or stop. After a successful
+  edit schedule projection on the next task. Keep normal camera batching.
+- For a drag, update the selection outline. Only annotations need a moving
+  content preview. Reuse an immutable pen outline for translation and
+  rotation. Rebuild on resize or replacement, even for the same object ID.
+- Keep the Room video heartbeat and command sequence. The teacher controls
+  can skip identical paused samples after the same receipt. A new receipt
+  with the same values still matters.
+
+Run `npm run test:room-input-browser`, `npm run test:room-presentation-browser`,
+`npm run test:room-video-browser` and `npm run test:html-state-browser`.
+Check interruption, overlap and rapid strokes with a simultaneous assistant
+reply. Follow the [board checklist](implementation/23_ROOM_CANVAS_INPUT_TEST.md)
+on actual hardware before claiming touch latency.
+
 ## Local assistant state
 
 Measure the personal chat host separately from canvas ready. Use the local
@@ -628,8 +696,11 @@ and run `node archive-restore.browser.mjs` from the app directory.
 The workspace owns clipping and hit testing. Its right edge follows the
 panel. Where CSS rounding is supported, the canvas keeps the larger
 width until the panel is fully open. Closing starts by enlarging the
-canvas. The divider still adjusts the width synchronously. Do not extend
-this directly to the top or left where the input origin also moves.
+canvas. The divider still adjusts the width synchronously. The bottom and
+right toolbar use the same clipping principle where CSS remainders are
+available. At each resting size (shared edge, folded or open), the engine
+must exactly match the workspace. Keep top and left resizing synchronous
+because the input origin also moves.
 
 Count bitmap dimension changes and `drawImage` calls through opening and
 closing. They include cached strokes. Two Mac WKWebView A/B/B/A trials

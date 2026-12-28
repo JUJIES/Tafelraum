@@ -1,5 +1,19 @@
 # Public edition decisions
 
+## 2026-12-28 · Isolate local feedback from background work
+
+Keep partial assistant text local to its subscriber and release callbacks
+that retained obsolete editors. Skip idle checks for remote laser pointers
+in the pinned local renderer. Hash unchanged conditional agent reads in
+bounded blocks, preserving the existing archive and authorization checks.
+See [ordinary interactions](../DESKTOP_PERFORMANCE.md#idle-work-and-ordinary-interactions).
+
+Room draws the current stroke locally. The teacher still owns validation,
+serialization of edits and undo. Prepare long marker geometry off the UI
+thread at the head of that queue. Schedule accepted changes promptly without
+changing the transport, persistence or camera cadence. See
+[Room input and projection](../DESKTOP_PERFORMANCE.md#room-input-and-projection).
+
 ## 2026-12-28 · Refresh prepared images when WebKit requests them
 
 A verified neighbor image can still block the first draw after a lesson
