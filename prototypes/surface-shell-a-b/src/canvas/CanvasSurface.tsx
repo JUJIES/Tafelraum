@@ -412,6 +412,21 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     onLiveApiReady?.(api);
     return () => onLiveApiReady?.(null);
   }, [api, onLiveApiReady]);
+  // A clipped bitmap can move without resizing. Excalidraw observes its own
+  // size, so also keep its input origin in sync with the teacher viewport.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const workspace = root?.closest(".workspace");
+    if (!api || !root || !workspace) return;
+    const observer = new ResizeObserver(() => {
+      const { left, top } = root.getBoundingClientRect();
+      const { offsetLeft, offsetTop } = api.getAppState();
+      if (left !== offsetLeft || top !== offsetTop) api.refresh();
+    });
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, [api]);
+
   const [canvasActionError, setCanvasActionError] = useState<string | null>(null);
   const [imageQuickActions, setImageQuickActions] = useState<ImageQuickActions | null>(null);
   const { cropFrame, cropMenu, imageCropMenuImageId, activeCropImageId, closeImageCropMenu,

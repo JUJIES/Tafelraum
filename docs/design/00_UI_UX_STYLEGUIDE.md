@@ -59,8 +59,8 @@ Review the change using the real task. Confirm that the action is discoverable, 
 ## Control motion
 
 Use the shared CSS timings for press (70 ms), hover (100 ms), selection
-(140 ms), menus (150 ms) and previews (180 ms). Keep the existing 160 ms
-panel layout transition. Fade in archive and chat menus without moving
+(140 ms), menus (150 ms) and previews (180 ms). Use the shared 160 ms
+ease-out transition for the archive, assistant and toolbar. Fade in archive and chat menus without moving
 focus or drop targets. Respect reduced motion. Do not delay commands,
 animate ink or change the projected scene to provide control feedback.
 

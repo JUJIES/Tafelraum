@@ -706,16 +706,27 @@ while panning (330 intervals per build) and 13 / 15 ms while dragging
 a photo (216 intervals per build). For the restore check, build the app
 and run `node archive-restore.browser.mjs` from the app directory.
 
-## Sliding the assistant over a busy board
+## Sliding teacher panels over a busy board
 
-The workspace owns clipping and hit testing. Its right edge follows the
-panel. Where CSS rounding is supported, the canvas keeps the larger
-width until the panel is fully open. Closing starts by enlarging the
-canvas. The divider still adjusts the width synchronously. The bottom and
-right toolbar use the same clipping principle where CSS remainders are
-available. At each resting size (shared edge, folded or open), the engine
-must exactly match the workspace. Keep top and left resizing synchronous
-because the input origin also moves.
+The workspace owns clipping and hit testing. Archive, assistant and
+toolbar follow the same 160 ms ease-out curve, disabled for reduced motion.
+CSS rounding keeps the larger canvas behind the moving sidebar edges.
+Toolbar folds use CSS remainders for the shared, folded and open stops.
+At rest the engine must exactly match the workspace. Resizing with a
+divider stays synchronous. Moving the left or top edge can now change
+the input origin without resizing the bitmap. CanvasSurface observes the
+teacher workspace and refreshes the editor only on an offset mismatch.
+Check the first saved stroke after folding in `ink-preview.browser.mjs`.
+
+In a Mac WKWebView comparison against 0.2.9 with 12 ms of synthetic work
+per frame, the median largest step fell from 36% to 21% of the archive
+slide and from 47% to 22% of the assistant slide (eight actions per
+panel per build, 480 shapes, 320 strokes and four images). Archive bitmap
+width changes fell from 7.5 to one. Draw calls stayed at 1,984 for the
+archive while tracking input. Longest frame intervals were similar.
+Measure motion spacing separately from throughput.
+
+### Earlier assistant clipping measurements
 
 Count bitmap dimension changes and `drawImage` calls through opening and
 closing. They include cached strokes. Two Mac WKWebView A/B/B/A trials

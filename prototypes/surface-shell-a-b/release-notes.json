@@ -1,4 +1,30 @@
 {
+  "0.2.9": [
+    "Beim Blättern bereitet Tafelraum die Bilder benachbarter Stunden vor.",
+    "Volle Tafeln brauchen beim Schreiben, Verschieben und Zoomen weniger Rechenarbeit. Schnelle Zoombewegungen werden zuverlässiger übernommen.",
+    "Die Raumansicht zeigt Stiftbewegungen direkt an. Lange Markierungen werden im Hintergrund berechnet.",
+    "Bei Chatantworten und beim Verschieben der Werkzeugleiste zeichnet die App weniger neu."
+  ],
+  "0.2.8": [
+    "Stunden mit vielen Bildern und handschriftlichen Notizen öffnen sich schneller.",
+    "Beim Verschieben der Tafel wird die Kameraposition getrennt vom Tafelinhalt gespeichert.",
+    "Der Unterrichtsassistent bestätigt einen Stundenwechsel erst, wenn die neue Tafel erreichbar ist."
+  ],
+  "0.2.7": [
+    "Große Klassen laden beim Scrollen nur die benötigten Stundeneinträge. Beim Wechsel siehst du sofort, welche Stunde du ausgewählt hast.",
+    "Die Seitenleisten brauchen beim Ein- und Ausklappen weniger Rechenarbeit. Geschlossene Tafeln sind vor verspäteten Speicheraufrufen geschützt."
+  ],
+  "0.2.6": [
+    "Unter Einstellungen kannst du die Leistungsdiagnose sofort oder beim nächsten Start aktivieren. Sie erfasst Bildrate, Ladezeiten und Systemlast lokal.",
+    "Über das Gehirnsymbol im Unterrichtsassistenten kannst du das Lernen aus deiner Arbeit einschalten und zusammengefasste Vorlieben ansehen.",
+    "Der Taschenrechner ist auf der Tafel verfügbar."
+  ],
+  "0.2.5": [
+    "Der Unterrichtsassistent kann Tafelbilder aus bearbeitbaren Formen, Pfeilen und Beschriftungen erstellen. Während du schreibst, bleibt dein Stiftstrich geschützt.",
+    "Nach einem bestätigten Abbruch kannst du den Auftrag mit „Mach weiter“ fortsetzen.",
+    "Für Hörmaterial kann der Assistent Dialoge erstellen und bei Bedarf eine zweite Hörprobe einholen.",
+    "Bei der ChatGPT-Anmeldung kannst du zwischen Browser und Gerätecode wählen. Der QR-Code öffnet die Anmeldeseite auf deinem Smartphone."
+  ],
   "0.2.4": [
     "Klassen und Stunden wechseln schneller. Auch beim Schreiben und Speichern großer Tafelbilder gibt es weniger Wartezeit.",
     "Aktive Werkzeuge leuchten jadegrün. Der Laser zieht eine feinere Spur und das Menü Präsentieren bleibt über der Werkzeugleiste sichtbar.",
