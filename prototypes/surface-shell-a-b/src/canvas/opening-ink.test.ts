@@ -16,17 +16,18 @@ test("opening paths follow geometry across restores and bypass subsequent live d
     if (descriptor) Object.defineProperty(globalThis, "Path2D", descriptor);
     else Reflect.deleteProperty(globalThis, "Path2D");
   });
-  const outline = t.mock.fn(() => "M0 0");
+  const createPath = t.mock.fn(() => new Path2D());
   const open = (s: Stroke) => {
     markOpeningStroke(s.points);
-    return openingInkPath(s, outline);
+    return openingInkPath(s, createPath);
   };
   const path = open(stroke(0));
   const loaded = stroke(0);
   assert.equal(open(loaded), path);
-  assert.equal(outline.mock.callCount(), 1);
-  assert.notEqual(openingInkPath(loaded, outline), path);
+  assert.equal(createPath.mock.callCount(), 1);
+  assert.notEqual(openingInkPath(loaded, createPath), path);
   for (const change of [
+    {customData: {role: "ink-pen", penGeometryVersion: 3}},
     {strokeWidth: 3}, {simulatePressure: true}, {lastCommittedPoint: [1, 2]},
     {pressures: [0.2, ...stroke(0).pressures.slice(1)]}, {points: stroke(1).points},
   ]) assert.notEqual(open(Object.assign(stroke(0), change)), path);

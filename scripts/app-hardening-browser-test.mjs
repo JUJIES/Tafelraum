@@ -337,8 +337,8 @@ try{
   await page.evaluate(async()=>{
     const snapshot=await (await fetch('/api/archive/lessons/lesson-start/board')).json();
     snapshot.viewport.scrollX+=75;
-    const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('tafelraum-surface-lab',3);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
-    await new Promise((resolve,reject)=>{const tx=db.transaction('canvas-snapshots','readwrite');tx.objectStore('canvas-snapshots').put(snapshot,'lesson-start');tx.oncomplete=resolve;tx.onerror=reject;});db.close();
+    const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('tafelraum-surface-lab');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+    await new Promise((resolve,reject)=>{const tx=db.transaction(['canvas-snapshots','canvas-snapshot-status'],'readwrite');tx.objectStore('canvas-snapshot-status').delete('lesson-start');tx.objectStore('canvas-snapshots').put(snapshot,'lesson-start');tx.oncomplete=resolve;tx.onerror=reject;});db.close();
   });
   await page.goto(origin+'/?dev=1');
   await page.getByRole('heading',{name:'Welche Fassung öffnen?',exact:true}).waitFor();
@@ -383,11 +383,14 @@ try{
   // A 409 can belong to a queued save from before this gesture. Wait for this
   // stroke, identified against the previous board, in the durable draft.
   const readDraft=()=>page.evaluate(async oldIds=>{
-   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('tafelraum-surface-lab',3);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-   const record=await new Promise((resolve,reject)=>{const r=db.transaction('canvas-snapshots').objectStore('canvas-snapshots').get('lesson-start');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('tafelraum-surface-lab');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+   const tx=db.transaction(['canvas-snapshots','canvas-snapshot-status']);
+   const read=name=>new Promise((resolve,reject)=>{const r=tx.objectStore(name).get('lesson-start');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+   const [body,status]=await Promise.all([read('canvas-snapshots'),read('canvas-snapshot-status')]);db.close();
+   const record=status && {...status,snapshot:JSON.parse(body)};
    return record?.pending && record.snapshot.elements.some(element=>
     element.type==='freedraw' && !element.isDeleted && !oldIds.includes(element.id) &&
-    element.customData?.penGeometryVersion===2 && element.width>=49 && element.height>=49) ? record : null;
+    element.customData?.penGeometryVersion===3 && element.width>=49 && element.height>=49) ? record : null;
   },oldInkIds);
   let savedDraft;
   const draftDeadline=Date.now()+10000;
@@ -404,7 +407,7 @@ try{
     || warning.x + warning.width <= dock.x || warning.x >= dock.x + dock.width,
     'the conflict action must not cover the integrated toolbar at minimum width');
   // A failed safety copy must leave the current scene and the action available.
-  await page.evaluate(()=>{window.originalTransaction=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(...args){if(args[0]==='canvas-snapshots'&&args[1]==='readwrite')throw Error('Synthetic recovery cache failure');return window.originalTransaction.apply(this,args);};});
+  await page.evaluate(()=>{window.originalTransaction=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(...args){if([args[0]].flat().includes('canvas-snapshots')&&args[1]==='readwrite')throw Error('Synthetic recovery cache failure');return window.originalTransaction.apply(this,args);};});
   if(!distribution.embeddedApps.length)page.on('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Konflikt lösen',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Konflikt lösen',exact:true}).isVisible(),true);

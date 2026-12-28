@@ -29,7 +29,7 @@ test('Room accepts native canvas IDs and rebuilds only supported ink geometry',(
 test('Room keeps only native ink data and enforces the marker outline limit',()=>{
   const supplied = {...command, customData:{role:'private'}, link:'untrusted', groupIds:['origin'], opacity:0};
   const pen = roomInkElement(supplied);
-  assert.deepEqual(pen.customData,{role:'ink-pen',penGeometryVersion:2});
+  assert.deepEqual(pen.customData,{role:'ink-pen',penGeometryVersion:3});
   assert.ok(!pen.link);
   assert.equal(pen.opacity,100);
   assert.deepEqual(pen.groupIds,[]);

@@ -31,6 +31,7 @@ export function incrementalLinearElementIndex(
   const element = next[changed];
   const before = previous[changed];
   if ((element.type !== "freedraw" && element.type !== "line") || before.type !== element.type
+    || before.penGeometryVersion !== element.penGeometryVersion
     || before.boundElements?.length || element.boundElements?.length) return null;
   // A glass finish changes native opacity and local metadata, not just points.
   if ("roomGlass" in before || "roomGlass" in element) return null;

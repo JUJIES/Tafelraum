@@ -1,4 +1,5 @@
 import "../canvas/configure-engine";
+import { restorePenProfile } from "../canvas/pen-stroke";
 import type { CalculatorWidget, CalculatorAction } from '../widgets/calculator/runtime';
 import { canvasUIOptions } from "../canvas/canvas-ui-options";
 import type { JadeScene } from "./public-projection";
@@ -172,13 +173,13 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
       const elements = incrementalIndex === null
         ? reuseViewerElements(
             sameGeneration ? renderedNativeElements.current : null,
-            restoreElements(content.elements as unknown as ExcalidrawElement[], null, { refreshDimensions: false, repairBindings: true }),
+            restoreElements(content.elements.map(restorePenProfile) as unknown as ExcalidrawElement[], null, { refreshDimensions: false, repairBindings: true }),
           )
         : renderedNativeElements.current!.map((element, index) => index === incrementalIndex
           // This is an already restored, unbound ink element of the same type.
           // Apply its validated live geometry like the teacher does, instead of
           // repeating import-time linear-point normalization on every preview.
-          ? newElementWith(element, content.elements[index] as unknown as Partial<typeof element>)
+          ? newElementWith(element, restorePenProfile(content.elements[index]) as unknown as Partial<typeof element>)
           : element);
       // addFiles scans the CURRENT scene to start native image-cache loading.
       // Reversing these calls falls back to Excalidraw's 500ms image-refresh timer.

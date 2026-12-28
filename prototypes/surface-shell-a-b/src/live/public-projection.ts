@@ -11,6 +11,7 @@ import { createInteractiveMaterialSource, type LiveMaterialStateChange } from ".
 import { imageAnnotationGroupId } from "../canvas/image-annotation-selection";
 import { isErasableInk, withoutTemporaryEraserState } from "../canvas/eraser-policy";
 import { imageCoverBelongsTo } from "../canvas/image-cover";
+import { restorePenProfile } from "../canvas/pen-stroke";
 import { LIMITS, parseViewport, sanitizeElement, type CoverTransition, type JsonValue, type PublicElement } from "../../../../shared/live-canvas/protocol";
 import {
   createPublicIds, placeholderKind, planPublicProjection, publicCoverFrame, publicCoverChanges, publicRasterDimensions, publicImageRasterScale,
@@ -210,7 +211,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         const clean = sanitizePublicElements(elements, (_kind, id) => id);
         elements = clean.map((element, index) => element.type === "image" ? {
           ...element, crop: (elements[index] as ExcalidrawImageElement).crop,
-        } : element);
+        } : element.type === "freedraw" ? restorePenProfile(element) : element);
         const renderFiles: BinaryFiles = {};
         for (const element of elements) {
           if (element.type === "image" && element.fileId) renderFiles[element.fileId] = files[element.fileId];

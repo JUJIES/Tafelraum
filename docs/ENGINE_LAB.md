@@ -25,6 +25,13 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 15, selection (tafelraum/marquee-28) | bb880573f1d68020b85d73250539473303aa6ab4 |
 | Revision 16, zoom settling (tafelraum/marquee-28) | 46db44475efc02cc2972150ba35732ac8cb367e0 |
 | Revision 17, small Room rasters (tafelraum/marquee-28) | 38de1bbaa984d396cf84fda3d0fdd815d51fc8ad |
+| Revision 15, local static edits (tafelraum/dirty-28) | 72b084a7928feb524b21733672447669ee3dba6d |
+| Revision 16, ink hit candidates (tafelraum/ink-hits-28) | 212eb2fcdf854c45ee1ca2c3de7f716d09add492 |
+| Revision 17, stabilized pen (tafelraum/stift-d-28) | 0b36f3f6f483987b52d889830cf5b6547b755155 |
+| Revision 18, live pen (tafelraum/ink-audit-28) | 99fa1cff9a35471e161ca70337b96873a0110ad3 |
+| Revision 19, pen centerline (tafelraum/webkit-ink-28) | 6b70898218ef8b643b9b92a930fadc10011fb239 |
+| Revision 20, pen outline (tafelraum/pen-outline-28) | 7c0e529e8b9c8828cb5f8f3936a727fc7ccb290e |
+| Revision 21, combined (tafelraum/gesamt-28) | 535a099134dae866e9730a5ead93ec5b9acc2251 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -43,7 +50,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 38de1bbaa984d396cf84fda3d0fdd815d51fc8ad
+  test "$(git rev-parse HEAD)" = 535a099134dae866e9730a5ead93ec5b9acc2251
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -80,7 +87,10 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 17.
+and build their own tarball. This host pins revision 21 and needs the
+getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
+previous local package after rebuilding, clear only that fixture’s generated
+Vite dependency cache and rerun it. The upstream package version is unchanged.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
@@ -115,6 +125,17 @@ This replaces the withdrawal and reinsertion required in revisions 2–9.
 windows. Keep gesture validation, marker limits and material attachment in
 Tafelraum. Room sends bounded coordinates. Only the teacher commits the
 authoritative element. A final point can arrive before the next paint.
+
+Long markers switch after 192 distance samples and the first successful
+worker reply. Withdraw the temporary native draft with EVENTUALLY. Paint
+the shared swept faces into a disposable opaque mask, replacing the tip
+and applying opacity once. Camera changes rebuild coverage. One worker
+request can be outstanding. Send append-only samples, retain a checkpoint
+before the provisional tip and complete any remainder on release. The
+teacher projects worker outlines through the existing public ink sanitizer.
+Room input still commits a bounded gesture. Never persist the mask or give
+the worker ownership of history. Short marks and unavailable workers use
+the native preview throughout.
 
 This baseline includes the Room input canvas, marker worker and independent toolbar. Apply the
 teacher hint only where the host actually calls `updateScene`. Keep pending
@@ -294,3 +315,106 @@ cursor and blank-space hit test. The host checks it before positioning
 image rotation controls. Movement and snapping still use their own bounds.
 While `selectionElement` exists the engine owns the preview. Wait for
 release before replacing it with single-text handles or showing palettes.
+## Dense static edits
+
+Compare with host a725f80269ee1fdcc6eed304a106056c5f6c6f9e and revision 14.
+Revision 15 keeps previous element footprints on the static canvas from
+2,000 visible elements onwards. Recompute affected bounds in the fork and
+clip the original paint routine to the area occupied before and after the
+change. Include intersecting shapes in scene order. A transparent marker
+can reveal the old pixels if either the background or an overlap is missing.
+
+The snapshot is temporary and local to each mounted canvas. A changed
+image reference, missing shape, changed object, revision or pending eraser
+status invalidates an entry. Use full painting for camera and order changes,
+a region covering at least 40% of the bitmap, and unsupported contents.
+A visible frame, link, arrow, embedded frame or bound label can disable
+the optimization for the whole view. The zoom preview and the active ink
+layer remain separate. No scene or archive migration is needed.
+
+Run the [static edit checks](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
+and the existing zoom interruption tests in both engines.
+
+## Freehand hit testing
+
+Revision 16 uses the existing versioned scene bounds in the fork before
+building a polyline for an unselected, unbound freehand element. Include
+zoom tolerance and a conservative margin. Exact hit testing still decides
+membership and selection order. The host retains the existing marker lock
+gate. No dependency on eraser trail drawing or static paint snapshots.
+Compare to host 65cd5000ae90a796b299f45288b57249c4d21f7e with revision 15.
+Use the fork ink hit tests and the dense static edit browser checks.
+
+
+## Stabilized pen
+
+Revision 17 applies profile D to new pen gestures on Teacher and Room.
+`stroke-sampling.ts` filters interior points using event time, including
+coalesced input. The time constant is 25 ms. Keep the unfiltered tip for
+clipping and release, and commit a filtered point only when another point
+arrives. The spacing threshold is measured in screen pixels. Markers retain
+their distance sampler and straightening behavior.
+
+Store only the native centerline, fixed pressure and the existing ink role
+with numeric penGeometryVersion 3. No timestamp history or migration.
+Keep the calibrated toolbar widths. Preview and commit both use the complete
+endpoint to avoid changing shape on release. The fork uses smoothing 0.6
+and streamline 0.61 for this profile. Version 2 and untagged strokes keep
+their previous renderer. Include the profile in the opening path cache key.
+
+Room sends already sampled points to the teacher once. Do not filter them
+again. For the reverse projection, only the recognized numeric version
+crosses the public boundary. Reconstruct the local profile for viewer
+updates, annotations and raster exports. Never forward private customData.
+See the [comparison](DESKTOP_PERFORMANCE.md#stabilized-pen-comparison).
+
+### Live pen in revision 18
+
+The existing new-element canvas schedules painting in the React layout
+phase. For transparent D strokes on that layer the renderer builds Path2D
+quadratics from the same complete outline as SVG. Keep the existing bitmap
+size, padding, offsets and alpha blending. Drawing directly on the viewport
+changed edge pixels on release. The layer owns one reusable bitmap, never
+shared with a saved element. The path can be reused on commit through the
+ordinary shape cache. A changed endpoint gets a new path. The opening path
+factory also uses getFreeDrawCanvasPath so redo, restore and live D paths
+use identical canvas commands. Keep the existing opening-cache key and
+limits. SVG export, version 2 and untagged strokes keep their renderer.
+
+Run `node ink-preview.browser.mjs` for pixel parity, cancellation, undo and
+the real release point. Use `--measure --minute --pen` for the continuous
+60 Hz route with Room. The full outline is still linear in point count.
+
+### Reuse of pen samples in revision 19
+
+Only the live D layer can remember an interior centerline. From 64 input
+points the fork checks the calibrated size and all previous local point
+values. A shifted origin, edited prefix or shortened stroke recomputes
+the interior. Never reuse the raw tip. The existing perfect-freehand
+filter processes new samples. R19 still evaluated the full outline.
+A tap, short stroke, static render, restore and SVG export continue to
+use the ordinary complete filter. No change to tool sampling, history,
+archive fields, public projection or Room delivery.
+
+Use `INK_ENGINE=webkit node ink-preview.browser.mjs --measure --two-minutes --pen --trace-stalls`
+for a 7,200-move stress run. The optional trace adds an independent blank
+page and an 8 ms timer in each page. Entries in stalls are start offset
+in milliseconds, kind and duration for intervals of at least 40 ms.
+Compare runs with the same instrumentation. Timers and windows sharing
+a process cannot by themselves identify a GC or GPU stall.
+
+### Live pen outline in revision 20
+
+The same layer cache owns both edges of a long D stroke. A point becomes
+stable once its successor is permanent and at least three units of filtered
+length follow it. This matches the corner lookahead and terminal trim in
+perfect-freehand 1.2.0. A moving or retracting tip only changes provisional
+vertices and the end cap. Preserve the previous direction and corner state.
+Invalidating the centerline discards its edges too.
+
+The fast path assumes constant width, round caps, no taper and no pressure
+variation. Run the exact outline comparisons in the fork before modifying
+these assumptions. Static rendering, SVG, earlier profiles and small boards
+without the live layer keep the library implementation. Prefix validation,
+assembling a single closed path and canvas filling still scale with length.
+Use the same R19 diagnostic command above for comparisons.

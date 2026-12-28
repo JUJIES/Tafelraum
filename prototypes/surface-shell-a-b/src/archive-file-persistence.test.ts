@@ -517,3 +517,38 @@ test("the replica comparison uses the exact projection returned by this read", a
   assert.notEqual(second.encoded, archive.encodeSnapshot(second.snapshot));
   assert.equal(archive.queueConfirmedView("one", second.snapshot, true), false);
 });
+
+test("queued retries keep the accepted bytes and comparison key across in-place edits", async t => {
+  const previousWindow = globalThis.window;
+  Object.assign(globalThis, { window: { setTimeout, clearTimeout } });
+  t.after(() => { Object.assign(globalThis, { window: previousWindow }); });
+  const archive = await freshArchive();
+  const bodies: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => {
+    if (!init?.method) return Response.json(snapshot, { headers: {
+      ETag: '"r1"', "X-Tafelraum-Archive-Session": "one",
+    } });
+    bodies.push(String(init.body));
+    return bodies.length === 1 ? Response.json({ error: "Disk full" }, { status: 503 }) : ok();
+  });
+  const scene = (await archive.loadFileCanvasSnapshot("one"))!;
+  const element = { id: "shape", x: 370, version: 1 };
+  scene.elements = [element as never];
+  const accepted = structuredClone(scene);
+  archive.queueFileCanvasSnapshot("one", scene);
+  element.x = 468;
+  await assert.rejects(archive.flushFileCanvasSnapshot("one"), /Disk full/);
+  element.x = 560;
+  element.version++;
+  scene.viewport.scrollX = 21;
+  await archive.flushFileCanvasSnapshot("one");
+  const encoded = archive.encodeSnapshot(accepted);
+  assert.deepEqual(bodies, [encoded, encoded]);
+  assert.equal(archive.queueConfirmedView("one", scene, true), false);
+  assert.equal(archive.queueConfirmedView("one", accepted, true), true);
+  accepted.viewport.scrollX = 10;
+  assert.equal(archive.queueConfirmedView("one", accepted, false), true);
+  accepted.viewport.scrollX = 20;
+  await archive.flushFileCanvasSnapshot("one");
+  assert.equal(JSON.parse(bodies[2]).viewport.scrollX, 10);
+});

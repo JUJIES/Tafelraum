@@ -285,7 +285,7 @@ async function checkOutline(page, item, label) {
     });
     const data = await new Promise(resolve => {
       const request = db.transaction('canvas-snapshots').objectStore('canvas-snapshots').get('lesson-start');
-      request.onsuccess = () => resolve(request.result?.snapshot);
+      request.onsuccess = () => resolve(typeof request.result === "string" ? JSON.parse(request.result) : request.result?.snapshot);
     });
     db.close();
     const element = data?.elements.find(e => !e.isDeleted && e.customData?.archiveMaterialPath?.endsWith(path));

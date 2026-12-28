@@ -92,7 +92,7 @@ const archiveRoute = async route => {
     if (resource === 'board' && request.method() === 'GET') {
       const saved = boards.get(lesson);
       return saved ? route.fulfill({status:200,contentType:'application/json',headers:{ETag:saved.revision,
-        ...(lesson === 'no-cache' || lesson === 'projected' ? {'X-Tafelraum-Archive-Session': 'archive-test'} : {})},body:JSON.stringify(saved.snapshot)}) : reply(route,{},404);
+        ...(['no-cache','projected','rewind'].includes(lesson) ? {'X-Tafelraum-Archive-Session': 'archive-test'} : {})},body:JSON.stringify(saved.snapshot)}) : reply(route,{},404);
     }
     if (resource === 'board') {
       const entry={lesson,resource,headers:request.headers(),snapshot:request.postDataJSON()};writes.push(entry);
@@ -119,6 +119,24 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   await page.goto(origin+'/regression.html');
   await page.waitForFunction(()=>window.ready);
+  const asset={id:'regression-image',mimeType:'image/png',dataURL:'data:image/png;base64,AA==',created:1};
+  const original={schemaVersion:1,elements:[],viewport:{scrollX:11,scrollY:0,zoom:{value:1}}};
+  const draft={...original,elements:[{type:'image',id:'draft-image',fileId:asset.id}],viewport:{...original.viewport,scrollX:22}};
+  // Start with a real v3 database. Both generations must survive upgrade
+  // even when a different lesson is the first one opened.
+  await page.evaluate(async snapshot=>{
+    const db=await new Promise((resolve,reject)=>{
+      const r=indexedDB.open('tafelraum-surface-lab',3);
+      r.onupgradeneeded=()=>r.result.createObjectStore('canvas-snapshots');
+      r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+    });
+    const tx=db.transaction('canvas-snapshots','readwrite');
+    const store=tx.objectStore('canvas-snapshots');
+    store.put(snapshot,'legacy-draft');
+    store.put({snapshot,pending:true,sequence:'v3',baseRevision:'"v3"',preservePrevious:true},'upgrade');
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
+    db.close();
+  },draft);
   const mount = lesson => page.evaluate(lesson=>window.mountLesson(lesson),lesson);
   await mount('A');
   await page.getByRole('button',{name:'A material auf die Fläche',exact:true}).waitFor();
@@ -184,7 +202,6 @@ try {
   record('Late removal completion and refresh from the old lesson cannot replace the current list');
 
   failAssets=true;
-  const asset={id:'regression-image',mimeType:'image/png',dataURL:'data:image/png;base64,AA==',created:1};
   const result=await page.evaluate(async asset=>{
     try {await window.persistence.saveCanvasFiles('storage',[asset]);return 'unexpected success';}
     catch(error){return error.message;}
@@ -219,8 +236,6 @@ try {
   assert.deepEqual(writes.filter(write=>write.lesson==='copy-target').map(write=>write.resource),['assets','assets','assets','board']);
   record('Lesson copy waits for assets, rejects failures, and retries assets before its target board');
 
-  const original={schemaVersion:1,elements:[],viewport:{scrollX:11,scrollY:0,zoom:{value:1}}};
-  const draft={...original,elements:[{type:'image',id:'draft-image',fileId:asset.id}],viewport:{...original.viewport,scrollX:22}};
   // Same revision and element versions, but the GET projection can change.
   const projected = {...original, elements:[{id:'p', type:'rectangle', x:12, version:1}]};
   const readProjected = () => page.evaluate(async () => {
@@ -312,10 +327,6 @@ try {
 
   // A cache from an older app has no acknowledgement metadata: never assume
   // that a differing raw snapshot was already committed.
-  await page.evaluate(async snapshot=>{
-    const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('tafelraum-surface-lab',3);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-    await new Promise((resolve,reject)=>{const tx=db.transaction('canvas-snapshots','readwrite');tx.objectStore('canvas-snapshots').put(snapshot,'legacy-draft');tx.oncomplete=resolve;tx.onerror=reject;});db.close();
-  },draft);
   boards.set('legacy-draft',{snapshot:original,revision:'"legacy-base"'});
   let legacyChoices=await page.evaluate(async()=>{
     let asked=0;const snapshot=await window.persistence.loadCanvasSnapshot('legacy-draft',async()=>{asked++;return 'draft';});return {asked,snapshot};
@@ -326,6 +337,196 @@ try {
   record('Legacy raw cache prompts before overwrite; identical archive bytes resolve a lost acknowledgement without a false conflict');
   boards.delete('legacy-draft');
   assert.equal(await page.evaluate(()=>window.persistence.loadCanvasSnapshot('legacy-draft')),null,'confirmed cache must not resurrect an authoritative archive reset');
+
+  const readPair=lesson=>page.evaluate(async lesson=>{
+    const db=await new Promise((resolve,reject)=>{
+      const r=indexedDB.open('tafelraum-surface-lab');
+      r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+    });
+    const tx=db.transaction(['canvas-snapshots','canvas-snapshot-status']);
+    const get=name=>new Promise((resolve,reject)=>{
+      const r=tx.objectStore(name).get(lesson);
+      r.onsuccess=()=>resolve(r.result??null);r.onerror=()=>reject(r.error);
+    });
+    const pair=await Promise.all([get('canvas-snapshots'),get('canvas-snapshot-status')]);
+    db.close();
+    return pair;
+  },lesson);
+  boards.set('upgrade',{snapshot:original,revision:'"v3"'});
+  assert.deepEqual(await page.evaluate(()=>window.persistence.loadCanvasSnapshot('upgrade')),draft);
+  assert.equal((await readPair('upgrade'))[0].sequence,'v3');
+  const richer={...draft,clips:[{id:"area",number:1,x:1,y:2,width:200,height:100}],interactiveHtmlStates:{demo:{state:{answer:'Grüße 🖊️'}}}};
+  await page.evaluate(snapshot=>window.persistence.cacheCanvasRecoveryDraft('upgrade',snapshot),richer);
+  const [body,status]=await readPair('upgrade');
+  assert.deepEqual(JSON.parse(body),richer);
+  assert.ok(status.pending && status.preservePrevious && !('snapshot' in status));
+  await page.reload();await page.waitForFunction(()=>window.ready);
+  assert.deepEqual(await page.evaluate(()=>window.persistence.loadCanvasSnapshot('upgrade')),richer);
+  const accesses=await page.evaluate(async snapshot=>{
+    await window.persistence.saveCanvasSnapshot('upgrade',snapshot);
+    const proto=IDBObjectStore.prototype, {get,put}=proto;
+    const calls=[];
+    for(const method of [get,put])proto[method.name]=function(...args){
+      calls.push([method.name,this.name]);
+      return method.apply(this,args);
+    };
+    try {await window.archive.flushFileCanvasSnapshot('upgrade');}
+    finally {Object.assign(proto,{get,put});}
+    return calls;
+  },richer);
+  assert.deepEqual(accesses,[['get','canvas-snapshot-status'],['put','canvas-snapshot-status']]);
+  assert.equal(writes.filter(w=>w.lesson==='upgrade').at(-1).headers['x-tafelraum-recovery'],'1');
+  assert.equal((await readPair('upgrade'))[1].pending,false);
+  await page.evaluate(()=>window.persistence.clearCanvasSnapshot('upgrade'));
+  assert.deepEqual(await readPair('upgrade'),[null,null]);
+  record('v3 pending recovery survives lazy conversion and reload, confirmation touches status alone and clear removes both');
+
+  // Mutate the caller's nested objects while IndexedDB is still pending.
+  // The queued PUT must use exactly the string committed for that sequence.
+  const sent=await page.evaluate(async snapshot=>{
+    const id='prepared';
+    await window.persistence.loadCanvasSnapshot(id);
+    const put=IDBObjectStore.prototype.put,fetch=window.fetch,stringify=JSON.stringify;
+    const observed={encodings:0};
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name==='canvas-snapshots' && args[1]===id)observed.local=args[0];
+      return put.apply(this,args);
+    };
+    window.fetch=function(path,init){
+      if(init?.method==='PUT' && String(path).endsWith('/prepared/board'))observed.remote=init.body;
+      return fetch.call(this,path,init);
+    };
+    JSON.stringify=function(value,...args){
+      if(value?.elements===snapshot.elements)observed.encodings++;
+      return stringify.call(this,value,...args);
+    };
+    try {
+      const saving=window.persistence.saveCanvasSnapshot(id,snapshot);
+      snapshot.elements[0].x=468;
+      snapshot.clips[0].x=12;
+      snapshot.interactiveHtmlStates.demo.state.answer='edited';
+      snapshot.viewport.zoom.value=2;
+      await saving;
+      await window.archive.flushFileCanvasSnapshot(id);
+    } finally {
+      IDBObjectStore.prototype.put=put;
+      window.fetch=fetch;
+      JSON.stringify=stringify;
+    }
+    await window.persistence.saveCanvasSnapshot(id,snapshot);
+    await window.archive.flushFileCanvasSnapshot(id);
+    return observed;
+  },richer);
+  assert.equal(sent.encodings,1);
+  assert.equal(sent.local,sent.remote);
+  assert.deepEqual(JSON.parse(sent.remote),richer);
+  assert.deepEqual(await readPair('prepared').then(([body])=>JSON.parse(body)),boards.get('prepared').snapshot);
+  assert.equal(boards.get('prepared').snapshot.elements[0].x,468);
+  record('One encoding per draft reaches both stores even during edits, and the next save captures those edits');
+
+  boards.set('atomic',{snapshot:original,revision:'"before"'});
+  await page.evaluate(async snapshot=>{
+    await window.persistence.loadCanvasSnapshot('atomic');
+    await window.persistence.cacheCanvasRecoveryDraft('atomic',snapshot);
+  },draft);
+  const before=await readPair('atomic');
+  await assert.rejects(page.evaluate(async snapshot=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(...args){
+      const request=put.apply(this,args);
+      if(this.name==='canvas-snapshot-status')this.transaction.abort();
+      return request;
+    };
+    try {await window.persistence.cacheCanvasRecoveryDraft('atomic',snapshot);}
+    catch {throw Error('Draft transaction aborted');}
+    finally {IDBObjectStore.prototype.put=put;}
+  },latest),/Draft transaction aborted/);
+  assert.deepEqual(await readPair('atomic'),before);
+  const failSecondPut=recovery=>page.evaluate(async ({snapshot,recovery})=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name==='canvas-snapshot-status')throw new DOMException('Storage full','QuotaExceededError');
+      return put.apply(this,args);
+    };
+    try {
+      if(recovery)await window.persistence.cacheCanvasRecoveryDraft('atomic',snapshot);
+      else await window.persistence.saveCanvasSnapshot('atomic',snapshot);
+      return 'saved';
+    } catch(error){return error.name;}
+    finally {IDBObjectStore.prototype.put=put;}
+  },{snapshot:latest,recovery});
+  assert.equal(await failSecondPut(true),'QuotaExceededError');
+  assert.deepEqual(await readPair('atomic'),before);
+  assert.equal(await failSecondPut(false),'saved');
+  assert.deepEqual(boards.get('atomic').snapshot,latest);
+  assert.deepEqual(await readPair('atomic'),before);
+  await page.reload();await page.waitForFunction(()=>window.ready);
+  await assert.rejects(page.evaluate(()=>window.persistence.loadCanvasSnapshot('atomic')),/ungespeicherter Entwurf/);
+  assert.deepEqual(await page.evaluate(()=>window.persistence.loadCanvasSnapshot('atomic',async()=> 'archive')),latest);
+  record('Second put failure rolls back both stores and archive fallback never rebases the older draft');
+
+  await page.evaluate(async snapshot=>{
+    await window.persistence.loadCanvasSnapshot('lost-status');
+    await window.persistence.saveCanvasSnapshot('lost-status',snapshot);
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name==='canvas-snapshot-status')throw Error('Missing local confirmation');
+      return put.apply(this,args);
+    };
+    try {await window.archive.flushFileCanvasSnapshot('lost-status');}
+    finally {IDBObjectStore.prototype.put=put;}
+  },richer);
+  assert.equal((await readPair('lost-status'))[1].pending,true);
+  assert.deepEqual(boards.get('lost-status').snapshot,richer);
+  await page.reload();await page.waitForFunction(()=>window.ready);
+  assert.deepEqual(await page.evaluate(()=>window.persistence.loadCanvasSnapshot('lost-status')),richer);
+  assert.equal((await readPair('lost-status'))[1].pending,false);
+  assert.equal(writes.filter(w=>w.lesson==='lost-status').length,1);
+  record('A failed local acknowledgement is reconciled on reload without repeating the archive write');
+
+  await page.evaluate(async snapshot=>{
+    for (const id of ['damaged','missing-status','missing-body']) {
+      await window.persistence.cacheCanvasRecoveryDraft(id,snapshot);
+    }
+    const db=await new Promise(resolve=>{
+      const r=indexedDB.open('tafelraum-surface-lab');r.onsuccess=()=>resolve(r.result);
+    });
+    const tx=db.transaction(['canvas-snapshots','canvas-snapshot-status'],'readwrite');
+    tx.objectStore('canvas-snapshots').put('{','damaged');
+    tx.objectStore('canvas-snapshots').delete('missing-body');
+    tx.objectStore('canvas-snapshot-status').delete('missing-status');
+    await new Promise(resolve=>{tx.oncomplete=resolve;});
+    db.close();
+  },draft);
+  for (const id of ['damaged','missing-status','missing-body']) {
+    boards.set(id,{snapshot:original,revision:'"ok"'});
+    const pair=await readPair(id);
+    await assert.rejects(page.evaluate(id=>window.persistence.loadCanvasSnapshot(id),id),/beschädigt/);
+    assert.deepEqual(await readPair(id),pair);
+  }
+  record('An unreadable local draft blocks archive adoption without replacing its bytes');
+
+  boards.set('opening',{snapshot:original,revision:'"opening"'});
+  await assert.rejects(page.evaluate(async snapshot=>{
+    const opening=window.persistence.beginSnapshotRead('opening');
+    await opening.local;
+    await window.persistence.cacheCanvasRecoveryDraft('opening',snapshot);
+    await window.persistence.loadCanvasSnapshot('opening',undefined,undefined,opening);
+  },draft),/zwischenzeitlich geändert/);
+  assert.deepEqual(JSON.parse((await readPair('opening'))[0]),draft);
+  record('A stale opening cannot replace a newer recovery draft');
+
+  boards.set('rewind',{snapshot:original,revision:'"rewind"'});
+  await page.evaluate(async ({original,draft})=>{
+    await window.persistence.loadCanvasSnapshot('rewind');
+    await Promise.all([window.persistence.saveCanvasSnapshot('rewind',draft),
+      window.persistence.saveCanvasSnapshot('rewind',original)]);
+    await window.archive.flushFileCanvasSnapshot('rewind');
+  },{original,draft});
+  assert.deepEqual(boards.get('rewind').snapshot,original);
+  assert.deepEqual(JSON.parse((await readPair('rewind'))[0]),original);
+  assert.equal((await readPair('rewind'))[1].pending,false);
+  record('A return to the initial board supersedes a draft still entering IndexedDB');
 
   const broken=await browser.newPage();
   broken.on('pageerror',error=>errors.push(error.message));

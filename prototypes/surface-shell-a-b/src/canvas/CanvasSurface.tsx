@@ -242,7 +242,7 @@ type CanvasSurfaceProps = {
   onWheelRuntimeReady?(runtime: WheelRuntime | null): void;
   onTimerRuntimeReady?(runtime: TimerRuntime | null): void;
   onLiveApiReady?(api: ExcalidrawImperativeAPI | null): void;
-  onLiveInkPreviewChange?(elementId: string | null): void;
+  onLiveInkPreviewChange?(elementId: string | null, draft?: ExcalidrawElement): void;
   onShapeColorChange(color: string): void;
   onShapeFillChange(fillMode: ShapeFillMode): void;
   onTemporaryPanChange(active: boolean): void;
@@ -344,7 +344,11 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   archiveRemovalClipControls.current = clipControls;
   const removedArchiveMaterials = useRef<readonly MaterialRemoval[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
-  const markerEraserPointer = useRef<{ id: number; point: { x: number; y: number } } | null>(null);
+  const markerEraserPointer = useRef<{
+    id: number;
+    point: { x: number; y: number };
+    pending?: { x: number; y: number };
+  } | null>(null);
   const persistenceTimer = useRef<number | null>(null);
   const latestSnapshot = useRef<StoredCanvasSnapshot | null>(null);
   const confirmedScenes = useMemo(() => new WeakMap<StoredCanvasSnapshot, number>(), []);
@@ -1159,11 +1163,27 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     }
     const state = api.getAppState();
     const point = viewportCoordsToSceneCoords({ clientX: event.clientX, clientY: event.clientY }, state);
-    const previous = phase !== "down" && markerEraserPointer.current?.id === event.pointerId
-      ? markerEraserPointer.current.point : point;
-    const gated = gateMarkerEraserHits(api.getSceneElements(), point, 4 / state.zoom.value, previous);
+    const previous = markerEraserPointer.current;
+    const sweep = phase !== "down" && previous?.id === event.pointerId ? previous : null;
+    if (phase === "move" && !sweep) return;
+    if (phase === "down") markerEraserPointer.current = { id: event.pointerId, point };
+    if (phase === "up") markerEraserPointer.current = null;
+
+    // R17's throttleRAF consumes the first move in a frame. Keep the same
+    // start and end for the marker gate until that move is processed.
+    // On pointerup the engine flushes the latest queued move instead.
+    if (phase === "move" && sweep) {
+      const queued = !!sweep.pending;
+      sweep.pending = point;
+      if (queued) return;
+      requestAnimationFrame(() => {
+        sweep.point = point;
+        sweep.pending = undefined;
+      });
+    }
+    const end = phase === "up" && sweep?.pending ? sweep.pending : point;
+    const gated = gateMarkerEraserHits(api.getSceneElements(), end, 4 / state.zoom.value, sweep?.point ?? end);
     if (gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
-    markerEraserPointer.current = phase === "up" || !event.buttons ? null : { id: event.pointerId, point };
   }, [api]);
 
   const handleCanvasPointerMoveCapture = useCallback((event?: ReactPointerEvent<HTMLDivElement>) => {

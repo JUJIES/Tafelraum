@@ -62,6 +62,27 @@ async function checkLessonSwitch(browser, origin) {
     return row.getBoundingClientRect().top;
   });
   const y = await position();
+  const edge = page.locator('.lesson-chat-edge');
+  const close = page.locator('[data-ui="chat-close"]');
+  const shell = page.locator('.app-shell');
+  await close.click();
+  await settleMotion(shell);
+  assert.ok(await edge.evaluate(node => node === document.activeElement));
+  await edge.click();
+  await settleMotion(shell);
+  assert.ok(await page.locator('.lesson-chat-history').evaluate(node => node === document.activeElement));
+  assert.ok(Math.abs(await position() - y) <= 1, 'Reopening keeps the reading anchor');
+  // A new interaction before the slide's first frame takes precedence.
+  await close.evaluate(async button => {
+    button.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+    await Promise.resolve();
+    document.querySelector('.archive-toggle').focus({preventScroll: true});
+  });
+  await settleMotion(shell);
+  assert.ok(await page.locator('.archive-toggle').evaluate(node => node === document.activeElement));
+  await edge.click();
+  await settleMotion(shell);
+  assert.ok(Math.abs(await position() - y) <= 1);
   const original = await anchor.elementHandle();
   for (const id of [second, first]) {
     await page.locator('.lesson-link[data-lesson-id="' + id + '"]').click();

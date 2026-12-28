@@ -1623,3 +1623,314 @@ overview, small strokes were slightly lighter and the median transition
 widened from 1.23 to 1.41 px. Keep separate window captures for this
 check. Static bitmap hashes should agree between repeated views within
 each run, not necessarily between different context settings.
+## Local static edits
+
+Compare [revision 15](ENGINE_LAB.md#dense-static-edits) with R14 in host
+a725f80269ee1fdcc6eed304a106056c5f6c6f9e. On an Apple M4 with macOS 26.2,
+load 3,496 short strokes, 500 translucent marker ribbons, 1,000 rectangles
+and four images into a 1,136 × 740 CSS pixel editor at zoom 1. In a separate
+native WKWebView, drag an 88 × 52 rectangle for 84 steps, write twelve
+short strokes with six moves each and erase across 420 scene units.
+Expect 4,941 objects after erasing. Send one synthetic event per animation
+frame. Exclude pauses. Use separate runs for synchronous pixel checks.
+
+The table shows median per-run p95 frame intervals in ms from R14 to R15.
+
+| Environment | Write | Erase | Move |
+| --- | ---: | ---: | ---: |
+| WKWebView, four runs per build | 24.5 → 15 | 76 → 36 | 30.5 → 21.5 |
+| WKWebView, 8 ms added per step | 35 → 21 | 75 → 42 | 38 → 30 |
+| Playwright WebKit 27.2 | 22 → 22.5 | 42 → 29.5 | 40 → 30.5 |
+| Chrome 159 | 50 → 16.7 | 50 → 33.3 | 50.05 → 25.05 |
+
+The other series use two runs per build. These intervals include main
+thread scheduling and do not measure physical pen latency. The existing
+preview already avoided static draws on all 72 pen moves in each native
+run. The reduction came at contact and commit. The native eraser still
+exceeded 25 ms on 84 of 86 inputs with added work. Keep hit testing and
+the host's marker checks in subsequent profiles. The first object grab
+still took a median 65.5 ms without a static draw.
+
+On the 1,200-element board both versions submitted the same counts.
+The partial paint path starts at 2,000 visible objects. Check
+[local paint and persistence](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
+before changing the threshold, coverage limit or bounds calculation.
+
+At 2,200 visible elements two native runs per revision gave median p95
+intervals of 15 → 15 ms for writing, 17.5 → 14.5 ms for erasing and
+17 → 15 ms for dragging. The threshold is a conservative default.
+Both WebKit environments matched full static redraws exactly across 54
+sampled comparisons. Chrome differed by at most one 8-bit channel level.
+
+## Freehand hit candidates
+
+Compare [revision 16](ENGINE_LAB.md#freehand-hit-testing) to revision 15
+with the same eraser trail and the dense 5,000-element fixture above.
+On the M4 WKWebView, median first grab interval fell from 73 to 43 ms,
+drag moves p95 from 19.5 to 19 ms and eraser p95 from 33 to 15 ms.
+Writing stayed at 15 ms p95. Four runs per build, ABBA BAAB.
+The median worst eraser interval was still 50.5 ms. With 8 ms of
+synchronous work per input, eraser p95 fell from 40 to 20 ms and
+the median number of intervals over 25 ms from 84 to 3 out of 86
+(two runs per build). These are synthetic frame intervals.
+
+For timing, keep counters outside the hit path. In separate checks
+record ordered hit IDs per sample, normalizing new stroke IDs by
+creation order. Compare against exact tests at 0.5x, 1x and 2x zoom
+with rotated, locked and selected ink. Rerun after changing eraser
+feedback before attributing any further gain to that change.
+
+In separate instrumented runs, all 168 ordered queries matched across
+builds. Exact tests for the eraser fell from 589,372 to 819. Both R16
+profiles still showed long intervals at moves 30, 54 and 77. Synchronous
+query and static paint times alone did not account for these intervals.
+
+## Stabilized pen comparison
+
+28 December 2026. Compared host 2e0eabc / fork R16 with the stabilized
+pen / R17 on Apple M4. Production web builds, synthetic archive, Room open,
+500 rectangles, 1440 × 868 browser viewport and 100% board zoom. Use the
+same test script from the app directory for both builds.
+
+```sh
+node ink-preview.browser.mjs --measure
+node ink-preview.browser.mjs --measure --writing
+```
+
+Set INK_WEB_ROOT to the control build directory to measure it. The first
+command draws large crossing curves, the second makes small writing loops.
+Each uses a warmup followed by four strokes with 120 synthetic mouse moves
+per stroke, one per animation frame. The large case ran control first and
+the writing case ran R17 first. Timing excludes the wait for the archive
+response. Bytes measure one stored element serialized as JSON.
+
+| Chromium median per stroke | R16 | R17 |
+| --- | ---: | ---: |
+| Writing, teacher TaskDuration | 596 ms | 543 ms |
+| Writing, JSON | 22,657 B | 5,395 B |
+| Large curves, teacher TaskDuration | 829 ms | 726 ms |
+| Large curves, JSON | 169,485 B | 5,850 B |
+
+Chromium frame intervals stayed near 16.7 ms in both cases. WebKit p95
+over 480 intervals per case was 15 ms for writing with either build and
+16 → 15 ms for large curves. Both builds painted all 120 teacher updates
+per stroke. Room throttles independently. The large gesture stresses the
+old distance sampler (3,941 points versus 121). Results depend on speed,
+input rate and zoom. TaskDuration covers teacher main-thread tasks, not
+total system CPU, GPU time or perceived input latency. Check real hardware
+separately before drawing conclusions about classroom devices.
+
+## Marker stroke comparison
+
+28 December 2026. Compare the production web build at 2c27ccf (marker v4)
+with marker v5 on the same R17 engine. Use the same host and synthetic Room
+setup as the stabilized pen comparison. Run from the app directory. Set
+INK_WEB_ROOT to an absolute path to the control build for the baseline.
+
+```sh
+node ink-preview.browser.mjs --measure --marker --writing
+node ink-preview.browser.mjs --measure --marker
+node ink-preview.browser.mjs --measure --circles
+```
+
+The first two runs draw an underline and large crossing curves, respectively.
+The third sends 360 moves over six seconds, with a drifting centre and radius.
+Missed input samples are delivered together on the next frame. One warmup
+and two measured circle strokes per invocation. Repeat in reverse build order.
+Compare one-second windows because the overall p95 can hide late stalls.
+
+| Apple M4, Room open, 500 rectangles | v4 | v5 |
+| --- | ---: | ---: |
+| Chromium circle frame p95, sixth second | 33.3 ms | 16.7 ms |
+| Chromium circle gaps over 25 ms | 57 / 1,383 | 1 / 1,439 |
+| WebKit circle gaps over 25 ms | 1 / 1,791 | 0 / 1,796 |
+| Chromium median teacher TaskDuration per six-second stroke | 4,624 ms | 2,882 ms |
+| Median circle JSON per stroke | 93.6 kB | 32.7 kB |
+| Large crossing curves, Chromium / WebKit frame p95 | 33.4 / 37 ms | 16.8 / 15 ms |
+| Median underline JSON per stroke | 36.7 kB | 14.0 kB |
+
+Four strokes per build and browser for circles and large curves, eight for
+underlines. Underline WebKit p95 stayed at 15 ms, but v5 had 10 gaps above
+25 ms in 960 intervals (maximum 129 ms), versus zero for v4. Host load varied.
+These results describe browser scheduling, not end-to-end cursor latency or
+physical classroom hardware. The geometry still combines each new section
+with the prior polygon to preserve holes and uniform opacity.
+
+The marker samples at most four CSS pixels apart, capped at a quarter of
+the nib width in scene coordinates. Mild bends use midpoint segments when
+the quadratic deviation is within 5% of the chord. Keep actual turns and
+the raw tip. The teacher and Room worker share the same swept geometry.
+The pen time filter and the stored outlines of older markers are unchanged.
+
+### One-minute marker and release
+
+Compare the public production web build at 930f598 against the long-stroke
+mask on the same R17 engine. Run `node ink-preview.browser.mjs --measure --minute`
+from the app directory. Optionally select `INK_ENGINE=chromium` or
+`INK_ENGINE=webkit` and set `INK_WEB_ROOT` to an absolute control build.
+The moving loops advance 25 CSS pixels per second and return in a second
+row. Keep this speed when extending the test. Halving it produced a much
+simpler boundary and hid the late slowdown. Use a disposable 500-rectangle
+archive with Room open, zoom 100%, 1440 × 868, one warmup, one measured
+stroke per engine and build, 3,600 synthetic mouse moves at 60 Hz.
+
+| Apple M4, teacher window | Native v5 | Mask and worker |
+| --- | ---: | ---: |
+| Chromium local draws/s in final five seconds | 11.2 | 57.8 |
+| WebKit local draws/s in final five seconds | 45.8 | 60.0 |
+| Chromium release handler / next animation callback | 1.6 / 77.4 ms | 14.5 / 59.3 ms |
+| WebKit release handler / next animation callback | 2 / 18 ms | 9 / 28 ms |
+| Chromium teacher main-thread task time including 600 ms after release | 49.55 s | 29.09 s |
+
+Use differences between cumulative `updates` at frame boundaries. The
+teacher canvas can update less often than requestAnimationFrame fires.
+`upMs` measures synchronous pointerup dispatch, `nextTask` a zero-delay
+timer, and `after` the first callback delay followed by callback intervals
+over 600 ms. The callback delay includes release. These are browser
+measurements, not physical input latency. Main-thread time excludes the
+worker and Room. Finishing the pending tail and painting a complex native
+element can still cost multiple frames. WebKit release regressed in this run.
+
+Add `--follow` to the minute run to dispatch a second pointerdown in
+the first timer task after release, followed by a move and a release on
+the next animation callback. Verify two distinct archived IDs and widths.
+Keep this stress run separate from the idle release comparison.
+On the same M4 the follow-up pointerdown returned at 62.9 ms in Chromium
+and 21 ms in WebKit, measured from the first release. Both strokes were
+saved separately in each browser.
+
+## Marker locks during erasing
+
+The three long intervals above coincided with local draft writes.
+Changing the marker's temporary lock via newElementWith bumped the
+scene version. CanvasSurface scheduled a save 160 ms after the last
+change even though the erase had yet to commit. Keep the lock change
+transient in gateMarkerEraserHits. Preserve the existing persistence
+rules, including the save after a real deletion.
+
+With the same R16 fork and eraser trail in both builds, four M4 WKWebView
+runs per build on the 5,000-element fixture gave median worst intervals
+of 48 and 15.5 ms during erasing. Intervals above 25 ms fell from three
+to zero. Separately, median worst intervals in the first 320 ms after
+release were 47 and 50.5 ms. Measure this phase independently. Check
+the [marker revision throughout the sweep](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
+before changing the eraser gate or scene comparison.
+
+### Mixed eraser sweep with Room
+
+R17 on M4, 750 markers and 750 pens, 3,600 synthetic moves over 60 seconds
+in a production build. Baseline 2c216a9 and the same route with transient
+locks and matching frame segments. Gaps count animation frames over 25 ms.
+
+| Browser | Deleted out of 1,500 | Writes before release | Gaps | First frame after release |
+| --- | --- | --- | --- | --- |
+| Chromium | 1,469 → 1,500 | 9 → 0 | 423 → 0 | 16.6 → 15.8 ms |
+| WebKit | 1,461 → 1,500 | 11 → 0 | 617 → 8 | 15 → 12 ms |
+
+One final write in both updated runs. Chromium teacher task time fell
+from 41.05 to 14.58 seconds. A separate Playwright mouse sweep over 600
+of those elements also cleared all 600 with one final write. Missed hits
+reproduced with batched synthetic moves. In a compressed 12-second run
+the lock fix alone cleared 827, matching the engine segment cleared 1,500.
+The engine uses the first queued move per frame and flushes the latest
+one on early release. Keep the two burst cases in canvas-static-edits.mjs
+in sync with the fork's throttleRAF.
+
+## One-minute pen with Room
+
+Run `node ink-preview.browser.mjs --measure --minute --pen` in the built
+app, once per INK_ENGINE (chromium or webkit). Use INK_WEB_ROOT for a
+separate control build. The fixture sends 3,600 synthetic moves on a
+60 Hz clock over 500 shapes, with a second window showing Room. Counts
+are canvas draws, not physical display refreshes. The release column is
+time to the next animation frame. M4, 1440 × 868, 100% zoom.
+
+| Browser and revision | Teacher draws/s last 5 s | Teacher draws | Room draws | Release |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium R17 | 42.2 | 2,995 | 1,433 | 46.2 ms |
+| Chromium R17 repeat | 17.0 | 2,990 | 1,410 | 29.9 ms |
+| Chromium R18 preview | 54.4 | 3,554 | 1,557 | 24.8 ms |
+| Chromium R18 final | 59.8 | 3,599 | 1,658 | 18.5 ms |
+| WebKit R17 | 58.6 | 3,555 | 1,718 | 14.0 ms |
+| WebKit R17 repeat | 58.8 | 3,463 | 1,679 | 24.0 ms |
+| WebKit R18 preview | 59.6 | 3,587 | 1,721 | 18.0 ms |
+| WebKit R18 final | 58.4 | 3,584 | 1,721 | 21.0 ms |
+| WebKit R18 repeat | 59.4 | 3,555 | 1,711 | 28.0 ms |
+
+Chromium teacher task duration fell from 37.7–38.0 to 29.2–29.4 seconds.
+Preview runs precede the WebKit replay fix. Final runs include it.
+Frame callbacks alone missed the drop in actual pen draws. The engine
+still evaluates the complete contour on each update. Do not extrapolate
+these samples to arbitrary lengths or installed desktop builds.
+
+WebKit still showed sporadic pauses. Maximum frame gaps were 56 and 290 ms
+in controls, 123 and 351 ms in final runs. Counts above 25 ms fell from
+17 and 37 to 5 and 6. The final runs did not establish faster release
+in WebKit. Investigate individual stalls separately from mean throughput.
+
+## WebKit long-stroke stalls
+
+R19 reuses the already filtered interior of a D stroke on its live layer.
+The original R18 path recalculated every filtered point, including its
+vector, distance and running length on every update in both windows.
+The [engine note](ENGINE_LAB.md#reuse-of-pen-samples-in-revision-19)
+covers invalidation and the diagnostic command.
+
+M4, Playwright WebKit, local production builds, 500 shapes, Room active,
+7,200 synthetic moves over two minutes. One paired run, R19 first. The
+same fixture recorded frame callbacks, canvas draws and sparse timer
+gaps. The control used INK_WEB_ROOT pointing to the R18 production build.
+
+| Metric | R18 | R19 |
+| --- | ---: | ---: |
+| Teacher / Room draws | 6,636 / 3,173 | 7,170 / 3,416 |
+| Teacher frame gaps above 25 ms | 161 | 14 |
+| Gaps of at least 100 ms | 13 | 0 |
+| Maximum gap | 921 ms | 79 ms |
+| First frame after release | 65 ms | 16 ms |
+| Peak WebContent RSS, sampled about once a second | 2,039 MiB | 1,313 MiB |
+
+Near 96 s both R18 windows showed a 958 ms timer gap. The blank page
+had no recorded gap at or above 40 ms. The two app windows shared one
+WebContent process. The pattern is consistent with excessive allocation
+and pauses in the shared process. It does not identify a specific GC cycle.
+RSS includes other work in that process and still grew with R19. System
+load and available storage changed during the tests. Repeat before drawing
+conclusions about native WKWebView or longer gestures.
+
+## Live D outline cost
+
+[R20](ENGINE_LAB.md#live-pen-outline-in-revision-20) extends both settled
+edges. In an isolated Playwright page, append one point at a time to a
+fixed-origin circular path. Alternate R19 and R20 in the same page. Median
+milliseconds per update over six batches of 65 after two warmup batches.
+Includes prefix validation, centerline and ring assembly. Excludes Path2D,
+rasterization and Room. A separate seeded comparison checked 10,224 complete
+rings against the full perfect-freehand result with exact coordinate equality.
+
+| Starting points | WebKit R19 | WebKit R20 | Chromium R19 | Chromium R20 |
+| --- | ---: | ---: | ---: | ---: |
+| 512 | 0.123 | 0.015 | 0.066 | 0.012 |
+| 3,600 | 0.462 | 0.062 | 0.278 | 0.051 |
+| 7,200 | 0.862 | 0.092 | 0.548 | 0.095 |
+
+Same M4 WebKit production fixture as above, alternating R19 and R20
+twice. Each replay delivered 7,200 synthetic moves over 120 seconds.
+Missed frames batch moves, so stored point counts can differ.
+
+| Metric | R19 first | R20 first | R19 repeat | R20 repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Stored points | 6411 | 7007 | 7113 | 7147 |
+| Teacher / Room draws | 6044 / 2979 | 6918 / 3328 | 7062 / 3358 | 7123 / 3400 |
+| Teacher frame gaps above 25 ms | 572 | 99 | 65 | 40 |
+| Gaps of at least 100 ms | 14 | 4 | 2 | 1 |
+| Maximum gap (ms) | 373 | 471 | 155 | 109 |
+| First frame after release (ms) | 54 | 40 | 31 | 43 |
+| Peak sampled WebContent RSS (MiB) | 1128 | 1090 | 1145 | 1107 |
+
+At 96 s the first R20 run still had a 471 ms teacher frame gap. Both app timers
+paused for 472 ms while the blank control recorded no gap of 40 ms
+or more. The isolated speedup does not eliminate shared stalls.
+Background load varied substantially, particularly during the first
+control. Do not infer native display latency or a guaranteed change
+in release time, memory use or frame rate from these runs.

@@ -37,6 +37,89 @@ premultiplied pixels to the native compositor. See the [native check](../DESKTOP
 ## 2026-12-28 · Canvas selection
 
 Keep the marquee visible across the first text. Loose selections move together from a selected item and have no shared transform box. A single real group keeps its controls. [Engine revision 15](../ENGINE_LAB.md#selection) owns rendering and hit testing.
+## 2026-12-28 · Extend both edges of a live D stroke
+
+Revision 20 stores settled edge vertices with the filtered centerline.
+Keep the moving end reversible and fill one closed path to preserve
+coverage at overlaps. Verify against the full library contour before
+changing profile D. See [R20](../ENGINE_LAB.md#live-pen-outline-in-revision-20).
+
+## 2026-12-28 · Use one board encoding for draft, PUT and retry
+
+A second drag could mutate the elements of a waiting save, so the first
+PUT included an intermediate position absent from its local draft. Capture
+the full [prepared scene](../ARCHITECTURE.md#data-and-command-flow) on
+acceptance. Keep the text until replacement or confirmation instead of
+serializing mutable editor objects at dispatch. Preserve the existing
+archive format, IndexedDB version, timers and conflict handling.
+
+## 2026-12-28 · Confirm local drafts without cloning the board
+
+Use the [paired IndexedDB stores](../ARCHITECTURE.md#data-and-command-flow)
+for JSON boards and their acknowledgement state. WebKit spent two frames
+cloning large scenes after editing, including once just to change status.
+Keep archive revisions, save delays and recovery choices unchanged. Use
+`test:storage-material-browser` with both engines for upgrades and rollback
+on transaction failure. The archive format stays unchanged.
+
+## 2026-12-28 · Avoid repeated filtering of long D strokes
+
+The live canvas can reuse verified interior samples. Preserve the same
+perfect-freehand geometry, actual tip and complete outline. Leave replay
+and storage independent of the cache. See [R19](../ENGINE_LAB.md#reuse-of-pen-samples-in-revision-19).
+
+## 2026-12-28 · Keep pen feedback within the native live canvas
+
+Revision 18 draws the stabilized contour during the layout phase and
+reuses a private bitmap. This preserves the same element, camera and
+history throughout the gesture. Replay uses the same Path2D commands to
+avoid WebKit edge rounding differences. Keep the input filter, profile 3, export
+and Room protocol unchanged. See [live pen](../ENGINE_LAB.md#live-pen-in-revision-18).
+
+## 2026-12-28 · Align temporary marker locks with the eraser
+
+Gate the segment consumed by the fork for both frame and release. A
+temporary lock preserves the element revision. Only real edits should
+trigger archive writes and Room snapshots. See the [mixed sweep](../DESKTOP_PERFORMANCE.md#mixed-eraser-sweep-with-room).
+
+## 2026-12-28 · Separate long marker feedback from polygon assembly
+
+Use a local coverage mask and a per-gesture worker for long marker strokes.
+Keep one native v5 polygon per committed gesture. Preparing the prefix while
+drawing keeps release synchronous for undo, grouping and archive snapshots.
+See [ink ownership](../ENGINE_LAB.md#active-pen-and-marker).
+
+## 2026-12-28 · Stabilize new marker strokes by distance
+
+Use the pen's direct endpoint and reduced sample count. Keep marker
+smoothing distance-based so slow and fast gestures retain the same nib
+and a reversal reaches its original turn. Join adjacent midpoints on
+nearly straight runs. Save the finished native polygon as marker geometry
+version 5. Existing polygons require no migration. See [measurements](../DESKTOP_PERFORMANCE.md#marker-stroke-comparison).
+
+## 2026-12-28 · Keep temporary marker locks out of autosave
+
+Changing eraser eligibility on a marker ribbon is a transient projection.
+Copy the element with the temporary lock and retain its revision, nonce
+and timestamp. A new revision here schedules a draft of the entire board
+during the gesture. Preserve the existing save delay, original locks and
+the real deletion on release. See the [browser check](../../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards).
+
+## 2026-12-28 · Filter freehand hit candidates
+
+Reuse the [fork's scene bounds](../ENGINE_LAB.md#freehand-hit-testing)
+to reject distant strokes for selection and erasing. Keep the final
+geometry test and the existing marker rules. Do not retain a second
+point cache or reuse hit lists between pointer events.
+
+## 2026-12-28 · Repaint local changes on dense boards
+
+Keep the last painted bounds in the fork per static canvas. Clip a
+synchronous repaint to the affected area and preserve scene order.
+Include eraser preview changes even when element versions stay equal.
+Keep full painting for unsupported scenes and camera transitions.
+See [revision 15](../ENGINE_LAB.md#dense-static-edits) and the
+[host comparison](../DESKTOP_PERFORMANCE.md#local-static-edits).
 
 ## 2026-12-28 · Keep dense zoom responsive through the sharp pass
 

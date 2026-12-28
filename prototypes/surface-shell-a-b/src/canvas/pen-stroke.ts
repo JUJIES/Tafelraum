@@ -1,6 +1,23 @@
 import type { StrokePoint } from "./stroke-sampling";
 
 export const penRole = "ink-pen";
+export const penProfile = { role: penRole, penGeometryVersion: 3 } as const;
+
+// Reconstruct only the recognized rendering profile for public surfaces.
+// Never forward an element's private custom data.
+export function penRenderingProfile(data?: Record<string, unknown> | null) {
+  return data?.role === penRole && data.penGeometryVersion === penProfile.penGeometryVersion
+    ? { penGeometryVersion: penProfile.penGeometryVersion } : {};
+}
+
+export function restorePenProfile<T extends object>(element: T) {
+  if ("penGeometryVersion" in element && element.penGeometryVersion === penProfile.penGeometryVersion) {
+    const { penGeometryVersion, ...native } = element;
+    return { ...native, customData: { ...penProfile } };
+  }
+  return element;
+}
+
 export const penPressure = 0.5;
 // Excalidraw 0.18.1 uses size=strokeWidth*4.25 and a sine pressure easing.
 // A fixed .5 pressure has radius=size*sin(pi/4). Calibrate physical diameter,
@@ -29,8 +46,7 @@ export function penGeometry(input: readonly StrokePoint[], tip = input[input.len
     points, pressures: new Array<number>(points.length).fill(penPressure), simulatePressure: false,
     // Excalidraw clears this transient flag on restore. Keeping it null during
     // BOTH drawing and commit makes native preview/export/reload identical.
-    // Fine sampling bounds the native streamline's trailing distance; don't
-    // enable a different end-cap calculation only on pointerup.
+    // The v3 renderer always includes the tip, independent of this flag.
     lastCommittedPoint: null,
   };
 }

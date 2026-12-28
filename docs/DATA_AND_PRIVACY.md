@@ -415,6 +415,13 @@ current archive. Older, unmarked profiles still use the one-time import
 of browser-only titles. Pending edits can also be replayed. Clearing
 browser storage can destroy unsaved recovery data.
 
+**Before switching to an older app**, resolve any board recovery prompts
+and verify the latest edits in the archive using the current app. Older
+builds that request IndexedDB version 3 cannot open a version 4 cache.
+If an edit is missing, reopen the newer app in the same profile and origin
+before editing further. Keep the profile intact. An archive backup alone
+cannot recover changes that only reached the browser.
+
 Keep the complete board folder. The optional `board/viewport.json` holds
 the latest teacher camera for the matching drawing. Without it the lesson
 opens at the position embedded in the last full scene save. The board and

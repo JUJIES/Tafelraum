@@ -5,7 +5,8 @@ import { posix } from "node:path";
 import test from "node:test";
 import { parseSync, Visitor, type ESTree } from "vite";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { parseCoverTransition } from "../../../../shared/live-canvas/protocol.ts";
+import { restorePenProfile } from "../canvas/pen-stroke.ts";
+import { sanitizeElement, parseCoverTransition } from "../../../../shared/live-canvas/protocol.ts";
 import {
   createPublicIds, placeholderKind, planPublicProjection, publicCoverFrame, publicCoverTransition, publicCoverChanges, publicRasterDimensions, publicRasterMaxDimension,
   publicRasterMaxPixels, publicImageRasterScale, publicLinearPointBudget, publicLinearPointIndexes, sanitizePublicElements, viewportFromState,
@@ -336,4 +337,20 @@ test('sanitizing a calculator rectangle removes private identifiers and widget m
   const [clean] = sanitizePublicElements([calculator], createPublicIds());
   assert.notEqual(clean.id, calculator.id);
   assert.equal(clean.customData, undefined);
+});
+
+test("Room restores only the known pen profile without exposing native custom data", () => {
+  for (const version of [undefined, 2, 3, 4, "3"]) {
+    const stroke = element("ink", { type: "freedraw", points: [[0, 0], [60, 25]],
+      pressures: [0.5, 0.5], simulatePressure: false,
+      customData: { role: "ink-pen", penGeometryVersion: version, privateNote: "private" } });
+    const projected = sanitizePublicElements([stroke], createPublicIds())[0];
+    assert.equal(projected.customData, undefined);
+    const wire = sanitizeElement(projected);
+    assert.equal(wire.penGeometryVersion, version === 3 ? 3 : undefined);
+    assert.ok(!JSON.stringify(wire).includes("private"));
+    const restored = restorePenProfile(wire);
+    assert.deepEqual("customData" in restored ? restored.customData : undefined,
+      version === 3 ? { role: "ink-pen", penGeometryVersion: 3 } : undefined);
+  }
 });
