@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8">
+<style>
+body{margin:0;color:#163444;font:600 30px/44px system-ui;background:white;height:650px;padding-top:100px}
+div{padding-left:12px}
+button,input{font:inherit}
+canvas{position:absolute;left:245px;top:110px;width:105px;height:80px}
+@keyframes slide{from{transform:translateX(0px)}to{transform:translateX(3px)}}
+@media(min-width:450px){body{background:orange}}
+</style>
+<div>Normal 2:30</div><div style="will-change:transform">Ebene 2:30</div>
+<div style="animation:slide 2s infinite alternate linear">Animiert 2:30</div>
+<svg width="220" height="44" style="display:block"><text x="12" y="34">SVG 2:30</text></svg>
+<input id="answer" value="ABC" style="width:155px">
+<button style="position:absolute;top:170px;left:210px;width:130px;height:70px">Test</button>
+<canvas width="105" height="80"></canvas>
+<script>
+const ctx=document.querySelector('canvas').getContext('2d');
+let count=0;
+function paint(){
+  ctx.clearRect(0,0,105,80);
+  ctx.fillStyle='#219077';ctx.fillRect(0,0,90,35);
+  ctx.fillStyle='white';ctx.font='22px Arial';ctx.fillText('2:30',4,24);
+  ctx.fillRect(count++%50,40,5,5);
+  requestAnimationFrame(paint);
+}
+paint();
+const report=()=>parent.postMessage({lab:'state',width:innerWidth,height:innerHeight,scrollY,value:answer.value,count},'*');
+addEventListener('message',e=>{
+  if(e.data==='init'){scrollTo(0,100);answer.value='XYZ';}
+  if(e.data==='state')report();
+});
+document.onclick=e=>parent.postMessage({lab:'click',x:e.clientX,y:e.clientY,target:e.target.tagName},'*');
+</script>

@@ -1,0 +1,69 @@
+# Native HTML zoom experiment
+
+Use macOS with a graphical session, Xcode with Swift 6, Node 22.18+ and the
+normal Surface Shell dependencies. Run from the repository root, one process
+at a time. Keep the display configuration stable and leave the test window
+uncovered. ScreenCaptureKit needs access to capture the test window.
+
+```sh
+node scripts/html-zoom-lab/run.mjs 2
+node scripts/html-zoom-lab/run.mjs 3
+```
+
+The runner compiles a temporary native meter and starts the real teacher
+CanvasSurface clip fixture against a disposable synthetic archive. It opens
+a non-activating WKWebView near the right screen edge. Only that process's
+test window is captured. See `output/html-zoom-lab/{2x,3x}/` for screenshots,
+raw samples and summaries. Running again replaces the corresponding output.
+
+## Prototype
+
+The scene zooms from 100% to 300% in 30 scripted camera steps. After 80 ms
+of rest, WKWebView magnifies around the top left. An inverse root transform
+keeps the worksheet at the same physical size. The next camera change drops
+this compensation immediately. The argument selects native magnification.
+Both runs use the same final board zoom.
+
+WebKit and the host may present their scale changes in different frames.
+The lab holds a temporary WKWebView snapshot over that handoff for three
+animation callbacks. It passes input through but briefly freezes visible
+motion. Its cost is included in the comparison. A new zoom cancels the
+pending snapshot and removes any remaining overlay.
+
+- Compare the first line, SVG, animated text, button and the deliberately
+  low-resolution canvas. Its 105 × 80 source cannot gain extra pixels here.
+- Four captured cycles measure time from the last zoom request to improved
+  edges. Four scanlines count intermediate red values on the fixed heading.
+  The ink and edge thresholds are specific to this sheet, font and display.
+  Inspect the PNGs and raw counts on other systems. Missing results are
+  inconclusive. `improvementMs` includes the first sharper still. `liveMs`
+  counts the first improved sample at least 17 ms after overlay removal.
+  `misalignedSamples` flags ink coverage outside the expected range during
+  that transition. The runner checks scroll, input, layout and native clicks.
+- After stopping capture, four reference and four prototype cycles alternate
+  in counterbalanced order. Times in ms are intervals between host animation
+  callbacks during zoom, the next 500 ms, one second at rest and zoom out
+  including 400 ms of settling. These are pacing samples, not GPU timings.
+
+## Limits
+
+This tests the teacher fixture on one display. The outer viewport and input
+coordinate system change with native magnification. Validate outer tools,
+drawing, frame dragging, Room, rotation, responsive layout and multiple
+materials before considering an integration. The meter and its messaging
+bridge are test-only. Never load third-party content or a real archive here.
+
+## Local observation, 2026-12-28
+
+Base 06885c72c215594c4b5bcc218be905c117fed1fa, arm64 macOS 26, 1160 × 840
+test window. Four captured cycles and four uncaptured timing runs per mode.
+
+| Native scale | First improvement | Live image | Longest callback gap during switch | Snapshot hold across all cycles |
+| --- | --- | --- | --- | --- |
+| 2× | 103–118 ms | 140–173 ms | 50 ms | 31–59 ms |
+| 3× | 104–118 ms | 171–186 ms | 59 ms | 58–74 ms |
+
+Both kept 13.3 ms mean callback intervals during zoom in and after settling,
+matching the baseline. No measured heading jumps in the final runs. The 2×
+image retained slight softness. Prefer testing 2× first for interaction.
+No production decision, GPU utilization or memory estimate follows from this.

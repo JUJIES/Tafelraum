@@ -1459,3 +1459,13 @@ like the widgets changed a 360px child viewport to 1080px and altered
 pointer coordinates. Fixed overlays, animated transforms, scrolling and
 canvas redraws inside a package can still trigger low-resolution WebKit
 compositing. Check those separately from the static board bitmap.
+
+The separate [macOS HTML zoom lab](../scripts/html-zoom-lab/README.md)
+tests WKWebView magnification with an inverse transform after 80 ms of
+inactivity on the real teacher canvas fixture. The effect applies to
+the entire web view. At 2× native magnification the host reported a 580px
+viewport for an editor that still measured 1160px. The synthetic worksheet
+kept its 360px viewport, scroll offset, input value and click coordinates.
+Keep this experiment outside the product until host input and layout work
+through the transition. A fixed-size drawing buffer still needs its own
+resolution strategy.

@@ -1,0 +1,104 @@
+// macOS-only isolated renderer experiment. No production archive or running app.
+import { spawn, execFileSync } from "node:child_process";
+import { summarize } from "./summary.mjs";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { localExcalidrawFonts } from "../../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts";
+import { createArchiveMiddleware } from "../../prototypes/surface-shell-a-b/archive-server.mjs";
+import { initializeEmptyArchive } from "../../prototypes/surface-shell-a-b/desktop-server.mjs";
+
+const cwd = import.meta.dirname;
+const root = fileURLToPath(new URL("../../prototypes/surface-shell-a-b/", import.meta.url));
+const require = createRequire(path.join(root, "package.json"));
+const { createServer } = await import(require.resolve("vite"));
+const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
+const factor = process.argv[2] ?? "3";
+if (!["2", "3"].includes(factor)) throw Error("Use 2 or 3");
+const temporary = await mkdtemp(path.join(tmpdir(), "html-zoom-"));
+const archive = path.join(temporary, "archive");
+const output = path.resolve(cwd, "../../output/html-zoom-lab", factor + "x");
+await mkdir(output, { recursive: true });
+let server;
+try {
+  const meter = path.join(temporary, "meter");
+  execFileSync("swiftc", ["-swift-version", "6", "Meter.swift", "-o", meter], { cwd });
+  await initializeEmptyArchive(archive);
+  const catalogPath = path.join(archive, "archive.json");
+  const catalog = JSON.parse(await readFile(catalogPath, "utf8"));
+  catalog.catalog.lessons[0].materialBasis = {
+    scope: "lesson",
+    archivePath: "material",
+    archiveSeriesId: "series-start",
+  };
+  await writeFile(catalogPath, JSON.stringify(catalog));
+  const pkg = path.join(archive, "material/interaktiv/points");
+  await mkdir(pkg, { recursive: true });
+  await writeFile(
+    path.join(pkg, "manifest.json"),
+    JSON.stringify({
+      format: "tafelraum-interactive-html",
+      schemaVersion: 1,
+      id: "points",
+      title: "Zoom",
+      entry: "index.html",
+      defaultViewport: { width: 360, height: 320 },
+    }),
+  );
+  await writeFile(path.join(pkg, "index.html"), await readFile(path.join(cwd, "sheet.html")));
+  server = await createServer({
+    configFile: false,
+    root,
+    cacheDir: path.join(temporary, "vite"),
+    define: { __TAFELRAUM_VERSION__: JSON.stringify("zoom-test") },
+    server: { host: "127.0.0.1", port: 0, hmr: false },
+    plugins: [
+      react(),
+      localExcalidrawFonts(),
+      {
+        name: "test-archive",
+        configureServer(vite) {
+          vite.middlewares.use(createArchiveMiddleware(archive));
+        },
+      },
+    ],
+  });
+  await server.listen();
+  const url =
+    "http://127.0.0.1:" +
+    server.httpServer.address().port +
+    "/src/live/clip.browser.html?lesson=lesson-start";
+  const child = spawn(meter, [url, path.join(output, "board"), factor], {
+    cwd,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let log = "";
+  child.stdout.on("data", (chunk) => {
+    log += chunk;
+  });
+  const code = await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
+  await writeFile(path.join(output, "raw.log"), log);
+  const results = summarize(log);
+  console.log(output, results.improvementMs, results.liveMs, results.misalignedSamples, results.timings);
+  await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
+  if (code !== 0) throw Error("Native measurement failed. See raw.log in " + output);
+  const clicks = results.checks.filter((event) => event.lab === "click");
+  const states = results.checks.filter((event) => event.lab === "state");
+  if (
+    states.length !== 10 ||
+    !states.every(
+      (s) => s.width === 360 && s.height === 320 && s.value === "XYZ" && s.scrollY === 100,
+    ) ||
+    clicks.length !== 6 ||
+    !clicks.every((c) => c.target === "BUTTON" && c.x === clicks[0].x && c.y === clicks[0].y)
+  ) {
+    throw Error("Unexpected iframe layout, scroll, field value or click. Inspect summary.json");
+  }
+  if (results.improvementMs.length !== 4)
+    console.warn("Check screenshots and raw scanlines before interpreting latency.");
+} finally {
+  await server?.close();
+  await rm(temporary, { recursive: true, force: true });
+}
