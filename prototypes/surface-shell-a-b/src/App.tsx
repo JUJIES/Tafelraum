@@ -800,7 +800,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor.value, shapeFill, theme]);
 
   const { toolbar, dragPoint, gripHandlers, chooser, menu: dockMenu, closeMenu: closeDockMenu, previewLabel, restore } =
-    useToolbarDock(initialToolbar, () => {
+    useToolbarDock(initialToolbar, toolbarVisible, () => {
       setInsertMenu(null);
       setOpenColorTool(null);
       laser.setOptions(false);

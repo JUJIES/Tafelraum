@@ -59,7 +59,7 @@ function leaveEdge(dock: HTMLElement, side: ToolbarPosition) {
   return layer;
 }
 
-export function useToolbarDock(initial: () => ToolbarPosition, closeOptions: () => void,
+export function useToolbarDock(initial: () => ToolbarPosition, visible: boolean, closeOptions: () => void,
     workspace: RefObject<HTMLElement | null>, dock: RefObject<HTMLElement | null>,
     grip: RefObject<HTMLButtonElement | null>, strip: RefObject<HTMLDivElement | null>) {
   const [toolbar, setToolbar] = useState(initial);
@@ -72,6 +72,7 @@ export function useToolbarDock(initial: () => ToolbarPosition, closeOptions: () 
   const drag = useRef<Drag | null>(null);
   const displayed = useRef(toolbar);
   const restore = useRef<[number, number] | null>(null);
+  const arrival = useRef<Animation | null>(null);
   const departing = useRef<HTMLElement | null>(null);
   const ignoreClick = useRef(false);
   const labels = {top: t("Oben"), right: t("Rechts"), bottom: t("Unten"), left: t("Links")};
@@ -104,8 +105,20 @@ export function useToolbarDock(initial: () => ToolbarPosition, closeOptions: () 
     if (!node || reduced() || !departing.current) return;
     const entry = node.animate([{opacity: 0, transform: "var(--arrive)"}, {opacity: 1, transform: "none"}],
       {duration: 280, easing: "cubic-bezier(.32,.08,.2,1)"});
-    return () => entry.cancel();
+    arrival.current = entry;
+    return () => {
+      entry.cancel();
+      arrival.current = null;
+    };
   }, [toolbar, dock]);
+
+  useLayoutEffect(() => {
+    const entry = arrival.current;
+    if (entry?.playState !== "running") return;
+    // The arrival still owns opacity. Reverse from the displayed frame
+    // within the normal 100 ms fold fade, or resume on immediate recall.
+    entry.updatePlaybackRate(visible ? 1 : -Math.max(1, Number(entry.currentTime) / 100));
+  }, [visible]);
 
   useLayoutEffect(() => {
     const board = workspace.current;

@@ -803,6 +803,10 @@ Keep the expanded bitmap through reversals until layout and layer
 transitions have settled. A transfer starting during an archive slide
 keeps the existing layout path because the archive owns engine translation.
 Folding, reduced motion and initial positioning do not start a transfer.
+If a fold interrupts the 280 ms toolbar arrival, reverse that animation
+from its current position within the 100 ms hide fade. Resume it on
+immediate recall. Otherwise the arrival can paint the tools over the
+fully visible rail label even after the workspace has settled.
 Check all four edges with layout held back in `lesson-chat-shell.browser.mjs`.
 For a Mac load comparison, block script for 100 ms **after** the first
 movement and record the next changes of the visible edge separately from

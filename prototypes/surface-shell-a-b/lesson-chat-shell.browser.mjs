@@ -761,6 +761,27 @@ try {
         await settleDock();
         assert.equal(await page.locator('.workspace[data-docking]').count(), 0);
       }
+      // Fold while the new dock is still arriving. The entry must not
+      // brighten the tools over the label after the workspace has folded.
+      const interrupted = await handle.evaluate(async grip => {
+        const bar = grip.closest('.toolbar');
+        const recall = document.querySelector('.toolbar-recall');
+        grip.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown', bubbles:true, cancelable:true}));
+        await new Promise(requestAnimationFrame);
+        const entry = bar.getAnimations().find(a => !(a instanceof CSSTransition));
+        if (!entry) throw Error('Missing toolbar arrival');
+        entry.currentTime = entry.effect.getTiming().duration / 4;
+        const before = Number(getComputedStyle(bar).opacity);
+        bar.querySelector('.toolbar-visibility-button').click();
+        await new Promise(requestAnimationFrame);
+        await Promise.all(recall.getAnimations().map(a => a.finished));
+        return {before, tools: Number(getComputedStyle(bar).opacity), label: Number(getComputedStyle(recall).opacity)};
+      });
+      assert.ok(interrupted.before > 0 && interrupted.before < 1);
+      assert.equal(interrupted.label, 1);
+      assert.equal(interrupted.tools, 0, JSON.stringify(interrupted));
+      await page.locator('.toolbar-recall').click();
+      await settleDock();
       const checkFold = async side => {
         const sample = await page.evaluate(async edge => {
           const workspace = document.querySelector('.workspace');
