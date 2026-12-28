@@ -89,6 +89,9 @@ for (const engine of [chromium, webkit]) {
     if (!await show.isVisible()) await page.locator(".live-host-trigger.has-session").click();
     await show.click();
     await room.locator(".live-view-canvas.is-ready canvas.static").waitFor();
+    // A decorative gradient must not let keyboard focus scroll the whole
+    // teacher frame horizontally when the optional assistant is absent.
+    assert.equal(await page.locator("#root").evaluate(el => el.scrollWidth - el.clientWidth), 0);
     const windows = [page, room];
     const both = fn => Promise.all(windows.map(fn));
     const layer = "canvas.excalidraw__canvas:not(.interactive):not(.static)";
@@ -156,17 +159,39 @@ for (const engine of [chromium, webkit]) {
         .filter(a => a.transitionProperty === "--archive-progress").map(a => a.finished));
       await new Promise(requestAnimationFrame);
     });
-    const canvas = await page.locator(".canvas-engine canvas.interactive").first().boundingBox();
-    const write = page.waitForResponse(r => r.url() === url && r.request().method() === "PUT" &&
-      r.request().postDataJSON().elements.length === saved.length + 1);
-    await page.mouse.move(canvas.x + 390, canvas.y + 310);
-    await page.mouse.down();
-    await page.mouse.move(canvas.x + 440, canvas.y + 340, {steps: 5});
-    await page.mouse.up();
-    assert.ok((await write).ok());
-    const stroke = (await board()).elements.at(-1);
-    assert.equal(stroke.type, "freedraw");
-    assert.ok(Math.abs(stroke.x - 390) < 1 && Math.abs(stroke.y - 310) < 1, JSON.stringify(stroke));
+    const drawAndVerifyOrigin = async count => {
+      const canvas = await page.locator(".canvas-engine canvas.interactive").first().boundingBox();
+      const write = page.waitForResponse(r => r.url() === url && r.request().method() === "PUT" &&
+        r.request().postDataJSON().elements.length === saved.length + count);
+      const x = Math.round(canvas.x) + 390, y = Math.round(canvas.y) + 310;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 50, y + 30, {steps: 5});
+      await page.mouse.up();
+      assert.ok((await write).ok());
+      const stroke = (await board()).elements.at(-1);
+      assert.equal(stroke.type, "freedraw");
+      assert.ok(Math.abs(stroke.x + canvas.x - x) < 1 && Math.abs(stroke.y + canvas.y - y) < 1, JSON.stringify(stroke));
+    };
+    await drawAndVerifyOrigin(1);
+    // Simulate an independently moving layer while layout is one frame behind.
+    await page.evaluate(async () => {
+      document.querySelector(".archive-edge").click();
+      await new Promise(requestAnimationFrame);
+      for (const a of document.getAnimations()) {
+        if (!["--archive-progress", "translate"].includes(a.transitionProperty)) continue;
+        a.pause();
+        a.currentTime = a.effect.getTiming().duration / 2 - (a.transitionProperty === "translate" ? 0 : 16);
+      }
+      const left = selector => document.querySelector(selector).getBoundingClientRect().left;
+      if (Math.abs(left(".canvas-engine") - left(".workspace")) < 4) throw Error("No simulated layout lag");
+    });
+    await drawAndVerifyOrigin(2);
+    await page.evaluate(() => {
+      for (const a of document.getAnimations()) {
+        if (["--archive-progress", "translate"].includes(a.transitionProperty)) a.finish();
+      }
+    });
     assert.deepEqual(errors, []);
     console.log(engine.name(), "teacher and Room undo and redo match every committed pixel");
   } finally {

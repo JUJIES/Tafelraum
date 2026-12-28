@@ -1,3 +1,4 @@
+import { waitForPanelMotion } from "./panel-motion";
 import { clearNeighborImages, neighborIds, prepareNeighbors } from "./canvas/neighbor-images";
 import {PerformanceSettings} from './PerformanceSettings';
 import {supportsPerformance, archiveSize, measurePhase, performanceContext} from './desktop-performance';
@@ -756,7 +757,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         return;
       }
       cancelPreparation.current = prepareNeighbors(activeLesson.id, neighborIds(lessonClasses, visibleLesson),
-        () => Boolean(lessonSwitch.current) || canvasPort.getInkInputState().active);
+        () => Boolean(lessonSwitch.current) || canvasPort.getInkInputState().active,
+        signal => waitForPanelMotion(workspaceRef.current, signal));
     };
     refresh();
     document.addEventListener("visibilitychange", refresh);
@@ -2138,47 +2140,49 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         }}
       >
         <div className="chat-material-drop-outline" ref={chatDrop.outline} hidden style={{left: 0, top: 0}} aria-hidden="true"/>
-        <CanvasSurface
-          key={activeLesson.id}
-          activeShape={activeShape}
-          activeTool={activeTool}
-          canvasBackgroundColor={canvasBackgroundColor}
-          lessonId={activeLesson.id}
-          lessonSeed={activeLesson.seed}
-          openingBoard={openingBoard}
-          markerColor={markerColor.value}
-          markerStrokeWidth={toolContext.markerStrokeWidth}
-          materialShadows={true}
-          getFocusViewport={() => {
-            const bounds = workspaceRef.current?.getBoundingClientRect();
-            const panel = workspaceRef.current?.querySelector('.lesson-material-panel[data-state="open"]')?.getBoundingClientRect();
-            return bounds ? { left: bounds.left, top: bounds.top, height: bounds.height,
-              width: Math.max(1, (panel?.left ?? bounds.right) - bounds.left) } : undefined;
-          }}
-          onMaterialFocusChange={setFocusedMaterialUsage}
-          onMaterialUsageChange={setCanvasMaterialUsage}
-          onPortReady={setCanvasPort}
-          onLiveApiReady={setLiveApi}
-          onTimerRuntimeReady={onTimerRuntimeReady} onWheelRuntimeReady={onWheelRuntimeReady} onCalculatorRuntimeReady={onCalculatorRuntimeReady}
-          onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
-          coverControls={covers}
-          clipControls={liveCanvas.clipControls}
-          materialControls={liveCanvas.materialControls}
-          laserControls={laser}
-          onShapeColorChange={(color) => {
-            const option = shapeColorOptions.find((candidate) => candidate.value.toLowerCase() === color.toLowerCase());
-            if (option) setShapeColorId(option.id);
-          }}
-          onTemporaryPanChange={setTemporaryHandActive}
-          onToolChange={syncToolFromCanvas}
-          onZoomChange={showDevControls ? setZoomPercent : undefined}
-          penColor={penColor.value}
-          penStrokeWidth={toolContext.penStrokeWidth}
-          shapeColor={shapeColor.value}
-          shapeFill={shapeFill}
-          theme={theme}
-          onShapeFillChange={setShapeFill}
-        />
+        <div className="canvas-viewport">
+          <CanvasSurface
+            key={activeLesson.id}
+            activeShape={activeShape}
+            activeTool={activeTool}
+            canvasBackgroundColor={canvasBackgroundColor}
+            lessonId={activeLesson.id}
+            lessonSeed={activeLesson.seed}
+            openingBoard={openingBoard}
+            markerColor={markerColor.value}
+            markerStrokeWidth={toolContext.markerStrokeWidth}
+            materialShadows={true}
+            getFocusViewport={() => {
+              const bounds = workspaceRef.current?.getBoundingClientRect();
+              const panel = workspaceRef.current?.querySelector('.lesson-material-panel[data-state="open"]')?.getBoundingClientRect();
+              return bounds ? { left: bounds.left, top: bounds.top, height: bounds.height,
+                width: Math.max(1, (panel?.left ?? bounds.right) - bounds.left) } : undefined;
+            }}
+            onMaterialFocusChange={setFocusedMaterialUsage}
+            onMaterialUsageChange={setCanvasMaterialUsage}
+            onPortReady={setCanvasPort}
+            onLiveApiReady={setLiveApi}
+            onTimerRuntimeReady={onTimerRuntimeReady} onWheelRuntimeReady={onWheelRuntimeReady} onCalculatorRuntimeReady={onCalculatorRuntimeReady}
+            onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
+            coverControls={covers}
+            clipControls={liveCanvas.clipControls}
+            materialControls={liveCanvas.materialControls}
+            laserControls={laser}
+            onShapeColorChange={(color) => {
+              const option = shapeColorOptions.find((candidate) => candidate.value.toLowerCase() === color.toLowerCase());
+              if (option) setShapeColorId(option.id);
+            }}
+            onTemporaryPanChange={setTemporaryHandActive}
+            onToolChange={syncToolFromCanvas}
+            onZoomChange={showDevControls ? setZoomPercent : undefined}
+            penColor={penColor.value}
+            penStrokeWidth={toolContext.penStrokeWidth}
+            shapeColor={shapeColor.value}
+            shapeFill={shapeFill}
+            theme={theme}
+            onShapeFillChange={setShapeFill}
+          />
+        </div>
         {pendingCanvasLink && (
           <form
             className="canvas-link-label-editor"

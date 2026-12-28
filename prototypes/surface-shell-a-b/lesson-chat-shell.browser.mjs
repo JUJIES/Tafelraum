@@ -184,9 +184,10 @@ try {
             const rowLayout = ['--archive-progress', '--archive-offset', '--lesson-chat-progress',
               '--lesson-chat-expanded-width', '--lesson-chat-width', '--canvas-right', '--right-edge']
               .map(name => row.getPropertyValue(name));
-            const engine = rect('.workspace > .canvas-engine');
+            const engine = rect('.canvas-viewport > .canvas-engine');
+            const viewport = rect('.canvas-viewport');
             const outside = document.elementFromPoint(board.right + 4, board.top + board.height / 2);
-            return {rowLayout, engineLeft: engine.left, engineRight: engine.right,
+            return {rowLayout, engineLeft: engine.left, engineRight: engine.right, clipRight: viewport.right,
               leaks: Boolean(outside?.closest('.canvas-engine')),
               left: board.left, right: board.right, archive: rect('.archive-panel').right,
               chat: rect('.lesson-chat-panel').left, content: rect('.lesson-chat-content').width};
@@ -196,10 +197,23 @@ try {
           await new Promise(requestAnimationFrame);
           const slide = shell.getAnimations().find(animation => animation.transitionProperty === property);
           if (!slide) throw Error('Missing panel transition ' + property);
-          slide.pause();
-          slide.currentTime = slide.effect.getTiming().duration / 2;
+          // Sample the layout and the compositor layers on the same timeline.
+          const motion = [slide, ...shell.getAnimations({subtree:true}).filter(animation =>
+            ['transform', 'translate'].includes(animation.transitionProperty) &&
+            animation.effect.target.matches('.archive-panel, .lesson-chat-panel, .canvas-viewport, .canvas-engine'))];
+          const moves = selector => motion.some(a => a.effect.target.matches(selector));
+          const archive = property === '--archive-progress';
+          if (!moves(archive ? '.archive-panel' : '.lesson-chat-panel') ||
+              !moves('.canvas-engine') || (!archive && !moves('.canvas-viewport'))) {
+            throw Error('Missing matching canvas or panel transform for ' + property);
+          }
+          const midpoint = slide.effect.getTiming().duration / 2;
+          for (const animation of motion) {
+            animation.pause();
+            animation.currentTime = midpoint;
+          }
           const during = geometry();
-          slide.finish();
+          for (const animation of motion) animation.finish();
           return {before, during, after: geometry()};
         }, {control, property});
         const {before, during, after} = sample;
@@ -210,7 +224,14 @@ try {
         assert.deepEqual(during.rowLayout, before.rowLayout);
         assert.deepEqual(after.rowLayout, before.rowLayout);
         for (const frame of [before, during, after]) {
-          assert.equal(frame.engineLeft, frame.left, 'Keep the pointer origin aligned');
+          // Layout uses subpixel units while a transform interpolates continuously.
+          if (frame === during) {
+            assert.ok(Math.abs(frame.engineLeft - frame.left) < 1 / 32, JSON.stringify(frame));
+            assert.ok(Math.abs(frame.clipRight - frame.right) < 1 / 32, JSON.stringify(frame));
+          } else {
+            assert.equal(frame.engineLeft, frame.left, 'Keep the pointer origin aligned');
+            assert.equal(frame.clipRight, frame.right, 'Keep the clip aligned');
+          }
           assert.equal(frame.leaks, false, 'The covered area must not accept canvas input');
         }
         assert.equal(before.engineRight, before.right);
@@ -223,6 +244,23 @@ try {
       await checkSlide('.archive-edge', '--archive-progress');
       await checkSlide('.lesson-chat-edge', '--lesson-chat-progress');
       await checkSlide('[aria-label="Assistent einklappen"]', '--lesson-chat-progress');
+      // Both folded offsets depend on window width. They must follow a resize
+      // immediately without starting an unrelated panel animation.
+      const priorSize = page.viewportSize();
+      await page.locator('.archive-toggle').click();
+      await settleMotion(page.locator('.app-shell'));
+      for (const size of [{width: 930, height: 750}, priorSize]) {
+        await page.setViewportSize(size);
+        await page.evaluate(async () => {
+          await new Promise(requestAnimationFrame);
+          for (const selector of ['.canvas-viewport', '.canvas-engine', '.archive-panel', '.lesson-chat-panel']) {
+            if (document.querySelector(selector).getAnimations().some(a =>
+              ['translate', 'transform'].includes(a.transitionProperty))) throw Error('Resize animated ' + selector);
+          }
+        });
+      }
+      await page.locator('.archive-edge').click();
+      await settleMotion(page.locator('.app-shell'));
       await edge.focus();
       await page.keyboard.press('Enter');
       await page.getByText('Verbinde ChatGPT unter Einstellungen → Unterrichtsassistent.', {exact: true}).waitFor();

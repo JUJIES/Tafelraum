@@ -708,15 +708,47 @@ and run `node archive-restore.browser.mjs` from the app directory.
 
 ## Sliding teacher panels over a busy board
 
-The workspace owns clipping and hit testing. Archive, assistant and
-toolbar follow the same 160 ms ease-out curve, disabled for reduced motion.
-CSS rounding keeps the larger canvas behind the moving sidebar edges.
-Toolbar folds use CSS remainders for the shared, folded and open stops.
-At rest the engine must exactly match the workspace. Resizing with a
-divider stays synchronous. Moving the left or top edge can now change
-the input origin without resizing the bitmap. CanvasSurface observes the
-teacher workspace and refreshes the editor only on an offset mismatch.
-Check the first saved stroke after folding in `ink-preview.browser.mjs`.
+The teacher workspace defines the layout for tools and fit. When the user
+toggles a sidebar, `panel-motion.ts` enables a 190 ms transition. WebKit
+can run the transforms on the compositor even while script is busy. The
+archive and the canvas origin travel together. The assistant moves a clip
+with its left edge. An inverse transform on the engine cancels the clip's
+movement so the scene stays still. Composited positions can lead the CSS
+layout. Compare each **visible edge** to its panel during a stall.
+
+- Reserve the larger bitmap from the start of closing until fully open.
+  Add back exactly the lengths deducted by the workspace to avoid fractional
+  width changes on WebKit. Never scale the bitmap during a slide.
+- The toolbar folds in 140 ms. Shared rails use the sidebar clock while
+  moving. Keep divider drags, startup and reduced motion immediate.
+  Verify both sides, reversals and folded resize in
+  `lesson-chat-shell.browser.mjs`. Engine and workspace must match at rest.
+- `CanvasSurface` observes the teacher workspace and refreshes the editor
+  on an offset mismatch. Check the first saved stroke both after folding
+  and with layout trailing the layer in `ink-preview.browser.mjs`. Room
+  uses its own projection.
+
+### Checking compositor progress during a long task
+
+Measure the visible canvas edge independently of JavaScript. In an isolated
+Mac WKWebView, mark one canvas scanline and sample the test window's frame
+timestamps and marker endpoints. Check the Core Animation presentation
+layers separately. A `requestAnimationFrame` counter in the blocked page
+cannot tell whether a composited slide kept moving.
+
+On a synthetic 804-object board (320 strokes, four PNGs, one formatted
+note), eight actions per side and build at 1440 × 868, DPR 1, compared
+revision 6 builds against the preceding workspace-clipping pass. Start
+a 100 ms busy loop on the first frame at least 42 ms after the click.
+The median longest gap between visible changes after motion began fell
+from 124 to 16 ms for the archive and 131 to 16 ms for the assistant.
+The same new timing on the old path still gave 122 and 131 ms. With
+12 ms of work per animation frame, the median largest step fell from
+39% to 23% on both sides. Archive onset went from 68 to 82 ms. The
+first frame can still be late. These samples describe one Mac window. Display frame
+rates and GPU utilisation were outside the measurement.
+
+### Earlier 160 ms workspace clipping pass
 
 In a Mac WKWebView comparison against 0.2.9 with 12 ms of synthetic work
 per frame, the median largest step fell from 36% to 21% of the archive
@@ -815,8 +847,10 @@ The teacher keeps the existing per-lesson editor and agent sessions. After
 350 ms with a ready board, the teacher may prepare raster images for the
 following and preceding visible lesson of the same series, in that order.
 The app skips practice, browser-only data, hidden documents, active Room
-presentation and busy switches or ink at dispatch. Leaving a lesson cancels
-the batch. A timeout ends speculative fetches after eight seconds. Already
+presentation and busy switches or ink at dispatch. Active sidebar and dock
+transitions defer optional fetches, reading the response JSON and starting
+the next decode. Recheck after a reversal or cancellation. The foreground
+open, save and Room paths do not wait. Leaving a lesson cancels the batch. A timeout ends speculative fetches after eight seconds. Already
 started filesystem reads and image decodes may finish. Late results cannot
 populate the cache. Hiding or leaving the teacher clears retained sets.
 

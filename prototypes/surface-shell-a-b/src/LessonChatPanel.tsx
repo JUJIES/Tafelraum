@@ -1,3 +1,4 @@
+import {beginPanelSlide} from './panel-motion';
 import {ChatMemory} from './ChatMemory';
 import {RenameActions} from './RenameActions';
 import {memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent, type RefObject} from 'react';
@@ -722,6 +723,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
 
   function showPanel(show: boolean) {
     focusNext.current = show ? (overview ? 'list' : 'history') : 'edge';
+    beginPanelSlide(panel.current, 'lesson-chat');
     onOpenChange(show);
   }
 

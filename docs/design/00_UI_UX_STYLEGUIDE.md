@@ -59,9 +59,11 @@ Review the change using the real task. Confirm that the action is discoverable, 
 ## Control motion
 
 Use the shared CSS timings for press (70 ms), hover (100 ms), selection
-(140 ms), menus (150 ms) and previews (180 ms). Use the shared 160 ms
-ease-out transition for the archive, assistant and toolbar. Fade in archive and chat menus without moving
-focus or drop targets. Respect reduced motion. Do not delay commands,
+(140 ms), menus (110 ms) and previews (180 ms). Archive and assistant
+toggles share a 190 ms curve with the visible canvas edge. A toolbar fold
+uses 140 ms ease-out. A rail shared with a moving sidebar follows that
+sidebar. Keep startup, window resizing and divider drags immediate.
+Fade in archive and chat menus without moving focus or drop targets. Respect reduced motion. Do not delay commands,
 animate ink or change the projected scene to provide control feedback.
 
 Chat thumbnails and loading placeholders share a 6 px corner radius.
