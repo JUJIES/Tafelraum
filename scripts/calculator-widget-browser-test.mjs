@@ -82,6 +82,34 @@ try {
         const hovered = await housing.screenshot({ animations: 'disabled' });
         assert.ok(idle.equals(hovered), 'Hover changed the calculator over ' + key);
       }
+      // At the end of the input, right arrow leaves the LCD unchanged even on release.
+      const arrow = view.locator('[data-key="→"]');
+      const lcd = view.locator('.lcd');
+      const eight = view.locator('[data-key="8"]');
+      const display = await lcd.screenshot();
+      const label = await eight.screenshot();
+      const pointer = view.page().mouse;
+      const box = await arrow.boundingBox();
+      await pointer.move(box.x + box.width * 0.7, box.y + box.height * 0.4);
+      const settle = () => arrow.evaluate(async (key) => {
+        await Promise.all(key.getAnimations({ subtree: true }).map((animation) => animation.finished));
+      });
+      await pointer.down();
+      await expect(arrow).toHaveClass(/down/);
+      await settle();
+      // Browser screenshots can miss the native WebKit compositor switching to a 3D layer.
+      const pressed = await arrow.locator('.cap').evaluate((cap) => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(cap).transform);
+        return matrix.is2D && matrix.f > 0 && matrix.a < 1 && matrix.d < 1;
+      });
+      assert.ok(pressed, 'Only the key face should sink in 2D');
+      assert.ok(display.equals(await lcd.screenshot()), 'Held key changed the LCD');
+      assert.ok(label.equals(await eight.screenshot()), 'Held key changed another key');
+      await pointer.up();
+      await expect(arrow).not.toHaveClass(/down/);
+      await settle();
+      assert.ok(display.equals(await lcd.screenshot()), 'LCD changed after release');
+      assert.ok(label.equals(await eight.screenshot()), 'Another key changed after release');
     }
   }
   const tap = async (view, ...keys) => {

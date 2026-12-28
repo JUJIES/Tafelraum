@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-29 · Calculator press feedback
+
+Animate one numeric CSS property per key for depth, shade and light.
+A perspective transform softened the whole calculator while held in macOS
+WKWebView. Direct 2D transform transitions still softened it during motion.
+Check the [calculator](../design/35_CALCULATOR_WIDGET_UI_BRIEF.md) on a
+1× Mac display by holding → at the end of 888. Compare the LCD and other
+keys through release. Browser screenshots can miss this effect.
+
 ## 2026-12-28 · Opening saved conversations
 
 Keep the latest requested row separate from the confirmed conversation.
