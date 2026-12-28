@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-28 · Personal Mac 0.2.9
+
+Test the paired shadow and ink changes with [fork revision 6](../ENGINE_LAB.md) and the Room and navigation improvements. Keep a fresh editor per lesson. The personal build stages the exact local engine tarball verified against the npm lock before installation. No change to archive format or update channels.
+
 ## 2026-12-28 · Isolate camera and ink optimisation in the fork lab
 
 Pair the final Room integration with a pinned [local fork](../ENGINE_LAB.md). Keep the engine in charge of raster lifetime and viewport tests. The host owns CSS shadow geometry, archives, undo boundaries and projection. No changes to the archive, release channels or editor lifetime.
