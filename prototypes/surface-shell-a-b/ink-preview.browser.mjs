@@ -150,8 +150,34 @@ for (const engine of [chromium, webkit]) {
     }
     await ready("detached");
 
-    // A clipped canvas may move without triggering the editor's size observer.
+    // A pen can lift before its last scheduled preview. Commit the release
+    // point, even when no pointermove or animation frame occurred in between.
     await button("Stift").click();
+    const savedWhen = matches => page.waitForResponse(r => r.url() === url && r.request().method() === "PUT" &&
+      matches(r.request().postDataJSON().elements));
+    const released = savedWhen(elements => elements.length === saved.length + 1);
+    await page.locator(".canvas-engine canvas.interactive").first().evaluate(canvas => {
+      const {x, y} = canvas.getBoundingClientRect();
+      for (const [type, dx, dy] of [["pointerdown", 0, 0], ["pointerup", 60, 25]]) {
+        canvas.dispatchEvent(new PointerEvent(type, {
+          pointerType: "pen", pointerId: 71, isPrimary: true, button: 0,
+          buttons: type === "pointerdown" ? 1 : 0, clientX: x + 400 + dx, clientY: y + 320 + dy,
+          bubbles: true, cancelable: true,
+        }));
+      }
+    });
+    assert.ok((await released).ok());
+    const stroke = (await board()).elements.at(-1);
+    assert.equal(stroke.type, "freedraw");
+    assert.deepEqual(stroke.points.at(-1), [60, 25]);
+    // Undo preserves a deleted element for replay. Check the exact ID.
+    const undone = savedWhen(elements => elements.some(e => e.id === stroke.id && e.isDeleted));
+    await button("Rückgängig").click();
+    assert.ok((await undone).ok());
+    assert.deepEqual((await board()).elements.filter(e => !e.isDeleted).map(e => e.id), saved.map(e => e.id));
+    await both(p => p.waitForFunction(() => window.difference("Marker").changed === 0));
+
+    // A clipped canvas may move without triggering the editor's size observer.
     await page.locator(".archive-toggle").click();
     await page.evaluate(async () => {
       await new Promise(requestAnimationFrame);

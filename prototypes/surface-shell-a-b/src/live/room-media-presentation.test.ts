@@ -36,7 +36,7 @@ test('Play retains a partially visible video crop, excluding unrelated, deleted 
   assert.equal(roomTargetContainsMedia({kind:'material',id:video.id,title:'Test'},video),true);
   assert.equal(roomTargetMedia([video,{...video,id:'video-2'}],crop,'video-2')?.id,'video-2');
 });
-mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},newElementWith:(element:object,update:object)=>({...element,...update}),convertToExcalidrawElements:(values:unknown[])=>values}});
+mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},newElementWith:(element:object,update:object)=>({...element,...update}),newFreeDrawElement:(value:object)=>value,newLinearElement:(value:object)=>value}});
 let waitForProjection: (()=>Promise<void>) | undefined;
 mock.module(new URL('./public-projection.ts',import.meta.url).href,{namedExports:{
   getPublicViewport:()=>({x:0,y:0,width:1000,height:800}),

@@ -22,7 +22,6 @@ export function useCanvasElementContextMenu(
   clearImageFocus: () => void,
   onToolChange: (tool: CanvasTool) => void,
   setCanvasActionError: (message: string) => void,
-  deleteSelection: () => void,
   removeCovers: (ids:string[])=>void,
 ) {
   const [elementContextMenu, setElementContextMenu] = useState<CanvasElementContextMenu | null>(null);
@@ -127,7 +126,7 @@ export function useCanvasElementContextMenu(
     if(el.customData?.role==='image-cover')covers.add(el.customData.imageId)
     else if(recallImageCover(el)||getImageCover(scene,el.id))covers.add(el.id)
   }
-  const contextMenu = elementContextMenu && (
+  const contextMenu = api && elementContextMenu && (
     <div
       className="archive-context-menu canvas-element-context-menu"
       role="menu"
@@ -142,7 +141,7 @@ export function useCanvasElementContextMenu(
       {covers.size>0&&<button type="button" role="menuitem" onClick={()=>runMenuAction(()=>removeCovers([...covers]))}>
         <Eye aria-hidden="true"/><span>{covers.size===1?t("Abdeckung entfernen"):t("Abdeckungen entfernen")}</span>
       </button>}
-      <button className="is-destructive" type="button" role="menuitem" onClick={() => runMenuAction(deleteSelection)}>
+      <button className="is-destructive" type="button" role="menuitem" onClick={() => runMenuAction(api.deleteSelectedElements)}>
         <Trash2 aria-hidden="true" strokeWidth={1.8}/>
         <span>{covers.size?t("Auswahl löschen"):t("Löschen")}</span>
         <kbd>{navigator.userAgent.includes("Mac") ? "⌫" : t("Entf")}</kbd>

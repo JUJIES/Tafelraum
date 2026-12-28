@@ -44,6 +44,40 @@ async function checkClipOutline(page, kind, reduced = false) {
   }
 }
 
+// Creating and replaying a clip must leave the drawing alone. A synthetic
+// keyboard command would be visible to unrelated shortcut handlers.
+async function checkClipHistory(page) {
+  const keys = await page.evaluateHandle(() => {
+    const seen = [];
+    const watch = event => { if (!event.isTrusted) seen.push(event.key); };
+    window.addEventListener('keydown', watch, true);
+    return () => { window.removeEventListener('keydown', watch, true); return seen; };
+  });
+  const persisted = () => page.evaluate(async () => {
+    await window.clipFixture.port.flushPersistence();
+    return (await (await fetch('/api/archive/lessons/lesson-start/board')).json()).clips ?? [];
+  });
+  await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
+  await page.mouse.move(90,160); await page.mouse.down();
+  await page.mouse.move(445,660,{steps:10}); await page.mouse.up();
+  const area = page.getByRole('button', {name:'Clip 1 zeigen',exact:true});
+  await area.waitFor();
+  const first = await persisted();
+  assert.equal(first.length, 1);
+  const scene = await page.evaluateHandle(() => window.clipFixture.api.getSceneElements());
+  await page.evaluate(() => window.clipFixture.port.undo());
+  await area.waitFor({state:'detached'});
+  assert.deepEqual(await persisted(), []);
+  await page.evaluate(() => window.clipFixture.port.redo());
+  await area.waitFor();
+  assert.deepEqual(await persisted(), first);
+  assert.ok(await scene.evaluate(elements => window.clipFixture.api.getSceneElements() === elements));
+  assert.deepEqual(await keys.evaluate(stop => stop()), []);
+  await scene.dispose();
+  await keys.dispose();
+  return area;
+}
+
 async function checkCameraRendering(page) {
   const result = await page.evaluate(async () => {
     const {sameImageAppearanceFrames, sameElementFocusFrames, sameShapeShadowFrames} =
@@ -278,11 +312,7 @@ try {
       await checkCameraRendering(page);
       await checkPanBurst(page);
       await page.getByRole('button', {name:'Testinhalt',exact:true}).click();
-      await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
-      await page.mouse.move(90,160); await page.mouse.down();
-      await page.mouse.move(445,660,{steps:10}); await page.mouse.up();
-      const area = page.getByRole('button', {name:'Clip 1 zeigen',exact:true});
-      await area.waitFor();
+      const area = await checkClipHistory(page);
       await page.getByRole('button', {name:'Testbild',exact:true}).click();
       await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.type === 'image' && !e.isDeleted));
       await page.evaluate(() => {

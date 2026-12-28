@@ -27,6 +27,14 @@ Test the paired shadow and ink changes with [fork revision 6](../ENGINE_LAB.md) 
 
 Pair the final Room integration with a pinned [local fork](../ENGINE_LAB.md). Keep the engine in charge of raster lifetime and viewport tests. The host owns CSS shadow geometry, archives, undo boundaries and projection. No changes to the archive, release channels or editor lifetime.
 
+## 2026-12-28 · Keep editor commands and completed ink in one timeline
+
+[Revision 10](../ENGINE_LAB.md#editor-commands-and-clip-history) replaces
+synthetic shortcuts and private history access with editor-scoped commands.
+Clip restoration stays with the host. A pending stroke enters history once
+without disappearing from the scene. The teacher and Room share native ink
+constructors. Keep the existing archive format and separate Room history.
+
 ## 2026-12-28 · Keep drag sampling and relative motion in the editor
 
 [Revision 9](../ENGINE_LAB.md#hand-pan-and-overlay-alignment) retains

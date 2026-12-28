@@ -1,7 +1,7 @@
-import { convertToExcalidrawElements } from '@excalidraw/excalidraw';
+import { markerElement, penElement } from '../canvas/ink-elements.ts';
 import type { ExcalidrawFreeDrawElement, ExcalidrawLinearElement } from '@excalidraw/excalidraw/element/types';
-import { markerGeometry, markerOpacity, markerRole } from '../canvas/marker-stroke.ts';
-import { penEngineWidth, penGeometry, penRole } from '../canvas/pen-stroke.ts';
+import { markerGeometry } from '../canvas/marker-stroke.ts';
+import { penGeometry } from '../canvas/pen-stroke.ts';
 import type { ExternalInkCommit } from '../canvas/useInkInput.ts';
 
 export type RoomInkCommand = ExternalInkCommit & {
@@ -33,25 +33,9 @@ export function validRoomInkCommand(value: unknown): value is RoomInkCommand {
 
 /** Rebuild from a bounded gesture. No public scene element or engine metadata is trusted. */
 export function roomInkElement(command: RoomInkCommand, prepared?: ReturnType<typeof markerGeometry>): ExcalidrawFreeDrawElement | ExcalidrawLinearElement {
-  const points = command.points;
-  if (command.kind === 'pen') {
-    return {
-      ...convertToExcalidrawElements([{ type: 'rectangle', x: points[0][0], y: points[0][1],
-        width: 0, height: 0, strokeColor: command.color, strokeWidth: penEngineWidth(command.width),
-        backgroundColor: 'transparent', roughness: 0, roundness: null, opacity: 100,
-        customData: { role: penRole, penGeometryVersion: 2 },
-      }])[0],
-      id: command.id, type: 'freedraw', ...penGeometry(points),
-    } as ExcalidrawFreeDrawElement;
-  }
-  const geometry = prepared ?? markerGeometry(points, command.width);
+  const { id, color, width, points } = command;
+  if (command.kind === 'pen') return { ...penElement(color, width, penGeometry(points)), id };
+  const geometry = prepared ?? markerGeometry(points, width);
   if (geometry.points.length > 20_000) throw new Error('Der Markerstrich ist zu lang.');
-  return {
-    ...convertToExcalidrawElements([{ type: 'line', ...geometry,
-      backgroundColor: command.color, fillStyle: 'solid', strokeColor: 'transparent', strokeWidth: 0,
-      roughness: 0, roundness: null, opacity: markerOpacity,
-      startArrowhead: null, endArrowhead: null,
-      customData: { role: markerRole, markerGeometryVersion: 4 },
-    }])[0], id: command.id,
-  } as ExcalidrawLinearElement;
+  return { ...markerElement(color, geometry), id };
 }

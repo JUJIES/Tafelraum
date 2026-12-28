@@ -73,7 +73,6 @@ import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-remo
 import type { LaserToolState } from "../live/LaserTool";
 import { HostPointerOverlay } from "../live/HostPointerOverlay";
 import { ClipLayer, type ClipControls } from "../live/ClipLayer";
-import { recordClipChange } from "./clip-history";
 import { readClipFrames, type PresentationClip } from "./clip-frames";
 import { TextNoteEditor } from "./TextNoteEditor";
 import { editedTextNote } from "./text-box-transform";
@@ -258,39 +257,6 @@ type CanvasSurfaceProps = {
 
 const persistenceDelay = 160;
 const transformDragThreshold = 2;
-
-function dispatchHistoryShortcut(root: HTMLDivElement | null, redo: boolean) {
-  dispatchCanvasKeyboardCommand(root, {
-    code: "KeyZ",
-    key: "z",
-    shiftKey: redo,
-    withPrimaryModifier: true,
-  });
-}
-
-function dispatchCanvasKeyboardCommand(
-  root: HTMLDivElement | null,
-  command: {
-    code: string;
-    key: string;
-    shiftKey?: boolean;
-    withPrimaryModifier?: boolean;
-  },
-) {
-  const editor = root?.querySelector<HTMLElement>(".excalidraw");
-  editor?.focus();
-  const isMac = navigator.userAgent.includes("Mac");
-  const event = new KeyboardEvent("keydown", {
-    key: command.key,
-    code: command.code,
-    bubbles: true,
-    cancelable: true,
-    ctrlKey: Boolean(command.withPrimaryModifier && !isMac),
-    metaKey: Boolean(command.withPrimaryModifier && isMac),
-    shiftKey: command.shiftKey,
-  });
-  (editor ?? document).dispatchEvent(event);
-}
 
 function canUpdateImageGroups(appState: AppState, transformingText: boolean, previewingInk: boolean, selectingCrop: boolean) {
   return appState.activeTool.type !== "eraser"
@@ -667,12 +633,18 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     return true;
   }, [api, lessonId, publishClips]);
 
+  // Clip restorers belong to this editor. Rebuilding the toolbar port or
+  // changing tools must never discard its history.
+  useEffect(() => api?.history.clear, [api]);
+
   const commitClips = (value: PresentationClip[]) => {
     const next = readClipFrames(value);
     const previous = clipsRef.current;
     if (JSON.stringify(previous) === JSON.stringify(next)) return;
-    if (!api || !rootRef.current) return;
-    recordClipChange(api, rootRef.current, previous, next, restoreClips);
+    if (!api?.history.record({
+      undo: () => restoreClips(previous),
+      redo: () => restoreClips(next),
+    })) return;
     publishClips(next);
   };
 
@@ -1424,11 +1396,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     });
   }, [activeTool, api, clearImageFocus, beginAnnotationMove, closeImageCropMenu, imageControls, imageCropMenuImageId, setFocusedElements, startCoveredMaterialDrag, startImageRotation, startInkStroke, startPanCursorDrag, resolvedCanvasBackgroundColor, theme, surfaceBackgroundAtPoint]);
 
-  const deleteSelection = useCallback(() => {
-    dispatchCanvasKeyboardCommand(rootRef.current, { code: "Delete", key: "Delete" });
-  }, []);
   const { contextMenu, openElementContextMenu, closeElementContextMenu, handleProjectedMediaContextMenu } =
-    useCanvasElementContextMenu(api, lessonId, clearImageFocus, onToolChange, setCanvasActionError, deleteSelection, ids => toggleCanvasCover(ids, { discard: true }));
+    useCanvasElementContextMenu(api, lessonId, clearImageFocus, onToolChange, setCanvasActionError, ids => toggleCanvasCover(ids, { discard: true }));
 
   const handleCanvasContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (!api) return;
@@ -1516,7 +1485,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      dispatchCanvasKeyboardCommand(rootRef.current, { code: "Delete", key: "Delete" });
+      api.deleteSelectedElements();
     };
     window.addEventListener("keydown", routeAnnotationBackspace, true);
     return () => window.removeEventListener("keydown", routeAnnotationBackspace, true);
@@ -1544,7 +1513,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
   useEffect(() => {
     const syncZoomModifier = (event: KeyboardEvent) => {
-      // App-owned Undo/Redo dispatches a command, not a held physical modifier.
       if (!event.isTrusted) return;
       setProjectedMediaZoomModifierActive(hasCanvasZoomModifier(event));
     };
@@ -1749,7 +1717,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         },
         captureUpdate: CaptureUpdateAction.NEVER,
       });
-      window.requestAnimationFrame(() => dispatchCanvasKeyboardCommand(rootRef.current, { code: "Enter", key: "Enter" }));
+      window.requestAnimationFrame(() => api.editSelectedText(action.text.id));
       return;
     }
 
@@ -1943,7 +1911,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       keepTextEditorFocused();
       return;
     }
-    dispatchCanvasKeyboardCommand(rootRef.current, { code: "Enter", key: "Enter" });
+    api.editSelectedText(textFormattingContext.elementId);
   }, [api, keepTextEditorFocused, textFormattingContext]);
 
   const toggleTextFormatting = useCallback(() => {
@@ -2224,8 +2192,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         if (snapshot) await saveCanvasSnapshot(lessonId, snapshot);
         await flushFileCanvasSnapshot(lessonId);
       },
-      undo: () => dispatchHistoryShortcut(rootRef.current, false),
-      redo: () => dispatchHistoryShortcut(rootRef.current, true),
+      undo: api.history.undo,
+      redo: api.history.redo,
       ...canvasCameraCommands(api, rootRef),
       countArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length,
       hasArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length > 0,

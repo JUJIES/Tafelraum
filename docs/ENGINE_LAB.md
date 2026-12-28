@@ -16,6 +16,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 7, embedded input (tafelraum/camera-28) | 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd |
 | Revision 8, camera hints (tafelraum/camera-28) | 1168d3d48bb440cb9494f5aa01a0fcc6448eaad0 |
 | Revision 9, hand pan (tafelraum/camera-28) | e4ab572f8904082e99b94c690f77dfb0ee91479f |
+| Revision 10, commands and ink (tafelraum/simple-28) | b9ef2c5126e2ab9e4a8a24cc27743b69a4f8f2a2 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -34,7 +35,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = e4ab572f8904082e99b94c690f77dfb0ee91479f
+  test "$(git rev-parse HEAD)" = b9ef2c5126e2ab9e4a8a24cc27743b69a4f8f2a2
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -62,12 +63,17 @@ node ../../scripts/room-presentation-browser-test.mjs chromium
 node ../../scripts/room-presentation-browser-test.mjs webkit
 npm run test:canvas-formatting-browser
 npm run test:browser:clips
+node ../../scripts/room-clip-edit-browser-test.mjs
+npm run test:agent-switch-browser
+npm run test:agent-onboarding
 ```
 
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. The new preview regression test requires revision 2.
+and build their own tarball. This host uses APIs introduced in revision 10.
+For a direct comparison, use host ccf119b102d1ce3f84b545cbfc9e8f3f92a10840
+with revision 9. Both include the same panel and conversation changes.
 If a digest differs, inspect the package contents and tool versions before
 updating the lock. Never switch the live teacher app or use a personal archive.
 
@@ -90,8 +96,16 @@ the normal scene. This hint stays out of the archive and Room protocol.
 
 The fork separates painting on larger boards and retains the observable
 scene on every sample. See the [render checks](DESKTOP_PERFORMANCE.md#live-ink-in-the-engine-lab).
-Keep the existing preview withdrawal before immediate capture. Upstream
-filters out local elements already present but uncommitted.
+Since revision 10, pass the final elements and the same ID with IMMEDIATELY.
+The store accepts the pending line or freehand stroke in a single increment
+even on small boards without a paint layer. Other local edits stay pending.
+Escape removes the draft with EVENTUALLY. NEVER only hints how to paint.
+This replaces the withdrawal and reinsertion required in revisions 2–9.
+
+`ink-elements.ts` uses the native freehand and line constructors for both
+windows. Keep gesture validation, marker limits and material attachment in
+Tafelraum. Room sends bounded coordinates. Only the teacher commits the
+authoritative element. A final point can arrive before the next paint.
 
 This baseline includes the Room input canvas, marker worker and independent toolbar. Apply the
 teacher hint only where the host actually calls `updateScene`. Keep pending
@@ -104,6 +118,20 @@ Revision 4 keeps the same scene and input protocol. It skips ordering repair
 for strictly increasing indices. It reuses the all-elements map and frame list
 only while the preview background matches and neither scene has deletions.
 Retain all deleted elements for the regular restore and history semantics.
+
+## Editor commands and clip history
+
+Use the mounted API for history.undo(), history.redo(), deleteSelectedElements()
+and editSelectedText(id). The ID protects a delayed edit when selection changes.
+Leave real shortcuts, text input and selection handling to the editor.
+
+CanvasSurface records a completed clip edit with history.record({undo, redo}).
+Restore callbacks recheck removed materials, persist the clips and update
+projection. Return false for an obsolete step. The editor keeps chronological
+order and redo invalidation. An isolated clip step must leave the element
+array intact. Release history on editor teardown, never on a toolbar rerender.
+Room's separate session history only replays its own version-checked actions.
+It must never undo a teacher edit.
 
 ## Queued wheel input
 

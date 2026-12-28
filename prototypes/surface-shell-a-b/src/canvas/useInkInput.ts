@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
+import { CaptureUpdateAction, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
 import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
-import { canStraightenMarker, markerGeometry, markerOpacity, markerRole, type MarkerUnionCache } from "./marker-stroke";
+import { canStraightenMarker, markerGeometry, type MarkerUnionCache } from "./marker-stroke";
 import { createStrokeSampler, sampleStrokePoint, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
 import { panelTransitions } from "../panel-motion";
-import { penDiameter, penEngineWidth, penGeometry, penRole } from "./pen-stroke";
+import { penDiameter, penGeometry } from "./pen-stroke";
+import { markerElement, penElement } from "./ink-elements";
 import { inkExitFraction, materialContainsPoint, type InkBounds } from "./material-annotation-targets";
 import type { CanvasTool } from "./canvas-port";
 
@@ -39,11 +40,41 @@ type InkGesture = {
   pointerId: number;
   pointerType: string;
   sampler: StrokeSampler;
-  renderedTip?: StrokePoint;
+  renderedTip: StrokePoint;
+  renderedStraight: boolean;
   target: HTMLDivElement;
   width: number;
   straight: boolean;
 };
+
+// A release may supply a last point before the scheduled preview frame.
+// Reuse the exact shape when neither the tip nor the straightening changed.
+function updateStroke(current: InkGesture) {
+  const { points: sampled, tip } = current.sampler;
+  if (current.renderedTip === tip && current.renderedStraight === current.straight) return false;
+  if (current.element.type === "freedraw") {
+    current.element = newElementWith(current.element, penGeometry(sampled, tip));
+  } else {
+    // A straight preview must not evict the freehand surface on Shift.
+    const points = current.straight ? [sampled[0], tip] : sampled;
+    const geometry = markerGeometry(points, current.width, current.straight ? undefined : current.geometryCache, tip);
+    current.element = newElementWith(current.element, {
+      ...geometry, points: geometry.points as ExcalidrawLinearElement["points"],
+    });
+  }
+  current.renderedTip = tip;
+  current.renderedStraight = current.straight;
+  return true;
+}
+
+function withStroke(scene: readonly ExcalidrawElement[], stroke: InkGesture["element"]) {
+  const index = scene.at(-1)?.id === stroke.id ? scene.length - 1 : scene.findIndex(element => element.id === stroke.id);
+  if (scene[index] === stroke) return scene;
+  const elements = scene.slice();
+  if (index < 0) elements.push(stroke);
+  else elements[index] = stroke;
+  return elements;
+}
 
 export function useInkInput(
   api: ExcalidrawImperativeAPI | null,
@@ -79,31 +110,15 @@ export function useInkInput(
     animation.current = null;
     const current = gesture.current;
     if (!api || !current) return;
-    const { points: sampled, tip } = current.sampler;
-    const points = current.straight ? [sampled[0], tip] : sampled;
-    // Room draws directly on its input canvas. The editor only needs the
-    // finished element while waiting for the teacher's authoritative frame.
-    const scene = onTransientElement ? null : api.getSceneElements();
-    const index = scene?.findIndex(element => element.id === current.element.id) ?? -1;
-    if (current.kind === "pen" && current.renderedTip === tip && (!scene || scene[index] === current.element)) return;
-    // Straight preview is a separate transient view. It must not evict the
-    // incrementally built freehand surface when Shift is released again.
-    if (current.element.type === "freedraw") {
-      current.element = newElementWith(current.element, penGeometry(points, tip));
-      current.renderedTip = tip;
-    } else {
-      const geometry = markerGeometry(points, current.width, current.straight ? undefined : current.geometryCache, tip);
-      current.element = newElementWith(current.element, {
-        ...geometry, points: geometry.points as ExcalidrawLinearElement["points"],
-      });
-    }
-    if (!scene) {
-      onTransientElement?.(current.element);
+    updateStroke(current);
+    // Room draws directly on its input canvas until release.
+    if (onTransientElement) {
+      onTransientElement(current.element);
       return;
     }
-    const elements: ExcalidrawElement[] = scene.slice();
-    if (index < 0) elements.push(current.element);
-    else elements[index] = current.element;
+    const scene = api.getSceneElements();
+    const elements = withStroke(scene, current.element);
+    if (elements === scene) return;
     api.updateScene({
       elements,
       inkPreviewId: current.element.id,
@@ -115,8 +130,10 @@ export function useInkInput(
     const current = gesture.current;
     if (!api || !current) return;
     clearTimers();
-    // The last preview is the final shape: never snap or restyle on pointerup.
-    if (!cancel) render();
+    if (!cancel) {
+      const changed = updateStroke(current);
+      if (changed) onTransientElement?.(current.element);
+    }
     gesture.current = null;
     previewId.current = null;
     if (current.target.hasPointerCapture(current.pointerId)) current.target.releasePointerCapture(current.pointerId);
@@ -135,29 +152,23 @@ export function useInkInput(
       }, elementCenter(current.element));
       return;
     }
-    if (cancel && onTransientElement) {
-      onTransientElement(null);
-      onLivePreviewChange?.(null);
-      return;
-    }
-    const elements = !cancel ? attachNewAnnotationsToCanvasTargets(
-      api.getSceneElements(),
-      new Set([current.element.id]),
-      interactiveHtmlScrollOffsets?.current,
-    ).elements : [];
-    // Excalidraw's external updateScene excludes already-present uncommitted
-    // elements from IMMEDIATELY. Withdraw the transient preview and insert the
-    // same native element as one committed addition, synchronously before paint.
-    api.updateScene({
-      elements: api.getSceneElements().filter((element) => element.id !== current.element.id),
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
-    });
-    if (!cancel) {
-      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    if (cancel) {
+      if (onTransientElement) onTransientElement(null);
+      else api.updateScene({
+        elements: api.getSceneElements().filter(element => element.id !== current.element.id),
+        captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      });
+    } else {
+      const { elements } = attachNewAnnotationsToCanvasTargets(
+        withStroke(api.getSceneElements(), current.element),
+        new Set([current.element.id]),
+        interactiveHtmlScrollOffsets?.current,
+      );
+      api.updateScene({ elements, inkPreviewId: current.element.id, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
       commitRevision.current += 1;
     }
     onLivePreviewChange?.(null);
-  }, [api, clearTimers, interactiveHtmlScrollOffsets, onExternalCommit, onLivePreviewChange, previewId, onTransientElement, render]);
+  }, [api, clearTimers, interactiveHtmlScrollOffsets, onExternalCommit, onLivePreviewChange, previewId, onTransientElement]);
 
   useEffect(() => {
     if (!api || !enabled) return;
@@ -258,23 +269,14 @@ export function useInkInput(
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
     const width = tool === "pen" ? penDiameter(strokeWidth) : strokeWidth * 4.25;
     const sampler = createStrokeSampler([point.x, point.y], api.getAppState().zoom.value, width, tool === "pen" ? 1 : 2.5);
-    const element: InkGesture["element"] = tool === "pen" ? {
-      // The skeleton converter doesn't initialize freedraw base fields. Use
-      // its public base constructor, then supply the native freedraw contract.
-      ...convertToExcalidrawElements([{ type: "rectangle", x: point.x, y: point.y,
-        width: 0, height: 0, strokeColor: startColor, strokeWidth: penEngineWidth(width),
-        backgroundColor: "transparent", roughness: 0, roundness: null, opacity: 100,
-        customData: { role: penRole, penGeometryVersion: 2 },
-      }])[0],
-      type: "freedraw", ...penGeometry(sampler.points),
-    } : convertToExcalidrawElements([{
-      type: "line", ...markerGeometry(sampler.points, width),
-      backgroundColor: color, fillStyle: "solid", strokeColor: "transparent", strokeWidth: 0,
-      roughness: 0, roundness: null, opacity: markerOpacity,
-      startArrowhead: null, endArrowhead: null, customData: { role: markerRole, markerGeometryVersion: 4 },
-    }])[0] as ExcalidrawLinearElement;
-    gesture.current = { movingPanel, bounds, kind: tool!, color: startColor, element, geometryCache: new Map(), pointerId: event.pointerId, pointerType: event.pointerType, sampler, target: event.currentTarget,
-      width, straight: false };
+    const element = tool === "pen"
+      ? penElement(startColor, width, penGeometry(sampler.points))
+      : markerElement(startColor, markerGeometry(sampler.points, width));
+    gesture.current = {
+      movingPanel, bounds, kind: tool!, color: startColor, width, element, geometryCache: new Map(),
+      pointerId: event.pointerId, pointerType: event.pointerType, target: event.currentTarget,
+      sampler, renderedTip: sampler.tip, straight: false, renderedStraight: false,
+    };
     previewId.current = element.id;
     onLivePreviewChange?.(element.id);
     // A scripted stroke has no OS pointer to capture. Its moves are dispatched directly.

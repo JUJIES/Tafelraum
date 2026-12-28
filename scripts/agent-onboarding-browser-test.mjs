@@ -262,6 +262,24 @@ try{
   assert.deepEqual(saved.elements.filter(element=>!element.isDeleted).map(element=>element.id).sort(),ids);
   assert.equal(saved.clips.length,2);
   checks.push('Live teacher confirmed native text, archived image, shape and two clips; replay creates no duplicate, stale revision is rejected');
+  // An agent clip belongs to the teacher's editor history. It must change
+  // the agent revision without changing drawing data or requiring a reload.
+  let previousRevision=inspected.state.revision;
+  for(const [name,count] of [['Rückgängig',1],['Wiederholen',2]]){
+   const write=page.waitForResponse(r=>r.url()===boardUrl&&r.request().method()==='PUT'&&
+    r.request().postDataJSON().clips?.length===count);
+   await page.getByRole('button',{name,exact:true}).click();
+   assert.ok((await write).ok());
+   const current=await canvas('inspect',session);
+   assert.equal(current.ok,true);
+   assert.notEqual(current.state.revision,previousRevision);
+   previousRevision=current.state.revision;
+   assert.deepEqual(current.state.clips,inspected.state.clips.slice(0,count));
+   const stored=await (await fetch(boardUrl)).json();
+   assert.deepEqual(stored.clips,saved.clips.slice(0,count));
+   assert.deepEqual(stored.elements,saved.elements);
+  }
+  checks.push('Teacher undo and redo of an agent clip update the agent revision and saved clips without changing drawing data');
   await page.reload();
   await waitForTeacher();
   session=await waitForCanvasSession(lessonId);

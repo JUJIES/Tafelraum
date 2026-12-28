@@ -3,8 +3,9 @@ import {mock,test} from 'node:test';
 import {withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 const viewport={x:0,y:0,width:800,height:600};
 let source:any[]=[];
+const makeElement = (value:object) => ({...value,version:1,isDeleted:false,groupIds:[],angle:0});
 mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},
- convertToExcalidrawElements:(values:object[])=>values.map(value=>({...value,version:1,isDeleted:false,groupIds:[],angle:0})),
+ newFreeDrawElement:makeElement, newLinearElement:makeElement,
  newElementWith:(e:any,p:any)=>({...e,...p,version:e.version+1})}});
 mock.module('@tauri-apps/api/core',{namedExports:{isTauri:()=>false,invoke:async()=>undefined}});
 mock.module('@tauri-apps/api/event',{namedExports:{listen:async()=>()=>undefined}});
