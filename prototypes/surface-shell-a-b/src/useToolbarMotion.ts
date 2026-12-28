@@ -20,8 +20,8 @@ export function useToolbarMotion(ref: RefObject<HTMLElement | null>) {
     };
   }, [ref]);
 }
-// Only move the toolbar's own viewport. Manual paging must stay put until
-// the actual tool changes or the dock changes size.
+// Only move the toolbar's own viewport. Keep manual paging when
+// more tools fit. A smaller page may need to reveal the selection again.
 function reveal(button: HTMLElement, restore?: number) {
   const items = button.closest<HTMLElement>(".toolbar-items")!;
   if (!items.closest("[data-pages]")) return;
@@ -144,8 +144,13 @@ function install(bar: HTMLElement, reduce: MediaQueryList) {
     attributeFilter: ["aria-pressed"],
   });
   observer.observe(root, { attributes: true, attributeFilter: ["data-toolbar"] });
+  let previousExtent = 0;
   const resize = new ResizeObserver(() => {
-    if (selected) reveal(selected);
+    const extent = vertical() ? items.clientHeight : items.clientWidth;
+    // Growing cannot hide a visible tool. Scrolling back to an off-page
+    // selection here would move a pressed command before pointerup.
+    if (selected && extent < previousExtent) reveal(selected);
+    previousExtent = extent;
     place();
   });
   resize.observe(group);

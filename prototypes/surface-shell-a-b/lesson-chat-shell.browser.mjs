@@ -511,6 +511,24 @@ try {
       await grip.dblclick();
       assert.equal(await panel.getAttribute('data-position'), null);
       await panel.getByLabel('Material schließen').click();
+      await panel.waitFor({state:'detached'});
+      // With just one visible slot the selected hand is on another page.
+      // Grow the strip between press and release of the material command.
+      await page.setViewportSize({width: 760, height: 850});
+      await edge.click();
+      await settleMotion(page.locator('.app-shell'));
+      await material.scrollIntoViewIfNeeded();
+      const target = await material.boundingBox();
+      const x = target.x + target.width / 2, y = target.y + target.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.locator('[data-ui="chat-close"]').evaluate(button => button.click());
+      await settleMotion(page.locator('.app-shell'));
+      assert.ok(await material.evaluate((button, point) =>
+        button.contains(document.elementFromPoint(point.x, point.y)), {x, y}));
+      await page.mouse.up();
+      await settle();
+      await panel.getByLabel('Material schließen').click();
       await page.setViewportSize({width: 1360, height: 850});
       await edge.click();
       assert.equal(await page.locator('.lesson-chat-connection button').count(), 0);
@@ -691,7 +709,15 @@ try {
       }
       assert.deepEqual([...unseen], []);
       await page.emulateMedia({reducedMotion:'no-preference'});
-      await page.setViewportSize({width:1500, height:900});
+      // Cross the paging boundary with the assistant open. Its responsive
+      // width changes too. Observer delivery must not trigger a nested resize.
+      for (const width of [1500, 760, 1680, 760, 1500]) {
+        await page.setViewportSize({width, height:900});
+        await settleDock();
+        await page.waitForFunction(count =>
+          document.querySelectorAll('.toolbar-overflow-button').length === count, width === 1680 ? 0 : 2);
+        assert.equal(await strip.evaluate(el => el.clientWidth >= 48), true);
+      }
       // Hold layout still while the compositor advances, as during a long
       // main-thread task. Measure the visible edges, not just the toolbar.
       await settleDock();

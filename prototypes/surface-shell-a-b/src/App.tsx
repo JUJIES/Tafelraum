@@ -7,7 +7,6 @@ import {supportsPerformance, archiveSize, measurePhase, performanceContext} from
 import {useExternalMaterialDrop} from './useExternalMaterialDrop';
 import {canvasDrop, externalLanding, flyMaterial} from './material-motion';
 import { Suspense, useSyncExternalStore } from "react";
-import { flushSync } from "react-dom";
 import {resolveChatMaterial, type ChatMaterialOffer} from './chat-material-transfer';
 import {useChatReference} from './useChatReference';
 import {useChatMaterialDrop} from './useChatMaterialDrop';
@@ -840,69 +839,55 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     };
   }, [insertMenu]);
 
-  const measureToolbar = useCallback(() => {
+  useLayoutEffect(() => {
     const node = toolbarItemsRef.current;
     const dock = toolbarRef.current;
     if (!node || !dock) return;
     const vertical = toolbar === "left" || toolbar === "right";
-    const bounds = dock.getBoundingClientRect();
-    const extent = vertical ? bounds.height : bounds.width;
-    // Keep room for the grip, both paging buttons and one full touch target.
-    const compact = !vertical && extent < 5 * 48 + 10;
-    const pageSize = toolbarWindow(extent, node.querySelectorAll("button").length, compactDock);
-    return { node, dock, vertical, compact, pageSize };
-  }, [toolbar, compactDock]);
-
-  const updateToolbarOverflow = useCallback((layout = measureToolbar()) => {
-    if (!layout) return;
-    const { node, dock, vertical, compact, pageSize } = layout;
-    setCompactDock(compact);
-    dock.toggleAttribute("data-pages", !!pageSize);
-    dock.style.setProperty("--tool-page", pageSize + "px");
-    const next = pageSize ? toolbarOverflowState({
-      clientSize: pageSize,
-      scrollOffset: vertical ? node.scrollTop : node.scrollLeft,
-      scrollSize: vertical ? node.scrollHeight : node.scrollWidth,
-    }) : { backward: false, forward: false };
-    setToolbarOverflow((current) => (
-      current.backward === next.backward && current.forward === next.forward ? current : next
-    ));
-  }, [measureToolbar]);
-
-  useLayoutEffect(() => {
-    const node = toolbarItemsRef.current;
-    const toolbarNode = toolbarRef.current;
-    if (!node || !toolbarNode) return;
+    // A reversal can arrive before React commits the previous page request.
+    let lastPage: number | undefined;
+    let lastCompact = compactDock;
+    const updateToolbarOverflow = (scrolled = false) => {
+      const bounds = dock.getBoundingClientRect();
+      const extent = vertical ? bounds.height : bounds.width;
+      // Keep room for the grip, both paging buttons and one full touch target.
+      const compact = !vertical && extent < 5 * 48 + 10;
+      const pageSize = toolbarWindow(extent, node.querySelectorAll("button").length, compactDock);
+      if (!scrolled && pageSize === lastPage && compact === lastCompact) return;
+      lastPage = pageSize;
+      lastCompact = compact;
+      setCompactDock(compact);
+      // Resize whole slots before paint. Keep the last complete page until
+      // React releases both controls and data-pages together. A synchronous
+      // React commit here can resize the workspace during observer delivery.
+      if (pageSize) dock.style.setProperty("--tool-page", pageSize + "px");
+      const next = pageSize ? toolbarOverflowState({
+        clientSize: pageSize,
+        scrollOffset: vertical ? node.scrollTop : node.scrollLeft,
+        scrollSize: vertical ? node.scrollHeight : node.scrollWidth,
+      }) : { backward: false, forward: false };
+      setToolbarOverflow((current) => (
+        current.backward === next.backward && current.forward === next.forward ? current : next
+      ));
+    };
     updateToolbarOverflow();
     const [left, top] = restore.current ?? [0, 0];
     restore.current = null;
     node.scrollTo({ left, top, behavior: "instant" });
-    // Only the dock supplies the available space. Observing the strip we
-    // resize here would feed its new page width back into this same frame.
-    const observer = new ResizeObserver(() => {
-      const layout = measureToolbar();
-      if (!layout) return;
-      const { dock, compact, pageSize } = layout;
-      if (compact !== compactDock || !!pageSize !== dock.hasAttribute("data-pages")) {
-        // Mount or move the controls in the same paint as their reserved slots.
-        flushSync(() => updateToolbarOverflow(layout));
-      } else if (pageSize && dock.style.getPropertyValue("--tool-page") !== pageSize + "px") {
-        updateToolbarOverflow(layout);
-      }
-    });
-    observer.observe(toolbarNode);
+    const observer = new ResizeObserver(() => updateToolbarOverflow());
+    observer.observe(dock);
     const handleScroll = () => {
       laser.setOptions(false);
       setOpenColorTool(null);
       setInsertMenu(null);
-      updateToolbarOverflow();
+      updateToolbarOverflow(true);
     };
     node.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       observer.disconnect();
       node.removeEventListener("scroll", handleScroll);
     };
-  }, [measureToolbar, updateToolbarOverflow, compactDock]);
+  }, [toolbar, compactDock]);
 
   useEffect(() => {
     if (requestedMaterial && (!materialPanelOpen || requestedMaterial.lessonId !== activeLesson.id)) {
@@ -2371,6 +2356,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
       <nav
         data-ui="toolbar"
+        data-pages={hasOverflow ? "" : undefined}
         id="teacher-tools"
         data-preview={pendingDock ?? undefined}
         ref={toolbarRef}

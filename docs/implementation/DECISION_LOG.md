@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-29 · Teacher toolbar paging during resize
+
+Keep the page width local to the dock observer. Commit both pagers and
+their layout mode together in React. A forced commit could apply a pending
+assistant width inside WebKit resize delivery. When more slots fit, keep
+the current page. Scrolling to the selected tool can cancel a press on
+another command. Check both cases in `lesson-chat-shell.browser.mjs`.
+
 ## 2026-12-29 · Teacher toolbar edge transfers
 
 Keep the existing preview, confirmation and folding behaviour. During a
