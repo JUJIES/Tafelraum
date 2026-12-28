@@ -74,3 +74,40 @@
 .app-shell[data-lesson-chat="closed"] .canvas-viewport > .canvas-engine {
   transform: translateX(calc(0px - var(--chat-travel)));
 }
+
+/* Edge transfer only. Keep the full bitmap while the workspace interpolates.
+   The viewport clips the trailing edges and the engine cancels that shift
+   before adding the leading edges. Both translations run on the compositor. */
+[data-dock] > .workspace[data-docking] {
+  overflow: visible;
+  --dock-clip-left: var(--dock-left);
+  --dock-clip-right: var(--dock-right);
+  --dock-clip-top: var(--dock-top);
+  --dock-clip-bottom: var(--dock-bottom);
+}
+[data-dock="left"] > .workspace[data-docking] { --lead-x: var(--dock-size); }
+[data-dock="right"] > .workspace[data-docking] { --trail-x: var(--dock-size); }
+[data-dock="top"] > .workspace[data-docking] { --lead-y: var(--dock-size); }
+[data-dock="bottom"] > .workspace[data-docking] { --trail-y: var(--dock-size); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-dock] > .workspace[data-docking]:not([data-docking="prepare"]) { --transfer: var(--tool-motion); }
+}
+[data-dock] > .workspace[data-docking] > .canvas-viewport {
+  top: calc(0px - var(--dock-clip-top));
+  /* Opposing animated insets can disagree by 1/64 px in WebKit. Restore
+     the integral shell span before subtracting panel widths. */
+  height: round(nearest, 100% + var(--dock-clip-top) + var(--dock-clip-bottom), 1px);
+  left: calc(0px - var(--archive-offset) - var(--chat-travel, 0px) - var(--dock-clip-left));
+  width: round(nearest, 100% + var(--archive-offset) + var(--canvas-right) - var(--chat-rail, 0px)
+    + var(--dock-clip-left) + var(--dock-clip-right), 1px);
+  translate: calc(0px - var(--trail-x, 0px)) calc(0px - var(--trail-y, 0px));
+  transition: transform var(--chat-motion, 0s), translate var(--transfer, 0s);
+}
+:root[data-archive="closed"] .workspace[data-docking] { --transfer-origin: calc(48px - var(--archive-panel-width)); }
+[data-dock] > .workspace[data-docking] > .canvas-viewport > .canvas-engine {
+  right: calc(var(--archive-clip) + var(--chat-clip, 0px));
+  bottom: 0;
+  translate: calc(var(--transfer-origin, 0px) + var(--lead-x, 0px) + var(--trail-x, 0px))
+    calc(var(--lead-y, 0px) + var(--trail-y, 0px));
+  transition: transform var(--chat-motion, 0s), translate var(--transfer, 0s);
+}

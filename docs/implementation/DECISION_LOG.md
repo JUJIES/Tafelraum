@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-29 · Teacher toolbar edge transfers
+
+Keep the existing preview, confirmation and folding behaviour. During a
+transfer, move the [canvas clip and origin](../DESKTOP_PERFORMANCE.md#moving-the-teacher-toolbar-between-edges)
+on compositor layers. Keep the workspace for input and fit. Wait for
+replacement transitions before releasing the full bitmap. Room stays independent.
+
 ## 2026-12-29 · Jade edge rendering
 
 Scale [tick and glass edge smoothing](../design/21_TIMER_WIDGET_UI_BRIEF.md#jade-edges--2026-12-29)

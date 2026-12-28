@@ -789,6 +789,36 @@ To verify, compare a marked board edge to the dark inset on another
 scanline through several frames beyond the 190 ms transition. The toolbar
 and rail lettering still follow layout and can arrive later.
 
+### Moving the teacher toolbar between edges
+
+On a change of edge, `useToolbarDock` prepares the full teacher bitmap
+during the departure measurement. The workspace still interpolates the
+logical insets. In `canvas-viewport.css` the viewport translates to clip
+the right and bottom edges. The engine cancels that translation and adds
+the left and top offsets. Both use the existing dock clock. Restore the
+integral span before computing the bitmap size to avoid fractional resets
+when opposing insets move together.
+
+Keep the expanded bitmap through reversals until layout and layer
+transitions have settled. A transfer starting during an archive slide
+keeps the existing layout path because the archive owns engine translation.
+Folding, reduced motion and initial positioning do not start a transfer.
+Check all four edges with layout held back in `lesson-chat-shell.browser.mjs`.
+For a Mac load comparison, block script for 100 ms **after** the first
+movement and record the next changes of the visible edge separately from
+onset. Include the entering toolbar and the canvas in the trace. Traverse
+one Core Animation presentation tree per sample. Combining model parents
+with presentation children during reparenting can report a spurious jump
+by the entire dock width.
+
+In one 1440 × 868 Mac WKWebView comparison against `b38145c` with the
+804-object fixture below, cycle bottom → left → right → top → bottom
+using the grip keys. Median longest gaps between changes of the canvas
+origin fell from 25.5 to 17 ms without added work, 35 to 17 ms with
+12 ms per frame and 119.5 to 17 ms with the block. In the last case
+median onset was 34.5 and 39 ms respectively. These are presentation
+layer samples from four transfers per condition, not timing thresholds.
+
 ### Checking compositor progress during a long task
 
 Measure the visible canvas edge independently of JavaScript. In an isolated
