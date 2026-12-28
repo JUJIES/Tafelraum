@@ -7,6 +7,7 @@ import {supportsPerformance, archiveSize, measurePhase, performanceContext} from
 import {useExternalMaterialDrop} from './useExternalMaterialDrop';
 import {canvasDrop, externalLanding, flyMaterial} from './material-motion';
 import { Suspense, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import {resolveChatMaterial, type ChatMaterialOffer} from './chat-material-transfer';
 import {useChatReference} from './useChatReference';
 import {useChatMaterialDrop} from './useChatMaterialDrop';
@@ -844,15 +845,15 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     const dock = toolbarRef.current;
     if (!node || !dock) return;
     const vertical = toolbar === "left" || toolbar === "right";
-    const extent = vertical ? dock.clientHeight : dock.clientWidth;
+    const bounds = dock.getBoundingClientRect();
+    const extent = vertical ? bounds.height : bounds.width;
     // Keep room for the grip, both paging buttons and one full touch target.
     const compact = !vertical && extent < 5 * 48 + 10;
     const pageSize = toolbarWindow(extent, node.querySelectorAll("button").length, compactDock);
     return { node, dock, vertical, compact, pageSize };
   }, [toolbar, compactDock]);
 
-  const updateToolbarOverflow = useCallback(() => {
-    const layout = measureToolbar();
+  const updateToolbarOverflow = useCallback((layout = measureToolbar()) => {
     if (!layout) return;
     const { node, dock, vertical, compact, pageSize } = layout;
     setCompactDock(compact);
@@ -876,23 +877,20 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     const [left, top] = restore.current ?? [0, 0];
     restore.current = null;
     node.scrollTo({ left, top, behavior: "instant" });
-    let frame = window.requestAnimationFrame(updateToolbarOverflow);
-    const observer = new ResizeObserver(entries => {
-      // The panel moves by fractions of a pixel. Toolbar pages change by
-      // complete button widths. Preserve a queued update for resized groups.
+    // Only the dock supplies the available space. Observing the strip we
+    // resize here would feed its new page width back into this same frame.
+    const observer = new ResizeObserver(() => {
       const layout = measureToolbar();
-      if (layout && layout.compact === compactDock) {
-        const paged = layout.dock.hasAttribute("data-pages");
-        if (!layout.pageSize && !paged) return;
-        if (paged && entries.every(entry => entry.target === toolbarNode)
-          && layout.dock.style.getPropertyValue("--tool-page") === layout.pageSize + "px") return;
+      if (!layout) return;
+      const { dock, compact, pageSize } = layout;
+      if (compact !== compactDock || !!pageSize !== dock.hasAttribute("data-pages")) {
+        // Mount or move the controls in the same paint as their reserved slots.
+        flushSync(() => updateToolbarOverflow(layout));
+      } else if (pageSize && dock.style.getPropertyValue("--tool-page") !== pageSize + "px") {
+        updateToolbarOverflow(layout);
       }
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(updateToolbarOverflow);
     });
-    observer.observe(node);
     observer.observe(toolbarNode);
-    for (const group of node.children) observer.observe(group);
     const handleScroll = () => {
       laser.setOptions(false);
       setOpenColorTool(null);
@@ -900,12 +898,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       updateToolbarOverflow();
     };
     node.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", updateToolbarOverflow);
     return () => {
-      window.cancelAnimationFrame(frame);
       observer.disconnect();
       node.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", updateToolbarOverflow);
     };
   }, [measureToolbar, updateToolbarOverflow, compactDock]);
 
@@ -1964,6 +1959,18 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const command = mac ? "⌘" : t("Strg");
+  // Keep the first horizontal tool beside the grip even when paging starts.
+  const previousTools = hasOverflow && (
+    <button
+      className="toolbar-overflow-button"
+      type="button"
+      aria-label={t("Vorherige Werkzeuge")}
+      disabled={!toolbarOverflow.backward}
+      onClick={() => scrollToolbar(-1)}
+    >
+      <FluentToolbarIcon name={isVerticalToolbar ? "chevronUp" : "chevronLeft"}/>
+    </button>
+  );
   const visibilityButton = (
     <button
       className="toolbar-visibility-button"
@@ -2382,17 +2389,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
-        {hasOverflow && (
-          <button
-            className="toolbar-overflow-button"
-            type="button"
-            aria-label={t("Vorherige Werkzeuge")}
-            disabled={!toolbarOverflow.backward}
-            onClick={() => scrollToolbar(-1)}
-          >
-            <FluentToolbarIcon name={isVerticalToolbar ? "chevronUp" : "chevronLeft"}/>
-          </button>
-        )}
+        {isVerticalToolbar && previousTools}
         <div data-ui="toolbar-items" className="toolbar-items" ref={toolbarItemsRef}>
           <div className="tool-group">
             {tools.map((tool) => (
@@ -2454,6 +2451,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           </div>
           {compactDock && visibilityButton}
         </div>
+        {!isVerticalToolbar && previousTools}
         {hasOverflow && (
           <button
             className="toolbar-overflow-button"
