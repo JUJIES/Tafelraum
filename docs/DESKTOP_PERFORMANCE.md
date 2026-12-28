@@ -1700,3 +1700,40 @@ and pauses in the shared process. It does not identify a specific GC cycle.
 RSS includes other work in that process and still grew with R19. System
 load and available storage changed during the tests. Repeat before drawing
 conclusions about native WKWebView or longer gestures.
+
+## Live D outline cost
+
+[R20](ENGINE_LAB.md#live-pen-outline-in-revision-20) extends both settled
+edges. In an isolated Playwright page, append one point at a time to a
+fixed-origin circular path. Alternate R19 and R20 in the same page. Median
+milliseconds per update over six batches of 65 after two warmup batches.
+Includes prefix validation, centerline and ring assembly. Excludes Path2D,
+rasterization and Room. A separate seeded comparison checked 10,224 complete
+rings against the full perfect-freehand result with exact coordinate equality.
+
+| Starting points | WebKit R19 | WebKit R20 | Chromium R19 | Chromium R20 |
+| --- | ---: | ---: | ---: | ---: |
+| 512 | 0.123 | 0.015 | 0.066 | 0.012 |
+| 3,600 | 0.462 | 0.062 | 0.278 | 0.051 |
+| 7,200 | 0.862 | 0.092 | 0.548 | 0.095 |
+
+Same M4 WebKit production fixture as above, alternating R19 and R20
+twice. Each replay delivered 7,200 synthetic moves over 120 seconds.
+Missed frames batch moves, so stored point counts can differ.
+
+| Metric | R19 first | R20 first | R19 repeat | R20 repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Stored points | 6411 | 7007 | 7113 | 7147 |
+| Teacher / Room draws | 6044 / 2979 | 6918 / 3328 | 7062 / 3358 | 7123 / 3400 |
+| Teacher frame gaps above 25 ms | 572 | 99 | 65 | 40 |
+| Gaps of at least 100 ms | 14 | 4 | 2 | 1 |
+| Maximum gap (ms) | 373 | 471 | 155 | 109 |
+| First frame after release (ms) | 54 | 40 | 31 | 43 |
+| Peak sampled WebContent RSS (MiB) | 1128 | 1090 | 1145 | 1107 |
+
+At 96 s the first R20 run still had a 471 ms teacher frame gap. Both app timers
+paused for 472 ms while the blank control recorded no gap of 40 ms
+or more. The isolated speedup does not eliminate shared stalls.
+Background load varied substantially, particularly during the first
+control. Do not infer native display latency or a guaranteed change
+in release time, memory use or frame rate from these runs.

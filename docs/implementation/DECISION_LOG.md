@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Extend both edges of a live D stroke
+
+Revision 20 stores settled edge vertices with the filtered centerline.
+Keep the moving end reversible and fill one closed path to preserve
+coverage at overlaps. Verify against the full library contour before
+changing profile D. See [R20](../ENGINE_LAB.md#live-pen-outline-in-revision-20).
+
 ## 2026-12-28 · Use one board encoding for draft, PUT and retry
 
 A second drag could mutate the elements of a waiting save, so the first

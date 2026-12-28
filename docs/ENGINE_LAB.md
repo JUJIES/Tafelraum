@@ -27,6 +27,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 17, stabilized pen (tafelraum/stift-d-28) | 0b36f3f6f483987b52d889830cf5b6547b755155 |
 | Revision 18, live pen (tafelraum/ink-audit-28) | 99fa1cff9a35471e161ca70337b96873a0110ad3 |
 | Revision 19, pen centerline (tafelraum/webkit-ink-28) | 6b70898218ef8b643b9b92a930fadc10011fb239 |
+| Revision 20, pen outline (tafelraum/pen-outline-28) | 7c0e529e8b9c8828cb5f8f3936a727fc7ccb290e |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -45,7 +46,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 6b70898218ef8b643b9b92a930fadc10011fb239
+  test "$(git rev-parse HEAD)" = 7c0e529e8b9c8828cb5f8f3936a727fc7ccb290e
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -82,7 +83,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host pins revision 19 and needs the
+and build their own tarball. This host pins revision 20 and needs the
 getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.
@@ -360,7 +361,7 @@ Only the live D layer can remember an interior centerline. From 64 input
 points the fork checks the calibrated size and all previous local point
 values. A shifted origin, edited prefix or shortened stroke recomputes
 the interior. Never reuse the raw tip. The existing perfect-freehand
-filter processes new samples and the full outline is still evaluated.
+filter processes new samples. R19 still evaluated the full outline.
 A tap, short stroke, static render, restore and SVG export continue to
 use the ordinary complete filter. No change to tool sampling, history,
 archive fields, public projection or Room delivery.
@@ -371,3 +372,19 @@ page and an 8 ms timer in each page. Entries in stalls are start offset
 in milliseconds, kind and duration for intervals of at least 40 ms.
 Compare runs with the same instrumentation. Timers and windows sharing
 a process cannot by themselves identify a GC or GPU stall.
+
+### Live pen outline in revision 20
+
+The same layer cache owns both edges of a long D stroke. A point becomes
+stable once its successor is permanent and at least three units of filtered
+length follow it. This matches the corner lookahead and terminal trim in
+perfect-freehand 1.2.0. A moving or retracting tip only changes provisional
+vertices and the end cap. Preserve the previous direction and corner state.
+Invalidating the centerline discards its edges too.
+
+The fast path assumes constant width, round caps, no taper and no pressure
+variation. Run the exact outline comparisons in the fork before modifying
+these assumptions. Static rendering, SVG, earlier profiles and small boards
+without the live layer keep the library implementation. Prefix validation,
+assembling a single closed path and canvas filling still scale with length.
+Use the same R19 diagnostic command above for comparisons.
