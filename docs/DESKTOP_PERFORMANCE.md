@@ -355,12 +355,10 @@ repeated paints without additional paths. The ordinary timing fixture
 retains its original three waveforms and avoids this instrumentation.
 `worstP95` is the 95th percentile of each action's longest frame gap.
 
-`excalidraw-renderer-plugin.ts` targets the production module of Excalidraw
-0.18.1. Development with Vite's dev server uses the ordinary renderer.
-The package on disk stays intact. A different chunk or digest bypasses
-the adapter. When upgrading, inspect the restored points array identity,
-the outline inputs and path immutability before updating the fingerprint.
-Keep the native renderer if those assumptions no longer hold. The map
+In the [fork lab](ENGINE_LAB.md), both dev and production builds use
+the typed renderer callbacks in `canvas/configure-engine.ts`. Check the
+points array identity, path immutability and package integrity on upgrade.
+The map
 evicts least recently used paths above 512 entries or 96,000 source points.
 Strokes outside 8–4,096 points use the original constructor. First visits
 with new geometry still pay the full outline cost.
@@ -483,12 +481,8 @@ the open assistant, typing, live text, panning and Room. Record both the
 teacher and the receiver. Keep React profiling and listener counters in
 a separate run from CPU comparisons. Two windows may share a renderer.
 
-- The production transform in `excalidraw-renderer-plugin.ts` skips the
-  continuous remote laser check for a local editor. It leaves local trails
-  and Tafelraum's own pointer projection active. Recheck the upstream
-  [laser scheduler](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/laser-trails.ts)
-  before changing Excalidraw or enabling dynamic collaboration. An unknown
-  editor build keeps upstream behavior and emits a warning.
+- The local engine configuration turns off only remote laser polling.
+  Local trails and Tafelraum's own pointer projection stay active.
 - For an unchanged conditional agent read, `archive-server.mjs` hashes
   the verified file in blocks of up to 256 KiB. Only a previously parsed
   revision can match. A miss reads the full document from the same
@@ -959,3 +953,63 @@ includes reusable memory, excludes separate GPU processes and cannot
 establish whether detached editors are collectible. Retest after idle
 periods and with diverse materials before drawing conclusions about
 longer sessions. Keep private test-host instrumentation out of the app.
+
+## Live ink in the engine lab
+
+The [revision 2 fork](ENGINE_LAB.md) uses the native new-element canvas for
+an unbound topmost stroke over at least 250 other non-deleted objects.
+An extra surface took more CPU than repainting 50 rectangles in Chromium.
+The threshold is a provisional crossover, independent of catalogue size.
+Background order, object identity, version and version nonce must all match
+to reuse the paint. Native embeds and grouped or framed strokes use the
+ordinary renderer. Camera changes still invalidate the viewport.
+
+After building, run `node ink-preview.browser.mjs` in the app directory. The
+test opens a temporary archive with 500 rectangles and a real Room popup in
+Chromium and WebKit. It checks continued ink painting without a background
+repaint during stable movement, exact cancellation and undo/redo pixels,
+one saved element per completed gesture and no page errors. Compositing
+the transparent preview can differ by up to two channel levels while held.
+
+The scene still updates for each preview. The layer reduces background
+draw calls and preserves Room message scheduling. Measure call counts
+separately from timings. Measure active CPU and frame intervals on simple and mixed boards,
+including short strokes, in both build orders. A local browser trace cannot
+measure physical pen-to-display latency.
+
+In a local macOS comparison of lab revisions 1 and 2, the 500-object board
+had 346 pen strokes with 72 points each, 50 markers, 100 rectangles and
+four PNGs. Use fresh nonpersistent WKWebViews at 1,440 × 868 CSS pixels,
+scale 2. Alternate build order in sets of four, six runs per build and
+gesture. Divide WebContent process CPU time by scripted moves, including
+intermediate lifts and contacts for the short strokes.
+
+| Median ms per movement | Revision 1 | Revision 2 | Frame interval p95, both builds |
+| --- | ---: | ---: | ---: |
+| Pen, 100 moves | 8.80 | 6.10 | 18 ms |
+| Marker, 100 moves | 13.05 | 10.25 | 18 ms |
+| Twelve pen strokes, 8 moves each | 9.48 | 8.23 | 19 ms |
+
+These are synthetic CPU observations. The frame intervals stayed similar.
+With an empty board the four visible Mac runs per build gave 5.75 and
+6.40 ms per movement. Samples overlap and the extra layer is inactive.
+Treat this as a possible regression and recheck on an active display.
+Later attempts timed out with the WebView hidden.
+
+## Camera motion in the engine lab
+
+Compare a fixed teacher viewport at DPR 1, 1.5 and 2. Capture movement,
+the final bitmap and the worst frame during the following second separately.
+Use both a spread-out document and a dense one. Include negative pen
+coordinates, rotated shapes, images with crop and reflection, and frames.
+
+The renderer reuses unrotated pen bounds and prepares visible vector
+rasters in small tasks after zoom input pauses. The scene and final
+sharpening remain authoritative. The host can scale a single group of
+at least 160 visible rectangular shadows while the cached zoom is active.
+Only matching order, opacity, angle and geometry qualify. Recalculate
+when a shape enters or leaves the viewport, shapes change, scale leaves
+the allowed range or zoom settles. Blur and offsets temporarily scale
+with the boxes. Ellipses, diamonds, media and input hit testing stay on
+their existing paths. Validate with shadows enabled and with the setting
+off. Recheck full-screen motion on the target display.

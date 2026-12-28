@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { canGroupRectangles, rectangleShadowTransform } from "./rectangle-shadow-transform.ts";
+import type { ShapeShadowFrame } from "./canvas-element-frames";
+
+const base: ShapeShadowFrame[] = Array.from({length: 240}, (_, i) => ({
+  elementId: "box-" + i, shapeType: "rectangle", width: 21, height: 23, opacity: .8,
+  origin: { x: 3980, y: -3017 }, angle: i * .013, centerX: i * 2.4, centerY: i + .72,
+  cornerRadius: 2, viewportWidth: 1024, viewportHeight: 760,
+}));
+const zoomed = base.map(frame => ({
+  ...frame, origin: { x: 26, y: -8 }, centerX: 1.24 * frame.centerX - 40,
+  centerY: 1.24 * frame.centerY + 45, width: frame.width * 1.24, height: frame.height * 1.24,
+  cornerRadius: frame.cornerRadius * 1.24,
+}));
+
+test("the joint shadow transform preserves every center across origin rebasing", () => {
+  const projection = rectangleShadowTransform(base, zoomed);
+  assert.ok(projection);
+  const { x, y, scale } = projection;
+  base.forEach((frame, i) => {
+    assert.ok(Math.abs((frame.centerX - frame.origin.x) * scale + x - zoomed[i].centerX) < 1e-8);
+    assert.ok(Math.abs((frame.centerY - frame.origin.y) * scale + y - zoomed[i].centerY) < 1e-8);
+  });
+});
+
+test("rebuild instead of transforming changed, clipped, reordered or replaced shadows", () => {
+  assert.equal(canGroupRectangles(base.slice(0, 10)), false);
+  assert.equal(rectangleShadowTransform(base, zoomed.slice(1)), null);
+  for (const change of [{ centerX: 51 }, { height: 60 }, { angle: 3 }, { opacity: .2 },
+    { elementId: "new" }, { cornerRadius: 4 }, { shapeType: "ellipse" as const }]) {
+    const next = zoomed.slice();
+    next[75] = { ...next[75], ...change };
+    assert.equal(rectangleShadowTransform(base, next), null);
+  }
+  assert.equal(rectangleShadowTransform(base, zoomed.slice().reverse()), null);
+  assert.equal(rectangleShadowTransform(base, zoomed.map(frame => ({...frame,width:144}))), null);
+});

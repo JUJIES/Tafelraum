@@ -50,10 +50,10 @@ import {
   getShapeShadowFrames,
   sameElementFocusFrames,
   sameImageAppearanceFrames,
-  sameShapeShadowFrames,
+  updateShapeShadows,
   type ElementFocusFrame,
   type ImageAppearanceFrame,
-  type ShapeShadowFrame,
+  type ShapeShadows,
 } from "./canvas-element-frames";
 import type { AgentMaterial } from "./agent-materials";
 import { resolveAnnotationSelectionIntent, annotationAfterIndependentMove, annotationScrollProjection, independentAnnotationMovePatch, isIndependentMaterialAnnotation } from "./annotation-move";
@@ -526,7 +526,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const { enhancementDialog, enhancingImageId, toggleScanEnhancement } =
     useDocumentImageEnhancement(api, lessonId, setCanvasActionError);
   const [materialShadowFrames, setMaterialShadowFrames] = useState<ImageAppearanceFrame[]>([]);
-  const [shapeShadowFrames, setShapeShadowFrames] = useState<ShapeShadowFrame[]>([]);
+  const [shapeShadows, setShapeShadows] = useState<ShapeShadows>({ frames: [], transform: null });
   const [audioPlayerFrames, setAudioPlayerFrames] = useState<AudioCanvasPlayerFrame[]>([]);
   const [videoPlayerFrames, setVideoPlayerFrames] = useState<VideoCanvasPlayerFrame[]>([]);
   const [interactiveHtmlFrames, setInteractiveHtmlFrames] = useState<InteractiveHtmlCanvasFrameData[]>([]);
@@ -947,7 +947,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       sameImageAppearanceFrames(previous, nextMaterialShadowFrames) ? previous : nextMaterialShadowFrames
     ));
     const nextShapeShadowFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
-    setShapeShadowFrames(previous => sameShapeShadowFrames(previous, nextShapeShadowFrames) ? previous : nextShapeShadowFrames);
+    setShapeShadows(previous => updateShapeShadows(previous, nextShapeShadowFrames, appState.shouldCacheIgnoreZoom));
     const nextMaterialUsage = readMaterialUsage(materials);
     if (materialUsage.current !== nextMaterialUsage && !sameCanvasMaterialUsage(materialUsage.current, nextMaterialUsage)) {
       materialUsage.current = nextMaterialUsage;
@@ -2330,7 +2330,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   useEffect(() => {
     if (!api) {
       setMaterialShadowFrames([]);
-      setShapeShadowFrames([]);
+      setShapeShadows({ frames: [], transform: null });
       return;
     }
     const appState = api.getAppState();
@@ -2341,7 +2341,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       sameImageAppearanceFrames(previous, nextFrames) ? previous : nextFrames
     ));
     const nextShapeFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
-    setShapeShadowFrames(previous => sameShapeShadowFrames(previous, nextShapeFrames) ? previous : nextShapeFrames);
+    setShapeShadows(previous => updateShapeShadows(previous, nextShapeFrames, appState.shouldCacheIgnoreZoom));
   }, [api, materialShadows]);
 
   useEffect(() => {
@@ -2553,7 +2553,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       />
       <CanvasShadowLayer
         materialShadowFrames={materialShadowFrames}
-        shapeShadowFrames={shapeShadowFrames}
+        shapeShadows={shapeShadows}
         materialShadows={materialShadows}
         theme={theme}
       />

@@ -1,0 +1,95 @@
+# Local Excalidraw fork experiment
+
+This branch is for synthetic browser checks. It requires the companion Git
+repository. It does not change any shared checkout, desktop bundle or archive.
+
+| Source | Commit |
+| --- | --- |
+| Tafelraum base (codex/gesamt-27) | b4c9271ae0052d8f04535695ea2dcf3e8b606ae5 |
+| Excalidraw v0.18.1 | a2ec2889babf7d2295469c6d90ebe77fae57df84 |
+| Camera control host | 7029b77d840e66fa35230c5b53b395a617e6bc34 |
+| Control fork (tafelraum/0.18.1) | dd06b56c2fa3dfec27f334aebe8625f170727156 |
+| Revision 2 (tafelraum/ink-28) | e68f9211a0c32accce4afbc0ebfb168924f57435 |
+| Revision 3, camera | 329e1ec22cba0dd02175c94bbc7c3e8b54faf588 |
+
+The companion repository has its own TAFELRAUM.md. The package is private.
+Its original version identifies the upstream base. The notice manifest also
+records the fork commit. npm pins the local tarball by SHA-512. Keep the
+31 MB build artifact outside Git. A new clone needs the fork source to build.
+
+## Reproduce
+
+Use adjacent excalidraw and Tafelraum-public-dev directories. Tested with
+Node 22.18.0, npm 10.8.2 and Yarn Classic 1.22.22 on macOS. Run from the
+Tafelraum root with the companion repository already on the listed commit.
+
+```sh
+set -e
+node scripts/check-distribution.mjs public
+app="$PWD/prototypes/surface-shell-a-b"
+(
+  cd ../excalidraw
+  test "$(git rev-parse HEAD)" = 329e1ec22cba0dd02175c94bbc7c3e8b54faf588
+  test -z "$(git status --porcelain)"
+  yarn install --frozen-lockfile --ignore-scripts
+  yarn test:typecheck
+  yarn vitest run --minWorkers=1 --maxWorkers=1 packages/excalidraw
+  yarn build:package
+  cmp LICENSE packages/excalidraw/LICENSE
+  cd packages/excalidraw
+  npm pack --ignore-scripts --pack-destination "$app/engine-lab"
+)
+cd "$app"
+mv engine-lab/excalidraw-excalidraw-0.18.1.tgz engine-lab/excalidraw.tgz
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { createHash } from "node:crypto";
+  import assert from "node:assert/strict";
+  const pkg = JSON.parse(readFileSync("package-lock.json")).packages["node_modules/@excalidraw/excalidraw"];
+  assert.equal("sha512-" + createHash("sha512").update(readFileSync("engine-lab/excalidraw.tgz")).digest("base64"), pkg.integrity);'
+npm ci
+npm run build
+node --test src/canvas/opening-ink.test.ts src/canvas/opening-images.test.ts src/canvas/neighbor-images.test.ts
+node ink-preview.browser.mjs
+node neighbor-images.browser.mjs
+node ../../scripts/room-ink-input-browser-test.mjs
+node ../../scripts/room-presentation-browser-test.mjs chromium
+node ../../scripts/room-presentation-browser-test.mjs webkit
+npm run test:canvas-formatting-browser
+npm run test:browser:clips
+```
+
+Run Vitest in a clean source checkout before generating `dist`. Stats and
+Sidebar otherwise import two editors via relative directory imports.
+For a control run, pair the camera control host with revision 2 in separate directories
+and build their own tarball. The new preview regression test requires revision 2.
+If a digest differs, inspect the package contents and tool versions before
+updating the lock. Never switch the live teacher app or use a personal archive.
+
+## Ownership and limits
+
+CanvasSurface and LiveViewerCanvas register the same typed renderer policy
+once per window. React remounts the editor per lesson as before. The host
+keeps the existing image handoff and bounded ink cache. Excalidraw continues
+to manage Path2D, SVG export and local lasers. Room has its own pointer.
+Remote laser polling is off in these windows. Revisit this choice if adding
+collaboration. The old production chunk adapter has no role on this branch.
+
+## Active pen and marker
+
+On each live element replacement, `useInkInput` passes the transient element
+ID as `inkPreviewId`. Room can pass the same hint for one incremental stroke
+within a revision when no local ink is pending. Determine eligibility before
+scheduling animation callbacks. A new revision, cancellation or commit uses
+the normal scene. This hint stays out of the archive and Room protocol.
+
+The fork separates painting on larger boards and retains the observable
+scene on every sample. See the [render checks](DESKTOP_PERFORMANCE.md#live-ink-in-the-engine-lab).
+Keep the existing preview withdrawal before immediate capture. Upstream
+filters out local elements already present but uncommitted.
+
+This baseline includes the Room input canvas, marker worker and independent toolbar. Apply the
+teacher hint only where the host actually calls `updateScene`. Keep pending
+Room strokes in front and use the fork hooks instead of the renderer chunk
+adapter. The lab includes no distribution or desktop migration. Verify on
+target touch hardware before making latency claims.

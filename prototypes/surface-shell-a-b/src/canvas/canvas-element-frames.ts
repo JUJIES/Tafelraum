@@ -1,3 +1,4 @@
+import { rectangleShadowTransform, type ShadowTransform } from "./rectangle-shadow-transform";
 import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
@@ -133,4 +134,14 @@ export function sameShapeShadowFrames(previous: readonly ShapeShadowFrame[], nex
     && (frame.shapeType === "rectangle"
       || (frame.viewportWidth === next[index].viewportWidth && frame.viewportHeight === next[index].viewportHeight)
       || (usesFullShadowRegion(frame) && usesFullShadowRegion(next[index]))));
+}
+
+export type ShapeShadows = { frames: ShapeShadowFrame[]; transform: ShadowTransform | null };
+
+export function updateShapeShadows(previous: ShapeShadows, frames: ShapeShadowFrame[], zooming: boolean): ShapeShadows {
+  const transform = zooming ? rectangleShadowTransform(previous.frames, frames) : null;
+  if (transform) return { frames: previous.frames, transform };
+  // On the regular sharp pass restore exact CSS sizes and shadow radii.
+  if (!previous.transform && sameShapeShadowFrames(previous.frames, frames)) return previous;
+  return { frames, transform: null };
 }

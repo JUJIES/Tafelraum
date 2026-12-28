@@ -1,7 +1,8 @@
 import { memo, useMemo } from "react";
 import type { CanvasTheme } from "./canvas-port";
-import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame } from "./canvas-element-frames";
+import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame, ShapeShadows } from "./canvas-element-frames";
 import { getElementFocusDimPanels } from "./element-focus";
+import { canGroupRectangles } from "./rectangle-shadow-transform";
 import { shapeShadowRegion } from "./shape-shadow-region";
 
 const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows, originX, originY }: {
@@ -27,37 +28,56 @@ const ImageShadows = memo(function ImageShadows({ materialShadowFrames, material
   ));
 });
 
+function rectangleShadow(frame: ShapeShadowFrame, originX: number, originY: number, theme: CanvasTheme) {
+  return <div
+    className="material-shadow-frame"
+    key={frame.elementId}
+    style={{
+      left: frame.centerX - originX, top: frame.centerY - originY,
+      width: frame.width, height: frame.height,
+      borderRadius: frame.cornerRadius,
+      opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
+      transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
+      boxShadow: "0 8px 22px rgba(0,0,0,.34), 0 2px 5px rgba(0,0,0,.24)",
+    }}
+  />;
+}
+
+const RectangleBoxes = memo(function RectangleBoxes({ frames, theme }: {
+  frames: readonly ShapeShadowFrame[]; theme: CanvasTheme;
+}) {
+  const { x, y } = frames[0].origin;
+  return frames.map(frame => rectangleShadow(frame, x, y, theme));
+});
+
 export const CanvasShadowLayer = memo(function CanvasShadowLayer({
-  materialShadowFrames, shapeShadowFrames, materialShadows, theme,
+  materialShadowFrames, shapeShadows, materialShadows, theme,
 }: {
   materialShadowFrames: readonly ImageAppearanceFrame[];
-  shapeShadowFrames: readonly ShapeShadowFrame[];
+  shapeShadows: ShapeShadows;
   materialShadows: boolean;
   theme: CanvasTheme;
 }) {
   // Every frame in a group has the same camera offset. Leave fractional
   // positions on the boxes and compute clipped SVGs in viewport coordinates.
+  const { frames: shapeShadowFrames, transform } = shapeShadows;
   const first = materialShadowFrames[0] ?? shapeShadowFrames[0];
   if (!first) return null;
   const { x: originX, y: originY } = first.origin;
   const shadows = (
     <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
       <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows} originX={originX} originY={originY}/>
-      {shapeShadowFrames.map(frame => {
+      {canGroupRectangles(shapeShadowFrames) ? <div style={{
+        position: "absolute", inset: 0, transformOrigin: "0 0",
+        transform: transform
+          ? `translate3d(${transform.x - originX}px, ${transform.y - originY}px, 0) scale(${transform.scale})`
+          : `translate3d(${shapeShadowFrames[0].origin.x - originX}px, ${shapeShadowFrames[0].origin.y - originY}px, 0)`,
+      }}>
+        <RectangleBoxes frames={shapeShadowFrames} theme={theme}/>
+      </div> : shapeShadowFrames.map(frame => {
         // Use the same native box-shadow path as image materials for boxes.
         // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
-        if (frame.shapeType === "rectangle") return <div
-          className="material-shadow-frame"
-          key={`shape-shadow-${frame.elementId}`}
-          style={{
-            left: frame.centerX - originX, top: frame.centerY - originY,
-            width: frame.width, height: frame.height,
-            borderRadius: frame.cornerRadius,
-            opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
-            transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
-            boxShadow: "0 8px 22px rgba(0,0,0,.34), 0 2px 5px rgba(0,0,0,.24)",
-          }}
-        />;
+        if (frame.shapeType === "rectangle") return rectangleShadow(frame, originX, originY, theme);
         const region = shapeShadowRegion(frame, {
           width: frame.viewportWidth,
           height: frame.viewportHeight,
