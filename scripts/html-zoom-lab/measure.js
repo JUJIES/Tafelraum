@@ -3,8 +3,12 @@
     wait = (t) => new Promise((r) => setTimeout(r, t)),
     q = (s) => document.querySelector(s);
   try {
-    while (!window.clipFixture?.port || clipFixture.api.getAppState().isLoading) await wait(60);
-    const { api, port } = clipFixture;
+    const host = location.pathname === "/input-lab" ? q("iframe") : null;
+    const params = new URLSearchParams(location.search);
+    const steady = host && params.get("steady") === "true";
+    const board = host?.contentWindow ?? window;
+    while (!board.clipFixture?.port || board.clipFixture.api.getAppState().isLoading) await wait(60);
+    const { api, port } = board.clipFixture;
     await port.placeInteractiveHtml(
       {
         id: "points",
@@ -16,11 +20,11 @@
       },
       { clientX: 480, clientY: 440 },
     );
-    while (!q("iframe[data-loaded]")) await wait(50);
+    while (!board.document.querySelector("iframe[data-loaded]")) await wait(50);
     const el = api.getSceneElements().find((e) => e.customData?.interactiveHtmlId === "points");
-    const frame = q("iframe"),
+    const frame = board.document.querySelector("iframe"),
       root = q("#root");
-    window.addEventListener("message", (e) => {
+    board.addEventListener("message", (e) => {
       if (e.source === frame.contentWindow && e.data?.lab) post(JSON.stringify(e.data));
     });
     const zoom = (z) =>
@@ -56,35 +60,88 @@
       });
     const next = () => new Promise((r) => requestAnimationFrame(r));
     const resize = (mode) => {
-      root.style.cssText =
-        mode === "reset"
-          ? ""
-          : `position:fixed;left:0;top:0;width:1160px;height:840px;transform-origin:0 0;transform:scale(${1 / factor})`;
+      if (host) host.style.transform = mode === "reset" ? "" : "scale(0.5)";
+      else
+        root.style.cssText =
+          mode === "reset"
+            ? ""
+            : `position:fixed;left:0;top:0;width:1160px;height:840px;transform-origin:0 0;transform:scale(${1 / factor})`;
       post(mode);
     };
     // Drop the expensive native scale when zooming resumes. Repeated changes
     // cancel the pending switch. This experiment targets the 1x and 3x endpoints.
     let timer,
-      active = false;
+      active = false,
+      pending = false,
+      preparing = false;
+    const pointers = new Set();
+    function schedule() {
+      clearTimeout(timer);
+      if (!pending || pointers.size || preparing) return;
+      timer = setTimeout(() => {
+        preparing = true;
+        post("prepare");
+      }, 80);
+    }
+    function cancelSnapshot() {
+      if (preparing) {
+        preparing = false;
+        post("reset");
+      }
+    }
+    if (host) {
+      // Never change the native scale in the middle of a board gesture.
+      board.addEventListener(
+        "pointerdown",
+        (e) => {
+          pointers.add(e.pointerId);
+          clearTimeout(timer);
+          cancelSnapshot();
+        },
+        true,
+      );
+      for (const type of ["pointerup", "pointercancel"]) {
+        board.addEventListener(
+          type,
+          (e) => {
+            pointers.delete(e.pointerId);
+            schedule();
+          },
+          true,
+        );
+      }
+    }
     window.commitScale = async () => {
+      if (!preparing) return;
+      preparing = pending = false;
+      active = true;
       resize("mag");
       await next();
       await next();
       await next();
       if (active) post("ready");
     };
+    // Control experiment. Switch only between benchmark blocks, outside
+    // the measured interval, as if the board had started at this density.
+    async function setDensity(enabled) {
+      if (!steady || active === enabled) return;
+      resize(enabled ? "mag" : "reset");
+      active = enabled;
+      await wait(450);
+    }
     function move(z, enabled) {
-      clearTimeout(timer);
+      if (steady) {
+        zoom(z);
+        return;
+      }
+      cancelSnapshot();
       if (active) {
         resize("reset");
         active = false;
       }
       zoom(z);
-      if (!enabled || z !== 3) return;
-      timer = setTimeout(() => {
-        active = true;
-        post("prepare");
-      }, 80);
+      pending = enabled && z === 3;
+      schedule();
     }
     const gesture = async (up, enabled) => {
       for (let i = 1; i <= 30; i++) {
@@ -93,6 +150,13 @@
       }
       post("endZoom " + (up ? "in" : "out"));
     };
+    if (host && params.get("gestures") === "true") {
+      await inputProbe({ setDensity, api, board, el, move, command, wait, post, report, send });
+      post("done");
+      return;
+    }
+    await setDensity(true);
+    if (steady) post("steady");
     await command("startCapture");
     for (let i = 0; i < 4; i++) {
       await gesture(true, true);
@@ -105,6 +169,7 @@
     }
     await command("stopCapture");
     for (const mode of ["base", "mag"]) {
+      await setDensity(mode === "mag");
       await gesture(true, mode === "mag");
       await wait(550);
       report();
@@ -114,6 +179,7 @@
     }
     // Keep capture and native image encoding out of timing runs.
     async function measure(enabled) {
+      await setDensity(enabled);
       const samples = { zoom: [], settle: [], rest: [], out: [] };
       let phase = "zoom",
         last = await next(),

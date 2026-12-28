@@ -17,9 +17,17 @@ const { createServer } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
 const factor = process.argv[2] ?? "3";
 if (!["2", "3"].includes(factor)) throw Error("Use 2 or 3");
+const input = process.argv.includes("--input");
+const steady = process.argv.includes("--steady");
+const framed = steady || input || process.argv.includes("--framed");
+if (framed && factor !== "2") throw Error("Input probe uses factor 2");
 const temporary = await mkdtemp(path.join(tmpdir(), "html-zoom-"));
 const archive = path.join(temporary, "archive");
-const output = path.resolve(cwd, "../../output/html-zoom-lab", factor + "x");
+const output = path.resolve(
+  cwd,
+  "../../output/html-zoom-lab",
+  factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
+);
 await mkdir(output, { recursive: true });
 let server;
 try {
@@ -60,6 +68,13 @@ try {
       {
         name: "test-archive",
         configureServer(vite) {
+          vite.middlewares.use((req, res, next) => {
+            if (req.url?.split("?")[0] !== "/input-lab") return next();
+            res.setHeader("Content-Type", "text/html");
+            res.end(
+              `<!doctype html><style>body{margin:0;overflow:hidden}iframe{position:fixed;left:0;top:0;display:block;border:none;transform-origin:0 0}</style><iframe width="1160" height="840" src="/src/live/clip.browser.html?lesson=lesson-start"></iframe>`,
+            );
+          });
           vite.middlewares.use(createArchiveMiddleware(archive));
         },
       },
@@ -69,7 +84,9 @@ try {
   const url =
     "http://127.0.0.1:" +
     server.httpServer.address().port +
-    "/src/live/clip.browser.html?lesson=lesson-start";
+    (framed
+      ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
+      : "/src/live/clip.browser.html?lesson=lesson-start");
   const child = spawn(meter, [url, path.join(output, "board"), factor], {
     cwd,
     stdio: ["ignore", "pipe", "inherit"],
@@ -81,22 +98,37 @@ try {
   const code = await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
   await writeFile(path.join(output, "raw.log"), log);
   const results = summarize(log);
-  console.log(output, results.improvementMs, results.liveMs, results.misalignedSamples, results.timings);
+  if (!input)
+    console.log(
+      output,
+      results.improvementMs,
+      results.liveMs,
+      results.misalignedSamples,
+      results.timings,
+    );
   await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
   if (code !== 0) throw Error("Native measurement failed. See raw.log in " + output);
   const clicks = results.checks.filter((event) => event.lab === "click");
   const states = results.checks.filter((event) => event.lab === "state");
   if (
-    states.length !== 10 ||
+    states.length !== (input ? 4 : 10) ||
     !states.every(
       (s) => s.width === 360 && s.height === 320 && s.value === "XYZ" && s.scrollY === 100,
     ) ||
-    clicks.length !== 6 ||
+    clicks.length !== (input ? 3 : 6) ||
     !clicks.every((c) => c.target === "BUTTON" && c.x === clicks[0].x && c.y === clicks[0].y)
   ) {
     throw Error("Unexpected iframe layout, scroll, field value or click. Inspect summary.json");
   }
-  if (results.improvementMs.length !== 4)
+  if (input) {
+    const geometry = results.checks.filter((event) => event.lab === "geometry");
+    console.log(
+      output,
+      geometry.length,
+      "geometry checks, max deviation (px)",
+      Math.max(...geometry.map((event) => event.error)),
+    );
+  } else if (results.improvementMs.length !== 4)
     console.warn("Check screenshots and raw scanlines before interpreting latency.");
 } finally {
   await server?.close();

@@ -1469,3 +1469,14 @@ kept its 360px viewport, scroll offset, input value and click coordinates.
 Keep this experiment outside the product until host input and layout work
 through the transition. A fixed-size drawing buffer still needs its own
 resolution strategy.
+
+The [2× input comparison](../scripts/html-zoom-lab/README.md#2-coordinate-experiment)
+keeps the editor in a fixed-size frame inside an inversely scaled shell.
+Native page zoom then leaves the board and worksheet coordinate systems
+intact. On the synthetic macOS board, both modes passed 74 geometry checks.
+The dynamic handoff buffered mouse input for up to 112 ms. Constant 2×
+needed no handoff during gestures. Its final heading arrived 32–57 ms after
+the last zoom request across four trials. Both reference and constant 2×
+averaged 16.7 ms per animation callback while zooming in that comparison.
+Compare within a run because display cadence varied between runs. This
+tests one worksheet, with no GPU memory or classroom hardware measurements.

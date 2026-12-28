@@ -3,21 +3,51 @@ export function summarize(log) {
   let start,
     requested,
     capturing = false;
+  const buffered = [];
   const misalignedSamples = [],
     liveMs = [];
+  const steady = log.includes("\nsteady\n");
   let released, improved;
+  // At constant density intermediate zoom steps can already look sharp.
+  // Match the final line itself to avoid timing an earlier camera position.
+  let arrival = [];
+  function finishArrival() {
+    const reference = arrival.at(-1);
+    if (
+      reference &&
+      reference.ms >= 300 &&
+      reference.soft < 330 &&
+      reference.ink > 780 &&
+      reference.ink < 950
+    ) {
+      let index = arrival.length - 1;
+      while (
+        index > 0 &&
+        arrival[index - 1].ink === reference.ink &&
+        arrival[index - 1].soft === reference.soft
+      )
+        index--;
+      improvementMs.push(arrival[index].ms);
+      liveMs.push(arrival[index].ms);
+    }
+    arrival = [];
+  }
   const improvementMs = [],
     timings = { base: {}, prototype: {} },
     checks = [];
   for (const line of log.split("\n")) {
     const [type, time, action, direction] = line.split(" ");
+    if (type === "buffered") buffered.push({ events: Number(time), delayMs: Number(action) });
     if (type === "startCapture") capturing = true;
+    if (steady && type === "stopCapture") finishArrival();
     if (type === "stopCapture") capturing = false;
     if (!capturing || (type === "at" && action === "reset")) start = undefined;
     if (capturing && type === "at" && action === "endZoom" && direction === "in") {
+      if (steady) finishArrival();
       start = Number(time);
-      requested = false;
-      released = improved = false;
+      requested = steady;
+      improved = false;
+      released = false;
     }
     if (type === "at" && action === "mag" && start) {
       requested = true;
@@ -28,8 +58,12 @@ export function summarize(log) {
     if (type === "line" && start && requested) {
       const ink = Number(action),
         soft = Number(direction);
-      if (ink <= 780 || ink >= 950) misalignedSamples[misalignedSamples.length - 1]++;
-      else if (soft < 330) {
+      if (steady) {
+        const ms = Number(time) - start;
+        if (ms >= 0 && ms <= 500) arrival.push({ ms, ink, soft });
+      } else if (ink <= 780 || ink >= 950) {
+        misalignedSamples[misalignedSamples.length - 1]++;
+      } else if (soft < 330) {
         if (!improved) improvementMs.push(Number(time) - start);
         improved = true;
         // Allow one refresh for the temporary still to leave the screen.
@@ -41,7 +75,7 @@ export function summarize(log) {
     }
     if (!line.startsWith("{")) continue;
     const event = JSON.parse(line);
-    if (event.lab === "state" || event.lab === "click") checks.push(event);
+    if (event.lab === "state" || event.lab === "click" || event.lab === "geometry") checks.push(event);
     if (event.lab !== "performance") continue;
     const group = event.enabled ? timings.prototype : timings.base;
     for (const [key, values] of Object.entries(event.samples)) (group[key] ??= []).push(...values);
@@ -59,5 +93,5 @@ export function summarize(log) {
       };
     }
   }
-  return { improvementMs, liveMs, misalignedSamples, timings, checks };
+  return { improvementMs, liveMs, misalignedSamples, timings, checks, buffered };
 }

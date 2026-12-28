@@ -67,3 +67,51 @@ Both kept 13.3 ms mean callback intervals during zoom in and after settling,
 matching the baseline. No measured heading jumps in the final runs. The 2×
 image retained slight softness. Prefer testing 2× first for interaction.
 No production decision, GPU utilization or memory estimate follows from this.
+
+## 2× coordinate experiment
+
+Run sequentially on macOS with the same setup.
+
+```sh
+node scripts/html-zoom-lab/run.mjs 2 --framed
+node scripts/html-zoom-lab/run.mjs 2 --input
+```
+
+The framed modes put the board in a same-origin frame at the original test
+window dimensions. Only the outer shell uses WKWebView page zoom and the
+inverse CSS transform. The editor retains its viewport and pointer space.
+The worksheet remains in its existing sandbox. Native magnification alone
+let the parent scroll by 7 units, displacing a stroke by 14 screen pixels.
+
+The input run injects native mouse events into the test view. It checks
+pointer paths and saved ink, marker ribbon bounds, panning, sheet movement
+with attached ink, HTML button clicks, scroll and form state. Compare before,
+during and after 2× rendering at 300% board zoom. Start additional strokes
+35, 80, 100 and 150 ms after the final zoom request. Each path is compared
+with the commanded coordinates in window points, with tolerance 0.5.
+Look in `output/html-zoom-lab/2x-input` and `2x-framed` for separate results.
+
+An active board gesture defers sharpening until release. Events arriving
+while the native and CSS changes are in flight are held in the test web view
+until the still is removed. `buffered` records queue length and the oldest
+event's wait in ms. This can delay ink even if geometry is exact.
+
+This fixture has a fixed window size. A production embedding design would
+need resizing, cancellation, focus, real trackpad, pen and touch checks,
+Room, and a review of top-level-only privileges such as teacher AI actions.
+Keep the existing top-level security checks intact.
+
+### Constant density comparison
+
+```sh
+node scripts/html-zoom-lab/run.mjs 2 --steady
+node scripts/html-zoom-lab/run.mjs 2 --steady --input
+```
+
+This uses the same fixed-size outer shell but activates 2× before the
+gesture block. It stays active during camera movement and immediately
+following strokes. For baseline comparisons only, the runner changes
+density between blocks and waits 450 ms. The steady variant has no still
+or native input queue during the gesture. Its latency measures arrival
+of the enlarged line at the destination, including the camera update.
+The handoff misalignment count applies only to dynamic runs.

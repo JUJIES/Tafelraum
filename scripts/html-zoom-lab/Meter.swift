@@ -32,6 +32,38 @@ final class LineProbe: NSObject, SCStreamOutput {
 final class StillFrame: NSImageView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+// A mouse down can arrive after the inverse CSS transform but before
+// pageZoom has reached WebKit. Keep original window points and timestamps
+// through that handoff, replaying the complete sequence in order.
+@MainActor final class BoardView: WKWebView {
+  private var buffered: [NSEvent]? = nil
+  func beginHandoff() { if buffered == nil { buffered = [] } }
+  func endHandoff() {
+    guard let events = buffered else { return }
+    buffered = nil
+    if let first = events.first {
+      let delay = Int((ProcessInfo.processInfo.systemUptime - first.timestamp) * 1000)
+      print("buffered", events.count, delay)
+    }
+    for event in events {
+      switch event.type {
+      case .leftMouseDown: super.mouseDown(with: event)
+      case .leftMouseDragged: super.mouseDragged(with: event)
+      case .leftMouseUp: super.mouseUp(with: event)
+      default: break
+      }
+    }
+  }
+  override func mouseDown(with event: NSEvent) {
+    if buffered != nil { buffered?.append(event) } else { super.mouseDown(with: event) }
+  }
+  override func mouseDragged(with event: NSEvent) {
+    if buffered != nil { buffered?.append(event) } else { super.mouseDragged(with: event) }
+  }
+  override func mouseUp(with event: NSEvent) {
+    if buffered != nil { buffered?.append(event) } else { super.mouseUp(with: event) }
+  }
+}
 let factor = Int(CommandLine.arguments[3])!
 let label = CommandLine.arguments[2]
 @MainActor final class Meter: NSObject, WKScriptMessageHandler {
@@ -40,7 +72,7 @@ let label = CommandLine.arguments[2]
   let probe = LineProbe()
   var capture: SCStream?
   var win: NSWindow!
-  var web: WKWebView!
+  var web: BoardView!
   var filter: SCContentFilter!
   func start() {
     let r = NSRect(x: 0, y: 0, width: 1160, height: 840)
@@ -56,9 +88,10 @@ let label = CommandLine.arguments[2]
     c.userContentController.addUserScript(
       WKUserScript(
         source: "const factor=\(factor);"
+          + (try! String(contentsOfFile: "input.js", encoding: .utf8))
           + (try! String(contentsOfFile: "measure.js", encoding: .utf8)),
         injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-    web = WKWebView(frame: r, configuration: c)
+    web = BoardView(frame: r, configuration: c)
     win.contentView = web
     win.acceptsMouseMovedEvents = true
     win.setFrameOrigin(NSPoint(x: (NSScreen.main?.frame.maxX ?? 1200) - 10, y: 30))
@@ -131,6 +164,7 @@ let label = CommandLine.arguments[2]
     if name == "prepare" {
       generation += 1
       let token = generation
+      if web.url?.path == "/input-lab" { web.beginHandoff() }
       web.takeSnapshot(with: nil) { image, error in
         guard token == self.generation else { return }
         guard let image else {
@@ -148,21 +182,60 @@ let label = CommandLine.arguments[2]
     if name == "ready" {
       hold?.removeFromSuperview()
       hold = nil
+      web.endHandoff()
       return
     }
     if name == "mag" {
-      web.setMagnification(CGFloat(factor), centeredAt: NSPoint(x: 0, y: 840))
+      if web.url?.path == "/input-lab" {
+        web.pageZoom = CGFloat(factor)
+      } else {
+        web.setMagnification(CGFloat(factor), centeredAt: NSPoint(x: 0, y: 840))
+      }
       return
     }
     if name == "reset" {
       generation += 1
       hold?.removeFromSuperview()
       hold = nil
-      web.magnification = 1
+      if web.url?.path == "/input-lab" {
+        web.pageZoom = 1
+        web.endHandoff()
+      } else {
+        web.magnification = 1
+      }
       return
     }
     if name == "done" { exit(0) }
     if name.hasPrefix("error") { exit(1) }
+    if name.hasPrefix("drag ") {
+      let coords = name.split(separator: " ").dropFirst().compactMap { Double($0) }
+      guard coords.count == 4 else { exit(1) }
+      Task {
+        let start = NSPoint(x: coords[0], y: 840 - coords[1])
+        guard let view = web.hitTest(start) else { exit(1) }
+        for i in 0...13 {
+          let t = min(1, Double(i) / 12)
+          let point = NSPoint(
+            x: start.x + (coords[2] - coords[0]) * t, y: start.y - (coords[3] - coords[1]) * t)
+          let kind: NSEvent.EventType =
+            i == 0 ? .leftMouseDown : i == 13 ? .leftMouseUp : .leftMouseDragged
+          let ev = NSEvent.mouseEvent(
+            with: kind, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+            context: nil, eventNumber: i, clickCount: 1, pressure: kind == .leftMouseUp ? 0 : 1)!
+          if i == 0 {
+            view.mouseDown(with: ev)
+          } else if i == 13 {
+            view.mouseUp(with: ev)
+          } else {
+            view.mouseDragged(with: ev)
+          }
+          try await Task.sleep(for: .milliseconds(24))
+        }
+        _ = try await web.evaluateJavaScript("window.resumeMeasurement()")
+      }
+      return
+    }
     if name == "tap" {
       let pt = NSPoint(x: 772, y: 410)
       if let view = web.hitTest(pt) {
