@@ -1170,9 +1170,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     if (phase === "down") markerEraserPointer.current = { id: event.pointerId, point };
     if (phase === "up") markerEraserPointer.current = null;
 
-    // R17's throttleRAF consumes the first move in a frame. Keep the same
-    // start and end for the marker gate until that move is processed.
-    // On pointerup the engine flushes the latest queued move instead.
+    // Match the engine's first move per frame. On release it flushes the
+    // latest queued move and completes any remaining segment to the tip.
     if (phase === "move" && sweep) {
       const queued = !!sweep.pending;
       sweep.pending = point;
@@ -1182,8 +1181,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         sweep.pending = undefined;
       });
     }
-    const end = phase === "up" && sweep?.pending ? sweep.pending : point;
-    const gated = gateMarkerEraserHits(api.getSceneElements(), end, eraserRadius / state.zoom.value, sweep?.point ?? end);
+    const gated = gateMarkerEraserHits(api.getSceneElements(), point, eraserRadius / state.zoom.value,
+      sweep?.point ?? point, phase === "up" ? sweep?.pending : undefined);
     if (gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
   }, [api]);
 

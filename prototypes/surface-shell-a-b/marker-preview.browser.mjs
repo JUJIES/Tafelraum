@@ -1,4 +1,4 @@
-// Run with Node. Fail a real worker after CanvasSurface has withdrawn the native draft.
+// Run with Node. Exercise worker failure and fast erasure on the real CanvasSurface.
 import assert from "node:assert/strict";
 import {rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -49,6 +49,32 @@ async function check(page, origin) {
     }
     assert.deepEqual(await scene(), []);
   }
+
+  await page.mouse.move(680, 460);
+  await page.mouse.down();
+  await page.mouse.move(800, 460, {steps: 4});
+  await page.mouse.up();
+  assert.deepEqual(await scene(), ["marker-ribbon"]);
+  await page.getByRole("button", {name: "Radierer", exact: true}).click();
+  for (const sweep of ["pause before lift", "lift past pending move", "return before paint"]) {
+    await page.locator("canvas.excalidraw__canvas.interactive").first().evaluate(async (canvas, sweep) => {
+      const send = (type, clientY) => canvas.dispatchEvent(new PointerEvent(type, {
+        pointerType: "mouse", pointerId: 1, isPrimary: true, clientX: 730, clientY,
+        buttons: type === "pointerup" ? 0 : 1, button: type === "pointermove" ? -1 : 0, bubbles: true,
+      }));
+      send("pointerdown", 360);
+      // WebKit can deliver all twelve moves in the same animation frame.
+      const steps = sweep === "lift past pending move" ? 1 : 12;
+      for (let i = 1; i <= steps; i++) send("pointermove", 360 + 200 * i / 12);
+      if (sweep === "pause before lift") {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }
+      send("pointerup", sweep === "return before paint" ? 360 : 560);
+    }, sweep);
+    assert.deepEqual(await scene(), [], sweep);
+    await page.evaluate(() => window.clipFixture.port.undo());
+    assert.deepEqual(await scene(), ["marker-ribbon"], sweep + " undo");
+  }
 }
 
 for (const engine of [chromium, webkit]) {
@@ -68,7 +94,7 @@ for (const engine of [chromium, webkit]) {
     browser = await engine.launch();
     const page = await browser.newPage({viewport: {width: 1360, height: 840}});
     await check(page, "http://127.0.0.1:" + server.httpServer.address().port);
-    console.log(engine.name(), "marker worker fallback, cancel and undo passed");
+    console.log(engine.name(), "marker worker fallback, cancel, fast eraser and undo passed");
   } finally {
     await browser?.close();
     await server?.close();

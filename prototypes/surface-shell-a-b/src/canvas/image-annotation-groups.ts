@@ -273,7 +273,8 @@ export function prepareCanvasAnnotationsForEraser(elements: readonly ExcalidrawE
 }
 
 /** Adapt native filled-line hit testing using the existing transient lock path. */
-export function gateMarkerEraserHits(elements: readonly ExcalidrawElement[], point: { x: number; y: number }, radius: number, previous = point) {
+export function gateMarkerEraserHits(elements: readonly ExcalidrawElement[], point: { x: number; y: number },
+  radius: number, previous = point, pending?: typeof point) {
   let changed = false;
   const next = elements.map(element => {
     if (element.type !== "line" || !isMarkerRibbonElement(element) || element.isDeleted
@@ -285,10 +286,12 @@ export function gateMarkerEraserHits(elements: readonly ExcalidrawElement[], poi
       y: -(p.x - cx) * s + (p.y - cy) * c + element.height / 2,
     });
     const start = local(previous), end = local(point);
-    const hit = Math.max(start.x, end.x) >= -radius && Math.min(start.x, end.x) <= element.width + radius
-      && Math.max(start.y, end.y) >= -radius && Math.min(start.y, end.y) <= element.height + radius
-      && markerRibbonHit(element.points, end, radius, start);
-    const locked = !hit;
+    const hit = (a: typeof start, b: typeof end) =>
+      Math.max(a.x, b.x) >= -radius && Math.min(a.x, b.x) <= element.width + radius
+      && Math.max(a.y, b.y) >= -radius && Math.min(a.y, b.y) <= element.height + radius
+      && markerRibbonHit(element.points, b, radius, a);
+    const via = pending && (pending.x !== point.x || pending.y !== point.y) ? local(pending) : null;
+    const locked = via ? !hit(start, via) && !hit(via, end) : !hit(start, end);
     if (element.locked === locked) return element;
     changed = true;
     // Only the eraser's temporary hit mask changed. Keep the document

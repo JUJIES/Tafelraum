@@ -34,6 +34,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 21, combined (tafelraum/gesamt-28) | 535a099134dae866e9730a5ead93ec5b9acc2251 |
 | Revision 22, display density (tafelraum/gesamt-28) | ca56b6f838c809bcd05a4a0c4ec9e3773ba2e49f |
 | Revision 23, eraser sampling (tafelraum/gesamt-28) | 0374e9ae8e2cd1eaa1d133b787eed357fef5c157 |
+| Revision 24, eraser release (tafelraum/gesamt-28) | cf8c64d51b1bcffa860f72eb9d937c1e9d0f53a7 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -52,7 +53,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 0374e9ae8e2cd1eaa1d133b787eed357fef5c157
+  test "$(git rev-parse HEAD)" = cf8c64d51b1bcffa860f72eb9d937c1e9d0f53a7
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -89,7 +90,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host pins revision 23 and needs the
+and build their own tarball. This host pins revision 24 and needs the
 getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.
@@ -145,6 +146,11 @@ Revision 23 measures each eraser sample from the start of the current
 pointer segment. The hit distance and number of checks stay constant.
 The ink hit tests cover fast sweeps at three zoom levels, locked lines
 and a partial reversal with Alt.
+
+Revision 24 completes the segment from the last processed point to the
+actual pointer release. A queued move may add a turn before release.
+The host checks both segments against the marker ribbon. One Undo restores
+the sweep. Cancellation must never invent a final segment.
 
 This baseline includes the Room input canvas, marker worker and independent toolbar. Apply the
 teacher hint only where the host actually calls `updateScene`. Keep pending
