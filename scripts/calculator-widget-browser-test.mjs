@@ -41,7 +41,8 @@ try {
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   const engine = playwright[process.argv[2] ?? 'chromium'];
   browser = await engine.launch();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
+  const mouse = process.argv.includes('--mouse');
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: !mouse });
   context.setDefaultTimeout(15000);
   const errors = [];
   context.on('page', (page) => page.on('pageerror', (error) => errors.push(error.message)));
@@ -71,12 +72,41 @@ try {
     await calc.getAttribute('data-calculator-id'),
     await projected.getAttribute('data-calculator-id'),
   );
+  if (mouse) {
+    for (const view of [calc, projected]) {
+      assert.ok(await view.evaluate(() => matchMedia('(hover: hover)').matches));
+      const housing = view.locator('.calculator-case');
+      const idle = await housing.screenshot();
+      for (const key of ['sin', '8', '=']) {
+        await view.locator('[data-key="' + key + '"]').hover();
+        const hovered = await housing.screenshot({ animations: 'disabled' });
+        assert.ok(idle.equals(hovered), 'Hover changed the calculator over ' + key);
+      }
+    }
+  }
   const tap = async (view, ...keys) => {
-    for (const key of keys) await view.locator('[data-key="' + key + '"]').tap();
+    for (const key of keys) {
+      const button = view.locator('[data-key="' + key + '"]');
+      if (mouse) await button.click();
+      else await button.tap();
+    }
   };
   const check = async (text) => {
     for (const view of [calc, projected]) await expect(view.locator('.readout')).toHaveText(text);
   };
+  const sound = (view) => view.getByRole('button', { name: 'Tastenton' });
+  const soundBox = await sound(calc).boundingBox();
+  assert.ok(soundBox.width >= 48 && soundBox.height >= 48);
+  const checkSound = async (enabled) => {
+    for (const view of [calc, projected]) await expect(sound(view)).toHaveAttribute('aria-pressed', String(enabled));
+  };
+  await checkSound(true);
+  if (mouse) await sound(projected).click();
+  else await sound(projected).tap();
+  await checkSound(false);
+  await sound(calc).press('Enter');
+  await checkSound(true);
+  await check('0');
   const eight = projected.locator('[data-key="8"]');
   const box = await eight.boundingBox();
   assert.ok(box.width >= 48 && box.height >= 48);
@@ -124,7 +154,7 @@ try {
   await host.reload();
   await expect(calc.locator('.readout')).toHaveText('0');
   assert.deepEqual(errors, []);
-  console.log(engine.name() + ': calculator, Room touch, focused view, reload passed');
+  console.log(engine.name() + (mouse ? ' mouse' : ' touch') + ': calculator, Room, focused view, reload passed');
 } finally {
   await browser?.close();
   await server?.close();

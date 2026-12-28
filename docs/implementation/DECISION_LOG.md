@@ -2,7 +2,7 @@
 
 ## 2026-12-28 · Canvas selection
 
-Keep the marquee visible across the first text. Loose selections move together from a selected item and have no shared transform box. A single real group keeps its controls. [Engine revision 15](ENGINE_LAB.md#selection) owns rendering and hit testing.
+Keep the marquee visible across the first text. Loose selections move together from a selected item and have no shared transform box. A single real group keeps its controls. [Engine revision 15](../ENGINE_LAB.md#selection) owns rendering and hit testing.
 
 ## 2026-12-28 · Keep dense zoom responsive through the sharp pass
 
@@ -61,6 +61,15 @@ through the existing poll. No archive or Room protocol changes.
 ## 2026-12-28 · Keep panel motion and canvas input aligned
 
 Extend [workspace clipping](../DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board) to moving origins. Synchronise editor offsets on workspace resize because the editor bitmap can now retain its dimensions. Keep existing panel timings and reduced motion.
+
+## 2026-12-28 · Calculator sound key
+
+Use a separate physical-style key above the LCD for the existing sound switch.
+Enter on this key toggles sound without evaluating the expression.
+
+## 2026-12-28 · Calculator hover
+
+Keep the [calculator](../design/35_CALCULATOR_WIDGET_UI_BRIEF.md) still while the pointer crosses it. Both views use a static LCD reflection and reserve key movement and lighting for presses.
 
 ## 2026-12-28 · Personal Mac 0.2.9
 

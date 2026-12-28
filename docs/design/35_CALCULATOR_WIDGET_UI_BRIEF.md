@@ -6,7 +6,10 @@ mock-up while both screens show the same result?
 
 Keep the graphite case, two-line LCD, decimal comma, SHIFT, MODE, AC, DEL,
 Ans and jade equals key. Clip away the paper. Keep key targets stationary
-as their faces move. The speaker switches key sounds. Drag the housing to
+as their faces move on press. Keep the LCD reflection and key brightness
+steady on hover. Preserve the visible keyboard focus ring. The separate speaker key
+between the wordmark and solar panel toggles key sounds. A mint speaker
+indicates sound, a crossed speaker indicates mute. Drag the housing to
 move the object and use Taschenrechner zeigen to focus it. No separate app,
 remote content or persisted calculation history.
 

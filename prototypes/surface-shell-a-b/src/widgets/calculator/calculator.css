@@ -59,11 +59,11 @@
       repeating-linear-gradient(0deg, #162e1c09 0 0.1cqw, transparent 0.1cqw 0.29cqw);
     pointer-events: none;
   }
-  .reflect {
+  .lcd::before {
+    content: '';
     position: absolute;
     inset: -40%;
     background: linear-gradient(115deg, transparent 40%, #fff2 49%, transparent 57%);
-    transition: transform 0.28s;
   }
   .indicators {
     position: absolute;
@@ -196,33 +196,49 @@
     opacity: 1;
     transition-duration: 35ms;
   }
-  @media (hover: hover) {
-    button:hover:enabled:not(.down) .cap {
-      filter: brightness(1.075);
-    }
-  }
+  /* Separate key in the gap between the wordmark and solar panel. */
   .speaker {
-    left: 58%;
-    top: 6.4%;
-    width: 23%;
-    height: 4.7%;
-    min-height: 48px;
-    transform: translateY(calc(3.525cqw - 50%));
+    left: 50.6%;
+    top: 8.75%;
+    width: 10cqw;
+    height: 10cqw;
+    transform: translate(-50%, -50%);
     display: grid;
-    place-items: center end;
-    padding-right: 1.5cqw;
-    color: #f8e6cead;
+    place-items: center;
+    border-radius: 2cqw;
   }
-  svg {
-    width: 3.5cqw;
+  .speaker-key {
+    display: grid;
+    place-items: center;
+    width: 8.6cqw;
+    height: 6.4cqw;
+    border-radius: 1.65cqw;
+    background: linear-gradient(#48494b, #242527 85%);
+    box-shadow:
+      0 0 0 0.35cqw #111,
+      0 0.45cqw 0.55cqw #000,
+      inset 0 0.2cqw 0.3cqw #ffffff70,
+      inset 0 -0.5cqw 0.35cqw #0009;
+    color: #eee;
+  }
+  .speaker[aria-pressed='true'] .speaker-key {
+    color: #a4f0d7;
+  }
+  .speaker:active:enabled .speaker-key {
+    filter: brightness(0.8);
+    transform: translateY(0.35cqw);
+  }
+  .speaker svg {
+    width: 4.1cqw;
+    height: 4.1cqw;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 2;
   }
   @media (prefers-reduced-motion: reduce) {
     .cap,
     .light,
-    .reflect {
+    .speaker-key {
       transition: none !important;
       transform: none !important;
     }
