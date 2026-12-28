@@ -14,7 +14,8 @@ text. Keep rotation and reduction in the transform. WebKit double-scales
 container units under zoom, so calculator geometry uses the base sprite
 grid. Local video uses the same scale split and resets zoom in fullscreen.
 Normalize pointer geometry when the native view reports pre-zoom bounds.
-The timer glass uses bounded resolution steps. See the [native check](../DESKTOP_PERFORMANCE.md#native-overlay-sharpness).
+Timer and wheel glass share bounded resolution steps. The wheel sends
+premultiplied pixels to the native compositor. See the [native check](../DESKTOP_PERFORMANCE.md#native-overlay-sharpness).
 
 ## 2026-12-28 · Canvas selection
 

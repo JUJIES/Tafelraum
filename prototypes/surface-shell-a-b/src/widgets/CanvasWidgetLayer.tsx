@@ -141,7 +141,7 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
           disabled={disabled} onClick={()=>onShow(widget.id, title)}><MonitorUp aria-hidden="true"/></button>}
         {calculator ? <CalculatorFace widget={widget} onAction={disabled || readOnly ? undefined : calculatorRuntime
           ? (item,key) => { void calculatorRuntime.apply(item.id,key,item.revision); } : onCalculatorAction}/> :
-        wheel ? <WheelFace widget={widget} teacher={!!wheelRuntime} onAction={disabled || readOnly ? undefined : onWheelAction}/> :
+        wheel ? <WheelFace scale={scale} widget={widget} teacher={!!wheelRuntime} onAction={disabled || readOnly ? undefined : onWheelAction}/> :
         <TimerFace scale={scale} jade={!readOnly} widget={widget} readOnly={readOnly} disabled={disabled || !onAction} configurationDisabled={runtime?.isConfigurationBusy() ?? false} onAction={onAction}/>}
       </div>;
     })}

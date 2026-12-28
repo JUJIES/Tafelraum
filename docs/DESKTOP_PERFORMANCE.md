@@ -1440,3 +1440,8 @@ reuse did not clear them. Keep enlargement in CSS layout zoom via
 `surface-scale.ts`. Check dial targeting as some web views report bounds
 before zoom. The glass itself has a separate pixel budget and can look
 softer than text at extreme magnification.
+
+Repeat at 300% with the wheel and calculator. Check the names, keys and LCD
+during movement. Compare the wheel halo on a dark background and check the
+return to 100%. The housing PNG has fixed source detail. Ring buffers step
+up to 1200 × 1168 immediately, with no idle sharpening timer.

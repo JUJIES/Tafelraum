@@ -5,7 +5,7 @@ import {available,defaultNames,validEntries,type WheelAction,type WheelState} fr
 import './wheel.css';
 import {createGpu} from './gpu';
 import {Fluid} from './fluid';
-import {paintJade} from '../timer-jade';
+import {jadeDensity,paintJade} from '../timer-jade';
 import {arm,mod,peg,pivot,rail,roll,SpinClock,studCount,tau,tip} from './wheel';
 function presets(){return {
   Namen:defaultNames,
@@ -38,10 +38,11 @@ const point=(angle:number,r:number)=>[r*Math.sin(angle),-r*Math.cos(angle)];
 
 type Props = {
   widget: WheelState;
+  scale?: number;
   teacher: boolean;
   onAction?(id:string,action:WheelAction,revision:number):boolean;
 };
-export function WheelFace({widget,teacher,onAction}:Props){
+export function WheelFace({widget,teacher,onAction,scale=1}:Props){
   useUiLocale();
   const uid=useId();
   const samples=presets();
@@ -73,6 +74,14 @@ export function WheelFace({widget,teacher,onAction}:Props){
   enabled.current=teacher&&sound;
   const [fluid]=useState(()=>new Fluid(createGpu));
   const ambient=useRef(0);
+  // The wheel displays 220 units of the ring across its 380px disk.
+  const density=jadeDensity(scale*380/220);
+  const visibleRing=useRef(false);
+  const ringDensity=useRef(2);
+  useLayoutEffect(()=>{
+    ringDensity.current=density;
+    if(visibleRing.current)paintRing();
+  },[density]);
   const [canvas]=useState(()=>fluid.gpu?.surface??document.createElement('canvas'));
   useLayoutEffect(()=>{
     if(!fluid.gpu){canvas.width=600;canvas.height=584}
@@ -98,14 +107,20 @@ export function WheelFace({widget,teacher,onAction}:Props){
     paintRing(flash);
   }
   function paintRing(flash=0){
+    const pixels=visibleRing.current?ringDensity.current:2;
     if(fluid.gpu){
       if(canvas.hidden)return;
-      fluid.gpu.paint(fluid.turn,bright.current,flash,ambient.current,fluid.fraction);
+      fluid.gpu.paint(fluid.turn,bright.current,flash,ambient.current,fluid.fraction,pixels);
     }else{
       const ctx=canvas.getContext('2d')!;
-      const ok=paintJade(ctx,2,{light:bright.current,phase:1,motion:1,selection:1,remaining:1,time:0,
+      const ok=paintJade(ctx,pixels,{light:bright.current,phase:1,motion:1,selection:1,remaining:1,time:0,
         drift:0,flash:0,intro:0,glint:flash,x:0,y:-96,intensity:flash,warmth:0,beat:0});
-      if(ok)fluid.traces(ctx,ambient.current);
+      if(ok){
+        ctx.save();
+        ctx.scale(pixels/2,pixels/2);
+        fluid.traces(ctx,ambient.current);
+        ctx.restore();
+      }
       ctx.canvas.hidden=!ok;
     }
   }
@@ -127,8 +142,8 @@ export function WheelFace({widget,teacher,onAction}:Props){
   // Idle updates touch only the ring. Never run two painters during a spin.
   useEffect(()=>{
     const target=canvas;
-    if(editing||busy||target.hidden)return;
-    let visible=false, pending=0, previous=0;
+    if(target.hidden)return;
+    let pending=0, previous=0;
     const interval=1000/(fluid.gpu?30:12);
     function update(now:number){
       if(target.hidden)return;
@@ -143,10 +158,11 @@ export function WheelFace({widget,teacher,onAction}:Props){
     function sync(){
       cancelAnimationFrame(pending);
       previous=0;
-      if(visible&&!document.hidden&&!reduce.matches)pending=requestAnimationFrame(update);
+      if(visibleRing.current&&!editing&&!busy&&!document.hidden&&!reduce.matches)pending=requestAnimationFrame(update);
     }
     const observer=new IntersectionObserver(entries=>{
-      visible=entries[entries.length-1].isIntersecting;
+      visibleRing.current=entries[entries.length-1].isIntersecting;
+      if(canvas.width!==300*(visibleRing.current?ringDensity.current:2))paintRing();
       sync();
     });
     observer.observe(target);

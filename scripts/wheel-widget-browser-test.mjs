@@ -16,6 +16,25 @@ try {
   await page.waitForFunction(()=>window.clipFixture?.port&&window.clipFixture?.api?.getAppState().isLoading===false);
   await page.evaluate(()=>window.clipFixture.port.placeWheel({clientX:550,clientY:440}));
   const wheel=page.locator('.wheel-widget');
+  const ring=wheel.locator('canvas');
+  if(await ring.getAttribute('data-flow')==='gpu'){
+    assert.equal(await ring.evaluate(el=>el.getContext('webgl2').getContextAttributes().premultipliedAlpha),true);
+    const camera=await page.evaluate(()=>{
+      const {api}=window.clipFixture;
+      const {zoom,scrollX,scrollY}=api.getAppState();
+      const item=api.getSceneElements().find(e=>e.customData?.surfaceKind==='wheel-widget');
+      api.updateScene({appState:{zoom:{value:3},scrollX:640/3-item.x-item.width/2,scrollY:450/3-item.y-item.height/2}});
+      return {zoom,scrollX,scrollY};
+    });
+    const waitForRing=width=>page.waitForFunction(width=>{
+      const canvas=document.querySelector('.wheel-widget canvas');
+      return canvas?.width===width && canvas.height===width*292/300;
+    },width);
+    await waitForRing(1200);
+    await page.evaluate(appState=>window.clipFixture.api.updateScene({appState}),camera);
+    await waitForRing(600);
+    console.log('Wheel glass uses premultiplied alpha and resizes independently of the fluid simulation');
+  }
   await wheel.locator('.wheel').click({position:{x:80,y:190}});
   assert.equal(await wheel.locator('.hub').isEnabled(),true);
   await wheel.locator('.names').click();

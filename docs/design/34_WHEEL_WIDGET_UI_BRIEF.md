@@ -33,6 +33,11 @@ contrast and frame pacing on a classroom display before rollout.
 - V12 renders the liquid with WebGL 2 and keeps it moving when visible.
   A simple ring remains when WebGL is unavailable. Reduced motion on the host
   makes the result immediate in both windows.
+- Size the ring with the timer's `jadeDensity` using the wheel's 380px
+  disk for 220 design units. Keep the fluid simulation across zoom changes.
+  Offscreen wheels return to the base resolution. The final film shader
+  premultiplies RGB by alpha once for direct WebKit compositing. A bright
+  cyan disk outside the ring indicates a rendering regression.
 - Run `node --experimental-strip-types wheel-lab/verify.mjs` from the app
   for trajectories and fluid checks. Run `scripts/wheel-widget-browser-test.mjs`
   with the same isolated host and Playwright module argument as the timer

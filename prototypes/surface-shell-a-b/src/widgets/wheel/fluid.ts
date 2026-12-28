@@ -7,7 +7,7 @@ export interface FlowRenderer {
   step(speed:Float64Array,strength:number,swirl:number):void;
   surface:HTMLCanvasElement;
   dispose():void;
-  paint(turn:number,light:boolean,flash:number,ambient:number,fraction:number):void;
+  paint(turn:number,light:boolean,flash:number,ambient:number,fraction:number,density:number):void;
 }
 export class Fluid {
   private speed=new Float64Array(layers+1);

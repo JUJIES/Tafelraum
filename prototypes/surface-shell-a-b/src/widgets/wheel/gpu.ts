@@ -39,13 +39,16 @@ function program(gl:WebGL2RenderingContext,fragment:string){
 export function createGpu(seed:Float32Array):FlowRenderer|null{
   const surface=document.createElement('canvas');
   surface.width=600;surface.height=584;
-  const gl=surface.getContext('webgl2',{antialias:false,premultipliedAlpha:false,depth:false});
+  const gl=surface.getContext('webgl2',{antialias:false,premultipliedAlpha:true,depth:false});
   if(!gl||!gl.getExtension('EXT_color_buffer_float')||!gl.getExtension('OES_texture_float_linear'))return null;
   try{
     // R holds the current field and G the previous one. Blending these at
     // display time never feeds a softened image back into the simulation.
     const pair=new Float32Array(seed.length*2);
     seed.forEach((v,i)=>{pair[2*i]=v;pair[2*i+1]=v});
+    function allocateGlass(context:WebGL2RenderingContext){
+      context.texImage2D(context.TEXTURE_2D,0,context.RGBA8,surface.width,surface.height,0,context.RGBA,context.UNSIGNED_BYTE,null);
+    }
     function target(context:WebGL2RenderingContext,glass=false){
       const texture=context.createTexture()!;
       context.bindTexture(context.TEXTURE_2D,texture);
@@ -54,7 +57,7 @@ export function createGpu(seed:Float32Array):FlowRenderer|null{
       context.texParameteri(context.TEXTURE_2D,context.TEXTURE_WRAP_S,context.REPEAT);
       context.texParameteri(context.TEXTURE_2D,context.TEXTURE_WRAP_T,context.CLAMP_TO_EDGE);
       if(glass){
-        context.texStorage2D(context.TEXTURE_2D,1,context.RGBA8,surface.width,surface.height);
+        allocateGlass(context);
       }else{
         context.texImage2D(context.TEXTURE_2D,0,context.RG32F,cols,rows,0,context.RG,context.FLOAT,pair);
       }
@@ -68,11 +71,12 @@ export function createGpu(seed:Float32Array):FlowRenderer|null{
     let src=target(gl),dst=target(gl);
     const velocity=new Float32Array(13);
     ring.use();
-    gl.uniform1f(ring.uniform('density'),2);
+    const densityUniform=ring.uniform('density');
+    gl.uniform1f(densityUniform,2);
     gl.uniform4f(ring.uniform('material'),balance.halfWidth,balance.gloss,balance.shadow,balance.glow);
     gl.uniform4f(ring.uniform('response'),1,balance.spring,0,balance.fluid);
     for(const name of ['selection','motion','remaining'])gl.uniform1f(ring.uniform(name),1);
-    // Only the theme and winner glint can change the illumination.
+    // Keep the glass bound to texture unit 1 across resizes and animation frames.
     gl.activeTexture(gl.TEXTURE1);
     const glass=target(gl,true);
     shade.use();
@@ -94,7 +98,18 @@ export function createGpu(seed:Float32Array):FlowRenderer|null{
         gl.drawArrays(gl.TRIANGLES,0,3);
         const previous=src;src=dst;dst=previous;
       },
-      paint(turn,light,flash,ambient,fraction){
+      paint(turn,light,flash,ambient,fraction,density){
+        if(surface.width!==300*density){
+          // Resize only the cached glass. Preserve the running fluid simulation.
+          surface.width=300*density;
+          surface.height=292*density;
+          gl.activeTexture(gl.TEXTURE1);
+          allocateGlass(gl);
+          gl.activeTexture(gl.TEXTURE0);
+          ring.use();
+          gl.uniform1f(densityUniform,density);
+          lastLight=undefined;
+        }
         gl.viewport(0,0,surface.width,surface.height);
         if(light!==lastLight||flash!==lastFlash){
           gl.bindFramebuffer(gl.FRAMEBUFFER,glass.buffer);

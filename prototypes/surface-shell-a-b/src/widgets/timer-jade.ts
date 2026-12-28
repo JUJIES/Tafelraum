@@ -1,5 +1,11 @@
 import fragment from './timer-jade.frag?raw';
 
+// Discrete buffers avoid reallocating on every zoom step. The rings use
+// a 300 × 292 design grid even when the wheel displays it at a larger size.
+export function jadeDensity(scale: number) {
+  return Math.min(4, Math.max(2, Math.ceil(scale * window.devicePixelRatio)));
+}
+
 // Balance is a visual constant, never part of a lesson or a Room command.
 export const balance = {
   duration: 860, spring: .36, inertia: .54, fluid: .65,

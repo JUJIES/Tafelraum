@@ -2,7 +2,7 @@ import { surfaceClientRect } from '../canvas/surface-scale';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { timerRemainingMs, type TimerWidget } from './timer';
 import { timerDialLocalPoint } from './timer-dial';
-import { balance, paintJade } from './timer-jade';
+import { balance, jadeDensity, paintJade } from './timer-jade';
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -13,8 +13,7 @@ export function useTimerDisplay(widget: TimerWidget, fraction: number, jade: boo
   const dial = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLCanvasElement>(null);
   const progress = useRef<SVGCircleElement>(null);
-  // Bucket the visible resolution to avoid reallocating on each wheel event.
-  const density = Math.min(4, Math.max(2, Math.ceil(scale * window.devicePixelRatio)));
+  const density = jadeDensity(scale);
   const live = useRef({ widget, fraction, density });
   const request = useRef<() => void>(() => {});
   const [, refresh] = useState(0);
