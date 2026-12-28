@@ -1007,6 +1007,7 @@ The renderer reuses unrotated pen bounds and prepares visible vector
 rasters in small tasks after zoom input pauses. The scene and final
 sharpening remain authoritative. The host can scale a single group of
 at least 160 visible rectangular shadows while the cached zoom is active.
+It can also translate the group during a pure pan at the same scale.
 Only matching order, opacity, angle and geometry qualify. Recalculate
 when a shape enters or leaves the viewport, shapes change, scale leaves
 the allowed range or zoom settles. Blur and offsets temporarily scale
@@ -1045,3 +1046,61 @@ canvas paint can still occupy a long frame. Keep this regression visible.
 The camera and pen results are laboratory measurements, with no network
 latency, display timing, real archives or installed application involved.
 Avoid using these numbers to predict the latency of a physical pen.
+
+
+## Shared camera input and dense pans
+
+Compare host `57c84e872304071d4ff621fbf17990ab450f7ffb` on revision 6
+with the [revision 9 host](ENGINE_LAB.md). Use production
+web assets in a separate non-persistent macOS WKWebView. Alternate control,
+candidate, candidate, control. Report the median of two per-build p95 frame
+intervals during input. For CPU, sample the WebContent process only when
+uniquely attributable. These are synthetic browser measurements. They
+exclude device latency, the installed desktop and network traffic.
+
+| Workload | Frame interval p95 in ms, control → candidate | CPU ms per step, control → candidate |
+| --- | ---: | ---: |
+| 1,300 mixed elements, integral pan | 17.5 → 18 | 7.62 → 5.83 |
+| 1,300 mixed elements, fractional pan | 24.5 → 17.5 | 8.33 → 5.83 |
+| 5,000 mixed elements, integral pan | 18 → 17.5 | incomplete |
+| 5,000 mixed elements, fractional pan | 75.5 → 17.5 | incomplete |
+| 1,300 elements with embedded worksheet, three zoom pulses | 21 → 17 | 25 → 10.21 |
+| Same worksheet, one pulse | 17.5 → 17.5 | 11.98 → 10.31 |
+
+Use four PNGs, pen strokes, lines and filled rectangles. Pan 4 by 2 or
+3.25 by 1.75 CSS pixels per frame, reversing after 24 steps. At 1,300
+elements test 84 steps with 96 points per stroke. At 5,000 test 68
+steps with 36 points. The dense fixture has 1,004 shadow boxes. Fractional
+movement over 33 ms went from 134 of 136 intervals to zero. At 1,300
+elements one candidate interval reached 36 ms. Check the final viewport
+and a checksum of the static canvas. Compare CSS layers separately.
+In 16 paired screenshots at 2× density, the sampled box coordinates matched.
+Fractional shadow edges differed by up to 5 of 255 per channel. Initial and
+resumed positions produced identical images.
+
+The worksheet fixture includes a video and two HTML documents. Deliver
+one or three Ctrl-wheel events per step for 48 steps. Check received
+messages, the final viewport and unchanged stored elements. An independent
+production browser run used four sequences of 48 steps per path, build
+and engine. Three impulses per step on the worksheet gave 83.4 → 33.4 ms
+in Chromium and 21.5 → 18.5 ms in WebKit. Free-board zoom stayed at 33.4
+and 18.5 ms respectively. All 32 sequences retained their stored elements
+and returned to the starting viewport within rounding tolerance.
+
+Repeat the dense fractional pan with the candidate first and last.
+The confirmation measured 69 → 18 ms p95 and 16.32 → 10.29 ms of
+WebContent CPU per step. Over 33 ms counts were again 134 → 0.
+The three-impulse worksheet measured 19 → 18 ms p95 and 25.10 → 10.83
+ms CPU with this order.
+
+In separate instrumented teacher and Room windows, run two 48-step pans
+and two zoom sequences per engine. Both builds delivered all 384 camera
+messages across WebKit and Chromium. Exact content checks fell from 197
+to 52. Teacher frame intervals were similar. Verify a mixed scene edit
+immediately afterwards.
+
+On the dense fixture, zoom alone measured 17 ms p95 on both versions.
+The worst interval in the 720 ms following zoom was still 112 → 116 ms
+(median of the per-run maxima). Keep sharpness, release, cancellation
+and re-entry in the test plan. Do not extrapolate these figures to a
+physical touch display, lesson loading or ordinary small boards.
