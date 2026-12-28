@@ -20,6 +20,7 @@ export type MenuAnchor = { trigger: HTMLElement; x: number; y: number };
 
 /** A fixed menu belongs to its source row, even when other panels scroll. */
 export function mountContextMenu(menu: HTMLElement, anchor: MenuAnchor, close: () => void) {
+  const origin = anchor.trigger.getBoundingClientRect();
   const edge = 8;
   const fit = (position: number, available: number, size: number) =>
     Math.max(edge, Math.min(position, available - size - edge)) + "px";
@@ -30,7 +31,13 @@ export function mountContextMenu(menu: HTMLElement, anchor: MenuAnchor, close: (
     if (!(event.target instanceof Node && menu.contains(event.target))) close();
   }
   function moved(event: Event) {
-    if (event.type === "scroll" && event.target instanceof Node && !event.target.contains(anchor.trigger)) return;
+    if (event.type === "scroll" && anchor.trigger.isConnected) {
+      if (event.target instanceof Node && !event.target.contains(anchor.trigger)) return;
+      // The browser may deliver a scroll from before the menu opened.
+      // Dismiss only if its row has actually moved since then.
+      const current = anchor.trigger.getBoundingClientRect();
+      if (current.left === origin.left && current.top === origin.top) return;
+    }
     if (menu.contains(document.activeElement)) anchor.trigger.focus({preventScroll: true});
     close();
   }

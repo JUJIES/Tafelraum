@@ -109,6 +109,8 @@ try {
   await menu.waitFor();
   await page.locator(".topbar").dispatchEvent("scroll");
   assert.ok(await menu.isVisible(), "Unrelated scrolling must not dismiss the menu");
+  await tree.dispatchEvent("scroll");
+  assert.ok(await menu.isVisible(), "A queued scroll with no further row movement must preserve the menu");
   const distance = await tree.evaluate(el => {
     const start = el.scrollTop;
     el.scrollTop = start === 0 ? 20 : 0;
