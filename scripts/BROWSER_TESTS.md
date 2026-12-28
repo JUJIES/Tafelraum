@@ -100,7 +100,8 @@ tools and dispatches synthetic pointer events. It moves a translucent
 rotated rectangle, adds a pen line and a marker, erases both and checks
 undo, redo and the saved board. The marker must unlock and relock during
 the sweep without changing its ID, version, version nonce or update time
-before release. Each action must issue a local paint.
+before release. Two moves within one frame cover both the regular frame and
+the early pointer release. Each action must issue a local paint.
 Compare the same static bitmap after moving the camera away and back.
 Allow one channel level for raster rounding. This check waits for renders
 and reads pixels. Use separate runs for timing.

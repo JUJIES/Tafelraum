@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-28 · Align temporary marker locks with the eraser
+
+Gate the segment consumed by the fork for both frame and release. A
+temporary lock preserves the element revision. Only real edits should
+trigger archive writes and Room snapshots. See the [mixed sweep](../DESKTOP_PERFORMANCE.md#mixed-eraser-sweep-with-room).
+
 ## 2026-12-28 · Separate long marker feedback from polygon assembly
 
 Use a local coverage mask and a per-gesture worker for long marker strokes.

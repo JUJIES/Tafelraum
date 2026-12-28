@@ -119,6 +119,28 @@ try {
   }
   await page.evaluate(() => clipFixture.port.undo());
   await page.waitForFunction(n => clipFixture.api.getSceneElements().length === n + 2, count);
+  // Cross the marker before a second move in the same frame. The fork
+  // consumes the first move on rAF but flushes the latest on early release.
+  for (const earlyRelease of [false, true]) {
+    await tool('Radierer');
+    await page.evaluate(async early => {
+      const { offsetLeft, offsetTop } = clipFixture.api.getAppState();
+      const target = document.querySelector('.canvas-engine canvas.interactive');
+      const send = (type, y) => target.dispatchEvent(new PointerEvent(type, {
+        clientX: offsetLeft + 410, clientY: offsetTop + y,
+        pointerType: 'mouse', pointerId: 1, bubbles: true, cancelable: true,
+        isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+      }));
+      send('pointerdown', 390);
+      send('pointermove', early ? 430 : 512);
+      send('pointermove', 570);
+      if (!early) await new Promise(requestAnimationFrame);
+      send('pointerup', 570);
+    }, earlyRelease);
+    await page.waitForFunction(n => clipFixture.api.getSceneElements().length === n, count);
+    await page.evaluate(() => clipFixture.port.undo());
+    await page.waitForFunction(n => clipFixture.api.getSceneElements().length === n + 2, count);
+  }
   await page.evaluate(() => clipFixture.port.redo());
   await page.waitForFunction(n => clipFixture.api.getSceneElements().length === n, count);
   await page.evaluate(() => clipFixture.port.flushPersistence());

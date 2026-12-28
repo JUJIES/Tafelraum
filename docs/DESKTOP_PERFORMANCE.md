@@ -1618,3 +1618,23 @@ to zero. Separately, median worst intervals in the first 320 ms after
 release were 47 and 50.5 ms. Measure this phase independently. Check
 the [marker revision throughout the sweep](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
 before changing the eraser gate or scene comparison.
+
+### Mixed eraser sweep with Room
+
+R17 on M4, 750 markers and 750 pens, 3,600 synthetic moves over 60 seconds
+in a production build. Baseline 2c216a9 and the same route with transient
+locks and matching frame segments. Gaps count animation frames over 25 ms.
+
+| Browser | Deleted out of 1,500 | Writes before release | Gaps | First frame after release |
+| --- | --- | --- | --- | --- |
+| Chromium | 1,469 → 1,500 | 9 → 0 | 423 → 0 | 16.6 → 15.8 ms |
+| WebKit | 1,461 → 1,500 | 11 → 0 | 617 → 8 | 15 → 12 ms |
+
+One final write in both updated runs. Chromium teacher task time fell
+from 41.05 to 14.58 seconds. A separate Playwright mouse sweep over 600
+of those elements also cleared all 600 with one final write. Missed hits
+reproduced with batched synthetic moves. In a compressed 12-second run
+the lock fix alone cleared 827, matching the engine segment cleared 1,500.
+The engine uses the first queued move per frame and flushes the latest
+one on early release. Keep the two burst cases in canvas-static-edits.mjs
+in sync with the fork's throttleRAF.
