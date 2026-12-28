@@ -25,7 +25,25 @@
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
+  let canvases = 0,
+    cameras = 0,
+    snapshots = 0;
   function phase(name) {
+    if (name === "idle") {
+      const doc = board.document;
+      const create = doc.createElement;
+      doc.createElement = function (tag, ...rest) {
+        if (tag === "canvas") canvases++;
+        return create.call(this, tag, ...rest);
+      };
+      const proto = board.BroadcastChannel.prototype;
+      const send = proto.postMessage;
+      proto.postMessage = function (data) {
+        if (data?.type === "camera") cameras++;
+        if (data?.type === "frame") snapshots++;
+        return send.call(this, data);
+      };
+    }
     if (name === "idle") initial = geometry();
     if (name === "end" && JSON.stringify(initial) !== JSON.stringify(geometry())) {
       post("error geometry");
@@ -41,6 +59,9 @@
           phase: previous,
           role: roomURL ? "room" : "teacher",
           frames: dt.length,
+          canvases,
+          cameras,
+          snapshots,
           mean: (times.at(-1) - times[0]) / dt.length,
           p95: dt[Math.floor(dt.length * 0.95)],
           slow: dt.filter((x) => x > 25).length,
@@ -50,6 +71,7 @@
       );
       if (!dt.length) post("error no frames");
     }
+    canvases = cameras = snapshots = 0;
     previous = name;
     times = [];
   }
@@ -67,9 +89,11 @@
       live = params.get("live") === "1";
     while (!board.clipFixture?.port || board.clipFixture.api.getAppState().isLoading) await wait(60);
     const { api, port, room } = board.clipFixture;
-    const count = side ** 2;
+    const control = params.get("control");
+    const count = control === "drawing" ? 0 : side ** 2;
+    const shapes = control === "html" ? 0 : side ** 2 * 125;
     const elements = board.labElements(
-      Array.from({ length: count * 125 }, (_, i) => {
+      Array.from({ length: shapes }, (_, i) => {
         const x = (i % 32) * side * 12,
           y = (Math.floor(i / 32) * 88) / side;
         const common = { x, y, seed: i + 1 };
@@ -104,15 +128,16 @@
     }
     post("elements " + api.getSceneElements().length + " frames " + frames().length);
     const base = 2 / side;
-    function camera(k) {
-      api.updateScene({
-        appState: {
-          zoom: { value: base * (1 + 2 * k) },
-          scrollX: -100 * k,
-          scrollY: -80 * k,
-          selectedElementIds: {},
-        },
-      });
+    const method = params.get("method");
+    function camera(k, motion = false) {
+      const next = {
+        zoom: { value: base * (1 + 2 * k) },
+        scrollX: -100 * k,
+        scrollY: -80 * k,
+      };
+      if (motion && method !== "direct") board.labZoom(api, next);
+      else if (motion) api.updateScene({ appState: next, captureUpdate: board.labNever });
+      else api.updateScene({ appState: { ...next, selectedElementIds: {} } });
     }
     camera(0);
     while (board.document.querySelectorAll("iframe[data-loaded]").length !== count) await wait(60);
@@ -134,7 +159,7 @@
     if (
       innerWidth * factor !== 1160 ||
       api.getAppState().width !== 1160 ||
-      api.getSceneElements().length !== count * 126
+      api.getSceneElements().length !== count + shapes
     )
       throw Error("layout");
     post("layout " + innerWidth + " " + api.getAppState().width + " " + JSON.stringify(geometry()));
@@ -150,9 +175,27 @@
         const start = performance.now();
         while (performance.now() - start < 6000) {
           await next();
-          camera((1 - Math.cos(((performance.now() - start) * Math.PI) / 1000)) / 2);
+          const k = (1 - Math.cos(((performance.now() - start) * Math.PI) / 1000)) / 2;
+          if (method === "wheel") {
+            // Send real queued wheel commands about a fixed pivot. Use the
+            // current camera as feedback because the editor normalizes zoom.
+            const deltaY = (api.getAppState().zoom.value - base * (1 + 2 * k)) * 45;
+            if (
+              !api.applyWheel({
+                clientX: 240,
+                clientY: 220,
+                deltaX: 0,
+                deltaY,
+                ctrlKey: true,
+                metaKey: false,
+                shiftKey: false,
+              })
+            )
+              throw Error("wheel rejected");
+          } else camera(k, true);
         }
-        camera(0);
+        camera(0, true);
+        await next();
       } else if (name !== "end") await wait(2000);
     }
     post("done");

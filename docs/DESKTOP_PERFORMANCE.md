@@ -1488,27 +1488,38 @@ uses a fresh process for each case. The prototype scales the whole view,
 including drawing layers. The figures therefore apply to that architecture.
 A selective increase in worksheet resolution would need a separate test.
 
-On an Apple M4 with 16 GB, four animated sheets plus 500 drawing elements
-and nine sheets plus 1,125 elements both increased memory at constant 2×.
-Each cell below compares 1× → 2×. Times are mean animation callback
-intervals during zoom and pan. Memory covers the host and WebKit helpers
-in MiB. The final column is sampled two seconds after the camera stops.
+The initial benchmark at c797cae used direct scene updates at every
+zoom step. It bypassed the editor's raster reuse and overstated gesture
+costs. Use that result only as a stress test. The default probe now calls
+applyCanvasZoom. The wheel probe exercises applyWheel, also used by the
+teacher when forwarding input from interactive HTML. Both allow cached
+element canvases during movement. The editor schedules a sharp pass after
+the gesture. Keep this distinction when adding animated camera commands.
 
-| Sheets | Room | Teacher ms | Room ms | Motion peak MiB | Settled MiB |
+On an M4 with 16 GB, nine animated sheets and 1,125 drawing elements at
+1× with Room produced 20,888 new teacher canvas elements in six seconds
+of direct updates. The corresponding cached camera run produced zero
+and averaged 16.7 ms per callback (14.2 ms in Room). The teacher sent
+360 camera messages and zero full scene frames during that interval.
+Drawing alone averaged 17 ms on the teacher with raster reuse. Adding
+the worksheets increased combined CPU time from about 1.15 to 2.09
+cores, even with similar callback intervals.
+
+The table shows individual synthetic wheel runs with Room. Figures are
+mean callback intervals and combined physical footprint in MiB. The last
+sample is two seconds after motion. Display cadence can differ by window.
+
+| Board | Density | Teacher ms | Room ms | Motion peak MiB | Settled MiB |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 4 | off | 41 → 36 | — | 2388 → 2789 | 808 → 1142 |
-| 9 | off | 70 → 76 | — | 1904 → 2294 | 868 → 1279 |
-| 4 | on | 46 → 60 | 19 → 31 | 2625 → 3097 | 1065 → 1589 |
-| 9 | on | 104 → 128 | 43 → 48 | 2290 → 3190 | 1515 → 1938 |
+| Mixed | 1× | 17.6 | 18.5 | 1862 | 1313 |
+| Mixed | 2× | 26.4 | 38.0 | 2625 | 1730 |
+| Drawing only | 1× | 16.7 | 13.4 | 1140 | 823 |
+| HTML only | 1× | 16.7 | 13.5 | 1502 | 1019 |
 
-Solo figures use one run per density. Room figures average two runs per
-density with reversed order. With nine sheets and Room, teacher intervals
-varied from 72 to 136 ms at 1× and 126 to 131 ms at 2×. Treat the timing
-difference cautiously. CPU time during motion averaged about 2.3 cores
-with Room at either density. Every case restored the initial worksheet
-rectangles in each view. This checks final geometry only. The two grids
-have different zoom ranges, which also affects peak memory.
-
-Keep full-view 2× experimental. The higher footprint persisted across
-comparisons and both densities stalled on the heavier board. Profile the
-base projection and drawing work before enabling extra pixel density.
+Keep full-view 2× experimental. At 1× the mixed wheel run still had a
+133 ms Room callback gap during settling and 1,125 new Room canvases in
+that phase. Check the timing of raster preparation and the final pass at
+different destination zooms before changing the idle deadline. Preserve
+the final sharp render. To investigate HTML cost, compare active and
+static sheets and measure fully offscreen content separately. Preserve
+form state, timers, audio, input and Room synchronization in any trial.

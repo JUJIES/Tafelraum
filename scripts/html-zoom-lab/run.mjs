@@ -16,6 +16,22 @@ const require = createRequire(path.join(root, "package.json"));
 const { createServer } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
 const load = process.argv.includes("--load");
+const control = process.argv.includes("--drawing")
+  ? "drawing"
+  : process.argv.includes("--html")
+    ? "html"
+    : "mixed";
+const method = process.argv.includes("--direct")
+  ? "direct"
+  : process.argv.includes("--wheel")
+    ? "wheel"
+    : "gesture";
+if (
+  (!load && (control !== "mixed" || method !== "gesture")) ||
+  (process.argv.includes("--direct") && process.argv.includes("--wheel")) ||
+  (process.argv.includes("--drawing") && process.argv.includes("--html"))
+)
+  throw Error("Choose one load scene and one camera method");
 const room = process.argv.includes("--room");
 const side = Number(process.argv[3]);
 const factor = process.argv[2] ?? "3";
@@ -33,7 +49,7 @@ const output = path.resolve(
   cwd,
   "../../output/html-zoom-lab",
   load
-    ? `load-${side}-${room ? "room" : "solo"}-${factor}x`
+    ? `${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
     : factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
 );
 await mkdir(output, { recursive: true });
@@ -79,7 +95,15 @@ try {
         name: "test-archive",
         transform(code, id) {
           if (load && id.endsWith("/src/live/clip.browser.tsx"))
-            return code + "\nwindow.labElements=convertToExcalidrawElements;";
+            return (
+              code +
+              `
+              import {applyCanvasZoom} from "../canvas/canvas-camera-commands";
+              window.labElements=convertToExcalidrawElements;
+              window.labZoom=applyCanvasZoom;
+              window.labNever=CaptureUpdateAction.NEVER;
+            `
+            );
         },
         configureServer(vite) {
           vite.middlewares.use((req, res, next) => {
@@ -99,7 +123,7 @@ try {
     "http://127.0.0.1:" +
     server.httpServer.address().port +
     (load
-      ? `/input-lab?side=${side}&live=${Number(room)}`
+      ? `/input-lab?method=${method}&control=${control}&side=${side}&live=${Number(room)}`
       : framed
         ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
         : "/src/live/clip.browser.html?lesson=lesson-start");

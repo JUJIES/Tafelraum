@@ -141,7 +141,24 @@ the larger from 67% to 200% to fit all sheets at the start. Compare
 densities within a grid. The motion phase takes six seconds with two
 seconds of stationary camera on each side. The worksheets keep animating.
 
-Inspect raw.log and summary.json under output/html-zoom-lab/load-*.
+By default the lab sends absolute positions through applyCanvasZoom, which
+keeps element rasters during motion and schedules the final sharp pass.
+Append one optional scene control and one optional camera control.
+
+- `--html` omits all drawing elements. `--drawing` omits all worksheets.
+- `--direct` writes the same absolute positions without raster reuse on the
+  teacher side. This deliberately stresses the renderer.
+- `--wheel` sends Ctrl-wheel commands through the editor API used by canvas
+  and worksheet wheel input. Its pivot and normalized steps differ from the
+  absolute path. It returns to the original camera via applyCanvasZoom.
+  This exercises the editor after event dispatch, without physical hardware.
+
+Inspect raw.log and summary.json under output/html-zoom-lab/*-load-*.
+The lab counts canvas elements created by each board document (excluding
+worksheet internals) and outgoing BroadcastChannel camera and frame
+messages. These counters do not track GPU texture allocations. Inspect the
+settled phase too. Returning to the initial zoom may reuse original
+rasters and understate the final repaint cost at a different scale.
 Frame times in ms are animation callback intervals in the two shells.
 They measure scheduling stalls and can differ from presented frames or
 Room update latency. The host samples physical footprint and CPU time
