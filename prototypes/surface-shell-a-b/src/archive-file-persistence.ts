@@ -239,7 +239,7 @@ async function fetchBoard(lessonId: string) {
   return fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
 }
 
-// Hand the transport to the next mounted editor once. Only loadFileCanvasSnapshot
+// Hand the transport to the next mounted editor once. Only loadFileCanvasSnapshotWithEncoding
 // may adopt its revision, after local recovery and removal checks have succeeded.
 export function beginBoardRead(lessonId: string) {
   const revision = boardRevisions.get(lessonId);
@@ -255,12 +255,18 @@ export function beginBoardRead(lessonId: string) {
 
 export type OpeningBoard = ReturnType<typeof beginBoardRead>;
 
-export async function loadFileCanvasSnapshot(
+export async function loadFileCanvasSnapshot(...args: Parameters<typeof loadFileCanvasSnapshotWithEncoding>) {
+  return (await loadFileCanvasSnapshotWithEncoding(...args))?.snapshot ?? null;
+}
+
+// Keep the full encoding from this response only for the local cache check.
+// A concurrent load may already have replaced the active confirmed scene.
+export async function loadFileCanvasSnapshotWithEncoding(
   lessonId: string,
   expectedSnapshotForRevision?: StoredCanvasSnapshot,
   beforeAdoption?: Promise<unknown>,
   opening?: OpeningBoard,
-): Promise<StoredCanvasSnapshot | null> {
+): Promise<{snapshot: StoredCanvasSnapshot; encoded?: string} | null> {
   const baseRevision = boardRevisions.get(lessonId);
   const expectedJson = expectedSnapshotForRevision && encodeSnapshot(expectedSnapshotForRevision);
   // Overlap transport with startup checks. A failed check must not change the
@@ -272,7 +278,7 @@ export async function loadFileCanvasSnapshot(
   ]);
   // A concurrent cleanup or save can invalidate even a prepared 404.
   if (prepared && boardRevisions.get(lessonId) !== baseRevision) {
-    return loadFileCanvasSnapshot(lessonId, expectedSnapshotForRevision);
+    return loadFileCanvasSnapshotWithEncoding(lessonId, expectedSnapshotForRevision);
   }
   if (!response) {
     setArchiveFileState("browser-only");
@@ -299,7 +305,7 @@ export async function loadFileCanvasSnapshot(
   if (!revision) throw new Error("Archivzugriff fehlgeschlagen: Canvasrevision fehlt.");
   const snapshot = await response.json() as StoredCanvasSnapshot;
   if (prepared && boardRevisions.get(lessonId) !== baseRevision) {
-    return loadFileCanvasSnapshot(lessonId, expectedSnapshotForRevision);
+    return loadFileCanvasSnapshotWithEncoding(lessonId, expectedSnapshotForRevision);
   }
   // A refresh that leaves the live scene open may only adopt the expected board.
   if (expectedJson === undefined
@@ -307,9 +313,10 @@ export async function loadFileCanvasSnapshot(
     boardRevisions.set(lessonId, revision);
     if (adoptSession(response)) {
       confirmedScene = { lessonId, revision, ...sceneKey(snapshot) };
+      return { snapshot, encoded: confirmedScene.bytes };
     }
   }
-  return snapshot;
+  return { snapshot };
 }
 
 async function writeFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: SnapshotWriteOptions) {
