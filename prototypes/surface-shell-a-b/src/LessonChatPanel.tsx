@@ -487,10 +487,11 @@ function observeConversationLayout(node: HTMLElement, messages: Element,
   positions: Map<string, ReadingPosition>, id: string,
   scrollLayout: RefObject<ScrollLayout | null>, followEnd: RefObject<boolean>) {
   const keepPosition = () => {
-    scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
+    const height = node.scrollHeight;
+    scrollLayout.current = {height, viewport: node.clientHeight};
     // An action can move focus to its replacement inside the history
     // (for example an adopted worksheet). Keep that target in view.
-    if (followEnd.current) node.scrollTop = node.scrollHeight;
+    if (followEnd.current) node.scrollTop = height;
     else if (!node.contains(document.activeElement)) {
       const position = positions.get(id);
       if (position?.anchor) restoreReadingPosition(node, position);
@@ -499,7 +500,8 @@ function observeConversationLayout(node: HTMLElement, messages: Element,
   // WebKit can clamp scrollTop while replacing the pending tiles even
   // when the final row has the same height. Re-pin before that scroll
   // event can be mistaken for a manual scroll at the end of a turn.
-  keepPosition();
+  // On reveal the first ResizeObserver delivery pins the end before paint.
+  if (scrollLayout.current || !followEnd.current) keepPosition();
   // Observe actual layout changes, including toolbar reflow and late previews.
   // State polling alone must never move the conversation.
   const observer = new ResizeObserver(keepPosition);
@@ -549,7 +551,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const workspaceButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLElement>(null);
-  const focusNext = useRef<'edge' | 'history' | 'workspace' | 'back' | 'list'>(undefined);
+  const focusNext = useRef<'edge' | 'history' | 'pointer-edge' | 'pointer-history' | 'workspace' | 'back' | 'list'>(undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rename, setRename] = useState<{id: string; revision: number; title: string; row?: boolean}>();
   const [transcript, setTranscript] = useState<string>();
@@ -684,11 +686,14 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   }, [menuOpen]);
   useLayoutEffect(() => {
     const node = scroll.current;
-    if (!node || !showConversation || !conversationId) return;
+    if (!node || !showConversation || !conversationId) {
+      scrollLayout.current = null;
+      return;
+    }
     const position = scrollPositions.current.get(conversationId);
     followEnd.current = position?.end ?? true;
     if (followEnd.current) {
-      node.scrollTop = node.scrollHeight;
+      if (request || scrollLayout.current) node.scrollTop = node.scrollHeight;
     } else if (position) {
       restoreReadingPosition(node, position);
     }
@@ -736,7 +741,18 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   useLayoutEffect(() => {
     const target = focusNext.current;
     focusNext.current = undefined;
-    if (target === 'edge') toggle.current?.focus();
+    if (target === 'pointer-edge' || target === 'pointer-history') {
+      // Share the slide's first layout. Keyboard and Escape still move focus
+      // synchronously. A later interaction or reversal owns its own focus.
+      const previous = document.activeElement;
+      const frame = requestAnimationFrame(() => {
+        if (document.activeElement !== previous && document.activeElement !== document.body) return;
+        const button = target === 'pointer-edge' ? toggle.current : historyButton.current ?? collapseButton.current;
+        button?.focus({preventScroll: true});
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (target === 'edge') toggle.current?.focus({preventScroll: true});
     if (target === 'history') (historyButton.current ?? collapseButton.current)?.focus({preventScroll: true});
     if (target === 'workspace') workspaceButton.current?.focus();
     if (target === 'back') backButton.current?.focus();
@@ -757,8 +773,10 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     onWorkspaceChange(show);
   }
 
-  function showPanel(show: boolean) {
-    focusNext.current = show ? (overview ? 'list' : 'history') : 'edge';
+  function showPanel(show: boolean, pointer = false) {
+    focusNext.current = show
+      ? overview ? 'list' : pointer ? 'pointer-history' : 'history'
+      : pointer ? 'pointer-edge' : 'edge';
     beginPanelSlide(panel.current, 'lesson-chat');
     onOpenChange(show);
   }
@@ -955,7 +973,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     {open && !workspace && <ResizeChat width={width} onResize={onResize}/>}
     <button className="lesson-chat-edge" ref={toggle} type="button" inert={open}
       aria-label={t('Assistent öffnen')} title={t('Assistent öffnen')}
-      aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => showPanel(true)}>
+      aria-expanded={open} aria-controls="lesson-chat-panel" onClick={event => showPanel(true, event.detail > 0)}>
       <Bot size={17} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span>
       {chat.running && <small role="status">{t(runningLabel)}</small>}
     </button>
@@ -1018,7 +1036,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button ref={workspaceButton} type="button" className="action-button icon-only" aria-label={t('Arbeitsbereich öffnen')}
               title={t('Arbeitsbereich öffnen')} onClick={() => showWorkspace(true)}><Maximize size={18} aria-hidden="true"/></button>
             <button ref={collapseButton} data-ui="chat-close" type="button" className="action-button icon-only" aria-label={t('Assistent einklappen')}
-              title={t('Assistent einklappen')} onClick={() => showPanel(false)}><PanelRightClose size={20} aria-hidden="true"/></button>
+              title={t('Assistent einklappen')} onClick={event => showPanel(false, event.detail > 0)}><PanelRightClose size={20} aria-hidden="true"/></button>
           </>}
       </header>
       <div className="lesson-chat-layout">
@@ -1049,17 +1067,22 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         </div>}
         <div data-ui="chat-history" className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
-          if (!conversationId || !showConversation || !node.clientHeight) return;
+          if (!conversationId || !showConversation) return;
+          const layout = scrollLayout.current;
+          if (!request && !layout && followEnd.current) return;
+          const viewport = node.clientHeight;
+          if (!viewport) return;
+          const height = node.scrollHeight;
           // WebKit can dispatch a scroll caused by geometry changes before
           // ResizeObserver runs. Preserve the last user anchor or pinned end.
-          const layout = scrollLayout.current;
           if (!request && layout && (followEnd.current || !node.contains(document.activeElement))
-            && (layout.height !== node.scrollHeight || layout.viewport !== node.clientHeight)) return;
-          const top = node.getBoundingClientRect().top;
-          followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 2;
+            && (layout.height !== height || layout.viewport !== viewport)) return;
+          const scrollTop = node.scrollTop;
+          followEnd.current = height - viewport - scrollTop <= 2;
+          const top = followEnd.current ? 0 : node.getBoundingClientRect().top;
           const anchor = followEnd.current ? undefined : firstVisibleExchange(node, top);
           scrollPositions.current.set(conversationId, {
-            top: node.scrollTop, end: followEnd.current, anchor: anchor?.dataset.exchange,
+            top: scrollTop, end: followEnd.current, anchor: anchor?.dataset.exchange,
             offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
           });
         }}>
