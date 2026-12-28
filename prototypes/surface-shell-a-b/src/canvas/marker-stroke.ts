@@ -170,6 +170,38 @@ function unionFaces(faces: MultiPolygon) {
   return batches[0];
 }
 
+export type MarkerCursor = Pick<MarkerBuildState, "nextCenter" | "stableLast" | "stableAngle">;
+
+// The last sample is provisional until it has a successor. Both raster
+// preview and polygon assembly advance exactly the same nib and centreline.
+export function sweepMarker(state: MarkerCursor, input: readonly MarkerPoint[], width: number, tip: MarkerPoint) {
+  const newFaces: MultiPolygon = [];
+  for (let index = state.nextCenter; index < input.length - 1; index++) {
+    const smoothed = smoothedCenter(input, index);
+    state.stableAngle = appendSweptFaces(newFaces, state.stableLast, smoothed, width, state.stableAngle);
+    state.stableLast = smoothed.at(-1) ?? state.stableLast;
+  }
+  state.nextCenter = Math.max(state.nextCenter, input.length - 1);
+  const tailFaces: MultiPolygon = [];
+  appendSweptFaces(tailFaces, state.stableLast, [snappedPoint(input[input.length - 1]), snappedPoint(tip)], width, state.stableAngle);
+  return {newFaces, tailFaces};
+}
+
+export type MarkerCheckpoint = MarkerCursor & { stable: MultiPolygon };
+
+export function markerCheckpoint(cache: MarkerUnionCache): MarkerCheckpoint {
+  const {nextCenter, stableLast, stableAngle, stable} = markerBuildStates.get(cache)!;
+  return {nextCenter, stableLast, stableAngle, stable};
+}
+
+// Resume on the original append-only sampler. Merge the remaining faces
+// and actual release tip together to avoid sweeping the prefix twice.
+export function finishMarker(checkpoint: MarkerCheckpoint, input: readonly MarkerPoint[], width: number, tip: MarkerPoint) {
+  const {newFaces, tailFaces} = sweepMarker({...checkpoint}, input, width, tip);
+  const rest = unionFaces([...newFaces, ...tailFaces]);
+  return geometryFromOutline(polygonOutline(checkpoint.stable.length ? union(checkpoint.stable, rest) : rest));
+}
+
 function buildMarker(input: readonly MarkerPoint[], width: number, cache?: MarkerUnionCache, tip = input[input.length - 1]) {
   let state = cache ? markerBuildStates.get(cache) : undefined;
   if (!state || state.input !== input || state.width !== width || state.nextCenter > input.length - 1) {
@@ -178,19 +210,11 @@ function buildMarker(input: readonly MarkerPoint[], width: number, cache?: Marke
   }
   if (state.result && state.resultLength === input.length
     && state.resultTip?.[0] === tip[0] && state.resultTip?.[1] === tip[1]) return state.result;
-  const newFaces: MultiPolygon = [];
-  for (let index = state.nextCenter; index < input.length - 1; index++) {
-    const smoothed = smoothedCenter(input, index);
-    state.stableAngle = appendSweptFaces(newFaces, state.stableLast, smoothed, width, state.stableAngle);
-    state.stableLast = smoothed.at(-1) ?? state.stableLast;
-  }
-  state.nextCenter = Math.max(state.nextCenter, input.length - 1);
+  const {newFaces, tailFaces} = sweepMarker(state, input, width, tip);
   if (newFaces.length) {
     const addition = unionFaces(newFaces);
     state.stable = state.stable.length ? union(state.stable, addition) : addition;
   }
-  const tailFaces: MultiPolygon = [];
-  appendSweptFaces(tailFaces, state.stableLast, [snappedPoint(input[input.length - 1]), snappedPoint(tip)], width, state.stableAngle);
   const tail = unionFaces(tailFaces);
   const result = state.stable.length && tail.length ? union(state.stable, tail) : state.stable.length ? state.stable : tail;
   state.result = result;
@@ -207,6 +231,10 @@ export function markerOutline(input: readonly MarkerPoint[], width: number, cach
   // repeated passes stay one translucent painted area instead of XOR holes.
   const polygons = buildMarker(input, width, cache, tip);
   if (!polygons.length) return markerStamp(input[0], width);
+  return polygonOutline(polygons);
+}
+
+function polygonOutline(polygons: MultiPolygon) {
   const anchor = polygons[0][0][0];
   const outline: MarkerPoint[] = [anchor];
   // Retraced bridges have zero area. Retain genuine interior holes (e.g. a
@@ -218,7 +246,10 @@ export function markerOutline(input: readonly MarkerPoint[], width: number, cach
 }
 
 export function markerGeometry(points: readonly MarkerPoint[], width: number, cache?: MarkerUnionCache, tip = points[points.length - 1]) {
-  const outline = markerOutline(points, width, cache, tip);
+  return geometryFromOutline(markerOutline(points, width, cache, tip));
+}
+
+function geometryFromOutline(outline: MarkerPoint[]) {
   if (!outline.length) throw new Error("A marker needs at least one point.");
   const [x, y] = outline[0];
   let minX = x, maxX = x, minY = y, maxY = y;

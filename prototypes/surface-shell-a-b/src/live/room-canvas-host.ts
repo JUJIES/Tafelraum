@@ -115,6 +115,7 @@ export class RoomCanvasHost {
   private inspectionTimer:ReturnType<typeof setTimeout>|undefined;
   private cameraInspection=false;
   private lastInspectionAt:number|null=null;
+  private markerDraft?:ExcalidrawElement;
   private inkPreviewId:string|null=null;
   private inkTimer:ReturnType<typeof setTimeout>|undefined;
   private lastInkAt=0;
@@ -291,7 +292,7 @@ export class RoomCanvasHost {
       this.pendingPreview=null;
       this.mediaPlayback.clear();clearRoomVideoStatus();
       this.mediaAttempt=0;
-      this.inkPreviewId=null;this.inkWire=null;clearTimeout(this.inkTimer);this.inkTimer=undefined;
+      this.markerDraft=undefined;this.inkPreviewId=null;this.inkWire=null;clearTimeout(this.inkTimer);this.inkTimer=undefined;
       this.clearRoomActions();
       this.roomHistory.clear();this.roomHistoryState='';
       this.roomTimerGeometry=[];this.roomObjects=[];
@@ -625,7 +626,7 @@ export class RoomCanvasHost {
     this.htmlPlayback?.dispose();this.htmlPlayback=null;
     clearTimeout(this.startupTimer);this.startupTimer=undefined;
     this.epoch++;clearTimeout(this.timer);this.timer=undefined;this.cancelInspection();
-    clearTimeout(this.inkTimer);this.inkTimer=undefined;this.inkPreviewId=null;this.inkWire=null;
+    clearTimeout(this.inkTimer);this.inkTimer=undefined;this.markerDraft=undefined;this.inkPreviewId=null;this.inkWire=null;
     this.clearRoomActions();
     this.roomHistory.clear();this.roomHistoryState='';
     this.stopVideoCommands?.();this.stopVideoCommands=null;
@@ -812,8 +813,11 @@ export class RoomCanvasHost {
 
   /** The editor's live stroke is sent as a bounded public point delta. A full
    * projection at pointer-up remains the authoritative scene. */
-  setInkPreview=(id:string|null)=>{
-    if(this.inkPreviewId===id)return;
+  setInkPreview=(id:string|null,draft?:ExcalidrawElement)=>{
+    // The local mask is never sent. Project only the latest native outline
+    // through the existing public sanitizer. Release reads the committed scene.
+    this.markerDraft=draft;
+    if(this.inkPreviewId===id){if(draft)this.scheduleInk();return;}
     if(!this.state.active){this.inkPreviewId=id;return;}
     const previous=this.inkPreviewId;
     clearTimeout(this.inkTimer);this.inkTimer=undefined;
@@ -843,7 +847,7 @@ export class RoomCanvasHost {
   private flushInk(){
     if(!this.api||!this.inkPreviewId||!this.state.active||!this.receiverReady||!this.state.ready
       ||this.state.target.kind==='material'||this.state.target.kind==='waiting')return;
-    const source=this.api.getSceneElements().find(element=>element.id===this.inkPreviewId&&!element.isDeleted);
+    const source=this.markerDraft?.id===this.inkPreviewId?this.markerDraft:this.api.getSceneElements().find(element=>element.id===this.inkPreviewId&&!element.isDeleted);
     if(!source||!('points' in source))return;
     let element:PublicElement;
     try{element=this.projector.projectInk(source);}catch{return;}

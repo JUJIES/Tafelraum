@@ -1564,3 +1564,40 @@ the nib width in scene coordinates. Mild bends use midpoint segments when
 the quadratic deviation is within 5% of the chord. Keep actual turns and
 the raw tip. The teacher and Room worker share the same swept geometry.
 The pen time filter and the stored outlines of older markers are unchanged.
+
+### One-minute marker and release
+
+Compare the public production web build at 930f598 against the long-stroke
+mask on the same R17 engine. Run `node ink-preview.browser.mjs --measure --minute`
+from the app directory. Optionally select `INK_ENGINE=chromium` or
+`INK_ENGINE=webkit` and set `INK_WEB_ROOT` to an absolute control build.
+The moving loops advance 25 CSS pixels per second and return in a second
+row. Keep this speed when extending the test. Halving it produced a much
+simpler boundary and hid the late slowdown. Use a disposable 500-rectangle
+archive with Room open, zoom 100%, 1440 × 868, one warmup, one measured
+stroke per engine and build, 3,600 synthetic mouse moves at 60 Hz.
+
+| Apple M4, teacher window | Native v5 | Mask and worker |
+| --- | ---: | ---: |
+| Chromium local draws/s in final five seconds | 11.2 | 57.8 |
+| WebKit local draws/s in final five seconds | 45.8 | 60.0 |
+| Chromium release handler / next animation callback | 1.6 / 77.4 ms | 14.5 / 59.3 ms |
+| WebKit release handler / next animation callback | 2 / 18 ms | 9 / 28 ms |
+| Chromium teacher main-thread task time including 600 ms after release | 49.55 s | 29.09 s |
+
+Use differences between cumulative `updates` at frame boundaries. The
+teacher canvas can update less often than requestAnimationFrame fires.
+`upMs` measures synchronous pointerup dispatch, `nextTask` a zero-delay
+timer, and `after` the first callback delay followed by callback intervals
+over 600 ms. The callback delay includes release. These are browser
+measurements, not physical input latency. Main-thread time excludes the
+worker and Room. Finishing the pending tail and painting a complex native
+element can still cost multiple frames. WebKit release regressed in this run.
+
+Add `--follow` to the minute run to dispatch a second pointerdown in
+the first timer task after release, followed by a move and a release on
+the next animation callback. Verify two distinct archived IDs and widths.
+Keep this stress run separate from the idle release comparison.
+On the same M4 the follow-up pointerdown returned at 62.9 ms in Chromium
+and 21 ms in WebKit, measured from the first release. Both strokes were
+saved separately in each browser.

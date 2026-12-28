@@ -116,6 +116,17 @@ windows. Keep gesture validation, marker limits and material attachment in
 Tafelraum. Room sends bounded coordinates. Only the teacher commits the
 authoritative element. A final point can arrive before the next paint.
 
+Long markers switch after 192 distance samples and the first successful
+worker reply. Withdraw the temporary native draft with EVENTUALLY. Paint
+the shared swept faces into a disposable opaque mask, replacing the tip
+and applying opacity once. Camera changes rebuild coverage. One worker
+request can be outstanding. Send append-only samples, retain a checkpoint
+before the provisional tip and complete any remainder on release. The
+teacher projects worker outlines through the existing public ink sanitizer.
+Room input still commits a bounded gesture. Never persist the mask or give
+the worker ownership of history. Short marks and unavailable workers use
+the native preview throughout.
+
 This baseline includes the Room input canvas, marker worker and independent toolbar. Apply the
 teacher hint only where the host actually calls `updateScene`. Keep pending
 Room strokes in front and use the fork hooks instead of the renderer chunk

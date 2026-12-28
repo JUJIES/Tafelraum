@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Separate long marker feedback from polygon assembly
+
+Use a local coverage mask and a per-gesture worker for long marker strokes.
+Keep one native v5 polygon per committed gesture. Preparing the prefix while
+drawing keeps release synchronous for undo, grouping and archive snapshots.
+See [ink ownership](../ENGINE_LAB.md#active-pen-and-marker).
+
 ## 2026-12-28 · Stabilize new marker strokes by distance
 
 Use the pen's direct endpoint and reduced sample count. Keep marker

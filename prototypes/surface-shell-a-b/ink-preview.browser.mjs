@@ -25,7 +25,7 @@ function observePaint() {
     return fillRect.apply(this, args);
   };
   ctx.drawImage = function(...args) {
-    if (this.canvas.isConnected && this.canvas.matches(layer)) strokes++;
+    if (this.canvas.isConnected && this.canvas.matches(layer + ", canvas.marker-preview")) strokes++;
     return drawImage.apply(this, args);
   };
   window.paintCounts = () => ({backdrop, strokes});
@@ -38,6 +38,11 @@ function observePaint() {
     context.drawImage(base, 0, 0);
     const ink = document.querySelector(layer);
     if (ink) context.drawImage(ink, 0, 0);
+    const mask = document.querySelector("canvas.marker-preview");
+    if (mask) {
+      context.globalAlpha = Number(mask.style.opacity);
+      context.drawImage(mask, 0, 0);
+    }
     return context.getImageData(0, 0, base.width, base.height).data;
   };
   const samples = new Map();
@@ -57,6 +62,7 @@ function observePaint() {
 }
 
 for (const engine of [chromium, webkit]) {
+  if (process.env.INK_ENGINE && process.env.INK_ENGINE !== engine.name()) continue;
   const root = await mkdtemp(join(tmpdir(), "tafelraum-ink-"));
   const archiveRoot = join(root, "archive");
   let server, browser;
@@ -108,7 +114,8 @@ for (const engine of [chromium, webkit]) {
     // and browser on both builds, never frame rates across browser engines.
     if (process.argv.includes("--measure")) {
       const small = process.argv.includes("--writing");
-      const circles = process.argv.includes("--circles");
+      const minute = process.argv.includes("--minute");
+      const circles = minute || process.argv.includes("--circles");
       const marker = circles || process.argv.includes("--marker");
       const tool = marker ? "Marker" : "Stift";
       await button(tool).click();
@@ -120,12 +127,13 @@ for (const engine of [chromium, webkit]) {
         ? (await session.send("Performance.getMetrics")).metrics.find(m => m.name === "TaskDuration").value * 1000
         : 0;
       await delay(450);
-      for (let j = 0; j <= (circles ? 2 : 4); j++) {
+      for (let j = 0; j <= (minute ? 1 : circles ? 2 : 4); j++) {
+        const follow = minute && j > 0 && process.argv.includes("--follow");
         const written = page.waitForResponse(r => r.url() === url && r.request().method() === "PUT"
-          && r.request().postDataJSON().elements.length === background.length + j + 1, {timeout: 30000});
+          && r.request().postDataJSON().elements.length === background.length + j + 1 + Number(follow), {timeout: minute ? 180000 : 30000});
         const before = await paints();
         const cpu = await tasks();
-        const gaps = await canvas.evaluate(async (canvas, {n, j, small, marker, circles}) => {
+        const timing = await canvas.evaluate(async (canvas, {n, j, small, marker, circles, minute, follow}) => {
           const {x, y, width, height} = canvas.getBoundingClientRect();
           const frame = () => new Promise(requestAnimationFrame);
           function dispatch(type, i) {
@@ -133,7 +141,11 @@ for (const engine of [chromium, webkit]) {
             // A slightly wavering underline exercises normal marker use.
             const underline = marker && small;
             let dx, dy;
-            if (circles) {
+            if (minute) {
+              const radius = 82 + 7 * Math.sin(a * 2.413);
+              dx = width * .46 + Math.cos(a * 2) * radius + 750 * (.5 - Math.abs(2 * i / n - 1));
+              dy = height * .45 + Math.sin(a * 2) * radius + 18 * Math.cos(a * .631) + 115 * Math.tanh((i - n / 2) / 22);
+            } else if (circles) {
               // Six hand-sized loops with a shifting centre and varying radius.
               const radius = 145 + 14 * Math.sin(a * 2.4);
               dx = width * .46 + Math.cos(a * 2) * radius + 24 * Math.sin(a * .8);
@@ -151,10 +163,10 @@ for (const engine of [chromium, webkit]) {
               bubbles: true, cancelable: true,
             }));
           }
-          const gaps = [];
+          const gaps = [], updates = [];
           let last = await frame();
           dispatch("pointerdown", 0);
-          const start = last;
+          const start = last, initial = window.paintCounts().strokes;
           for (let i = 0; i < n;) {
             // Fixed 60 Hz input for circles. Deliver every intervening point
             // on a slow frame rather than slowing down the virtual hand.
@@ -162,15 +174,46 @@ for (const engine of [chromium, webkit]) {
             while (i < target) dispatch("pointermove", ++i);
             const next = await frame();
             gaps.push(next - last);
+            if (minute) updates.push(window.paintCounts().strokes - initial);
             last = next;
           }
+          const release = performance.now();
+          let nextTask, nextDown, followFrame;
+          if (minute) setTimeout(() => {
+            nextTask = performance.now() - release;
+            if (!follow) return;
+            dispatch("pointerdown", 10);
+            nextDown = performance.now() - release;
+            dispatch("pointermove", 13);
+            requestAnimationFrame(() => {
+              followFrame = performance.now() - release;
+              dispatch("pointerup", 16);
+            });
+          }, 0);
           dispatch("pointerup", n);
-          return gaps;
-        }, {n: j === 0 ? 36 : circles ? 360 : 120, j, small, marker, circles});
+          if (!minute) return {gaps};
+          const upMs = performance.now() - release;
+          const after = [];
+          let previous = release;
+          do {
+            await frame();
+            const now = performance.now();
+            after.push(now - previous);
+            previous = now;
+          } while (previous - release < 600);
+          return {gaps, updates, upMs, nextTask, nextDown, followFrame, after};
+        }, {n: j === 0 ? 36 : minute ? 3600 : circles ? 360 : 120, j, small, marker, circles, minute, follow});
         const taskMs = session ? (await tasks()) - cpu : null;
         assert.ok((await written).ok());
         await ready("detached");
-        const stroke = (await board()).elements.at(-1), after = await paints();
+        const stored = (await board()).elements;
+        const stroke = stored.at(follow ? -2 : -1), after = await paints();
+        if (follow) {
+          assert.equal(stored.at(-1).customData.role, "marker-ribbon");
+          assert.notEqual(stored.at(-1).id,stroke.id);
+          assert.ok(stored.at(-1).width > 20 && stored.at(-1).width < 150);
+          assert.ok(stroke.width > 750);
+        }
         if (marker) {
           assert.equal(stroke.type, "line");
           assert.equal(stroke.customData.role, "marker-ribbon");
@@ -183,7 +226,7 @@ for (const engine of [chromium, webkit]) {
         }
         const draws = after.map((a, i) => a.strokes - before[i].strokes);
         assert.ok(draws.every(count => count > 0));
-        if (j) console.log(JSON.stringify({engine: engine.name(), tool, small, circles, j, taskMs, gaps, draws,
+        if (j) console.log(JSON.stringify({engine: engine.name(), tool, small, circles, j, taskMs, ...timing, draws,
           profile: marker ? stroke.customData.markerGeometryVersion : stroke.customData.penGeometryVersion, points: stroke.points.length,
           bytes: Buffer.byteLength(JSON.stringify(stroke))}));
         await delay(190);
@@ -334,6 +377,53 @@ for (const engine of [chromium, webkit]) {
       ribbons.push(ribbon.points);
     }
     assert.deepEqual(ribbons[0], ribbons[1]);
+    // Cross the mask threshold, retrace an arc and verify that the
+    // teacher and projected Room both advance after the switch.
+    for (const cancel of [true, false]) {
+      const count = (await board()).elements.length;
+      await remember("beforeMask");
+      const loop = i => page.mouse.move(box.x + 340 + 145 * Math.cos(i * Math.PI / 25),
+        box.y + 280 + 115 * Math.sin(i * Math.PI / 25));
+      await loop(0);
+      await page.mouse.down();
+      for (let i = 1; i <= 65; i++) await loop(i);
+      const mask = page.locator("canvas.marker-preview");
+      await mask.waitFor();
+      const before = await paints();
+      for (let i = 66; i <= 100; i++) await loop(i);
+      await delay(180);
+      const after = await paints();
+      for (const [i, counts] of after.entries()) assert.ok(counts.strokes > before[i].strokes);
+      assert.equal((await board()).elements.length, count);
+      const coverage = await mask.evaluate(c => {
+        const ctx = c.getContext("2d");
+        const scale = c.width / c.clientWidth;
+        const alpha = x => ctx.getImageData(Math.round(x * scale), Math.round(280 * scale), 1, 1).data[3] * Number(c.style.opacity);
+        return [Math.round(alpha(340)), Math.round(alpha(485))];
+      });
+      assert.deepEqual(coverage, [0, 82], "Keep the loop hollow and apply 32% opacity once");
+      await remember("onMask");
+      if (cancel) await page.keyboard.press("Escape");
+      const written = cancel ? null : savedWhen(elements => elements.length === count + 1);
+      await page.mouse.up();
+      await mask.waitFor({state:"detached"});
+      if (written) assert.ok((await written).ok());
+      await ready("detached");
+      if (cancel) {
+        await both(p => p.waitForFunction(() => window.difference("beforeMask").changed === 0));
+      } else {
+        const delta = await differences("onMask");
+        console.log(engine.name(), "mask handoff", delta);
+        // Room already displays the worker polygon. The local mask and
+        // engine rasterize edges differently, so compare filled interiors.
+        assert.ok(delta[1].maximum <= 2);
+        const ribbon = (await board()).elements.at(-1);
+        assert.ok(ribbon.width > 290 && ribbon.height > 230);
+        assert.equal(ribbon.customData.role, "marker-ribbon");
+        await button("Rückgängig").click();
+        await both(p => p.waitForFunction(() => window.difference("beforeMask").changed === 0));
+      }
+    }
     assert.deepEqual(errors, []);
     console.log(engine.name(), "teacher and Room undo/redo pixels, hold and Shift verified");
   } finally {

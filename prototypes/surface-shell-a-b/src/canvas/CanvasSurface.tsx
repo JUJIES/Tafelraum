@@ -241,7 +241,7 @@ type CanvasSurfaceProps = {
   onWheelRuntimeReady?(runtime: WheelRuntime | null): void;
   onTimerRuntimeReady?(runtime: TimerRuntime | null): void;
   onLiveApiReady?(api: ExcalidrawImperativeAPI | null): void;
-  onLiveInkPreviewChange?(elementId: string | null): void;
+  onLiveInkPreviewChange?(elementId: string | null, draft?: ExcalidrawElement): void;
   onShapeColorChange(color: string): void;
   onShapeFillChange(fillMode: ShapeFillMode): void;
   onTemporaryPanChange(active: boolean): void;
