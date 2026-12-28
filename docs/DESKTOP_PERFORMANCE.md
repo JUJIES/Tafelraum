@@ -532,6 +532,9 @@ contact to visible pixels also requires the target board and display.
 - For a drag, update the selection outline. Only annotations need a moving
   content preview. Reuse an immutable pen outline for translation and
   rotation. Rebuild on resize or replacement, even for the same object ID.
+- Keep toolbar drag position local. Check touch, keyboard moves and
+  folding the toolbar with selection active on a dense board. A drag
+  should leave the projected editor and object targets alone.
 - Keep the Room video heartbeat and command sequence. The teacher controls
   can skip identical paused samples after the same receipt. A new receipt
   with the same values still matters.
@@ -582,6 +585,24 @@ matters. This measures local delivery and DOM visibility, not model speed
 or presentation on the physical display. Compare a non-streaming fast
 reply and test disclosure, approval, lost receipt, retry and account change
 separately with the chat lifecycle checks.
+
+### Draft writes and first response
+
+Check typing at several speeds, paste, immediate send, conflicting drafts
+and desktop exit. Group ordinary text edits for 200 ms from the first edit
+while visible. The same versioned writer still handles attachments and
+the turn ID. Measure the first visible answer separately from the time to
+the local agent. A first poll can return before the host reports a running
+turn. Use one live-interval retry for that visible, connected conversation.
+See [draft and send behavior](../experiments/agent-integration/LESSON_CHAT.md).
+
+In two runs of seven questions per build, the Mac fixture started the
+conversation writer 141 and 142 times before batching and 68 times in
+each run after it. In a separate WebKit browser comparison with a fixed
+180 ms response start and 12 pieces at 37 ms intervals, batching plus the
+early retry moved the first visible answer from 501 to 436 ms median.
+The median number of state reads during those turns rose from 7 to 9.
+Vary the first response delay when checking delivery and request counts.
 
 ### Repeated profile checks
 

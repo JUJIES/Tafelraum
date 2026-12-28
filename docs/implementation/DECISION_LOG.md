@@ -6,9 +6,12 @@ Keep partial assistant text local to its subscriber and release callbacks
 that retained obsolete editors. Skip idle checks for remote laser pointers
 in the pinned local renderer. Hash unchanged conditional agent reads in
 bounded blocks, preserving the existing archive and authorization checks.
+Group plain text edits for up to 200 ms before the existing draft writer.
+Sending and normal desktop exit still wait for the latest saved version.
 See [ordinary interactions](../DESKTOP_PERFORMANCE.md#idle-work-and-ordinary-interactions).
 
-Room draws the current stroke locally. The teacher still owns validation,
+Room draws the current stroke locally. Moving its toolbar updates only
+the toolbar position. The teacher still owns validation,
 serialization of edits and undo. Prepare long marker geometry off the UI
 thread at the head of that queue. Schedule accepted changes promptly without
 changing the transport, persistence or camera cadence. See
