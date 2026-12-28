@@ -278,7 +278,10 @@ async function checkStreaming(browser, origin) {
     return route.fulfill({json: {
       lessonId: 'lesson', status: {phase: 'connected'}, busy: !!running, connectionId: 'alpha', chatVersion: version, workMode,
       conversationId: 'current', revision: version, draftVersion: 0, running,
-      conversations: full ? [{id: 'current', title: 'Tau am Glas', revision: version, status: 'active'}] : undefined,
+      conversations: full ? [
+        ...Array.from({length: 24}, (_, index) => ({id: 'older-' + index, title: 'Thema ' + index, revision: 1, status: 'active'})),
+        {id: 'current', title: 'Tau am Glas', revision: version, status: 'active'},
+      ] : undefined,
       messages: !running ? [{turnId: 'one', status: 'completed', question, answer: 'Gespeicherte Antwort.'}] : full ? [] : undefined,
     }});
   });
@@ -327,6 +330,16 @@ async function checkStreaming(browser, origin) {
   running = undefined;
   await expectText('Gespeicherte Antwort.');
   assert.equal(await page.locator('.lesson-chat-exchange').count(), 1);
+  const history = page.locator('.lesson-chat-history');
+  await history.press('Enter');
+  const current = page.locator('.lesson-chat-overview [aria-current="true"]');
+  assert.ok(await current.evaluate(row => {
+    const rect = row.getBoundingClientRect();
+    const list = row.closest('.lesson-chat-overview').getBoundingClientRect();
+    return row === document.activeElement && rect.top >= list.top && rect.bottom <= list.bottom;
+  }), 'The focused conversation must be visible in a long list');
+  await page.keyboard.press('Escape');
+  assert.ok(await history.evaluate(button => button === document.activeElement));
   await page.close();
 }
 
@@ -338,6 +351,8 @@ async function checkHandoff(browser, origin, workspace, reading) {
     turnId: 'old-' + i, status: 'completed', question: 'Frage ' + i, answer: 'Eine frühere Antwort.',
   }));
   const question = 'Erstelle Material zur Kondensation.';
+  const initialAnswer = workspace ? '' : 'Ich prüfe die Druckansicht.';
+  let interim = initialAnswer;
   let busy = true;
   await page.route('**/_agent-experiment/**', route => {
     const url = new URL(route.request().url());
@@ -349,7 +364,7 @@ async function checkHandoff(browser, origin, workspace, reading) {
       lessonId: 'lesson', status: {phase: 'connected'}, busy, connectionId: 'alpha', chatVersion: busy ? 1 : 2,
       conversationId: 'current', revision: busy ? 1 : 2, draftVersion: 0,
       conversations: [{id: 'current', title: 'Tau am Glas', revision: busy ? 1 : 2, status: 'active'}],
-      running: busy ? {conversationId: 'current', id: 'one', question, answer: workspace ? '' : 'Ich prüfe die Druckansicht.',
+      running: busy ? {conversationId: 'current', id: 'one', question, answer: interim,
         progress: 'Auftrag läuft …', previewKinds: ['worksheet', 'interactive']} : undefined,
       messages: busy ? history : [...history, {turnId: 'one', status: 'completed', question,
         answer: 'Woher kommt das Wasser außen am Glas? '.repeat(5), artifacts: [offers[0], {...offers[2], defaultViewport: {width: 800, height: 620}}]}],
@@ -364,6 +379,27 @@ async function checkHandoff(browser, origin, workspace, reading) {
     const node = document.querySelector('.lesson-chat-scroll');
     return node.scrollTop > 0 && Math.abs(node.scrollHeight - node.clientHeight - node.scrollTop) <= 1;
   });
+  // Let the reader leave the pinned end during a streamed line break. Returning
+  // to the end must resume following the reply through the final handoff.
+  if (!workspace && !reading) {
+    const box = await scroll.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    interim += ' ' + 'Ein weiteres Beispiel. '.repeat(5);
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-exchange:last-child .lesson-chat-answer')
+      ?.getAnimations().some(animation => animation.playState === 'running'));
+    await page.mouse.wheel(0, -180);
+    const settled = answer => page.waitForFunction(text => {
+      const last = document.querySelector('.lesson-chat-exchange:last-child .lesson-chat-answer');
+      return last?.textContent.trim() === text && !last.getAnimations().length;
+    }, answer.trim());
+    await settled(interim);
+    assert.ok(await scroll.evaluate(bottom) > 100, 'A growing reply must not swallow a wheel scroll');
+    const top = await scroll.evaluate(node => node.scrollTop);
+    interim = initialAnswer;
+    await settled(interim);
+    assert.equal(await scroll.evaluate(node => node.scrollTop), top);
+    await scroll.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  }
   const before = await tile.boundingBox();
   const exercise = scroll.locator('.chat-preview').last();
   const reservedWidth = (await exercise.boundingBox()).width;

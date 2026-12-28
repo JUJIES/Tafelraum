@@ -183,6 +183,27 @@ type ReplyActions = {
 
 const ResultActions = createContext<ReplyActions | undefined>(undefined);
 
+const endTolerance = 2;
+
+// During a line-break animation WebKit can deliver a wheel event but drop its
+// scroll when the resize observer pins the next frame. Apply only the first
+// upward pixel movement at the pinned end. All other scrolling stays native.
+function bindReplyScroll(answer: HTMLElement, transition: Animation) {
+  const history = answer.closest<HTMLElement>('.lesson-chat-scroll');
+  const leaveEnd = (event: WheelEvent) => {
+    if (!history || event.defaultPrevented || !event.cancelable || event.ctrlKey || event.shiftKey
+      || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || event.deltaY >= 0
+      || Math.abs(event.deltaX) > Math.abs(event.deltaY) || history.scrollTop <= 0
+      || history.scrollHeight - history.clientHeight - history.scrollTop > endTolerance) return;
+    event.preventDefault();
+    history.scrollBy(0, event.deltaY);
+  };
+  const stop = () => history?.removeEventListener('wheel', leaveEnd);
+  history?.addEventListener('wheel', leaveEnd, {passive: false});
+  transition.onfinish = stop;
+  return stop;
+}
+
 // Draft edits leave past exchanges intact. Only results need live archive and connection state.
 const ChatReply = memo(function ChatReply({exchange, anchor, progressTurn, sending}: {
   progressTurn?: ActiveChatTurn; sending?: boolean;
@@ -250,7 +271,9 @@ const ChatReply = memo(function ChatReply({exchange, anchor, progressTurn, sendi
       {height: previous.height + 'px', overflow: 'clip'},
       {height: size.height + 'px', overflow: 'clip'},
     ], {duration: 180, easing: 'ease-out'});
+    const stop = bindReplyScroll(node, transition);
     return () => {
+      stop();
       if (transition.playState === 'running') liveSize.current = node.getBoundingClientRect();
       transition.cancel();
     };
@@ -758,7 +781,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     if (target === 'back') backButton.current?.focus();
     if (target === 'list') {
       const current = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
-      (current?.getClientRects().length ? current : list.current)?.focus({preventScroll: true});
+      if (current?.getClientRects().length) current.focus();
+      else list.current?.focus({preventScroll: true});
     }
   }, [open, overview, workspace]);
   useLayoutEffect(() => { if (!open || !showList) setRename(value => value?.row ? undefined : value); }, [open, showList]);
@@ -1073,12 +1097,15 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           const viewport = node.clientHeight;
           if (!viewport) return;
           const height = node.scrollHeight;
-          // WebKit can dispatch a scroll caused by geometry changes before
-          // ResizeObserver runs. Preserve the last user anchor or pinned end.
-          if (!request && layout && (followEnd.current || !node.contains(document.activeElement))
-            && (layout.height !== height || layout.viewport !== viewport)) return;
           const scrollTop = node.scrollTop;
-          followEnd.current = height - viewport - scrollTop <= 2;
+          // WebKit can report the old or clamped position before ResizeObserver
+          // runs. A distinct movement during the same resize belongs to the reader.
+          if (!request && layout && (followEnd.current || !node.contains(document.activeElement))
+            && (layout.height !== height || layout.viewport !== viewport)) {
+            const previous = followEnd.current ? layout.height - layout.viewport : scrollPositions.current.get(conversationId)?.top;
+            if (previous === undefined || Math.abs(scrollTop - Math.min(previous, height - viewport)) <= 1) return;
+          }
+          followEnd.current = height - viewport - scrollTop <= endTolerance;
           const top = followEnd.current ? 0 : node.getBoundingClientRect().top;
           const anchor = followEnd.current ? undefined : firstVisibleExchange(node, top);
           scrollPositions.current.set(conversationId, {
