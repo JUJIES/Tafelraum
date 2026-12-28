@@ -1480,6 +1480,29 @@ async function checkTextMoveHistory(page) {
   assert.deepEqual({ tinyPreview, afterTap, moved, undone, redone },
     { tinyPreview: initial, afterTap: initial, moved: target, undone: afterCancel, redone: target },
     'A subthreshold gesture must leave the note still and one real move must have one history step');
+
+  // The textarea and the reconciled source describe the same new glyphs.
+  // Resetting canvas.width clears the preview even when its size is unchanged.
+  const box = await frame.boundingBox();
+  await page.mouse.dblclick(box.x + 30, box.y + 16);
+  const editor = page.locator('textarea.excalidraw-wysiwyg');
+  await expect(editor).toBeFocused();
+  await editor.evaluate(field => field.setSelectionRange(field.value.length, field.value.length));
+  await paint();
+  const preview = page.locator('canvas.rich-text-live-preview');
+  await expect(preview).toBeVisible();
+  const resets = await preview.evaluateHandle(canvas => {
+    let count = 0;
+    const observer = new MutationObserver(records => count += records.length);
+    observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });
+    return () => { observer.disconnect(); return count; };
+  });
+  await page.keyboard.press('x');
+  await expect.poll(async () => (await snapshot()).richText.text).toBe(target.text + 'x');
+  await paint();
+  assert.equal(await resets.evaluate(stop => stop()), 1,
+    'One new character paints the live preview once, including after scene reconciliation');
+  await editor.press('Escape');
 }
 
 async function createCoveredTestImage(page) {
