@@ -18,13 +18,12 @@ Die Lehrkraft fügt über `Widgets` einen frei platzierbaren Countdown ein, stel
 
 ## Sekundentakt · 28.12.2026
 
-Beim Einschalten am ruhenden Timer hört die Lehrkraft einen Probeschlag.
-Im Lauf bestimmt die bestehende Deadline den Takt. Der Alarm bleibt unabhängig.
-`TimerSound` dekodiert die beiden Schläge aus `clock-ticks.wav` einmal lokal
-und spielt sie abwechselnd. Quelle ist [Clock Ticking von jstarrcreative](https://freesound.org/people/jstarrcreative/sounds/622733/)
-([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Zwei kurze Ausschnitte
-wurden tiefer gestimmt, gefiltert, in der Lautstärke angeglichen und als gleich
-lange Hälften einer Mono-Datei gespeichert. Keine Audiodatei im Archiv oder Room.
+Der Lautsprecher aktiviert „Sanft“. Beim Einschalten am ruhenden Timer hört die
+Lehrkraft einen Probeton. Während des Laufs gibt die bestehende Deadline den
+Sekundentakt vor. Der Alarm bleibt unabhängig. `TimerSound` erzeugt pro
+Audiokontext einmal einen 150 ms langen Sinuston mit 590 Hz und weicher
+Ein- und Ausblendung. Es gibt keine externe Audiodatei. Farbwechsel und
+Puls des Rings folgen der Restzeit unabhängig von beiden Tonschaltern.
 
 ## Exakter UI-Text
 

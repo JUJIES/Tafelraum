@@ -1,47 +1,35 @@
-import clockTicks from './clock-ticks.wav?inline';
-
-// Two equal-length strikes from “Clock Ticking” by jstarrcreative (CC0).
-// https://freesound.org/people/jstarrcreative/sounds/622733/
-// Decode the embedded pair once, never fetch a file from a classroom device.
-async function decodeTicks(context: AudioContext) {
-  const bytes = atob(clockTicks.slice(clockTicks.indexOf(',') + 1));
-  return context.decodeAudioData(Uint8Array.from(bytes, c => c.charCodeAt(0)).buffer);
+// “Sanft” uses a sine-squared envelope so both ends meet silence smoothly.
+function softTick(context: AudioContext) {
+  const duration = 0.15;
+  const buffer = context.createBuffer(1, Math.round(duration * context.sampleRate), context.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / context.sampleRate;
+    samples[i] = 0.082 * Math.sin(2 * Math.PI * 590 * t) * Math.sin(Math.PI * t / duration) ** 2;
+  }
+  return buffer;
 }
 
 /** Teacher audio only. TimerRuntime owns the deadlines for both sounds. */
 export class TimerSound {
   private context: AudioContext | null = null;
-  private strikes: AudioBuffer | null = null;
-  private decoding: Promise<void> | null = null;
-  private secondStrike = false;
+  private tickBuffer: AudioBuffer | null = null;
   async activate(previewTick = false) {
     try {
       const context = this.context ??= new AudioContext();
       if (context.state !== 'running') await context.resume();
-      this.decoding ??= decodeTicks(context).then(buffer => {
-        if (context === this.context) this.strikes = buffer;
-      }).catch(() => { /* Keep the synthesized fallback available. */ });
-      if (previewTick) {
-        await this.decoding;
-        if (context === this.context) this.tick();
-      }
+      if (previewTick && context === this.context) this.tick();
       return context.state === 'running';
     } catch { return false; }
   }
   tick() {
     const context = this.context;
     if (!context || context.state !== 'running') return;
-    if (!this.strikes) {
-      this.pulse(context, context.currentTime, 740, 0.06, 0.002, 0.055);
-      return;
-    }
     const source = context.createBufferSource();
-    source.buffer = this.strikes;
-    const duration = this.strikes.duration / 2;
+    source.buffer = this.tickBuffer ??= softTick(context);
     source.connect(context.destination);
     source.onended = () => source.disconnect();
-    source.start(context.currentTime, this.secondStrike ? duration : 0, duration);
-    this.secondStrike = !this.secondStrike;
+    source.start();
   }
   play(): boolean {
     const context = this.context;
@@ -65,8 +53,6 @@ export class TimerSound {
   dispose() {
     void this.context?.close().catch(() => undefined);
     this.context = null;
-    this.strikes = null;
-    this.decoding = null;
-    this.secondStrike = false;
+    this.tickBuffer = null;
   }
 }
