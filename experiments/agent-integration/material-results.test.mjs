@@ -743,6 +743,16 @@ test('private uploads and generated files retain independent lesson receipts acr
   assert.equal((await success(await adopt(upload.id))).alreadyArchived, true);
   const other = lessons.seed.previousID;
   await lessons.archiveCommand('open', {lesson: other});
+  const {chatVersion} = await state(destination);
+  for (const [previousLesson, lesson] of [[destination, other], [other, destination]]) {
+    const query = new URLSearchParams({previousLesson, lesson, version: chatVersion, conversationId});
+    const delta = await fetch(apiOrigin + lessonChatPrefix + 'state?' + query,
+      {headers: {'X-Tafelraum-Agent': '1'}}).then(success);
+    const {artifacts, uploads} = (await state(lesson)).messages[0];
+    assert.deepEqual(delta.materialUpdates, [{index: 0, artifacts, uploads}]);
+    assert.deepEqual(delta.context, []);
+    for (const field of ['messages', 'conversations', 'draft']) assert.equal(Object.hasOwn(delta, field), false);
+  }
   const firstMessage = async lesson => (await state(lesson)).messages[0];
   assert.equal((await firstMessage(other)).uploads[0].status, 'ready');
   assert.equal((await firstMessage(other)).artifacts[0].status, 'ready');

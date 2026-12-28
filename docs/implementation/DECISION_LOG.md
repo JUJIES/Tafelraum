@@ -8,6 +8,13 @@ shifting ink. Defer optional neighbor preparation while panels move.
 Keep existing editor lifetimes and archive semantics. See the
 [measurement and input checks](../DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board).
 
+## 2026-12-28 · Keep conversations stable across board changes
+
+Retain the chat version and reading position across editor mounts. Refresh
+[lesson context and adoption state](../DESKTOP_PERFORMANCE.md#local-assistant-state)
+through the existing poll. No archive or Room protocol changes.
+
+
 ## 2026-12-28 · Keep panel motion and canvas input aligned
 
 Extend [workspace clipping](../DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board) to moving origins. Synchronise editor offsets on workspace resize because the editor bitmap can now retain its dimensions. Keep existing panel timings and reduced motion.

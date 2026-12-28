@@ -153,7 +153,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
   // Simulate the same conversation across switches without a model or login.
-  let fullReads = 0, unboundReads = 0;
+  let fullReads = 0, unboundReads = 0, contextReads = 0;
   const messages = Array.from({length: messageCount}, (_, i) => ({
     turnId: 'old-' + i, status: 'completed', question: 'Frage ' + i,
     answer: 'Eine **kurze** Antwort. '.repeat(8),
@@ -168,11 +168,14 @@ try {
     if (!url.pathname.endsWith('/state')) return route.abort();
     const lessonId = url.searchParams.get('lesson');
     const full = url.searchParams.get('version') !== '1';
+    const changed = !full && url.searchParams.has('previousLesson');
+    if (changed) contextReads++;
     if (full) fullReads++;
     if (full && !lessonId) unboundReads++;
     return route.fulfill({json: {
       lessonId, status: {phase:'connected'}, busy: false, connectionId:'synthetic', chatVersion:1,
       conversationId:'current', revision:1, draftVersion:0,
+      ...(changed && {context: [], materialUpdates: []}),
       ...(full && {messages, conversations:[{id:'current', title:'Probe', revision:1, status:'active'}]}),
     }});
   });
@@ -215,7 +218,8 @@ try {
   assert.deepEqual(await page.locator('.lesson-link').evaluateAll(rows => rows.slice(0,2).map(row => row.dataset.lessonId)), targets.map(t => t.id));
   assert.equal((await sync).status(), 200);
   console.log('launch through catalog sync ms', Math.round(performance.now()-start));
-  fullReads = unboundReads = 0;
+  if (!resources) await page.locator('[data-ui="chat-composer"]').waitFor({state: 'attached'});
+  fullReads = unboundReads = contextReads = 0;
   const metrics = await page.evaluate(async ({switchesOnly, exerciseAssistant, rounds, richCount, textWidth, photos}) => {
     // Observe first use of the text renditions and original photos separately.
     // Follow bitmap copies through the engine to the visible static canvas.
@@ -337,14 +341,15 @@ try {
   const {snapshotWrites, warmWrites} = await page.evaluate(() => ({
     snapshotWrites: window.snapshotWrites, warmWrites: window.snapshotWrites - window.warmWrites,
   }));
-  console.log({fullReads, unboundReads, boardWrites, snapshotWrites, warmWrites});
+  console.log({fullReads, unboundReads, contextReads, boardWrites, snapshotWrites, warmWrites});
   assert.ok(boardWrites >= warmSwitches + 2, 'Every departure still requires archive confirmation');
   if (!resources) {
     // A confirmed, unchanged departure rechecks the revision without
     // staging and acknowledging a second copy of the scene.
     assert.equal(warmWrites, 0, 'Unexpected cache writes after warm-up');
+    assert.equal(fullReads, 0, 'Lesson and panel changes must retain the conversation version');
+    assert.equal(contextReads, warmSwitches + 2, 'Read the new context once per mounted lesson');
   }
-  assert.ok(fullReads >= warmSwitches + 2);
   const mounted = await page.locator('.lesson-link').count();
   console.log({count, visible, mounted, acrossSeries, width, messageCount, strokes});
   if (!resources && visible >= 1500) assert.ok(mounted < 100);

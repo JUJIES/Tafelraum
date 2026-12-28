@@ -2,18 +2,78 @@
 import {holdChatRoute, newChatPage} from './lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {settle as settleMotion} from '../../scripts/browser-animation.mjs';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import jsQR from 'jsqr';
 import {PNG} from 'pngjs';
 import {chromium, webkit} from 'playwright';
-import {createDesktopServer} from './desktop-server.mjs';
+import {createDesktopServer, initializeEmptyArchive} from './desktop-server.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'teacher-chat-shell-'));
 const evidence = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
 const webRoot = fileURLToPath(new URL('./dist', import.meta.url));
+
+async function checkLessonSwitch(browser, origin) {
+  const {page, issues} = await newChatPage(browser, {viewport: {width: 1360, height: 850}, locale: 'de-DE'});
+  const changes = [];
+  const first = 'lesson-start', second = 'lesson-b';
+  const messages = Array.from({length: 30}, (_, i) => ({
+    turnId: 'turn-' + i, status: 'completed', question: 'Frage ' + i, answer: 'Antwort auf Frage ' + i,
+  }));
+  function materials(lesson) {
+    return messages.slice(0, 6).map((_, index) => ({index, artifacts: [{
+      kind: 'interactive', id: 'item-' + index, title: 'Versuch ' + index, defaultViewport: {width: 800, height: 500},
+      ...(lesson === first ? {status: 'confirmed', lessonId: first,
+        references: [{kind: 'material', lessonId: first, title: 'Versuch', path: 'html/x' + index}]} : {status: 'ready'}),
+    }]}));
+  }
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/') {
+      const response = await route.fetch();
+      return route.fulfill({response, body: (await response.text()).replace('</head>', '<meta name="tafelraum-lesson-chat" content="personal"></head>')});
+    }
+    if (url.pathname.endsWith('/_agent-experiment/access')) return route.fulfill({json: {access: 'synthetic'}});
+    if (!url.pathname.endsWith('/_agent-experiment/state')) return route.continue();
+    const lesson = url.searchParams.get('lesson'), previous = url.searchParams.get('previousLesson');
+    const full = url.searchParams.get('version') !== '7';
+    if (full || previous !== null) changes.push([full, previous, lesson]);
+    return route.fulfill({json: {
+      lessonId: lesson, status: {phase: 'connected'}, busy: false, connectionId: 'alpha', chatVersion: 7,
+      conversationId: 'current', revision: 1, draftVersion: 0,
+      ...(full && {conversations: [{id: 'current', title: 'Versuche', revision: 1, status: 'active'}],
+        messages: messages.map((message, index) => ({...message, artifacts: materials(lesson)[index]?.artifacts}))}),
+      ...(previous !== null && {materialUpdates: materials(lesson), context: []}),
+    }});
+  });
+  await page.goto(origin);
+  await page.locator('.lesson-chat-edge').click();
+  await settleMotion(page.locator('.app-shell'));
+  const anchor = page.locator('[data-exchange="turn-16"]');
+  await anchor.evaluate(row => {
+    const node = row.closest('.lesson-chat-scroll');
+    node.scrollTop += row.getBoundingClientRect().top - node.getBoundingClientRect().top;
+  });
+  const position = () => anchor.evaluate(async row => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return row.getBoundingClientRect().top;
+  });
+  const y = await position();
+  const original = await anchor.elementHandle();
+  for (const id of [second, first]) {
+    await page.locator('.lesson-link[data-lesson-id="' + id + '"]').click();
+    await page.locator(id === first ? '.chat-adopted-references' : '.chat-result-preview').first().waitFor();
+    assert.equal(await original.evaluate(row => row.isConnected), true);
+    assert.ok(Math.abs(await position() - y) <= 1, 'Keep the same question at the reading edge');
+  }
+  assert.deepEqual(changes.slice(changes.findIndex(change => change[2] === first) + 1),
+    [[false, first, second], [false, second, first]]);
+  assert.deepEqual(issues, []);
+  await page.close();
+}
 
 async function checkRepeatedDrop(page, sent, draft, archivePath) {
   const canvas = page.locator('.canvas-engine').first();
@@ -44,11 +104,20 @@ async function checkRepeatedDrop(page, sent, draft, archivePath) {
 try {
   for (const engine of [chromium, webkit]) {
     // The uploads have different names but identical bytes. Each run needs a fresh board.
-    const server = await createDesktopServer({archiveRoot: join(root, engine.name()), webRoot});
+    const archiveRoot = join(root, engine.name());
+    await initializeEmptyArchive(archiveRoot);
+    const path = join(archiveRoot, 'archive.json');
+    const document = JSON.parse(await readFile(path, 'utf8'));
+    const [seed] = document.catalog.lessons;
+    document.catalog.lessons.push({...seed, id: 'lesson-b', title: 'Versuche'});
+    document.catalog.lessonOrderBySeriesId[seed.seriesId].push('lesson-b');
+    await writeFile(path, JSON.stringify(document));
+    const server = await createDesktopServer({archiveRoot, webRoot});
     const origin = 'http://127.0.0.1:' + server.address().port;
     let browser;
     try {
       browser = await engine.launch();
+      await checkLessonSwitch(browser, origin);
       const {page, issues} = await newChatPage(browser, {
         viewport: {width: 1360, height: 850}, colorScheme: 'dark', locale: 'de-DE',
       });

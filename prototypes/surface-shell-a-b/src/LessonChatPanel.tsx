@@ -1,7 +1,7 @@
 import {beginPanelSlide} from './panel-motion';
 import {ChatMemory} from './ChatMemory';
 import {RenameActions} from './RenameActions';
-import {memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent, type RefObject} from 'react';
+import {createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent, type RefObject} from 'react';
 import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {ChatConversationList} from './ChatConversationList';
 import {t, useUiLocale} from './i18n';
@@ -181,10 +181,12 @@ type ReplyActions = {
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
 };
 
+const ResultActions = createContext<ReplyActions | undefined>(undefined);
+
 // Draft edits leave past exchanges intact. Only results need live archive and connection state.
-const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTurn, sending}: {
+const ChatReply = memo(function ChatReply({exchange, anchor, progressTurn, sending}: {
   progressTurn?: ActiveChatTurn; sending?: boolean;
-  exchange: ChatExchange; anchor?: string; actions?: ReplyActions;
+  exchange: ChatExchange; anchor?: string;
 }) {
   useUiLocale();
   // Keep the text nodes stable when canvas actions or polling rerender the
@@ -274,16 +276,18 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
     {generating && <GeneratingMaterial previews={previews}/>}
     {sending && <div className="chat-activity" data-sending><span className="lesson-chat-progress" role="status">{t('Wird gesendet …')}</span></div>}
     {progressTurn && !showArtifacts && <TurnProgress turn={progressTurn}/>}
-    {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
+    {!!(exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length) && <ChatResults exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
     <WebSources entries={remaining}/>
     {failedLink && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
   </li>;
 });
 
-function ChatResults({actions, exchange, complete, artifacts, sourceLinks}: {
-  actions: ReplyActions; exchange: ChatExchange; complete: boolean;
+function ChatResults({exchange, complete, artifacts, sourceLinks}: {
+  exchange: ChatExchange; complete: boolean;
   artifacts: NonNullable<ChatExchange['artifacts']>; sourceLinks: ReturnType<typeof replyContent>['sourceLinks'];
 }) {
+  const actions = useContext(ResultActions);
+  if (!actions) return null;
   const {chat, mediaPreview, lessonId, lessonName, onOpen, undoHintEffectId, materialActions} = actions;
   const references = exchange.references ?? [];
   const materialReferences = [...references, ...artifacts.flatMap(item => item.references ?? [])];
@@ -468,21 +472,37 @@ function turnPresentation(chat: LessonChat, stoppingKey: string | undefined) {
 
 // DOM observers and reference lookups can outlive a lesson. Keep their
 // callbacks outside the panel render scope, which also holds editor actions.
+type ReadingPosition = {top: number; anchor?: string; offset: number; end: boolean};
+
+function restoreReadingPosition(node: HTMLElement, position: ReadingPosition) {
+  const anchor = node.querySelector<HTMLElement>(`[data-exchange="${CSS.escape(position.anchor ?? '')}"]`);
+  node.scrollTop = anchor
+    ? node.scrollTop + anchor.getBoundingClientRect().top - node.getBoundingClientRect().top + position.offset
+    : position.top;
+}
+
 type ScrollLayout = {height: number; viewport: number};
 
-function observeConversationEnd(node: HTMLElement, messages: Element,
+function observeConversationLayout(node: HTMLElement, messages: Element,
+  positions: Map<string, ReadingPosition>, id: string,
   scrollLayout: RefObject<ScrollLayout | null>, followEnd: RefObject<boolean>) {
-  const keepEndVisible = () => {
+  const keepPosition = () => {
     scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
+    // An action can move focus to its replacement inside the history
+    // (for example an adopted worksheet). Keep that target in view.
     if (followEnd.current) node.scrollTop = node.scrollHeight;
+    else if (!node.contains(document.activeElement)) {
+      const position = positions.get(id);
+      if (position?.anchor) restoreReadingPosition(node, position);
+    }
   };
   // WebKit can clamp scrollTop while replacing the pending tiles even
   // when the final row has the same height. Re-pin before that scroll
   // event can be mistaken for a manual scroll at the end of a turn.
-  keepEndVisible();
+  keepPosition();
   // Observe actual layout changes, including toolbar reflow and late previews.
   // State polling alone must never move the conversation.
-  const observer = new ResizeObserver(keepEndVisible);
+  const observer = new ResizeObserver(keepPosition);
   observer.observe(node);
   observer.observe(messages);
   return () => observer.disconnect();
@@ -544,7 +564,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const fileInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const scrollPositions = useRef(new Map<string, {top: number; anchor?: string; offset: number; end: boolean}>());
+  const scrollPositions = useRef(new Map<string, ReadingPosition>());
   const followEnd = useRef(true);
   const scrollLayout = useRef<ScrollLayout | null>(null);
   const requestCard = useRef<HTMLDivElement>(null);
@@ -572,6 +592,14 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const showConversation = open && conversationLayout;
   const {request, requestId, requestKey, otherTurn, runningKey, stopping, progressTurn, exchanges, runningLabel}
     = turnPresentation(chat, stoppingKey);
+  // Board and sidebar renders can change result actions without rebuilding
+  // the message list or re-rendering the surrounding Markdown replies.
+  const sendingId = chat.sending?.turnId;
+  const replies = useMemo(() => exchanges.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+    sending={!!sendingId && exchange.turnId === sendingId}
+    progressTurn={exchange.turnId === progressTurn?.id ? progressTurn : undefined}
+    anchor={exchange.turnId ?? String(index)}
+    exchange={exchange.turnId === active?.id && active ? {...exchange, answer: liveAnswer ?? active.answer, steering: active.steering ?? exchange.steering} : exchange}/>), [exchanges, conversationId, sendingId, progressTurn, active, liveAnswer]);
   const reply = useQuestionReply(requestKey);
   const requestIsVisible = !!request && visibleRequest === request.id;
   const errorKey = conversationId ?? '';
@@ -582,9 +610,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const files = useChatFiles(chat, draft, lessonId, editing, showConversation && contextView === 'files', clearError, fail);
   const {reading, addFiles} = files;
   const contextBound = draft.saved.length > 0;
-  const legacyExchanges = editing && chat.connected
+  const legacyExchanges = useMemo(() => editing && chat.connected
     ? chat.messages.flatMap((exchange, index) => isLegacyChatExchange(exchange) ? [{exchange, index}] : [])
-    : [];
+    : [], [editing, chat.connected, chat.messages]);
   const recallSize = chat.recall.reduce((length, index) => {
     const exchange = chat.messages[index];
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
@@ -651,10 +679,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     if (followEnd.current) {
       node.scrollTop = node.scrollHeight;
     } else if (position) {
-      const anchor = node.querySelector<HTMLElement>(`[data-exchange="${CSS.escape(position.anchor ?? '')}"]`);
-      node.scrollTop = anchor
-        ? node.scrollTop + anchor.getBoundingClientRect().top - node.getBoundingClientRect().top + position.offset
-        : position.top;
+      restoreReadingPosition(node, position);
     }
   }, [showConversation, conversationId, workspace, zoom.size, collapsed, !!selection]);
   useLayoutEffect(() => {
@@ -662,7 +687,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     const messages = node?.querySelector('.lesson-chat-messages');
     // Only live conversations have a pinned end. A practice example starts at its question.
     if (!conversationId || !showConversation || request || !node || !messages) return;
-    return observeConversationEnd(node, messages, scrollLayout, followEnd);
+    return observeConversationLayout(node, messages, scrollPositions.current, conversationId, scrollLayout, followEnd);
   }, [showConversation, conversationId, workspace, request?.id, active?.id]);
   useLayoutEffect(() => {
     const root = scroll.current;
@@ -1015,9 +1040,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           const node = event.currentTarget;
           if (!conversationId || !showConversation || !node.clientHeight) return;
           // WebKit can dispatch a scroll caused by geometry changes before
-          // ResizeObserver runs. Let the observer keep an already pinned end.
+          // ResizeObserver runs. Preserve the last user anchor or pinned end.
           const layout = scrollLayout.current;
-          if (!request && followEnd.current && layout
+          if (!request && layout && (followEnd.current || !node.contains(document.activeElement))
             && (layout.height !== node.scrollHeight || layout.viewport !== node.clientHeight)) return;
           const top = node.getBoundingClientRect().top;
           followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 2;
@@ -1030,12 +1055,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           <ChatWorkspace.Provider value={workspace ? select : undefined}>
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-            {exchanges.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
-              sending={!!chat.sending && exchange.turnId === chat.sending.turnId}
-              progressTurn={exchange.turnId === progressTurn?.id ? progressTurn : undefined}
-              anchor={exchange.turnId ?? String(index)}
-              actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
-              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: liveAnswer ?? active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
+            <ResultActions.Provider value={replyActions}>{replies}</ResultActions.Provider>
           </ol>
           </ChatCanvas.Provider>
           </ChatWorkspace.Provider>
