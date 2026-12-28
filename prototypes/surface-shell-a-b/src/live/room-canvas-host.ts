@@ -10,7 +10,7 @@ import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
 import { isWheelWidget, type WheelRuntime, type WheelWidget } from '../widgets/wheel/runtime.ts';
 import { timerIntersectsViewport, validRoomCalculatorCommand, type RoomCalculatorCommand, validRoomWheelCommand, type RoomWheelCommand, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
-import { isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
+import { changesTimerConfig, isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { hasActiveCanvasEdit } from '../canvas/canvas-edit-state.ts';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -222,7 +222,7 @@ export class RoomCanvasHost {
       this.channel?.postMessage({type:'timer-error',channel:this.channelId,generation:this.generation,error:'Der Timer wurde inzwischen geändert.'});
       this.sendTimers();return;
     }
-    if(message.action.type==='duration'||message.action.type==='sound'){
+    if(changesTimerConfig(message.action)){
       const after=this.api?.getSceneElements().find(element=>element.id===object.sourceId);
       if(before&&after&&before.version!==after.version){
         this.roomHistory.recordChanges([{before,after}]);this.sendRoomHistoryState(true);
@@ -457,7 +457,7 @@ export class RoomCanvasHost {
       if(message.type==='calculator-action'&&validRoomCalculatorCommand(message))this.applyCalculatorCommand(message);
       if(message.type==='wheel-action'&&validRoomWheelCommand(message))this.applyWheelCommand(message);
       if(message.type==='timer-action'&&validRoomTimerCommand(message)){
-        if(message.action.type==='duration'||message.action.type==='sound')this.queueRoomAction(message);
+        if(changesTimerConfig(message.action))this.queueRoomAction(message);
         else this.applyTimerCommand(message);
       }
       if(message.type==='material-state'&&validRoomMaterialStateCommand(message))void this.applyMaterialEdit(message);

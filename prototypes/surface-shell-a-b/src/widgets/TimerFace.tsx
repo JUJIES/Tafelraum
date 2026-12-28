@@ -2,7 +2,7 @@ import { t, useUiLocale } from "../i18n";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTimerDialGesture } from './useTimerDialGesture';
 import { useTimerDisplay } from './useTimerDisplay';
-import { Check, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, BellOff, Check, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 import { timerDisplayTime, timerRemainingMs, type TimerAction, type TimerWidget } from './timer';
 import { parseTimerDuration, timerDialArc, timerDialFraction,
   timerDialLabels, timerDialPoint, timerDialStops, timerDurationLabel } from './timer-dial';
@@ -30,7 +30,8 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
   };
   const { draft, handlers } = useTimerDialGesture(widget, blocked, commit);
   const actionsLocked = disabled || editing || draft !== null;
-  const soundLabel = widget.soundEnabled ? t("Ton ausschalten") : t("Ton einschalten");
+  const alarmLabel = widget.soundEnabled ? t("Alarm ausschalten") : t("Alarm einschalten");
+  const tickLabel = widget.tickEnabled ? t("Ticken ausschalten") : t("Ticken einschalten");
   const now = Date.now();
   const remaining = timerRemainingMs(widget, now);
   const typedDuration = editing ? parseTimerDuration(text) : null;
@@ -117,11 +118,17 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
         <StartIcon size={16} fill="currentColor" aria-hidden="true"/>
         {running ? 'Pause' : widget.status === 'paused' ? t("Weiter") : t("Starten")}
       </button>
-      <button className="timer-widget__secondary" type="button" aria-label={soundLabel}
-        title={soundLabel} aria-pressed={widget.soundEnabled}
+      <button className="timer-widget__secondary" type="button" aria-label={alarmLabel}
+        title={alarmLabel} aria-pressed={widget.soundEnabled}
         disabled={actionsLocked || configurationDisabled}
         onClick={() => action({ type: 'sound', enabled: !widget.soundEnabled })}>
-        {widget.soundEnabled ? <Volume2 aria-hidden="true"/> : <VolumeX aria-hidden="true"/>}
+        {widget.soundEnabled ? <Bell aria-hidden="true"/> : <BellOff aria-hidden="true"/>}
+      </button>
+      <button className="timer-widget__secondary" type="button" aria-label={tickLabel}
+        title={tickLabel} aria-pressed={widget.tickEnabled}
+        disabled={actionsLocked || configurationDisabled}
+        onClick={() => action({ type: 'tick', enabled: !widget.tickEnabled })}>
+        {widget.tickEnabled ? <Volume2 aria-hidden="true"/> : <VolumeX aria-hidden="true"/>}
       </button>
     </div>}
   </>;

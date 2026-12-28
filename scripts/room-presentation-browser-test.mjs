@@ -100,7 +100,7 @@ try {
     };
     channel.addEventListener('message', receive);
   });
-  await button(room.locator('.timer-widget'), before ? 'Ton ausschalten' : 'Ton einschalten').click();
+  await button(room.locator('.timer-widget'), before ? 'Alarm ausschalten' : 'Alarm einschalten').click();
   await host.waitForFunction(() => window.timerActionReceived);
   assert.equal(await timerSound(), before, 'Room must wait for the active teacher eraser');
   await host.mouse.up();

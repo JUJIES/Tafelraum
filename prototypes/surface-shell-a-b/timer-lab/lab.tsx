@@ -13,9 +13,9 @@ import './workshop.css';
 import { attachMaterial } from './material';
 
 const sound = new TimerSound();
-const clock = new TimerRuntime({onPrepareSound: () => void sound.activate(), onAlarm: () => sound.play()});
+const clock = new TimerRuntime({onPrepareSound: () => void sound.activate(), onAlarm: () => sound.play(), onTick: () => sound.tick()});
 const id = 'study';
-clock.reconcile([{id, durationSeconds: 300, soundEnabled: false}]);
+clock.reconcile([{id, durationSeconds: 300, soundEnabled: true, tickEnabled: false}]);
 const styles = ['Precision','Liquid Jade','Ambient','Jade Precision'];
 const descriptions = ['Feine Skala · Keramik','Fließendes Glas · Lichtreflexe','Weiches Licht · Transparenz','Glasring · Eingelassenes Zifferblatt'];
 

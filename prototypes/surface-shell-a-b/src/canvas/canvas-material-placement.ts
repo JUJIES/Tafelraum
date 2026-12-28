@@ -111,7 +111,7 @@ export function canvasMaterialPlacement({
     placeTimer(point) {
       prepareTimerSound();
       placeWidget(point, timerWidth, timerHeight, {
-        surfaceKind: "timer-widget", timerDurationSeconds: defaultTimerDuration, timerSoundEnabled: false,
+        surfaceKind: "timer-widget", timerDurationSeconds: defaultTimerDuration, timerSoundEnabled: true, timerTickEnabled: false,
       });
     },
     placeCalculator(point) {

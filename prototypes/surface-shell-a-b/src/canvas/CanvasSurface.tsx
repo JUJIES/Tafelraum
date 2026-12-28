@@ -65,7 +65,7 @@ import { readHtmlPageOrientation } from "./interactive-html-pages";
 import { TextBoxSelection } from "./TextBoxSelection";
 import { hasActiveCanvasEdit } from "./canvas-edit-state";
 import { isWheelWidget, WheelRuntime } from "../widgets/wheel/runtime";
-import { TimerRuntime, timerConfig, isTimerWidget } from "../widgets/timer";
+import { changesTimerConfig, TimerRuntime, timerConfig, isTimerWidget } from "../widgets/timer";
 import { CanvasWidgetLayer } from "../widgets/CanvasWidgetLayer";
 import { TimerSound } from "../widgets/timer-sound";
 import { normalizeInteractiveHtmlFrameGeometry } from "./interactive-html-frame-geometry";
@@ -463,9 +463,10 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       const currentApi = canvasApiRef.current;
       if (!currentApi) return;
       currentApi.updateScene({ elements: currentApi.getSceneElementsIncludingDeleted().map(element => element.id === config.id && isTimerWidget(element)
-        ? newElementWith(element, { customData: { ...element.customData, timerDurationSeconds: config.durationSeconds, timerSoundEnabled: config.soundEnabled } }) : element),
+        ? newElementWith(element, { customData: { ...element.customData, timerDurationSeconds: config.durationSeconds, timerSoundEnabled: config.soundEnabled, timerTickEnabled: config.tickEnabled } }) : element),
         captureUpdate: origin === 'room' ? CaptureUpdateAction.NEVER : CaptureUpdateAction.IMMEDIATELY });
     },
+    onTick: () => timerSound.tick(),
     onAlarm: id => {
       // Native deletion can precede its onChange notification by one frame.
       if (!canvasApiRef.current?.getSceneElements().some(element => element.id === id && isTimerWidget(element))) return;
@@ -2486,7 +2487,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         }} onMoveStart={startProjectedMediaMove}
         onShow={materialControls?.active?materialControls.showWidget:undefined}
         onContextMenu={handleProjectedMediaContextMenu} onAction={(id, action, revision) => {
-          if ((action.type === 'duration' || action.type === 'sound') && timerRuntime.isConfigurationBusy()) {
+          if (changesTimerConfig(action) && timerRuntime.isConfigurationBusy()) {
             setCanvasActionError("Bearbeitung der Fläche zuerst beenden."); return;
           }
           if (!timerRuntime.apply(id, action, revision)) setCanvasActionError("Der Timer wurde inzwischen geändert.");

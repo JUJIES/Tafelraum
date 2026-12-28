@@ -82,12 +82,12 @@ test("the Room protocol rejects engine and app dependencies in imports and re-ex
 });
 
 test('built-in timers use the explicit public timer path while native metadata stays private', () => {
-  const timer = element('private-timer', { customData: { surfaceKind: 'timer-widget', timerDurationSeconds: 300, timerSoundEnabled: true } });
+  const timer = element('private-timer', { customData: { surfaceKind: 'timer-widget', timerDurationSeconds: 300, timerSoundEnabled: true, timerTickEnabled: true } });
   assert.equal(placeholderKind(timer), null);
   assert.deepEqual(planPublicProjection([timer]).unsupported, []);
   const publicTimer = sanitizePublicElements([timer], createPublicIds())[0];
   assert.equal(publicTimer.customData, undefined);
-  assert.doesNotMatch(JSON.stringify(publicTimer), /private-timer|timerDurationSeconds|timerSoundEnabled/);
+  assert.doesNotMatch(JSON.stringify(publicTimer), /private-timer|timerDurationSeconds|timerSoundEnabled|timerTickEnabled/);
 });
 
 function element(id: string, patch: Record<string, unknown> = {}): ExcalidrawElement {

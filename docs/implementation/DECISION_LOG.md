@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Independent timer sounds
+
+New timers enable the end alarm and leave ticking off. Preserve the existing
+`timerSoundEnabled` alarm flag. Missing `timerTickEnabled` means silent ticks.
+Only the teacher schedules sounds, with no tick messages or per-second saves.
+[Timer brief (German)](../design/21_TIMER_WIDGET_UI_BRIEF.md).
+
 ## 2026-12-28 · Widget zoom
 
 Use layout zoom for enlargement so animated widget layers have full-size

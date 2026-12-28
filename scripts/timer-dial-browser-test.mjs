@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Isolated real CanvasSurface + Room. Start live-canvas-browser-check.mjs --clips.
+// Isolated real CanvasSurface + Room. Run via scripts/widget-browser-test.mjs.
 import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -27,6 +27,10 @@ try {
   await page.waitForTimeout(500);
   await page.evaluate(()=>window.clipFixture.port.placeTimer({clientX:550,clientY:430}));
   await page.locator('.timer-widget').waitFor();
+  const alarm = page.getByRole('button',{name:/^Alarm /});
+  const tick = page.getByRole('button',{name:/^Ticken /});
+  assert.equal(await alarm.getAttribute('aria-pressed'),'true');
+  assert.equal(await tick.getAttribute('aria-pressed'),'false');
   const geometry=()=>page.evaluate(()=>{const e=window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget');return {x:e.x,y:e.y,duration:e.customData.timerDurationSeconds}});
   await page.evaluate(()=>window.clipFixture.api.setActiveTool({type:'selection'}));
   assert.equal(await page.locator('.timer-widget__grip').count(),0);
@@ -70,9 +74,10 @@ try {
   assert.equal(await getDuration(),600);
   record('Cancelled touch never changes duration');
   await touch('touchStart',b);await touch('touchMove',c);
-  await page.getByRole('button',{name:'Ton einschalten',exact:true}).evaluate(el=>el.click());
+  await page.getByRole('button',{name:'Ticken einschalten',exact:true}).evaluate(el=>el.click());
+  assert.ok(await alarm.isDisabled());
   // Disabled controls ignore unrelated actions during a held draft.
-  assert.equal(await page.getByRole('button',{name:'Ton einschalten',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Ticken einschalten',exact:true}).isDisabled(),true);
   await touch('touchCancel',c);
   const timeButton = page.getByRole('button', { name: 'Dauer einstellen', exact: true });
   const durationField = page.getByRole('textbox', { name: 'Dauer in Minuten:Sekunden' });
@@ -134,6 +139,12 @@ try {
       return room.start();
     });const room=await popup;
   room.on('pageerror',e=>errors.push(e.message));await room.waitForLoadState();await room.locator('.timer-widget').waitFor();
+  await room.getByRole('button',{name:'Ticken einschalten'}).tap();
+  await page.getByRole('button',{name:'Ticken ausschalten'}).waitFor();
+  assert.equal(await alarm.getAttribute('aria-pressed'),'true');
+  await alarm.tap();
+  await room.getByRole('button',{name:'Alarm einschalten'}).waitFor();
+  assert.equal(await tick.getAttribute('aria-pressed'),'true');
   await room.getByRole('button',{name:'3 Minuten',exact:true}).tap();await waitDuration(180);
   await page.waitForFunction(()=>document.querySelector('.timer-widget__time span')?.textContent==='3:00');
   record('Room touch selection updates the canonical teacher timer');
@@ -170,6 +181,8 @@ try {
   await page.evaluate(()=>{const api=window.clipFixture.api;api.updateScene({elements:api.getSceneElements().map(e=>({...e,angle:0,version:e.version+1,versionNonce:1002})),appState:{zoom:{value:1}}});});
   await page.getByRole('button',{name:'4 Minuten',exact:true}).tap();await waitDuration(240);
   await page.evaluate(()=>window.clipFixture.port.flushPersistence());await page.reload();await page.locator('.timer-widget').waitFor();await waitDuration(240);
+  assert.equal(await alarm.getAttribute('aria-pressed'),'false');
+  assert.equal(await tick.getAttribute('aria-pressed'),'true');
   record('Saved config reloads without a running clock');
   await mkdir('output/timer-dial',{recursive:true});await page.screenshot({path:'output/timer-dial/teacher-dark.png'});await page.locator('.timer-widget').screenshot({path:'output/timer-dial/timer-dark.png'});
   await page.getByRole('button',{name:'Theme wechseln',exact:true}).click();await page.screenshot({path:'output/timer-dial/teacher-light.png'});await page.locator('.timer-widget').screenshot({path:'output/timer-dial/timer-light.png'});
