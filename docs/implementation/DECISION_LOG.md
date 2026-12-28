@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-28 · Isolate camera and ink optimisation in the fork lab
+
+Pair the final Room integration with a pinned [local fork](../ENGINE_LAB.md). Keep the engine in charge of raster lifetime and viewport tests. The host owns CSS shadow geometry, archives, undo boundaries and projection. No changes to the archive, release channels or editor lifetime.
+
 ## 2026-12-28 · Keep drag sampling and relative motion in the editor
 
 [Revision 9](../ENGINE_LAB.md#hand-pan-and-overlay-alignment) retains
@@ -16,10 +20,6 @@ owns worksheet scrolling and positions overlays. Reuse the current media
 index only on an isolated camera commit. Room forwards the viewport
 immediately and checks unchanged content less often. Full scene checks,
 archive revisions, active ink and mixed commits keep their existing paths.
-
-## 2026-12-28 · Isolate camera and ink optimisation in the fork lab
-
-Pair the final Room integration with a pinned [local fork](../ENGINE_LAB.md). Keep the engine in charge of raster lifetime and viewport tests. The host owns CSS shadow geometry, archives, undo boundaries and projection. No changes to the archive, release channels or editor lifetime.
 
 ## 2026-12-28 · Isolate local feedback from background work
 
