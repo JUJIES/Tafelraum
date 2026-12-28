@@ -171,3 +171,28 @@ test('Room text preview replaces its derived bitmap without deleting unrelated m
  assert.equal(scene.elements.length,3,'confirmed projection remains available for cancellation');
  assert.equal(previewRoomAnnotation(scene as any,null,new Map()),scene);
 });
+
+test('Room reuses only the unchanged pen shape across worksheet previews',()=>{
+ const renderElement={id:'ink',type:'freedraw',version:2,x:12,y:14,width:20,height:30,angle:0,
+   points:[[0,0],[20,30]],pressures:[.5,.5],strokeWidth:1};
+ const object={...renderElement,erasable:true,nativePen:true,annotation:{},renderElement};
+ const material={...page,instanceId:'html',roomLocalId:'page',annotations:[]};
+ const scene={generation:1,revision:2,elements:[],materials:[material],assetIds:[],viewport:{x:0,y:0,width:800,height:600},background:'#fff'};
+ const preview=(source=renderElement,width=20,x=10,angle=0)=>{
+   const next=previewRoomAnnotation(scene as any,{object:{...object,renderElement:source} as any,
+     geometry:{x,y:14,width,height:30,angle},revision:3},new Map());
+   return (next.materials![0].annotations as any[])[0];
+ };
+ const first=preview(),moved=preview(renderElement,20,45,Math.PI/2);
+ assert.ok(first.nativeInk);
+ assert.equal(first.nativeInk,moved.nativeInk);
+ assert.notEqual(first.x,moved.x);
+ assert.notEqual(first.angle,moved.angle);
+ const scaled=preview(renderElement,40);
+ assert.notEqual(scaled.nativeInk,first.nativeInk);
+ assert.deepEqual(scaled.nativeInk.points,[[0,0],[40,30]]);
+ const replaced=preview({...renderElement,points:[[20,0],[0,30]]});
+ assert.notEqual(replaced.nativeInk,first.nativeInk);
+ assert.deepEqual(replaced.nativeInk.points,[[20,0],[0,30]]);
+ assert.equal(preview().nativeInk,first.nativeInk);
+});

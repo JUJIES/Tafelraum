@@ -4,7 +4,7 @@ import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import {bindSentenceCheckFrame} from '../canvas/interactive-html-sentence-check';
 import {htmlPageProjection} from "../canvas/interactive-html-pages";
-import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { createPortal } from "react-dom";
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
@@ -159,6 +159,8 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
   </div>;
 }
 
-export function LiveInteractiveMaterialLayer({materials,...props}:MaterialProps & {materials:RoomInteractiveMaterial[]}) {
+// MaterialFrame subscribes to the editor camera itself. A teacher viewport
+// update would otherwise render each iframe once before and once after fit().
+export const LiveInteractiveMaterialLayer = memo(function LiveInteractiveMaterialLayer({materials,...props}:MaterialProps & {materials:RoomInteractiveMaterial[]}) {
   return <div className="live-interactive-material-layer">{materials.map(material => <MaterialFrame key={material.instanceId} material={material} {...props}/>)}</div>;
-}
+});
