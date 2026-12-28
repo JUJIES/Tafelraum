@@ -2,10 +2,13 @@
 
 ## 2026-12-28 · Reuse the static scene during host translation
 
-Pin [fork revision 7](../ENGINE_LAB.md#moving-the-teacher-viewport). Keep
+The independent [viewport revision 7](../ENGINE_LAB.md#moving-the-teacher-viewport)
+was folded into revision 11. Keep
 screen offsets live for input and the interactive layer. Use canvas-local
 coordinates for visibility and static paint. Keep dimension, camera and
-scene invalidations. No change to files, undo, exports or Room projection.
+scene invalidations. Only the transparent margin passes clicks through.
+The editor and sibling dialogs accept input, including draft recovery.
+No change to the archive format, exports or Room projection.
 
 ## 2026-12-28 · Move both teacher sidebars with the visible canvas edge
 

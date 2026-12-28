@@ -51,13 +51,17 @@
   pointer-events: none;
   transition: transform var(--chat-motion, 0s);
 }
+/* The transparent margin must pass clicks through. Both the editor and
+   its sibling dialogs (recovery and notes) handle their own input. */
+.canvas-viewport > :is(.canvas-engine, dialog) {
+  pointer-events: auto;
+}
 .canvas-viewport > .canvas-engine {
   left: calc(var(--archive-panel-width) + var(--chat-travel, 0px));
   right: calc(var(--archive-clip) + var(--chat-clip, 0px)
     - var(--dock-clip-left, 0px) - var(--dock-clip-right, 0px));
   bottom: calc(0px - var(--dock-clip-top, 0px) - var(--dock-clip-bottom, 0px));
   overflow: clip;
-  pointer-events: auto;
   background: var(--canvas);
   transition: transform var(--chat-motion, 0s), translate var(--archive-motion, 0s);
 }

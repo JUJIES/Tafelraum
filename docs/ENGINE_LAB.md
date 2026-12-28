@@ -202,9 +202,17 @@ and its hit tests in the original coordinate system.
 ## Moving the teacher viewport
 
 Revision 11 includes the independent viewport branch, also numbered 7 on
-its own branch from revision 6. Use commit IDs to distinguish both builds. The static bitmap and visible scene bounds
+its own branch from revision 6. Use commit IDs to distinguish both builds.
+The static bitmap and visible scene bounds
 depend on the local viewport. The host can move it on screen without changing
 width, height, zoom or scroll. Preserve live offsets in AppState, pointer
 conversion and the interactive layer. Verify both a true resize and a pan
 still repaint after several fractional translations. See
 `tafelraumMotion.test.tsx` and the [host motion checks](DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board).
+
+The viewport margin passes pointer events through to the surrounding UI.
+Restore input for the editor and its sibling dialogs. A modal can be visible
+and focused while still inheriting `pointer-events: none`. Run
+`npm run test:hardening-browser` to click through actual draft recovery
+in both browsers. `npm run test:room-video-browser` exercises the separate
+synthetic media controls in the clip fixture.

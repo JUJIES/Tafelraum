@@ -98,6 +98,8 @@ function Fixture() {
     <header style={{display:'flex',alignItems:'center',gap:8,padding:12,height:70}}>
       <button onClick={()=>setFixtureTheme(theme=>theme==='dark'?'light':'dark')}>Theme wechseln</button>
       <LaserToolButton laser={laser} disabled={!api}/><LiveClipTool live={live}/><LiveCanvasControls live={live}/>
+      {/* Keep the real Room controls fixed. Only the synthetic fixture tools scroll. */}
+      <div style={{display:'flex',alignItems:'center',gap:8,overflowX:'auto'}}>
       <button onClick={()=>api?.updateScene({elements:convertToExcalidrawElements([
         {type:'rectangle',x:100,y:100,width:330,height:470,backgroundColor:'#ffffff',strokeColor:'#7a8995',fillStyle:'solid',roughness:0},
         {type:'text',x:125,y:155,text:'Arbeitsblatt 1\n\nDescribe the picture.\n\nCompare your ideas.',fontFamily:2,fontSize:22},
@@ -153,6 +155,7 @@ function Fixture() {
       <button onClick={()=>addMedia('audio')}>Testaudio</button><button onClick={()=>addMedia('video')}>Testvideo</button>
       <button onClick={()=>addMedia('youtube')}>Test-YouTube</button>
       {live.roomState.active && <span data-testid="room-channel">{(live.room as unknown as {channelId:string}).channelId}</span>}
+      </div>
     </header>
     <output data-testid="text-geometry" style={{position:'fixed',bottom:0,left:0,zIndex:20,background:'white',color:'black'}}>{textGeometry}</output>
     <div style={{position:'absolute',inset:'70px 0 0'}}>
