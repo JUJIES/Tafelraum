@@ -1326,6 +1326,30 @@ Do not infer a frame-rate guarantee from earlier feedback. Final static
 bitmap hashes matched for each native pair. Verify embedded state and
 archive contents separately.
 
+### Combined control
+
+The final comparison includes the same panel and preview changes in
+both builds. Compare `25b3c0c` with `b5b3d79` using the previous setup.
+For these measurements the other test suites had finished. Run two
+sessions per build in opposite order for the common, handwriting and
+media cases. Keep the two warm-up switches out of the results.
+
+| Switches per build | First feedback, ms | Ready, ms | Last photo, ms | Longest frame gap, ms | Gaps over 33.34 ms, switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Common, 16 | 32.5 → 20 | 64 → 49 | 75 → 56.5 | 35 → 24 | 11 → 0 |
+| Handwriting, 16 | 30 → 21.5 | 77.5 → 68.5 | 95 → 85 | 30 → 25 | 4 → 2 |
+| Media, 16 | 30 → 22 | 83 → 67.5 | 138.5 → 108 | 39.5 → 36.5 | 12 → 8 |
+| First visit, 8 | 13.5 → 13 | 78 → 61.5 | 80 → 65 | 27 → 19.5 | 0 → 0 |
+
+The slowest handwriting gap went from 43 to 47 ms even though the median
+improved. In the media case the two worksheets were ready after a median of 137
+then 118.5 ms. Video metadata arrived after 159.5 then 133.5 ms.
+The machine was about 21–24% busy across runs. With concurrent tests
+and about 80–84% system CPU use, all eight media switches per build
+had gaps of at least 50 ms. The candidate's median gap in that sample
+was 69 ms. Keep system load and timing of embedded content in the
+comparison. These samples do not establish which process caused a stall.
+
 For a repeatable browser check, build the selected revision, then run
 this from the app directory. Repeat with `ENGINE=chromium`. The browser
 fixture uses 225 points per stroke. Compare timings from the same
