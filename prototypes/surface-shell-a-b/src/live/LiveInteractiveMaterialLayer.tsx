@@ -4,7 +4,7 @@ import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import {bindSentenceCheckFrame} from '../canvas/interactive-html-sentence-check';
 import {htmlPageProjection} from "../canvas/interactive-html-pages";
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { createPortal } from "react-dom";
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
@@ -56,41 +56,44 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
   const editSequence=useRef(0);
   const appliedThrough=useRef(0);
   useEffect(() => api.onScrollChange(() => render(value => value + 1)),[api]);
+  // Moving an annotation replaces the projected frame, not the iframe.
+  // Read the latest input gate and baseline without rebinding on each move.
+  const receiveState = useEffectEvent((event:MessageEvent) => {
+    if (event.source !== iframe.current?.contentWindow || event.data?.type !== 'tafelraum:interactive-state') return;
+    let text:string;
+    try { text=JSON.stringify(event.data.state); } catch { return; }
+    if(typeof text!=="string")return;
+    const tooLarge=new TextEncoder().encode(text).byteLength>LIMITS.interactiveStateBytes;
+    const wasOversized=oversized.current;
+    oversized.current=tooLarge;
+    if(tooLarge){setInputError(true);return;}
+    if(wasOversized) refreshReceipt(value=>value+1);
+    setInputError(false);
+    if (!synchronized.current) {
+      if (text===stateContent){synchronized.current=true;frameState.current=material.state;}
+      else sync();
+      return;
+    }
+    if(event.data.origin==='apply'){
+      // The iframe can keep its focused value while applying another field.
+      // That receipt updates the local baseline without producing a new edit.
+      frameState.current=JSON.parse(text) as JsonValue;
+      appliedThrough.current=editSequence.current;
+      return;
+    }
+    const baseline=frameState.current;
+    if(roomEnabled&&onAction&&baseline!==null&&text!==JSON.stringify(baseline)){
+      const next=JSON.parse(text) as JsonValue;
+      // Each action describes the change from what the Room iframe last reported.
+      // An older host echo does not change that local editing baseline.
+      frameState.current=next;
+      onAction(material,{editId:`${editSource}${++editSequence.current}`,state:next,baseState:baseline});
+    }
+  });
   useEffect(() => {
-    const receive = (event:MessageEvent) => {
-      if (event.source !== iframe.current?.contentWindow || event.data?.type !== 'tafelraum:interactive-state') return;
-      let text:string;
-      try { text=JSON.stringify(event.data.state); } catch { return; }
-      if(typeof text!=="string")return;
-      const tooLarge=new TextEncoder().encode(text).byteLength>LIMITS.interactiveStateBytes;
-      const wasOversized=oversized.current;
-      oversized.current=tooLarge;
-      if(tooLarge){setInputError(true);return;}
-      if(wasOversized) refreshReceipt(value=>value+1);
-      setInputError(false);
-      if (!synchronized.current) {
-        if (text===JSON.stringify(material.state)){synchronized.current=true;frameState.current=material.state;}
-        else sync();
-        return;
-      }
-      if(event.data.origin==='apply'){
-        // The iframe can keep its focused value while applying another field.
-        // That receipt updates the local baseline without producing a new edit.
-        frameState.current=JSON.parse(text) as JsonValue;
-        appliedThrough.current=editSequence.current;
-        return;
-      }
-      const baseline=frameState.current;
-      if(roomEnabled&&onAction&&baseline!==null&&text!==JSON.stringify(baseline)){
-        const next=JSON.parse(text) as JsonValue;
-        // Each action describes the change from what the Room iframe last reported.
-        // An older host echo does not change that local editing baseline.
-        frameState.current=next;
-        onAction(material,{editId:`${editSource}${++editSequence.current}`,state:next,baseState:baseline});
-      }
-    };
-    window.addEventListener('message',receive); return () => window.removeEventListener('message',receive);
-  },[material,onAction,roomEnabled]);
+    window.addEventListener('message',receiveState);
+    return () => window.removeEventListener('message',receiveState);
+  },[]);
   const sync = () => {if(material.state!==null){
     if(oversized.current) return;
     // The host tags a revision only when it matches the identified Room edit.
@@ -105,7 +108,7 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
   }};
   // Room frames are structured clones: camera movement gives an unchanged state
   // a new object identity. Reapplying it can pause/restart an HTML player.
-  const stateContent=JSON.stringify(material.state);
+  const stateContent=useMemo(()=>JSON.stringify(material.state),[material.state]);
   useEffect(sync,[material.stateRevision,stateContent,receiptVersion]);
   const style = {left:(material.x+state.scrollX)*zoom,top:(material.y+state.scrollY)*zoom,width:material.width*zoom,height:material.height*zoom,
     "--room-html-titlebar-height": `${getInteractiveHtmlTitlebarProjection(material.height*zoom,zoom,material.roomContentOnly?0:interactiveHtmlTitlebarHeight).viewportHeight}px`,
