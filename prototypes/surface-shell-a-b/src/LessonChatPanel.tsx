@@ -442,7 +442,7 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
     }}/>;
 }
 
-const noPracticePrompt = {subscribe: () => () => {}, getSnapshot: () => undefined};
+const noLiveText = {subscribe: () => () => {}, getSnapshot: () => undefined};
 
 function turnPresentation(chat: LessonChat, stoppingKey: string | undefined) {
   const {running, activeTurn: active} = chat;
@@ -553,6 +553,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const stopAttempt = useRef<string>(undefined);
   const [stoppingKey, setStoppingKey] = useState<string>();
   const {conversation, running, activeTurn: active} = chat;
+  const answerSource = chat.answerSource ?? noLiveText;
+  const liveAnswer = useSyncExternalStore(answerSource.subscribe, answerSource.getSnapshot);
   const draft = useSyncExternalStore(chat.subscribeDraft, chat.readDraft);
   const conversationId = conversation?.id;
   const zoom = useChatZoom();
@@ -596,7 +598,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     showConversation && !teamwork && chat.suggestions && composerReady && !draft.clientTurnId && !draft.text && !fileCount && !chat.recall.length,
     !chat.busy && !chat.pending && !running, chat.suggestionTurnId, conversationId, chat.connectionId);
   // The guide owns this read-only display value. It never enters the draft or send path.
-  const source = chat.practicePrompt ?? noPracticePrompt;
+  const source = chat.practicePrompt ?? noLiveText;
   const prompt = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const showComposer = !!chat.practiceModels || prompt !== undefined || (conversation?.status === 'active' && !active && !chat.sending);
   const placeholder = teamwork ? t('Beschreibe, was deine Subagenten tun sollen …') : suggestion.text || t('Nachricht …');
@@ -1031,7 +1033,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               progressTurn={exchange.turnId === progressTurn?.id ? progressTurn : undefined}
               anchor={exchange.turnId ?? String(index)}
               actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
-              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
+              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: liveAnswer ?? active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
           </ol>
           </ChatCanvas.Provider>
           </ChatWorkspace.Provider>

@@ -24,7 +24,7 @@ const server = await createServer({
     load(id) {
       if (id !== entry) return;
       return `
-        import {useState} from 'react';
+        import {useLayoutEffect, useState} from 'react';
         import {canvasMaterialUsageFromElements} from './src/canvas/material-usage';
         import {createRoot} from 'react-dom/client';
         import {LessonChatPanel} from './src/LessonChatPanel';
@@ -40,6 +40,10 @@ const server = await createServer({
         function Fixture() {
           const [scene, setScene] = useState({lessonId: 'lesson', elements: []});
           const chat = useLessonChat(scene.lessonId, scene.lessonId);
+          useLayoutEffect(() => {
+            window.hostCommits = (window.hostCommits ?? 0) + 1;
+            window.workMode = chat.workMode;
+          });
           window.setScene = setScene;
           return <div style={{'--lesson-chat-width': width + 'px'}}>
             <LessonChatPanel chat={chat} lessonId={scene.lessonId} canvasUsage={canvasMaterialUsageFromElements(scene.elements)} open width={width} lessonName={lessonName}
@@ -209,6 +213,51 @@ function silence() {
   wav.writeUInt32LE(wav.length - 44, 40);
   wav.fill(128, 44);
   return wav.toString('base64');
+}
+
+async function checkStreaming(browser, origin) {
+  const page = await browser.newPage({viewport});
+  page.setDefaultTimeout(7500);
+  const question = 'Wie entsteht Tau?';
+  let running = {conversationId: 'current', id: 'one', question, answer: 'Erster Satz.', progress: 'Auftrag läuft …', streamVersion: 1};
+  let workMode = 'draft';
+  await page.route('**/_agent-experiment/**', route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.endsWith('/state')) return route.abort();
+    const version = running ? 1 : 2;
+    const full = url.searchParams.get('version') !== String(version);
+    return route.fulfill({json: {
+      lessonId: 'lesson', status: {phase: 'connected'}, busy: !!running, connectionId: 'alpha', chatVersion: version, workMode,
+      conversationId: 'current', revision: version, draftVersion: 0, running,
+      conversations: full ? [{id: 'current', title: 'Tau am Glas', revision: version, status: 'active'}] : undefined,
+      messages: !running ? [{turnId: 'one', status: 'completed', question, answer: 'Gespeicherte Antwort.'}] : full ? [] : undefined,
+    }});
+  });
+  await page.goto(origin + '/?lang=de');
+  const answer = page.locator('.lesson-chat-answer');
+  await answer.waitFor();
+  const expectText = text => page.waitForFunction(value => document.querySelector('.lesson-chat-answer')?.textContent.trim() === value, text);
+  // First partial snapshot establishes the subscription.
+  running = {...running, answer: 'Zweiter Satz.', streamVersion: 2};
+  await expectText(running.answer);
+  const commits = await page.evaluate(() => window.hostCommits);
+  running = {...running, answer: 'Korrigierter Satz.', streamVersion: 3};
+  await expectText(running.answer);
+  assert.equal(await page.evaluate(() => window.hostCommits), commits, 'Text-only updates must stay within the chat');
+  // The host can change rights and ask for approval without replacing the saved conversation.
+  workMode = 'confirm';
+  await page.waitForFunction(() => window.workMode === 'confirm');
+  running = {...running, pending: {id: 'gate', kind: 'approval', text: 'Beispiel freigeben?'}};
+  await page.getByText('Beispiel freigeben?', {exact: true}).waitFor();
+  running = {...running, pending: undefined, answer: 'Neuer Entwurf.', streamVersion: 4};
+  await expectText(running.answer);
+  await page.locator('.lesson-chat-request-card').waitFor({state: 'detached'});
+  running = {...running, answer: '', streamVersion: 5};
+  await answer.waitFor({state: 'detached'});
+  running = undefined;
+  await expectText('Gespeicherte Antwort.');
+  assert.equal(await page.locator('.lesson-chat-exchange').count(), 1);
+  await page.close();
 }
 
 async function checkHandoff(browser, origin, workspace, reading) {
@@ -925,6 +974,8 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
+      await checkStreaming(browser, origin);
+      console.log(engine.name(), 'live text, permission changes and final snapshot passed');
       for (const workspace of [false, true]) {
         for (const reading of [false, true]) await checkHandoff(browser, origin, workspace, reading);
       }

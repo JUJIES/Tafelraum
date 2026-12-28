@@ -185,9 +185,8 @@ export type PracticeChat = {
 };
 export const PracticeChatContext = createContext<PracticeChat | undefined>(undefined);
 
-// The edit map owns the immutable draft values. Only the composer needs
-// synchronous notifications for every keystroke, not the teacher window.
-function draftListeners() {
+// Draft edits and answer text have a single consumer in the chat panel.
+function chatListeners() {
   const listeners = new Set<() => void>();
   return {
     subscribe(listener: () => void) {
@@ -197,6 +196,24 @@ function draftListeners() {
     notify() { for (const listener of listeners) listener(); },
   };
 }
+
+// Only the latest text is transient. A full snapshot or any change to
+// permissions, progress, turn or connection replaces this subscription.
+function streamingAnswer(text: string) {
+  const changes = chatListeners();
+  return {
+    subscribe: changes.subscribe,
+    getSnapshot: () => text,
+    update(next: string) {
+      if (text === next) return;
+      text = next;
+      changes.notify();
+    },
+  };
+}
+
+type AnswerSource = ReturnType<typeof streamingAnswer>;
+type ChatSnapshot = ChatState & {answerSource?: Pick<AnswerSource, 'getSnapshot' | 'subscribe'>};
 
 export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisible = false) {
   const followLive = useEffectEvent(() => panelVisible && !document.hidden);
@@ -212,7 +229,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     catch { return true; }
   });
   const [manualConnection, setManualConnection] = useState<string>();
-  const [snapshot, setSnapshot] = useState<ChatState>();
+  const [snapshot, setSnapshot] = useState<ChatSnapshot>();
   const [selection, setSelection] = useState<string>();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [modelChangeConnection, setModelChangeConnection] = useState<string>();
@@ -224,7 +241,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     send?: {turnId: string; connectionId?: string; lessonId?: string; question: string};
   }>();
   const pendingRef = useRef<string>(undefined);
-  const [draftChanges] = useState(draftListeners);
+  const [draftChanges] = useState(chatListeners);
   const [, renderDraftStatus] = useState(0);
   const fileReads = useRef(new Map<string, Promise<boolean | undefined>>());
   const edits = useRef(new Map<string, DraftEdit>());
@@ -240,7 +257,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     const controller = new AbortController();
     let version = -1;
     let streamVersion: number | undefined;
-    let lastPartialResponse: string | undefined;
+    let lastPartial: {signature: string; answerSource?: AnswerSource} | undefined;
     let next = 0;
     const sync = async () => {
       let busy = false;
@@ -259,8 +276,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         const fresh = await parsed<ChatState>(response);
         if (controller.signal.aborted) return;
         busy = fresh.busy;
-        streamVersion = busy && fresh.running && 'question' in fresh.running && !fresh.running.pending
-          && fresh.running.conversationId === fresh.conversationId ? fresh.running.streamVersion : undefined;
+        const live = busy && fresh.running && 'question' in fresh.running && !fresh.running.pending
+          && fresh.running.conversationId === fresh.conversationId ? fresh.running : undefined;
+        streamVersion = live?.streamVersion;
         const full = version !== fresh.chatVersion;
         version = fresh.chatVersion;
         const id = fresh.conversationId;
@@ -275,18 +293,22 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         }
         // Observe pending replies even on repeated idle polls. Permissions and
         // connection status may change independently of the chat version.
-        // Even a running turn can stay unchanged over many 250 ms polls.
-        // Compare the entire partial state, including approvals and permissions.
-        const partialResponse = !full && !fresh.bootstrap
-          && !fresh.messages && !fresh.draft && !fresh.conversations && !fresh.context
-          ? JSON.stringify(fresh) : undefined;
-        if (partialResponse !== undefined && partialResponse === lastPartialResponse) return;
-        lastPartialResponse = partialResponse;
+        // Compare every field except the live text and its polling cursor.
+        const partial = !full && !fresh.bootstrap && !fresh.messages && !fresh.draft && !fresh.conversations && !fresh.context;
+        const stream = partial && streamVersion !== undefined && fresh.status.phase === 'connected' ? live : undefined;
+        const signature = partial ? JSON.stringify(stream
+          ? {...fresh, running: {...stream, answer: undefined, streamVersion: undefined}} : fresh) : undefined;
+        if (lastPartial && signature === lastPartial.signature) {
+          if (stream) lastPartial.answerSource?.update(stream.answer);
+          return;
+        }
+        const answerSource = stream ? streamingAnswer(stream.answer) : undefined;
+        lastPartial = signature === undefined ? undefined : {signature, answerSource};
         setSnapshot(previous => {
           const sameConversation = previous?.conversationId === fresh.conversationId;
           const sameContext = !!previous && previous.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
             && fresh.status.phase === 'connected';
-          return {...fresh,
+          return {...fresh, answerSource,
             conversations: fresh.conversations ?? previous?.conversations,
             skippedLegacy: fresh.skippedLegacy ?? previous?.skippedLegacy,
             messages: fresh.messages ?? (sameConversation ? previous?.messages : undefined),
@@ -299,8 +321,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         if (!controller.signal.aborted) {
           version = -1;
           streamVersion = undefined;
-          lastPartialResponse = undefined;
-          setSnapshot(previous => previous && {...previous, status: {phase: 'unavailable'}, running: undefined, context: undefined});
+          lastPartial = undefined;
+          setSnapshot(previous => previous && {
+            ...previous, status: {phase: 'unavailable'}, running: undefined, answerSource: undefined, context: undefined,
+          });
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -654,6 +678,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     manualRights: Boolean(snapshot?.connectionId && manualConnection === snapshot.connectionId),
     setManualRights: (manual: boolean) => setManualConnection(manual ? snapshot?.connectionId : undefined),
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
+    answerSource: running?.conversationId === selected ? snapshot?.answerSource : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     practiceModels, practicePrompt,
