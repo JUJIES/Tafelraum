@@ -28,6 +28,7 @@ export type PublicElement = {
   seed?: number; version?: number; versionNonce?: number;
   roundness?: { type: 1 | 2 | 3; value?: number } | null;
   groupIds?: string[]; boundElements?: { id: string; type: 'text' | 'arrow' }[] | null;
+  penGeometryVersion?: 3;
   points?: [number, number][]; pressures?: number[]; simulatePressure?: boolean;
   lastCommittedPoint?: [number, number] | null;
   startArrowhead?: 'arrow' | 'bar' | 'dot' | 'triangle' | null;
@@ -188,6 +189,7 @@ export function sanitizeElement(value: unknown): PublicElement {
   if (['line','arrow','freedraw'].includes(e.type)) {
     check(Array.isArray(v.points) && v.points.length <= LIMITS.points); e.points = v.points.map(point);
     if (v.pressures !== undefined) { check(Array.isArray(v.pressures) && v.pressures.length <= LIMITS.points); e.pressures = v.pressures.map(p => number(p,0,1)); }
+    if (e.type === 'freedraw' && v.penGeometryVersion === 3) e.penGeometryVersion = 3;
     if (v.simulatePressure !== undefined) e.simulatePressure = bool(v.simulatePressure);
     if (v.lastCommittedPoint !== undefined) e.lastCommittedPoint = v.lastCommittedPoint === null ? null : point(v.lastCommittedPoint);
     for (const key of ['startArrowhead','endArrowhead'] as const) if (v[key] !== undefined) e[key] = v[key] === null ? null : enumeration(v[key],['arrow','bar','dot','triangle']);

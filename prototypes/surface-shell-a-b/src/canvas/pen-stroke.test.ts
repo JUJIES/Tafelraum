@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { penDiameter, penEngineWidth, penGeometry, penPressure, penRole } from "./pen-stroke.ts";
-import { createStrokeSampler, sampleStrokePoint, type StrokePoint } from "./stroke-sampling.ts";
+import { createPenSampler, samplePenPoint, createStrokeSampler, sampleStrokePoint, type StrokePoint } from "./stroke-sampling.ts";
 import { projectInteractiveHtmlAnnotations } from "./interactive-html-annotations.ts";
 
 test("fineliner calibrates four physical diameters without changing toolbar values", () => {
@@ -77,4 +77,36 @@ test("HTML uses the same native pen rendering inputs, including bounds and press
   assert.equal(annotation.nativeInk?.lastCommittedPoint, null);
   assert.equal(annotation.x, geometry.x + geometry.width / 2);
   assert.equal(annotation.y, geometry.y + geometry.height / 2);
+});
+
+test("D keeps a filtered interior, the exact release and no invented points on a long move", () => {
+  const s = createPenSampler([0, 0], 1, 4, 0);
+  samplePenPoint(s, [30, 0], 25);
+  assert.deepEqual(penGeometry(s.points, s.tip).points, [[0, 0], [30, 0]]);
+  samplePenPoint(s, [60, 10], 50);
+  assert.deepEqual(s.points, [[0, 0], [15, 0]]);
+  const preview = penGeometry(s.points, s.tip);
+  assert.deepEqual(preview.points.at(-1), [60, 10]);
+  assert.equal(samplePenPoint(s, [60, 10], 90), false);
+  assert.deepEqual(penGeometry(s.points, s.tip), preview);
+  samplePenPoint(s, [900, 0], 100);
+  assert.deepEqual(s.points.at(-1), [37.5, 5]);
+  assert.deepEqual(penGeometry(s.points, s.tip).points.at(-1), [900, 0]);
+  assert.equal(s.points.length, 3);
+});
+
+test("D reduces jitter and is independent of preview scheduling at different zoom levels", () => {
+  function replay(zoom: number, batch: number) {
+    const s = createPenSampler([0, 0], zoom, 4, 0);
+    for (let i = 1; i <= 100; i++) {
+      samplePenPoint(s, [i * 3 / zoom, (i % 2 ? 1 : -1) / zoom], i * 8);
+      if (i % batch === 0) penGeometry(s.points, s.tip);
+    }
+    return s.points.map(([x, y]) => [x * zoom, y * zoom]);
+  }
+  const points = replay(1, 1);
+  assert.ok(points.length > 90);
+  assert.ok(points.every(([, y]) => Math.abs(y) < 0.3));
+  assert.deepEqual(replay(1, 7), points);
+  assert.deepEqual(replay(2, 8), points);
 });

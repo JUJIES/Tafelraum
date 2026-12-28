@@ -1,5 +1,6 @@
 import { t } from "../i18n/translate.ts";
 import {canMirrorEmbeddedApp} from "../embedded-apps.ts";
+import { penRenderingProfile } from "../canvas/pen-stroke.ts";
 import { coverPolygonBounds } from "../canvas/cover-sweep-geometry.ts";
 import type {
   ExcalidrawElement,
@@ -238,7 +239,7 @@ export function sanitizePublicElements(
       case "freedraw": {
         const indexes = publicLinearPointIndexes(element.points);
         return {
-          ...base, type: "freedraw", points: indexes.map(index => [element.points[index][0], element.points[index][1]] as typeof element.points[number]),
+          ...base, ...penRenderingProfile(element.customData), type: "freedraw", points: indexes.map(index => [element.points[index][0], element.points[index][1]] as typeof element.points[number]),
           pressures: indexes.map(index => element.pressures[index] ?? element.pressures.at(-1) ?? 0.5), simulatePressure: element.simulatePressure, lastCommittedPoint: null,
         };
       }

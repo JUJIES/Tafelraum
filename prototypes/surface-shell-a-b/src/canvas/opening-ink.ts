@@ -1,3 +1,4 @@
+import { penRenderingProfile } from "./pen-stroke.ts";
 import type { ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
 
 // The editor restores a new element but keeps the original points array.
@@ -27,7 +28,7 @@ export function openingInkPath(
 
   // Match every input of getFreeDrawSvgPath. Neither an element ID nor a
   // version counter identifies geometry after restoring an older archive.
-  const key = JSON.stringify([points, pressures, strokeWidth, simulatePressure, !!lastCommittedPoint]);
+  const key = JSON.stringify([points, pressures, strokeWidth, simulatePressure, !!lastCommittedPoint, penRenderingProfile(stroke.customData)]);
   const hit = paths.get(key);
   if (hit) {
     paths.delete(key);

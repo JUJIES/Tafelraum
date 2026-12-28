@@ -62,7 +62,7 @@ for (const engine of [chromium, webkit]) {
   let server, browser;
   try {
     await initializeEmptyArchive(archiveRoot);
-    server = await createDesktopServer({archiveRoot, webRoot: resolve("dist")});
+    server = await createDesktopServer({archiveRoot, webRoot: resolve(process.env.INK_WEB_ROOT || "dist")});
     const origin = "http://127.0.0.1:" + server.address().port;
     const url = origin + "/api/archive/lessons/lesson-start/board";
     const board = () => fetch(url).then(response => response.json());
@@ -103,6 +103,68 @@ for (const engine of [chromium, webkit]) {
       await both(p => p.evaluate(() => new Promise(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
     };
+    // Optional measurement on the same production host and Room fixture.
+    // Keep timing out of the pass/fail criteria. Compare the same gesture
+    // and browser on both builds, never frame rates across browser engines.
+    if (process.argv.includes("--measure")) {
+      const small = process.argv.includes("--writing");
+      await button("Stift").click();
+      await ready("detached");
+      const canvas = page.locator(".canvas-engine canvas.interactive").first();
+      const session = engine === chromium ? await context.newCDPSession(page) : null;
+      await session?.send("Performance.enable");
+      const tasks = async () => session
+        ? (await session.send("Performance.getMetrics")).metrics.find(m => m.name === "TaskDuration").value * 1000
+        : 0;
+      await delay(450);
+      for (let j = 0; j <= 4; j++) {
+        const written = page.waitForResponse(r => r.url() === url && r.request().method() === "PUT"
+          && r.request().postDataJSON().elements.length === background.length + j + 1);
+        const before = await paints();
+        const cpu = await tasks();
+        const gaps = await canvas.evaluate(async (canvas, {n, j, small}) => {
+          const {x, y, width, height} = canvas.getBoundingClientRect();
+          const frame = () => new Promise(requestAnimationFrame);
+          function dispatch(type, i) {
+            const a = i / 120 * 2 * Math.PI;
+            const dx = width * .46 + (small ? 2 * i - 120 + 9 * Math.sin(6*a) : Math.min(290, width*.32) * Math.sin(2*a));
+            const dy = height * .45 + (small ? 16 * Math.cos(6*a) : Math.min(145, height*.22) * Math.sin(5*a+.28)) + j*3;
+            canvas.dispatchEvent(new PointerEvent(type, {
+              pointerType: "mouse", pointerId: 72, isPrimary: true, button: type === "pointermove" ? -1 : 0,
+              buttons: type === "pointerup" ? 0 : 1, clientX: x + dx, clientY: y + dy,
+              bubbles: true, cancelable: true,
+            }));
+          }
+          const gaps = [];
+          let last = await frame();
+          dispatch("pointerdown", 0);
+          for (let i = 1; i <= n; i++) {
+            dispatch("pointermove", i);
+            const next = await frame();
+            gaps.push(next - last);
+            last = next;
+          }
+          dispatch("pointerup", n);
+          return gaps;
+        }, {n: j === 0 ? 36 : 120, j, small});
+        const taskMs = session ? (await tasks()) - cpu : null;
+        assert.ok((await written).ok());
+        await ready("detached");
+        const stroke = (await board()).elements.at(-1), after = await paints();
+        assert.equal(stroke.type, "freedraw");
+        assert.equal(stroke.points.length, stroke.pressures.length);
+        assert.ok(stroke.pressures.every(p => p === .5));
+        const draws = after.map((a, i) => a.strokes - before[i].strokes);
+        assert.ok(draws.every(count => count > 0));
+        if (j) console.log(JSON.stringify({engine: engine.name(), small, j, taskMs, gaps, draws,
+          profile: stroke.customData.penGeometryVersion, points: stroke.points.length,
+          bytes: Buffer.byteLength(JSON.stringify(stroke))}));
+        await delay(190);
+      }
+      assert.deepEqual(errors, []);
+      continue;
+    }
+
     for (const [tool, cancel] of [["Stift", true], ["Stift", false], ["Marker", false]]) {
       await button(tool).click();
       await ready("detached");

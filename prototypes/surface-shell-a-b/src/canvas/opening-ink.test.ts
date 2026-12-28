@@ -27,6 +27,7 @@ test("opening paths follow geometry across restores and bypass subsequent live d
   assert.equal(outline.mock.callCount(), 1);
   assert.notEqual(openingInkPath(loaded, outline), path);
   for (const change of [
+    {customData: {role: "ink-pen", penGeometryVersion: 3}},
     {strokeWidth: 3}, {simulatePressure: true}, {lastCommittedPoint: [1, 2]},
     {pressures: [0.2, ...stroke(0).pressures.slice(1)]}, {points: stroke(1).points},
   ]) assert.notEqual(open(Object.assign(stroke(0), change)), path);

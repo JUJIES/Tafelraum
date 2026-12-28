@@ -387,7 +387,7 @@ try{
    const record=await new Promise((resolve,reject)=>{const r=db.transaction('canvas-snapshots').objectStore('canvas-snapshots').get('lesson-start');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();
    return record?.pending && record.snapshot.elements.some(element=>
     element.type==='freedraw' && !element.isDeleted && !oldIds.includes(element.id) &&
-    element.customData?.penGeometryVersion===2 && element.width>=49 && element.height>=49) ? record : null;
+    element.customData?.penGeometryVersion===3 && element.width>=49 && element.height>=49) ? record : null;
   },oldInkIds);
   let savedDraft;
   const draftDeadline=Date.now()+10000;

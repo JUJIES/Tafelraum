@@ -1487,3 +1487,38 @@ In separate instrumented runs, all 168 ordered queries matched across
 builds. Exact tests for the eraser fell from 589,372 to 819. Both R16
 profiles still showed long intervals at moves 30, 54 and 77. Synchronous
 query and static paint times alone did not account for these intervals.
+
+## Stabilized pen comparison
+
+28 December 2026. Compared host 2e0eabc / fork R16 with the stabilized
+pen / R17 on Apple M4. Production web builds, synthetic archive, Room open,
+500 rectangles, 1440 × 868 browser viewport and 100% board zoom. Use the
+same test script from the app directory for both builds.
+
+```sh
+node ink-preview.browser.mjs --measure
+node ink-preview.browser.mjs --measure --writing
+```
+
+Set INK_WEB_ROOT to the control build directory to measure it. The first
+command draws large crossing curves, the second makes small writing loops.
+Each uses a warmup followed by four strokes with 120 synthetic mouse moves
+per stroke, one per animation frame. The large case ran control first and
+the writing case ran R17 first. Timing excludes the wait for the archive
+response. Bytes measure one stored element serialized as JSON.
+
+| Chromium median per stroke | R16 | R17 |
+| --- | ---: | ---: |
+| Writing, teacher TaskDuration | 596 ms | 543 ms |
+| Writing, JSON | 22,657 B | 5,395 B |
+| Large curves, teacher TaskDuration | 829 ms | 726 ms |
+| Large curves, JSON | 169,485 B | 5,850 B |
+
+Chromium frame intervals stayed near 16.7 ms in both cases. WebKit p95
+over 480 intervals per case was 15 ms for writing with either build and
+16 → 15 ms for large curves. Both builds painted all 120 teacher updates
+per stroke. Room throttles independently. The large gesture stresses the
+old distance sampler (3,941 points versus 121). Results depend on speed,
+input rate and zoom. TaskDuration covers teacher main-thread tasks, not
+total system CPU, GPU time or perceived input latency. Check real hardware
+separately before drawing conclusions about classroom devices.

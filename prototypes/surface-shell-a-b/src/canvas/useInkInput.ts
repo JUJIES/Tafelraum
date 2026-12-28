@@ -5,7 +5,7 @@ import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawFreeDrawElem
 import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
 import { canStraightenMarker, markerGeometry, type MarkerUnionCache } from "./marker-stroke";
-import { createStrokeSampler, sampleStrokePoint, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
+import { createPenSampler, createStrokeSampler, samplePenPoint, sampleStrokePoint, type PenSampler, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
 import { panelTransitions } from "../panel-motion";
 import { penDiameter, penGeometry } from "./pen-stroke";
 import { markerElement, penElement } from "./ink-elements";
@@ -39,7 +39,7 @@ type InkGesture = {
   element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement;
   pointerId: number;
   pointerType: string;
-  sampler: StrokeSampler;
+  sampler: StrokeSampler | PenSampler;
   renderedTip: StrokePoint;
   renderedStraight: boolean;
   target: HTMLDivElement;
@@ -176,9 +176,12 @@ export function useInkInput(
       const point = viewportCoordsToSceneCoords(event, viewport);
       const from = current.sampler.tip;
       const fraction = current.bounds ? inkExitFraction(current.bounds, from, point) : 1;
-      const changed = sampleStrokePoint(current.sampler, fraction === 1 ? [point.x, point.y] : [
+      const next: StrokePoint = fraction === 1 ? [point.x, point.y] : [
         from[0] + (point.x - from[0]) * fraction, from[1] + (point.y - from[1]) * fraction,
-      ]);
+      ];
+      const changed = "filtered" in current.sampler
+        ? samplePenPoint(current.sampler, next, event.timeStamp)
+        : sampleStrokePoint(current.sampler, next);
       return {changed, exited: fraction < 1};
     };
     const move = (event: PointerEvent) => {
@@ -268,7 +271,10 @@ export function useInkInput(
     if (bounds && !materialContainsPoint(bounds, point)) return true;
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
     const width = tool === "pen" ? penDiameter(strokeWidth) : strokeWidth * 4.25;
-    const sampler = createStrokeSampler([point.x, point.y], api.getAppState().zoom.value, width, tool === "pen" ? 1 : 2.5);
+    const zoom = api.getAppState().zoom.value;
+    const sampler = tool === "pen"
+      ? createPenSampler([point.x, point.y], zoom, width, event.timeStamp)
+      : createStrokeSampler([point.x, point.y], zoom, width);
     const element = tool === "pen"
       ? penElement(startColor, width, penGeometry(sampler.points))
       : markerElement(startColor, markerGeometry(sampler.points, width));

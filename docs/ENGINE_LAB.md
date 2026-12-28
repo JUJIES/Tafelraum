@@ -24,6 +24,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
 | Revision 15, local static edits (tafelraum/dirty-28) | 72b084a7928feb524b21733672447669ee3dba6d |
 | Revision 16, ink hit candidates (tafelraum/ink-hits-28) | 212eb2fcdf854c45ee1ca2c3de7f716d09add492 |
+| Revision 17, stabilized pen (tafelraum/stift-d-28) | 0b36f3f6f483987b52d889830cf5b6547b755155 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -42,7 +43,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 212eb2fcdf854c45ee1ca2c3de7f716d09add492
+  test "$(git rev-parse HEAD)" = 0b36f3f6f483987b52d889830cf5b6547b755155
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -296,3 +297,26 @@ membership and selection order. The host retains the existing marker lock
 gate. No dependency on eraser trail drawing or static paint snapshots.
 Compare to host 65cd5000ae90a796b299f45288b57249c4d21f7e with revision 15.
 Use the fork ink hit tests and the dense static edit browser checks.
+
+
+## Stabilized pen
+
+Revision 17 applies profile D to new pen gestures on Teacher and Room.
+`stroke-sampling.ts` filters interior points using event time, including
+coalesced input. The time constant is 25 ms. Keep the unfiltered tip for
+clipping and release, and commit a filtered point only when another point
+arrives. The spacing threshold is measured in screen pixels. Markers retain
+their distance sampler and straightening behavior.
+
+Store only the native centerline, fixed pressure and the existing ink role
+with numeric penGeometryVersion 3. No timestamp history or migration.
+Keep the calibrated toolbar widths. Preview and commit both use the complete
+endpoint to avoid changing shape on release. The fork uses smoothing 0.6
+and streamline 0.61 for this profile. Version 2 and untagged strokes keep
+their previous renderer. Include the profile in the opening path cache key.
+
+Room sends already sampled points to the teacher once. Do not filter them
+again. For the reverse projection, only the recognized numeric version
+crosses the public boundary. Reconstruct the local profile for viewer
+updates, annotations and raster exports. Never forward private customData.
+See the [comparison](DESKTOP_PERFORMANCE.md#stabilized-pen-comparison).

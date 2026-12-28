@@ -2,12 +2,12 @@ import { imageAnnotationGroupId } from "./image-annotation-selection.ts";
 import { readRichText, rebaseRichText, type RichText } from "./rich-text.ts";
 import { isImageCoverElement } from "./image-cover.ts";
 import { markerRole } from "./marker-stroke.ts";
-import { penRole } from "./pen-stroke.ts";
+import { penRole, penRenderingProfile } from "./pen-stroke.ts";
 import { annotationScrollAnchor, type InteractiveHtmlScrollOffset } from "./interactive-html-embed.ts";
 import type { ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
 
 export type InteractiveHtmlStrokeAnnotation = {
-  nativeInk?: Pick<ExcalidrawFreeDrawElement, "points" | "pressures" | "simulatePressure" | "lastCommittedPoint" | "strokeWidth">;
+  nativeInk?: Pick<ExcalidrawFreeDrawElement, "points" | "pressures" | "simulatePressure" | "lastCommittedPoint" | "strokeWidth"> & ReturnType<typeof penRenderingProfile>;
   fillColor?: string;
   angle: number;
   height: number;
@@ -212,6 +212,7 @@ export function projectInteractiveHtmlAnnotations(
             points: element.points.map(([x, y]) => [x, y]) as ExcalidrawFreeDrawElement["points"],
             pressures: [...(element.pressures ?? [])],
             simulatePressure: element.simulatePressure ?? false,
+            ...penRenderingProfile(element.customData),
             lastCommittedPoint: null,
             strokeWidth: element.strokeWidth,
           },
