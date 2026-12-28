@@ -1209,6 +1209,85 @@ async function openCanvasArchive(t) {
   return { root, api };
 }
 
+test("conditional agent reads verify current catalog bytes even for same-size changes", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const archive = JSON.parse(await readFile(file, "utf8"));
+  archive.catalog.lessons[0].title = "Übung – Größe";
+  // The change sits beyond a full read block. The title must round-trip on a miss.
+  const original = " ".repeat(310_001) + JSON.stringify(archive);
+  const stamp = new Date("2026-01-01T00:00:00Z");
+  const replace = async text => {
+    await writeFile(file, text);
+    await utimes(file, stamp, stamp);
+  };
+  const get = revision => api("", "GET", undefined, {
+    "X-Tafelraum-Agent": "1", ...(revision && {"If-None-Match": revision}),
+  });
+  const tag = bytes => `"sha256-${createHash("sha256").update(bytes).digest("hex")}"`;
+  await replace(original);
+  const revision = tag(original);
+  const first = await get(revision);
+  assert.equal(first.status, 200, "a caller-supplied digest alone cannot skip validation");
+  assert.equal(first.headers.get("etag"), revision);
+  assert.deepEqual(await first.json(), archive);
+  const repeats = await Promise.all([get(revision), get(revision), get(revision)]);
+  for (const response of repeats) {
+    assert.equal(response.status, 304);
+    assert.equal(response.headers.get("etag"), revision);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  const ui = await api("", "GET", undefined, {"If-None-Match": revision});
+  assert.equal(ui.status, 200);
+  assert.deepEqual(await ui.json(), archive);
+
+  const changed = original.replace("Größe", "Grüße");
+  assert.equal(Buffer.byteLength(original), Buffer.byteLength(changed));
+  await replace(changed);
+  const fresh = await get(revision);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.headers.get("etag"), tag(changed));
+  assert.equal((await fresh.json()).catalog.lessons[0].title, "Übung – Grüße");
+  assert.equal((await get(tag(changed))).status, 304);
+  const invalid = "!" + changed.slice(1);
+  await replace(invalid);
+  assert.equal((await get(tag(changed))).status, 500);
+  assert.equal((await get(tag(invalid))).status, 500);
+});
+
+test("conditional agent reads retry a truncated catalog and fail closed on a second interruption", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const original = await readFile(file, "utf8");
+  await writeFile(file, original + " ".repeat(310_001));
+  const headers = {"X-Tafelraum-Agent": "1"};
+  const initial = await api("", "GET", undefined, headers);
+  const read = prototype.read;
+  let truncate = true;
+  let interrupted = false;
+  t.mock.method(prototype, "read", async function (buffer, start, length, offset) {
+    if (interrupted) return {bytesRead: 0, buffer};
+    const result = await read.call(this, buffer, start, length, offset);
+    if (truncate && offset === 0) {
+      truncate = false;
+      await writeFile(file, original);
+    }
+    return result;
+  });
+  const conditional = etag => api("", "GET", undefined, {...headers, "If-None-Match": etag});
+  const fresh = await conditional(initial.headers.get("etag"));
+  assert.equal(fresh.status, 200);
+  assert.notEqual(fresh.headers.get("etag"), initial.headers.get("etag"));
+  assert.deepEqual(await fresh.json(), JSON.parse(original));
+  interrupted = true;
+  const unstable = await conditional(fresh.headers.get("etag"));
+  assert.equal(unstable.status, 500);
+  assert.match((await unstable.json()).error, /während des Lesens geändert/);
+});
+
 test("catalog reads discard an interrupted snapshot and reject a second change", async t => {
   const {root, api} = await openCanvasArchive(t);
   const file = path.join(root, "archive.json");

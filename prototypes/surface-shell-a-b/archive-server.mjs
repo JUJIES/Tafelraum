@@ -159,8 +159,12 @@ async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, "utf8"));
 }
 
+function revisionTag(hash) {
+  return `"sha256-${hash.digest("hex")}"`;
+}
+
 function contentRevision(contents) {
-  return `"sha256-${createHash("sha256").update(contents).digest("hex")}"`;
+  return revisionTag(createHash("sha256").update(contents));
 }
 
 const viewportPath = board => path.join(path.dirname(board), "viewport.json");
@@ -1413,13 +1417,31 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
   }
 }
 
-async function readCatalogFile(archiveRoot, previous) {
+// Conditional agent reads still verify all bytes. One small scratch buffer
+// avoids allocating a full catalog for every poll. Positional reads keep the
+// handle at byte zero in case a change requires parsing the document.
+async function catalogRevision(handle, size) {
+  const hash = createHash("sha256");
+  const block = Buffer.allocUnsafe(Math.min(256 * 1024, size));
+  for (let offset = 0; offset < size;) {
+    const {bytesRead} = await handle.read(block, 0, Math.min(block.length, size - offset), offset);
+    if (!bytesRead) throw new ArchiveChangedDuringRead("Archivbestand wurde während des Lesens geändert.");
+    hash.update(block.subarray(0, bytesRead));
+    offset += bytesRead;
+  }
+  return revisionTag(hash);
+}
+
+async function readCatalogFile(archiveRoot, {previous, expectedRevision} = {}) {
   // A warm lookup still opens the canonical file and checks the handle before
   // and after use. Replacement changes its identity, in-place edits its times.
   const read = async () => checkedMetadata(path.join(await realpath(archiveRoot), "archive.json"), false,
     async (handle, stat) => {
       const version = [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs, stat.size].join("/");
       if (previous?.version === version) return previous;
+      if (expectedRevision && await catalogRevision(handle, Number(stat.size)) === expectedRevision) {
+        return {version, unchanged: true};
+      }
       return {version, text: await handle.readFile("utf8")};
     });
   // An atomic catalog replacement can overlap a board load. Discard the
@@ -1447,7 +1469,7 @@ async function readArchive(archiveRoot) {
 function createCanvasLookup(archiveRoot) {
   let index;
   return async lessonId => {
-    const current = await readCatalogFile(archiveRoot, index);
+    const current = await readCatalogFile(archiveRoot, {previous: index});
     if (current === index) return current.lessons.get(lessonId);
     // Keep only routing IDs. Never retain titles, material assignments or
     // resolved paths. Preserve the first match for older duplicate entries.
@@ -2471,15 +2493,17 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return;
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "GET") {
-        const { text } = await readCatalogFile(archiveRoot);
-        // A permission check always reads the full, verified file. Only a
-        // previously parsed catalog can answer a conditional local request.
-        const revision = isLocalAgentRequest(request.headers) ? contentRevision(text) : undefined;
-        if (revision && revision === agentCatalogRevision && request.headers["if-none-match"] === revision) {
-          response.writeHead(304, { ETag: revision, "Cache-Control": "no-store" });
+        const agent = isLocalAgentRequest(request.headers);
+        // Only a previously parsed catalog can answer a conditional local request.
+        const expected = agent && request.headers["if-none-match"] === agentCatalogRevision
+          ? agentCatalogRevision : undefined;
+        const result = await readCatalogFile(archiveRoot, {expectedRevision: expected});
+        if (result.unchanged) {
+          response.writeHead(304, { ETag: expected, "Cache-Control": "no-store" });
           return response.end();
         }
-        const archive = parseArchive(text);
+        const archive = parseArchive(result.text);
+        const revision = agent ? contentRevision(result.text) : undefined;
         if (revision) {
           agentCatalogRevision = revision;
           response.setHeader("ETag", revision);
