@@ -89,11 +89,21 @@ try {
     const { gap, travel } = await page.evaluate(async (selector) => {
       const rect = s => document.querySelector(s).getBoundingClientRect();
       const start = rect(".workspace").left;
+      // WebKit can advance the shared compositor translation between rect reads,
+      // even inside one frame. Compare only a pair from the same canvas position.
+      const coverBoxes = () => {
+        for (let i = 0; i < 5; i++) {
+          const left = rect(".canvas-engine").left;
+          const mask = rect(".jade-mask:not(.leaving)"), hit = rect(".cover-hit");
+          if (left === rect(".canvas-engine").left) return { mask, hit };
+        }
+        throw Error("Could not sample cover geometry at a single canvas position");
+      };
       document.querySelector(selector).click();
       let gap = 0;
       do {
         await new Promise(requestAnimationFrame);
-        const mask = rect(".jade-mask:not(.leaving)"), hit = rect(".cover-hit");
+        const { mask, hit } = coverBoxes();
         gap = Math.max(gap, Math.abs(hit.width - 350), Math.abs(hit.height - 180),
           Math.abs(mask.x + mask.width / 2 - hit.x - hit.width / 2),
           Math.abs(mask.y + mask.height / 2 - hit.y - hit.height / 2));
