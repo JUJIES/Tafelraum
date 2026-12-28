@@ -1522,3 +1522,45 @@ old distance sampler (3,941 points versus 121). Results depend on speed,
 input rate and zoom. TaskDuration covers teacher main-thread tasks, not
 total system CPU, GPU time or perceived input latency. Check real hardware
 separately before drawing conclusions about classroom devices.
+
+## Marker stroke comparison
+
+28 December 2026. Compare the production web build at 2c27ccf (marker v4)
+with marker v5 on the same R17 engine. Use the same host and synthetic Room
+setup as the stabilized pen comparison. Run from the app directory. Set
+INK_WEB_ROOT to an absolute path to the control build for the baseline.
+
+```sh
+node ink-preview.browser.mjs --measure --marker --writing
+node ink-preview.browser.mjs --measure --marker
+node ink-preview.browser.mjs --measure --circles
+```
+
+The first two runs draw an underline and large crossing curves, respectively.
+The third sends 360 moves over six seconds, with a drifting centre and radius.
+Missed input samples are delivered together on the next frame. One warmup
+and two measured circle strokes per invocation. Repeat in reverse build order.
+Compare one-second windows because the overall p95 can hide late stalls.
+
+| Apple M4, Room open, 500 rectangles | v4 | v5 |
+| --- | ---: | ---: |
+| Chromium circle frame p95, sixth second | 33.3 ms | 16.7 ms |
+| Chromium circle gaps over 25 ms | 57 / 1,383 | 1 / 1,439 |
+| WebKit circle gaps over 25 ms | 1 / 1,791 | 0 / 1,796 |
+| Chromium median teacher TaskDuration per six-second stroke | 4,624 ms | 2,882 ms |
+| Median circle JSON per stroke | 93.6 kB | 32.7 kB |
+| Large crossing curves, Chromium / WebKit frame p95 | 33.4 / 37 ms | 16.8 / 15 ms |
+| Median underline JSON per stroke | 36.7 kB | 14.0 kB |
+
+Four strokes per build and browser for circles and large curves, eight for
+underlines. Underline WebKit p95 stayed at 15 ms, but v5 had 10 gaps above
+25 ms in 960 intervals (maximum 129 ms), versus zero for v4. Host load varied.
+These results describe browser scheduling, not end-to-end cursor latency or
+physical classroom hardware. The geometry still combines each new section
+with the prior polygon to preserve holes and uniform opacity.
+
+The marker samples at most four CSS pixels apart, capped at a quarter of
+the nib width in scene coordinates. Mild bends use midpoint segments when
+the quadratic deviation is within 5% of the chord. Keep actual turns and
+the raw tip. The teacher and Room worker share the same swept geometry.
+The pen time filter and the stored outlines of older markers are unchanged.

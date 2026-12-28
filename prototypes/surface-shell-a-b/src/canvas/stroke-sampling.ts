@@ -9,7 +9,9 @@ export type StrokeSampler = {
   direction: StrokePoint | null;
 };
 
-export function createStrokeSampler(start: StrokePoint, zoom: number, width: number, screenSpacing = 2.5): StrokeSampler {
+// A marker smooths by distance rather than time. Broaden the local
+// smoothing window but keep at least four samples per nib width.
+export function createStrokeSampler(start: StrokePoint, zoom: number, width: number, screenSpacing = 4): StrokeSampler {
   const spacing = Math.min(screenSpacing / zoom, width / 4);
   return { points: [start], tip: start, spacing, remaining: spacing, direction: null };
 }
@@ -20,14 +22,19 @@ export function sampleStrokePoint(state: StrokeSampler, point: StrokePoint) {
   const length = Math.hypot(dx, dy);
   if (!Number.isFinite(length) || length < 1e-8) return false;
   const direction: StrokePoint = [dx / length, dy / length];
-  // Retain deliberate corners/reversals; tiny angle noise adds no extra points.
-  if (state.direction && length >= state.spacing / 4
-    && direction[0] * state.direction[0] + direction[1] * state.direction[1] < 0.5) {
-    const last = state.points.at(-1)!;
-    if (Math.hypot(last[0] - previous[0], last[1] - previous[1]) >= state.spacing / 4) {
-      state.points.push(previous);
-      state.remaining = state.spacing;
-    }
+  // Preserve the actual turn even if it falls just before the next
+  // regular sample. The displacement since the last sample also catches
+  // slow reversals made of many sub-pixel events.
+  const last = state.points.at(-1)!;
+  const ax = previous[0] - last[0], ay = previous[1] - last[1];
+  // Tiny alternating noise at rest must not emit a vertex on every event.
+  const reversing = ax * dx + ay * dy < 0
+    && Math.max(length, Math.hypot(ax, ay)) >= state.spacing / 16;
+  const corner = state.direction && length >= state.spacing / 4
+    && direction[0] * state.direction[0] + direction[1] * state.direction[1] < 0.5;
+  if (reversing || (corner && Math.hypot(ax, ay) >= state.spacing / 4)) {
+    state.points.push(previous);
+    state.remaining = state.spacing;
   }
   let distance = state.remaining;
   while (distance <= length + 1e-8) {

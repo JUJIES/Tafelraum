@@ -108,7 +108,10 @@ for (const engine of [chromium, webkit]) {
     // and browser on both builds, never frame rates across browser engines.
     if (process.argv.includes("--measure")) {
       const small = process.argv.includes("--writing");
-      await button("Stift").click();
+      const circles = process.argv.includes("--circles");
+      const marker = circles || process.argv.includes("--marker");
+      const tool = marker ? "Marker" : "Stift";
+      await button(tool).click();
       await ready("detached");
       const canvas = page.locator(".canvas-engine canvas.interactive").first();
       const session = engine === chromium ? await context.newCDPSession(page) : null;
@@ -117,18 +120,31 @@ for (const engine of [chromium, webkit]) {
         ? (await session.send("Performance.getMetrics")).metrics.find(m => m.name === "TaskDuration").value * 1000
         : 0;
       await delay(450);
-      for (let j = 0; j <= 4; j++) {
+      for (let j = 0; j <= (circles ? 2 : 4); j++) {
         const written = page.waitForResponse(r => r.url() === url && r.request().method() === "PUT"
-          && r.request().postDataJSON().elements.length === background.length + j + 1);
+          && r.request().postDataJSON().elements.length === background.length + j + 1, {timeout: 30000});
         const before = await paints();
         const cpu = await tasks();
-        const gaps = await canvas.evaluate(async (canvas, {n, j, small}) => {
+        const gaps = await canvas.evaluate(async (canvas, {n, j, small, marker, circles}) => {
           const {x, y, width, height} = canvas.getBoundingClientRect();
           const frame = () => new Promise(requestAnimationFrame);
           function dispatch(type, i) {
             const a = i / 120 * 2 * Math.PI;
-            const dx = width * .46 + (small ? 2 * i - 120 + 9 * Math.sin(6*a) : Math.min(290, width*.32) * Math.sin(2*a));
-            const dy = height * .45 + (small ? 16 * Math.cos(6*a) : Math.min(145, height*.22) * Math.sin(5*a+.28)) + j*3;
+            // A slightly wavering underline exercises normal marker use.
+            const underline = marker && small;
+            let dx, dy;
+            if (circles) {
+              // Six hand-sized loops with a shifting centre and varying radius.
+              const radius = 145 + 14 * Math.sin(a * 2.4);
+              dx = width * .46 + Math.cos(a * 2) * radius + 24 * Math.sin(a * .8);
+              dy = height * .45 + Math.sin(a * 2) * radius + 18 * Math.cos(a * .6);
+            } else if (underline) {
+              dx = 140 + i * 5;
+              dy = 230 + 30 * j + 1.3 * Math.sin(i * 1.77);
+            } else {
+              dx = width * .46 + (small ? 2 * i - 120 + 9 * Math.sin(6*a) : Math.min(290, width*.32) * Math.sin(2*a));
+              dy = height * .45 + (small ? 16 * Math.cos(6*a) : Math.min(145, height*.22) * Math.sin(5*a+.28)) + j*3;
+            }
             canvas.dispatchEvent(new PointerEvent(type, {
               pointerType: "mouse", pointerId: 72, isPrimary: true, button: type === "pointermove" ? -1 : 0,
               buttons: type === "pointerup" ? 0 : 1, clientX: x + dx, clientY: y + dy,
@@ -138,26 +154,37 @@ for (const engine of [chromium, webkit]) {
           const gaps = [];
           let last = await frame();
           dispatch("pointerdown", 0);
-          for (let i = 1; i <= n; i++) {
-            dispatch("pointermove", i);
+          const start = last;
+          for (let i = 0; i < n;) {
+            // Fixed 60 Hz input for circles. Deliver every intervening point
+            // on a slow frame rather than slowing down the virtual hand.
+            const target = circles ? Math.min(n, 1 + Math.round((last - start) * 0.06)) : i + 1;
+            while (i < target) dispatch("pointermove", ++i);
             const next = await frame();
             gaps.push(next - last);
             last = next;
           }
           dispatch("pointerup", n);
           return gaps;
-        }, {n: j === 0 ? 36 : 120, j, small});
+        }, {n: j === 0 ? 36 : circles ? 360 : 120, j, small, marker, circles});
         const taskMs = session ? (await tasks()) - cpu : null;
         assert.ok((await written).ok());
         await ready("detached");
         const stroke = (await board()).elements.at(-1), after = await paints();
-        assert.equal(stroke.type, "freedraw");
-        assert.equal(stroke.points.length, stroke.pressures.length);
-        assert.ok(stroke.pressures.every(p => p === .5));
+        if (marker) {
+          assert.equal(stroke.type, "line");
+          assert.equal(stroke.customData.role, "marker-ribbon");
+          assert.equal(stroke.opacity, 32);
+          assert.deepEqual(stroke.points[0], stroke.points.at(-1));
+        } else {
+          assert.equal(stroke.type, "freedraw");
+          assert.equal(stroke.points.length, stroke.pressures.length);
+          assert.ok(stroke.pressures.every(p => p === .5));
+        }
         const draws = after.map((a, i) => a.strokes - before[i].strokes);
         assert.ok(draws.every(count => count > 0));
-        if (j) console.log(JSON.stringify({engine: engine.name(), small, j, taskMs, gaps, draws,
-          profile: stroke.customData.penGeometryVersion, points: stroke.points.length,
+        if (j) console.log(JSON.stringify({engine: engine.name(), tool, small, circles, j, taskMs, gaps, draws,
+          profile: marker ? stroke.customData.markerGeometryVersion : stroke.customData.penGeometryVersion, points: stroke.points.length,
           bytes: Buffer.byteLength(JSON.stringify(stroke))}));
         await delay(190);
       }
@@ -280,8 +307,35 @@ for (const engine of [chromium, webkit]) {
         if (["--archive-progress", "translate"].includes(a.transitionProperty)) a.finish();
       }
     });
+
+    // A slight arch straightens on hold. Shift must also straighten a
+    // deliberate arc. Both paths should leave exactly the same ribbon.
+    await button("Marker").click();
+    await ready("detached");
+    const box = await page.locator(".canvas-engine canvas.interactive").first().boundingBox();
+    const ribbons = [];
+    for (const shift of [false, true]) {
+      const count = (await board()).elements.length;
+      const write = savedWhen(elements => elements.length === count + 1);
+      const x = Math.round(box.x + 150), y = Math.round(box.y + 240);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      if (shift) await page.keyboard.down("Shift");
+      await page.mouse.move(x + 120, y + (shift ? 60 : 8), {steps: 8});
+      await page.mouse.move(x + 240, y, {steps: 8});
+      if (!shift) await delay(550);
+      await page.mouse.up();
+      if (shift) await page.keyboard.up("Shift");
+      assert.ok((await write).ok());
+      const ribbon = (await board()).elements.at(-1);
+      assert.equal(ribbon.customData.markerGeometryVersion, 5);
+      assert.equal(ribbon.opacity, 32);
+      assert.equal(ribbon.height, 17);
+      ribbons.push(ribbon.points);
+    }
+    assert.deepEqual(ribbons[0], ribbons[1]);
     assert.deepEqual(errors, []);
-    console.log(engine.name(), "teacher and Room undo and redo match every committed pixel");
+    console.log(engine.name(), "teacher and Room undo/redo pixels, hold and Shift verified");
   } finally {
     await browser?.close();
     server?.closeAllConnections();

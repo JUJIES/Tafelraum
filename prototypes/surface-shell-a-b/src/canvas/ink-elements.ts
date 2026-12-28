@@ -19,6 +19,6 @@ export function markerElement(color: string, geometry: ReturnType<typeof markerG
     type: "line", ...geometry, points: geometry.points as ExcalidrawLinearElement["points"],
     backgroundColor: color, fillStyle: "solid", strokeColor: "transparent", strokeWidth: 0,
     roughness: 0, roundness: null, opacity: markerOpacity,
-    customData: { role: markerRole, markerGeometryVersion: 4 },
+    customData: { role: markerRole, markerGeometryVersion: 5 },
   });
 }

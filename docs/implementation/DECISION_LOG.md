@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-28 · Stabilize new marker strokes by distance
+
+Use the pen's direct endpoint and reduced sample count. Keep marker
+smoothing distance-based so slow and fast gestures retain the same nib
+and a reversal reaches its original turn. Join adjacent midpoints on
+nearly straight runs. Save the finished native polygon as marker geometry
+version 5. Existing polygons require no migration. See [measurements](../DESKTOP_PERFORMANCE.md#marker-stroke-comparison).
+
 ## 2026-12-28 · Filter freehand hit candidates
 
 Reuse the [fork's scene bounds](../ENGINE_LAB.md#freehand-hit-testing)

@@ -238,3 +238,44 @@ test("frame batching preserves filled geometry and final preview is already fina
       assert.equal(evenoddContains(actual, x, y), evenoddContains(reference, x, y), `${batch}: ${x},${y}`);
   }
 });
+
+test("return strokes keep the exact turn between samples, even at subpixel input speeds", () => {
+  for (const step of [6.025, 0.25]) {
+    const sampler = createStrokeSampler([0, 0], 1, 17);
+    const cache = new Map();
+    for (let x = step; x < 241 - 1e-8; x += step) sampleStrokePoint(sampler, [x, 0]);
+    sampleStrokePoint(sampler, [241, 0]);
+    const outward = markerGeometry(sampler.points, 17, cache, sampler.tip);
+    sampleStrokePoint(sampler, [241 - step, 0]);
+    sampleStrokePoint(sampler, [0, 0]);
+    assert.ok(sampler.points.some(([x]) => x === 241));
+    const returned = markerGeometry(sampler.points, 17, cache, sampler.tip);
+    assert.ok(Math.abs(outward.width - returned.width) < 0.002);
+    assert.equal(canStraightenMarker([...sampler.points, sampler.tip], 17), false);
+    assert.deepEqual(sampler.tip, [0, 0]);
+  }
+});
+
+test("distance smoothing reduces work on a wavering underline and retains its real tip", () => {
+  const draw = (spacing?: number) => {
+    const sampler = createStrokeSampler([0, 0], 1, 17, spacing);
+    for (let i = 1; i <= 120; i++) sampleStrokePoint(sampler, [i * 5, 1.3 * Math.sin(i * 1.77)]);
+    return sampler;
+  };
+  const oldSpacing = draw(2.5), current = draw();
+  assert.ok(current.points.length < oldSpacing.points.length);
+  assert.deepEqual(current.tip, [600, 1.3 * Math.sin(120 * 1.77)]);
+  assert.equal(canStraightenMarker([...current.points, current.tip], 17), true);
+  const outline = markerOutline(current.points, 17, undefined, current.tip);
+  for (let x = 0; x <= 600; x++) {
+    assert.ok(evenoddContains(outline, x, 0), "gap at " + x);
+    assert.ok(!evenoddContains(outline, x, 11), "unexpected overshoot at " + x);
+  }
+});
+
+test("tiny alternating input does not force a corner on every reversal", () => {
+  const sampler = createStrokeSampler([0, 0], 1, 17);
+  for (let i = 1; i <= 1000; i++) sampleStrokePoint(sampler, [i % 2 / 10, 0]);
+  assert.ok(sampler.points.length < 30);
+  assert.deepEqual(sampler.tip, [0, 0]);
+});

@@ -80,7 +80,13 @@ function smoothedCenter(input: readonly MarkerPoint[], index: number) {
     + (current[1] - before[1]) * (after[1] - current[1]) < 0) {
     return [start, current, end].map(snappedPoint);
   }
-  const steps = Math.max(2, Math.min(12, Math.ceil(Math.hypot(end[0] - start[0], end[1] - start[1]) / 3)));
+  // On gentle runs, join the two midpoints directly. The maximum
+  // displacement from the quadratic is |2*control - start - end| / 4.
+  // Limit it to 5% of the chord (0.2 CSS px at normal marker spacing).
+  // This averages out fine wobble and saves one swept face and union.
+  const chord = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const deviation = Math.hypot(2 * current[0] - start[0] - end[0], 2 * current[1] - start[1] - end[1]) / 4;
+  const steps = deviation <= chord * 0.05 ? 1 : Math.max(2, Math.min(12, Math.ceil(chord / 3)));
   const points: MarkerPoint[] = [];
   for (let step = index === 1 ? 0 : 1; step <= steps; step++) {
     const t = step / steps, u = 1 - t;
