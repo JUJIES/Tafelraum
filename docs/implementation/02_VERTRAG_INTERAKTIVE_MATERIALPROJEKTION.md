@@ -220,3 +220,11 @@ bleibt dabei bestehen. Epoche und Sequenz dürfen mit der neuen Basis neu beginn
 **D-293:** Ausdrücklich deklarierte `playback.teacherView: "shared"` zeigt interaktive HTML-Inhalte auf Lehrerfläche und Room. Eine hörbare Room-Ausgabe, stumme statusgeführte Lehreransicht und derselbe semantische Zustandsweg. Bestehende reduzierte HTML-Filmsteuerung bleibt Standard. Vollständiger Vertrag in Dokument04.
 
 **D-295 löst die bisherigen Lehrer-/Room-Ausnahmen ab:** Lokales HTML bleibt immer vollständig bedienbar auf beiden Flächen, einschließlich programmierter Animationen. Playback verwendet automatisch die gemeinsame Brücke; alte Controllerdateien ersetzen keinen Inhalt. Nur angehängte native MP4-/YouTube-Objekte haben im Room-Modus Fernsteuerungscontrols am Lehrer und einen hörbaren Room-Player. Zustands-/Lease-/Sequenzdetails stehen aktuell in Dokument04.
+
+### Lokale Auflösung von HTML-Zeichenebenen
+
+Lehrertafel und Room verwenden denselben `useInteractiveHtmlDensity`-Hook.
+Sichtbarkeit und effektiver Maßstab gelten je Fenster. Der Faktor verändert
+weder Projektion, Papierformat und Scrollraum noch Zeigerkoordinaten.
+Kein Eintrag im Archivzustand oder Live-Protokoll. Siehe
+[Anzeigevertrag](04_INTERAKTIVE_HTML_MATERIALIEN.md#anzeigedichte).

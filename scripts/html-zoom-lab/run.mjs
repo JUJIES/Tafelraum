@@ -16,7 +16,8 @@ const require = createRequire(path.join(root, "package.json"));
 const { createServer } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
 const side = Number(process.argv[3]);
-const selective = process.argv.includes("--selective");
+const hostDensity = process.argv.includes("--host-density");
+const selective = hostDensity || process.argv.includes("--selective");
 const settle = process.argv.includes("--settle");
 const load = process.argv.includes("--load");
 const control = process.argv.includes("--drawing")
@@ -55,7 +56,7 @@ const output = path.resolve(
   cwd,
   "../../output/html-zoom-lab",
   load
-    ? `${selective ? "visible-" : ""}${settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
+    ? `${hostDensity ? "host-" : selective ? "visible-" : ""}${settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
     : factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
 );
 await mkdir(output, { recursive: true });
@@ -81,6 +82,7 @@ try {
     JSON.stringify({
       format: "tafelraum-interactive-html",
       schemaVersion: 1,
+      ...(hostDensity ? {displayDensity:"v1"} : {}),
       id: "points",
       title: "Zoom",
       entry: "index.html",
@@ -131,7 +133,7 @@ try {
     "http://127.0.0.1:" +
     server.httpServer.address().port +
     (load
-      ? `/input-lab?selective=${Number(selective)}&settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
+      ? `/input-lab?selective=${Number(selective)}&density=${Number(hostDensity)}&settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
       : framed
         ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
         : "/src/live/clip.browser.html?lesson=lesson-start");
@@ -148,7 +150,7 @@ try {
   if (load) {
     if (code !== 0) throw Error("Native load probe failed. See raw.log in " + output);
     const results = summarizeLoad(log, room, settle);
-    if (selective) results.selective = verifySelective(log, room);
+    if (selective) results.selective = verifySelective(log, room, hostDensity);
     await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
     console.log(output, results);
   } else {

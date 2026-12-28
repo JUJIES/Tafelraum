@@ -212,5 +212,9 @@ their buffer sizes and tests the first sheet's viewport, scroll position,
 form state, native button click and drag endpoints. Compare the six PNGs
 and summary.selective in the visible-gesture-mixed-load-3-room-1x folder.
 Callback intervals cover 550 ms per switch before interaction and capture.
-The regular motion data precedes this comparison. The app has no new
-message handler or general-purpose worksheet scaling mode.
+The regular motion data precedes this comparison. For the actual app bridge run
+`node scripts/html-zoom-lab/run.mjs 1 3 --load --host-density --room`.
+The probes only read the buffers in this mode. Check all nine frames
+400 ms after zoom, including the five outside the viewport, and again
+after returning to 100%. The host run captures the enlarged state only.
+Its 550 ms timing window covers steady rendering after the switch.

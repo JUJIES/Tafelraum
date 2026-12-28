@@ -79,6 +79,15 @@ the blank printout. Separate solutions inherit mode, orientation, task reference
 and corresponding layout. Preserve legacy instances and styles until deliberate
 migration on a compatible app. The sample CSS is optional.
 
+## Required display contract for new HTML
+
+Choose the material format freely. Once creating HTML, follow the
+[display contract and snippets](display-density.md). Declare `displayDensity`
+as `native` for standard HTML/SVG or `v1` for canvas and dedicated paint
+layers. Use the host bridge for v1. Check zoom and input in teacher and
+Room views for v1 and report any untested behaviour. Existing packages
+can still be read, imported or maintained without retrofitting this field.
+
 ## Optional checks in the lesson assistant
 
 Choose a likely learner action or a risky layout for the intended display.
@@ -95,13 +104,16 @@ available controls. Use a custom check if the tools leave a question open.
 
 The current package must pass the technical check. Both a printable worksheet
 and its separate solution require the print gate. A confirmed result applies
-only to the same bytes, checker version and mode. For standalone checks:
+only to the same bytes, checker version and mode. For every new HTML package
+require a successful density check before handoff. In the lesson assistant,
+verify that the package browser reports `material.displayDensity` matching
+the chosen mode. A missing field is no proof. For standalone checks:
 
 ```sh
-node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
+node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-density --require-print
 ```
 
-Digital tools or explicitly digital-only worksheets use the base package check.
+Digital tools or explicitly digital-only worksheets omit only `--require-print`.
 Review the affected digital states and rendered print pages of both roles for
 new or print-relevant changes. Scope visual and interaction checks to the
 concrete material. The [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)

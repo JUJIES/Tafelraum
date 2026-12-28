@@ -551,6 +551,7 @@ export async function inspectMaterial({workspace, directory, actions, signal, ki
     active.throwIfAborted();
     const inventory = new Map(files.map(file => [file.path, file]));
     const material = {id: manifest.id, title: manifest.title, entry: manifest.entry};
+    if (manifest.displayDensity) material.displayDensity = manifest.displayDensity;
     const first = context.pages()[0];
     const missingByPage = new Map();
     await installRoutes(context, {staged, manifest, inventory, missingByPage});
@@ -564,6 +565,26 @@ export async function inspectMaterial({workspace, directory, actions, signal, ki
       const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame()
         && candidate.url().startsWith(origin + prefix));
       if (!frame) throw Error('Der geprüfte Materialeinstieg konnte nicht geladen werden.');
+      if (manifest.displayDensity) {
+        const problem = await frame.evaluate(mode => {
+          const paint = document.querySelectorAll("[data-tafelraum-paint]");
+          const canvas = document.querySelector("canvas");
+          if (mode === "native" && (canvas || paint.length)) return "Canvas oder Zeichenebene benötigt v1.";
+          if (mode === "v1" && !paint.length) return "Passive Zeichenebene fehlt.";
+          if (canvas && typeof window.tafelraumDisplay?.redraw !== "function")
+            return "window.tafelraumDisplay.redraw fehlt.";
+          for (const surface of document.querySelectorAll("canvas")) {
+            if (!surface.parentElement?.closest("[data-tafelraum-paint]"))
+              return "Canvas benötigt eine eigene passive Zeichenebene.";
+          }
+          const controls = "html,body,button,a[href],input,textarea,select,[contenteditable],[data-tafelraum-interactive]";
+          for (const layer of paint) {
+            if (layer.matches(controls + ",canvas") || layer.querySelector(controls + ",[data-tafelraum-paint]"))
+              return "Zeichenebenen müssen passiv und getrennt bleiben.";
+          }
+        }, manifest.displayDensity);
+        if (problem) throw Error("displayDensity: " + problem);
+      }
       const report = {viewport: size};
       report.results = await runActions({page, frame, actions, workspace, signal: active,
         inspection: {report, missing, sceneCheckFrom, multiple: Boolean(viewports)}});

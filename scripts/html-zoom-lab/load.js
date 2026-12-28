@@ -125,7 +125,10 @@
   }
   async function checkVisible(mode) {
     const role = roomURL ? "room" : "teacher";
-    const list = frames().filter((f) => {
+    const host = mode.startsWith("host");
+    const all = frames();
+    if (host && all.length !== 9) throw Error("Expected nine mounted sheets in " + role);
+    const list = all.filter((f) => {
       const r = f.getBoundingClientRect();
       return r.right > 0 && r.bottom > 0 && r.left < 1160 && r.top < 840;
     });
@@ -142,7 +145,7 @@
       if (
         e.data?.lab === "size" &&
         e.data.mode === mode &&
-        list.some((f) => f.contentWindow === e.source)
+        (host ? all : list).some((f) => f.contentWindow === e.source)
       )
         sizes.set(e.source, e.data.buffer);
     };
@@ -152,18 +155,22 @@
     const start = performance.now();
     const gaps = [];
     let last = start;
-    for (const f of list) send(f, { probe: mode });
+    for (const f of host ? all : list) send(f, { probe: mode, host });
     while (performance.now() - start < 550) {
       await next();
       gaps.push(performance.now() - last);
       last = performance.now();
     }
     board.removeEventListener("message", record);
-    if (
-      sizes.size !== list.length ||
-      [...sizes.values()].some((w) => w !== (mode === "paint" ? 210 : 105))
-    )
-      throw Error("missing visible buffer");
+    for (const f of host ? all : list) {
+      const expected = (mode === "paint" || mode === "host-paint") && list.includes(f) ? 210 : 105;
+      if (sizes.get(f.contentWindow) !== expected)
+        throw Error(role + " " + mode + " expected " + expected + " buffers " + [...sizes.values()]);
+    }
+    if (mode === "host-reset") {
+      board.removeEventListener("message", listen);
+      return;
+    }
     const x = r.left + (270 * r.width) / 360,
       y = r.top + (105 * r.height) / 320;
     post(
@@ -349,15 +356,16 @@
       }
     }
     if (params.get("selective") === "1") {
-      board.labZoom(api, { zoom: { value: 2 }, scrollX: -45, scrollY: 30 });
+      const useHost = params.get("density") === "1";
+      board.labZoom(api, { zoom: { value: useHost ? 1 : 2 }, scrollX: -45, scrollY: 30 });
       await wait(750);
       frames()[0].contentWindow.postMessage("init", "*");
       await wait(500);
-      for (const mode of ["base", "paint", "reset"]) {
+      for (const mode of useHost ? ["host-paint", "host-reset"] : ["base", "paint", "reset"]) {
         board.labZoom(api, { zoom: { value: 1.75 }, scrollX: -45, scrollY: 30 });
         await wait(90);
-        board.labZoom(api, { zoom: { value: 2 }, scrollX: -45, scrollY: 30 });
-        await wait(100);
+        board.labZoom(api, { zoom: { value: mode === "host-reset" ? 1 : 2 }, scrollX: -45, scrollY: 30 });
+        await wait(useHost ? 400 : 100);
         if (live) channel.postMessage({ probe: mode });
         await checkVisible(mode);
         if (live) while (ack !== mode) await wait(5);

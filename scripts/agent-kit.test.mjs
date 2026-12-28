@@ -16,6 +16,7 @@ import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-se
 import {createArchiveLesson} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 const repository=fileURLToPath(new URL('../',import.meta.url)),run=promisify(execFile);
 
+const displayGuide = '.agents/skills/tafelraum-interactive-html/display-density.md';
 const digitalReferences = new Set(['digital-coach', 'digital-order', 'digital-pairs']);
 
 test('A4 starter and orientation packages specify the worksheet print margins', async () => {
@@ -75,8 +76,8 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   for(const cli of ['tafelraum-unterricht.mjs','tafelraum-canvas-agent.mjs','check-interactive-material.mjs']){
    assert.match((await run(process.execPath,[path.join(root,'scripts',cli),'--help'],{cwd:temp})).stdout,/Tafelraum/);
   }
-  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-worksheet'),'--require-print'],{cwd:temp});
-  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive')],{cwd:temp});
+  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-worksheet'),'--require-density','--require-print'],{cwd:temp});
+  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive'),'--require-density'],{cwd:temp});
   await assert.rejects(run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive'),'--require-print'],{cwd:temp}));
   // Validate the actual shipped references, not the developer's plugin/cache.
   const references=JSON.parse(await readFile(path.join(root,'docs/agent-references/files.json'),'utf8'));
@@ -308,7 +309,7 @@ test('only replacement accepts an intact pre-media v1 kit',async t=>{
  await prepareAgentKit(repository,target);
  const old=JSON.parse(await readFile(marker));
  delete old.materialRevision;
- const added=['docs/agent-examples/SUBAGENTS.md','.agents/skills/tafelraum-unterrichtsmaterial/references','docs/agent-examples/dialogue','docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
+ const added=[displayGuide,'docs/agent-examples/SUBAGENTS.md','.agents/skills/tafelraum-unterrichtsmaterial/references','docs/agent-examples/dialogue','docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
   'scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','scripts/lesson-realtime.mjs',
   'prototypes/surface-shell-a-b/archive-material-paths.mjs'];
  for(const name of added) await rm(path.join(target,name),{recursive:true});
@@ -341,31 +342,34 @@ test('replacement accepts complete earlier video kits only, with verified file c
   await writeFile(marker,JSON.stringify(old));
  }
  await build();
+ await omit(displayGuide);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
  await omit(previews+'/lauf.png');
  await assert.rejects(build,/Unvollständig/);
- await omit(previews);
+ await omit(displayGuide,previews);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  await omit(guide);
  await assert.rejects(build,/Unvollständig/);
- await omit(previews);
+ await omit(displayGuide,previews);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(previews,templateFolder);
+ await omit(displayGuide,previews,templateFolder);
  await assert.rejects(build,/Unvollständig/);
  await omit(guide);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  const example='docs/agent-examples/dialogue';
- await omit(previews,guide,templateFolder,example+'/GUIDE.md');
+ await omit(displayGuide,previews,guide,templateFolder,example+'/GUIDE.md');
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(previews,guide,templateFolder,example+'/ben-abc.mp3');
+ await omit(displayGuide,previews,guide,templateFolder,example+'/ben-abc.mp3');
  await assert.rejects(build,/Unvollständig/);
  await omit(example);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(previews,guide,templateFolder,example,speech[0]);
+ await omit(displayGuide,previews,guide,templateFolder,example,speech[0]);
  await assert.rejects(build,/Unvollständig/);
  await omit(speech[1]);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
@@ -373,16 +377,16 @@ test('replacement accepts complete earlier video kits only, with verified file c
  await omit(realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(previews,guide,templateFolder,example,realtime);
+ await omit(displayGuide,previews,guide,templateFolder,example,realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  await verifyBuiltAgentKit(repository,target);
- await omit(previews,guide,templateFolder,example,realtime,...speech,animations+'/lauf.js');
+ await omit(displayGuide,previews,guide,templateFolder,example,realtime,...speech,animations+'/lauf.js');
  await assert.rejects(build,/Unvollständig/);
  await omit(animations);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(previews,guide,templateFolder,example,realtime,...speech,animations,archivePaths);
+ await omit(displayGuide,previews,guide,templateFolder,example,realtime,...speech,animations,archivePaths);
  const player=path.join(target,'docs/agent-video/player/player.js'),original=await readFile(player);
  await writeFile(player,Buffer.alloc(original.length));
  await assert.rejects(build,/Veraltete/);

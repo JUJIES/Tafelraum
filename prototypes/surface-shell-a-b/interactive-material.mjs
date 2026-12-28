@@ -91,6 +91,10 @@ export function parseInteractiveMaterialManifest(value, directoryName) {
   const viewport = value.defaultViewport && typeof value.defaultViewport === "object"
     ? value.defaultViewport
     : {};
+  const displayDensity = value.displayDensity;
+  if (displayDensity !== undefined && !["native", "v1"].includes(displayDensity)) {
+    throw new Error("displayDensity muss native oder v1 sein.");
+  }
   const print = printCapability(value.print);
   if (print?.layout === "shared-pages" && print.entry !== entry) throw new Error("Gemeinsame Seiten benötigen denselben Bildschirm- und Druck-Einstiegspunkt.");
   return {
@@ -99,6 +103,7 @@ export function parseInteractiveMaterialManifest(value, directoryName) {
     id,
     title,
     entry,
+    ...(displayDensity ? { displayDensity } : {}),
     live: value.live?.state === "v1" ? { state: "v1" } : null,
     print,
     playback: playbackCapability(value.playback),
@@ -196,7 +201,7 @@ function scriptSource(text, module, enqueue) {
   return code;
 }
 
-async function entryScripts(packageRoot, entry, inventory) {
+async function entryScripts(packageRoot, entry, inventory, displayDensity) {
   const files = new Set(inventory.map(file => file.path));
   const html = await readFile(path.join(packageRoot, entry), "utf8");
   const sources = [];
@@ -216,23 +221,37 @@ async function entryScripts(packageRoot, entry, inventory) {
   // when an unfinished example contains many more apparent opening tags.
   // Consume ordinary opening tags too: quoted attributes can contain script examples.
   const elements = /<!--[\s\S]*?(?:-->|$)|<(\/?[a-z][^\s/><]*)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^'"><])*)>/gi;
+  let canvas = false, paint = false;
   let templateDepth = 0, element;
   while ((element = elements.exec(html))) {
     const tag = element[1]?.toLowerCase();
     if (tag === "template") templateDepth++;
     if (tag === "/template") templateDepth = Math.max(0, templateDepth - 1);
-    if (!["script", "textarea", "style", "title", "noscript"].includes(tag)) continue;
+    if (!tag || tag.startsWith("/")) continue;
+    if (tag === "canvas") canvas = true;
+    const rawText = ["script", "textarea", "style", "title", "noscript"].includes(tag);
+    if (!rawText && (!displayDensity || !element[2].toLowerCase().includes("data-tafelraum-paint"))) continue;
+    const attributes = element[2];
+    const attrs = new Map();
+    for (const [, key, double, single, bare] of attributes.matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/g)) {
+      if (!attrs.has(key.toLowerCase())) attrs.set(key.toLowerCase(), double ?? single ?? bare ?? "");
+    }
+    if (!rawText) {
+      if (!templateDepth && attrs.has("data-tafelraum-paint")) {
+        if (["html", "body", "canvas", "button", "input", "select", "a"].includes(tag) ||
+          attrs.has("data-tafelraum-interactive") || attrs.has("contenteditable")) {
+          throw new Error("data-tafelraum-paint benötigt eine separate passive Ebene.");
+        }
+        paint = true;
+      }
+      continue;
+    }
     const close = new RegExp(`</${tag}\\s*>`, "gi");
     close.lastIndex = elements.lastIndex;
     const end = close.exec(html);
     const body = html.slice(elements.lastIndex, end?.index);
     elements.lastIndex = end ? close.lastIndex : html.length;
     if (templateDepth || tag !== "script") continue;
-    const attributes = element[2];
-    const attrs = new Map();
-    for (const [, key, double, single, bare] of attributes.matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/g)) {
-      if (!attrs.has(key.toLowerCase())) attrs.set(key.toLowerCase(), double ?? single ?? bare ?? "");
-    }
     const type = attrs.get("type")?.trim().toLowerCase();
     if (attrs.has("nomodule") && type !== "module") continue;
     if (type && type !== "module" && !/^(?:(?:application|text)\/(?:x-)?(?:java|ecma)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/.test(type)) continue;
@@ -243,7 +262,7 @@ async function entryScripts(packageRoot, entry, inventory) {
   for (const [file, module] of pending) {
     sources.push(scriptSource(await readFile(path.join(packageRoot, file), "utf8"), module, enqueueFrom(file)));
   }
-  return sources;
+  return { sources, paint, canvas };
 }
 
 export async function validateRoomStateContract(packageRoot) {
@@ -255,9 +274,20 @@ export async function validateRoomStateContract(packageRoot) {
 }
 
 async function checkRoomScripts(packageRoot, manifest, files) {
-  const sources = await entryScripts(packageRoot, manifest.entry, files);
+  const { sources, paint, canvas } = await entryScripts(packageRoot, manifest.entry, files, manifest.displayDensity);
   // Assignments and implementations may live in different linked scripts.
   const has = pattern => sources.some(source => pattern.test(source));
+  if (manifest.displayDensity) {
+    const raster = canvas || has(/\.\s*getContext\s*\(|\bOffscreenCanvas\b/);
+    const redraw = has(/\bwindow\s*\.\s*tafelraumDisplay\s*=(?!=)/) && has(/\bredraw\s*[:(]/);
+    if (manifest.displayDensity === "native" && (raster || paint || redraw)) {
+      throw new Error("Canvas und Zeichenebenen benötigen displayDensity v1.");
+    }
+    if (raster && !redraw) throw new Error("Canvas benötigt window.tafelraumDisplay mit redraw(density).");
+    if (manifest.displayDensity === "v1" && !paint) {
+      throw new Error("displayDensity v1 benötigt eine passive Ebene mit data-tafelraum-paint.");
+    }
+  }
   if (manifest.playback && (!has(/\bwindow\s*\.\s*tafelraumPlayback\s*=(?!=)/)
     || !has(/\bgetStatus\s*[:(]/) || !has(/\bexecute\s*[:(]/))) {
     throw new Error("HTML-Wiedergabe benötigt window.tafelraumPlayback mit getStatus und execute.");
@@ -269,12 +299,15 @@ async function checkRoomScripts(packageRoot, manifest, files) {
 }
 
 export async function readInteractiveMaterialPackage(packageRoot, relativePath, options = {}) {
-  const { requirePrint = false, checkRoom = false, readText = readFile } = options;
+  const { requirePrint = false, requireDensity = false, checkRoom = false, readText = readFile } = options;
   const manifestPath = path.join(packageRoot, interactiveMaterialManifestName);
   const manifest = parseInteractiveMaterialManifest(
     JSON.parse(await readText(manifestPath, "utf8")),
     path.basename(packageRoot),
   );
+  if (requireDensity && !manifest.displayDensity) {
+    throw new Error("Neue HTML-Pakete benötigen displayDensity (native oder v1) für --require-density.");
+  }
   if (requirePrint && !manifest.print) {
     throw new Error("Arbeitsblatt benötigt eine deklarierte A4-Druckvorlage (manifest.print); --require-print ist nicht erfüllt.");
   }
@@ -290,7 +323,7 @@ export async function readInteractiveMaterialPackage(packageRoot, relativePath, 
     throw new Error("Gemeinsame A4-Seiten benötigen explizite data-tafelraum-page-Seiten.");
   }
   const { files, size, modifiedAt } = await packageInventory(packageRoot, false, options);
-  if (checkRoom) await checkRoomScripts(packageRoot, manifest, files);
+  if (checkRoom || requireDensity) await checkRoomScripts(packageRoot, manifest, files);
   return {
     ...manifest,
     path: relativePath.replaceAll(path.sep, "/"),

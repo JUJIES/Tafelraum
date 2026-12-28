@@ -1,3 +1,4 @@
+import { useInteractiveHtmlDensity } from "../canvas/useInteractiveHtmlDensity";
 import { useInteractiveHtmlInputGate } from "../canvas/useInteractiveHtmlInputGate";
 import { MaterialAnnotationText } from "../canvas/MaterialAnnotationText";
 import { RoomMaterialStroke } from "./RoomMaterialStroke";
@@ -121,6 +122,7 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
     transform:`scale(${surface.scale})`} as CSSProperties;
   const source = material.roomSourceUrl ?? '';
   const src=playbackOutput&&material.roomPlayback?`${source}?tafelraum-playback=output`:!material.roomPlayback?`${source}?tafelraum-playback=passive`:source;
+  useInteractiveHtmlDensity(iframe, material.roomAppChannel ? null : src, surface.scale, cover.fullyCovered);
   const syncInput = useInteractiveHtmlInputGate(iframe, roomEnabled, true,
     material.cover ?? null, material.width*zoom, material.height*zoom, titlebar.viewportHeight, surface.scale);
   useEffect(()=>{

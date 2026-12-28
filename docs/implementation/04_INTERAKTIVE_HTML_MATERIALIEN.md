@@ -5,6 +5,30 @@
 **Stand:** 9. September 2026
 **Status:** lokaler Paketslice und synchronisierter Live-Zustand umgesetzt; iPad-/Touchprüfung offen
 
+## Anzeigedichte
+
+Die Formatwahl bleibt offen. Bei neu erstelltem HTML ist die Prüfung mit
+`--require-density` verpflichtend, bei druckbaren Arbeitsblättern zusätzlich
+`--require-print`. Der integrierte Paketbrowser gibt die geprüfte Angabe als
+`material.displayDensity` zurück. Ohne diese Angabe fehlt der Nachweis für
+neues HTML. Alte Pakete bleiben ohne Deklaration lesbar und importierbar.
+
+- `"displayDensity":"native"` für normales HTML, Formulare und SVG.
+- `"displayDensity":"v1"` für eigene Zeichenebenen. Die App liefert nur für
+  diesen Einstieg die Bildschirmregeln für `data-tafelraum-paint` und die
+  Anzeigehilfe mit. Canvas benötigt einen passiven Wrapper und
+  `window.tafelraumDisplay.redraw(density)`. Eingaben am äußeren Ziel erfassen.
+  Aus dem Modell neu zeichnen, die logischen Maße beibehalten.
+- Der lokale Renderer meldet nach dem Laden Bereitschaft. Oberhalb von 1×
+  fordert jedes Fenster nach 100 ms Zoomruhe für sichtbare Objekte 2× an.
+  Bei voller Abdeckung, unsichtbarem Dokument, außerhalb der Ansicht oder
+  bei höchstens 1× geht es auf 1× zurück. Die Dichte gehört nicht in
+  `tafelraumLive`. Kein pauschales Skalieren des Dokuments.
+- [Beispiele und Prüfung](../../.agents/skills/tafelraum-interactive-html/display-density.md).
+  Die statische Prüfung erkennt deklarierte Schnittstellen und typische
+  Canvas-Nutzung. Dynamische Konstruktionen und echte Schärfe zusätzlich
+  im Zielrenderer prüfen.
+
 ## Zweck und Grenze
 
 ### HTML auf beiden Flächen, echtes Video als Ausnahme (D-295,28.10.2026)
@@ -163,7 +187,7 @@ Der Ablauf lautet daher:
 
 ```sh
 node scripts/check-interactive-material.mjs \
-  --source-dir <paketordner> --require-print
+  --source-dir <paketordner> --require-density --require-print
 ```
 
 4. Nur auf ausdrücklichen Wunsch additiv in die Zielstunde einspielen:
@@ -252,7 +276,7 @@ Die statische Eingangsprüfung sucht die Room-Schnittstelle in den Skripten des 
 Für jedes neue oder geänderte Arbeitsblatt zuerst die verpflichtende Druckfähigkeitsprüfung ausführen; digitale Tools und ausdrücklich rein digitale Arbeitsblätter prüfen denselben Vertrag ohne `--require-print`:
 
 ```sh
-node scripts/check-interactive-material.mjs --source-dir <paketordner> --require-print
+node scripts/check-interactive-material.mjs --source-dir <paketordner> --require-density --require-print
 ```
 
 Nur bei App-Entwicklung im Checkout zusätzlich im App-Ordner `npm test` und `npm run build` (einschließlich Typprüfung). Im ausgelieferten Agentenpaket sind diese Entwicklerprüfungen weder enthalten noch für eine Materialerstellung nötig.

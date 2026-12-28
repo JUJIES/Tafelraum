@@ -13,6 +13,7 @@ Pflicht:
   --source-dir <Pfad>    Paketordner mit manifest.json und HTML-Einstiegspunkt
 
 Optional:
+  --require-density    Für neue Pakete: Anzeigevertrag für Lehrertafel und Room verlangen
   --require-print      Für Arbeitsblätter: gemeinsame A4-Seiten für neue Arbeitsblätter verlangen
   --list-files         Geprüfte Paketdateien im JSON-Bericht aufführen
   --print-pdf <PDF> --pages <Anzahl>   Finale A4-Druck-PDF mit Poppler auf Umfang, Ausrichtung und Ränder prüfen
@@ -28,6 +29,7 @@ function parseArguments(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--help") return { help: true };
+    if (argument === "--require-density") { options.requireDensity = true; continue; }
     if (argument === "--require-print") { options.requirePrint = true; continue; }
     if (argument === "--list-files") { options.listFiles = true; continue; }
     const value = argv[index + 1];
@@ -41,10 +43,10 @@ function parseArguments(argv) {
   return options;
 }
 
-export async function checkInteractiveMaterial({ sourceDirectory, requirePrint = false }) {
+export async function checkInteractiveMaterial({ sourceDirectory, requirePrint = false, requireDensity = false }) {
   if (!sourceDirectory) throw new Error("--source-dir fehlt.");
   const packageRoot = path.resolve(sourceDirectory);
-  return readInteractiveMaterialPackage(packageRoot, path.basename(packageRoot), { requirePrint, checkRoom: true });
+  return readInteractiveMaterialPackage(packageRoot, path.basename(packageRoot), { requirePrint, requireDensity, checkRoom: true });
 }
 
 export async function checkPrintedPdf(filename, expectedPages, orientation, { signal, env } = {}) {
@@ -117,6 +119,7 @@ async function main() {
     title: material.title,
     entry: material.entry,
     defaultViewport: material.defaultViewport,
+    displayDensity: material.displayDensity,
     live: material.live,
     print: material.print,
     printedMarginsMm,

@@ -153,7 +153,7 @@ export function summarizeLoad(log, room, settle = false) {
 }
 
 // Compare each view to its own unscaled input. Room uses a fitted camera.
-export function verifySelective(log, room) {
+export function verifySelective(log, room, host = false) {
   const events = log
     .split("\n")
     .filter((l) => l.startsWith("visible "))
@@ -161,7 +161,7 @@ export function verifySelective(log, room) {
   const reports = [];
   for (const role of room ? ["teacher", "room"] : ["teacher"]) {
     let baseline;
-    for (const mode of ["base", "paint", "reset"]) {
+    for (const mode of host ? ["host-paint"] : ["base", "paint", "reset"]) {
       const samples = events.filter((e) => e.role === role && e.mode === mode);
       const timing = samples.find((e) => e.visible);
       const size = samples.find((e) => e.lab === "size");
@@ -178,13 +178,16 @@ export function verifySelective(log, room) {
         size.bw !== 130 ||
         size.x !== 210 ||
         size.y !== 70 ||
-        size.buffer !== (mode === "paint" ? 210 : 105) ||
+        size.buffer !== (host || mode === "paint" ? 210 : 105) ||
         button?.x !== 270 ||
         button.y !== 105 ||
         !start ||
         !end
       )
         throw Error("Invalid selective input: " + role + " " + mode);
+      if (host && (Math.abs(start.x - 15) > 1 || Math.abs(start.y - 14) > 1 ||
+        Math.abs(end.x - 39) > 1 || Math.abs(end.y - 32) > 1))
+        throw Error("Unexpected local drag coordinates: " + role);
       const state = JSON.stringify([timing.rect, size.value, start.x, start.y, end.x, end.y]);
       baseline ??= state;
       if (state !== baseline) throw Error("Selective geometry or form changed: " + role + " " + mode);

@@ -456,3 +456,33 @@ test('one failed expectation keeps the other size usable and separates missing a
   assert.ok(large.layout.scrollY > 0);
   assert.equal(large.results[1].type, 'read');
 });
+
+test('reports declared density and rejects controls in passive layers', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t, '<div data-tafelraum-paint>2:30</div>');
+  const file = join(source, 'manifest.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({...manifest, displayDensity: 'v1'}));
+  const inspect = () => inspectMaterial({workspace, directory, actions: [{type: 'read'}]});
+  assert.equal((await inspect()).material.displayDensity, 'v1');
+  await writeFile(join(source, entry), '<div data-tafelraum-paint><button>Start</button></div>');
+  await assert.rejects(inspect, /passiv/);
+});
+
+test('checks canvas containment and the real redraw function', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const file = join(source, 'manifest.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({...manifest, displayDensity: 'v1'}));
+  const inspect = () => inspectMaterial({workspace, directory, actions: [{type: 'read'}]});
+  const render = (html, redraw) => writeFile(join(source, entry), html + `<script>
+    window.tafelraumDisplay={redraw:${redraw}};
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+  </script>`);
+  const layer = '<div data-tafelraum-paint><canvas></canvas></div>';
+  await render(layer, 'false');
+  await assert.rejects(inspect, /redraw/);
+  await render('<div data-tafelraum-paint></div><canvas></canvas>', 'd=>paint(d)');
+  await assert.rejects(inspect, /passive Zeichenebene/);
+  await render(layer, 'd=>document.querySelector("canvas").width=300*d');
+  assert.equal((await inspect()).material.displayDensity, 'v1');
+});

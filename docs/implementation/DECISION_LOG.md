@@ -2405,3 +2405,11 @@ An interactive worksheet can have a portrait default viewport without a print
 entry. Use the same dimensions for the chat frame and the embedded preview.
 Keep the print entry authoritative when present. Existing materials need no
 migration.
+
+## 2026-12-28 · Local HTML display density
+
+Keep format selection and layout open. Require an explicit display contract
+for new HTML in the authoring skill. Teacher and Room independently request
+2× only for visible, enlarged v1 entries. Preserve the logical viewport,
+input and shared state. Leave undeclared packages on the original path.
+See [HTML materials](04_INTERAKTIVE_HTML_MATERIALIEN.md#anzeigedichte).

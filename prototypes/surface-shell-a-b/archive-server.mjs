@@ -29,7 +29,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { installInteractiveHtmlStateBridge } from "./interactive-html-state-bridge.mjs";
+import { installInteractiveHtmlDensityBridge, installInteractiveHtmlStateBridge } from "./interactive-html-state-bridge.mjs";
 import {playbackSharedScript,playbackSilentScript,playbackOutputScript} from './interactive-html-playback.mjs';
 import {
   interactiveMaterialFolderName,
@@ -1023,14 +1023,19 @@ const interactiveMaterialScrollbarStyle = `<style data-tafelraum-scrollbars>@med
   ::-webkit-scrollbar-thumb:hover { background-color: #737d85; }
 }</style>`;
 
-function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackLocal = false, sentenceCheck = false) {
+function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackLocal = false, sentenceCheck = false, density = false) {
   // Apply scrollbar chrome before the first paint; package colors remain its own.
   // Packages may omit an explicit head; insert before body content in that case.
   const insertionPoint = html.search(/<\/head\s*>|<body\b/i);
   const doctypeEnd = html.match(/^\s*<!doctype[^>]*>/i)?.[0].length ?? 0;
   const styleOffset = insertionPoint >= 0 ? insertionPoint : doctypeEnd;
   html = `${html.slice(0, styleOffset)}${interactiveMaterialScrollbarStyle}${html.slice(styleOffset)}`;
-  const bridge = interactiveMaterialBridge
+  const display = density ? `<style media="screen">
+    :root[data-tafelraum-density="2"] [data-tafelraum-paint] {
+      zoom: 2; transform-origin: 0 0; transform: scale(.5);
+    }
+  </style><script data-tafelraum-bridge>(${installInteractiveHtmlDensityBridge.toString()})()</script>` : "";
+  const bridge = interactiveMaterialBridge + display
     + `<script data-tafelraum-bridge>(${installInteractiveHtmlStateBridge.toString()})()</script>`
     + (playbackOutput || playbackLocal ? playbackOutputScript(playbackLocal) : '')
     + (sentenceCheck ? sentenceCheckBridgeScript() : '');
@@ -1058,7 +1063,8 @@ export function renderInteractiveMaterialHtml(response, html, interactive, resou
     const offset = at < 0 ? (html.match(/^\s*<!doctype[^>]*>/i)?.[0].length ?? 0) : at;
     html = html.slice(0, offset) + (passive ? playbackSilentScript() : playbackSharedScript()) + html.slice(offset);
   }
-  return Buffer.from(injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck)), "utf8");
+  return Buffer.from(injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck),
+    resourcePath === interactive.entry && interactive.displayDensity === "v1"), "utf8");
 }
 
 function escapeHtml(value) {

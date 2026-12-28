@@ -13,12 +13,16 @@
     transform-origin: 0 0;
     pointer-events: none;
   }
-  .dense article {
-    font: 600 30px/44px system-ui;
+  article { font: 600 30px/44px system-ui; }
+  aside {position:absolute;left:245px;top:110px;width:105px;height:80px;overflow:clip}
+  aside span {position:absolute;left:0;top:0;width:105px;height:80px;pointer-events:none}
+  aside canvas {position:static;display:block}
+  .dense article, .dense aside span {
     zoom: 2;
     transform: scale(0.5);
   }
 </style>
+<aside data-tafelraum-interactive><span data-tafelraum-paint></span></aside>
 <script>
   const lines = document.querySelectorAll("body > div");
   const section = document.createElement("section");
@@ -26,19 +30,26 @@
   lines[0].before(section);
   section.append(article);
   article.append(...lines);
-  ctx.canvas.setAttribute("data-tafelraum-interactive", "");
+  article.setAttribute("data-tafelraum-paint", "");
+  const target = document.querySelector("aside");
+  target.firstChild.append(ctx.canvas);
+  window.tafelraumDisplay = {
+    redraw(d) {
+      if (ctx.canvas.width !== 105 * d) {
+        ctx.canvas.width = 105 * d;
+        ctx.canvas.height = 80 * d;
+        ctx.scale(d, d);
+      }
+    },
+  };
   addEventListener("message", (e) => {
     // The probe lives in the outer lab window above the board.
     if (e.source !== top) return;
     if (e.data?.probe) {
       const mode = e.data.probe;
       const d = mode === "paint" ? 2 : 1;
-      document.body.classList.toggle("dense", d === 2);
-      if (ctx.canvas.width !== 105 * d) {
-        ctx.canvas.width = 105 * d;
-        ctx.canvas.height = 80 * d;
-        ctx.scale(d, d);
-      }
+      if (!e.data.host) document.body.classList.toggle("dense", d === 2);
+      if (!e.data.host) window.tafelraumDisplay.redraw(d);
       const b = document.querySelector("button").getBoundingClientRect();
       parent.postMessage(
         {
@@ -60,8 +71,8 @@
     }
   });
   for (const type of ["pointerdown", "pointerup"])
-    ctx.canvas.addEventListener(type, (e) => {
-      const r = ctx.canvas.getBoundingClientRect();
+    target.addEventListener(type, (e) => {
+      const r = target.getBoundingClientRect();
       parent.postMessage({ lab: type, x: e.clientX - r.left, y: e.clientY - r.top }, "*");
     });
 </script>

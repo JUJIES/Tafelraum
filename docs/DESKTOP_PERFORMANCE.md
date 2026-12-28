@@ -1572,3 +1572,19 @@ The static text became visibly sharper. The synthetic button received
 value, scroll and geometry remained stable. Room treats unmarked drag
 surfaces as scrolling areas. These checks cover an opted-in interactive
 canvas, not arbitrary package scripts or every host drawing tool.
+
+### HTML display density on teacher and Room surfaces
+
+The v1 entry announces readiness to its parent. Each view observes only
+participating frames. Above unit scale, after 100 ms of stable zoom, it
+requests 2× for intersecting frames and retains the buffer across further
+zoom changes. Leaving the viewport, full cover, document hiding or returning
+to unit scale releases the high-resolution buffer via the same callback.
+The page, controls and interaction coordinates stay at logical size.
+
+In the [host probe](../scripts/html-zoom-lab/README.md#visible-worksheet-layers),
+doubling an animated canvas buffer alone still left the small digits soft in
+WebKit. Combining that buffer with a passive zoomed layer sharpened the digits.
+Measure pointer offsets on the unscaled outer target. Native form controls,
+unmarked SVG and legacy materials still depend on browser rasterization.
+The probe checks the settled result, without a frame-time guarantee.

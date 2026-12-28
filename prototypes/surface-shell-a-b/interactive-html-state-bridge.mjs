@@ -456,3 +456,19 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
     if ((apiKind === "package" && connected) || attempts >= 100) window.clearInterval(timer);
   }, 50);
 }
+
+// Serialized into the opted-in entry only. No transport through tafelraumLive.
+export function installInteractiveHtmlDensityBridge() {
+  let current = 1;
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent || event.data?.type !== "tafelraum:display-density") return;
+    const density = event.data.density;
+    if ((density !== 1 && density !== 2) || density === current) return;
+    current = density;
+    document.documentElement.dataset.tafelraumDensity = String(density);
+    window.tafelraumDisplay?.redraw(density);
+  });
+  window.addEventListener("load", () => {
+    window.parent.postMessage({ type: "tafelraum:density-ready" }, "*");
+  }, { once: true });
+}
