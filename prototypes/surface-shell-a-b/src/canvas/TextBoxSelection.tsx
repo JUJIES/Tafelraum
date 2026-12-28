@@ -63,10 +63,10 @@ export function TextBoxSelection({api,root,scrollOffsets,onError,panReady,onBusy
       cancelAnimationFrame(frame);frame=requestAnimationFrame(refresh);
     }};
     const resize=new ResizeObserver(refresh);resize.observe(root);
-    const stop=api.onChange(refresh),stopScroll=api.onScrollChange(refresh);
+    const stop=api.onChange(refresh);
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&drag.current){event.preventDefault();event.stopPropagation();cancel();}};
     window.addEventListener('message',scroll);window.addEventListener('blur',cancel);window.addEventListener('keydown',escape,true);refresh();
-    return()=>{stop();stopScroll();resize.disconnect();cancelAnimationFrame(frame);window.removeEventListener('message',scroll);
+    return()=>{stop();resize.disconnect();cancelAnimationFrame(frame);window.removeEventListener('message',scroll);
       window.removeEventListener('blur',cancel);window.removeEventListener('keydown',escape,true);cancel();};
   },[api,root,scrollOffsets,panReady]);
 

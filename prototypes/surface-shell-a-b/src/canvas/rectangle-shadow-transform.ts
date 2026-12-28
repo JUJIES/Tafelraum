@@ -11,11 +11,14 @@ export function canGroupRectangles(frames: readonly ShapeShadowFrame[]) {
  * Keep the original SVG clipping path for ellipses and diamonds. */
 export function rectangleShadowTransform(
   base: readonly ShapeShadowFrame[], next: readonly ShapeShadowFrame[],
+  motion: "zoom" | "pan" = "zoom",
 ): ShadowTransform | null {
   if (base.length !== next.length || !canGroupRectangles(base)) return null;
   const first = base[0], target = next[0];
   const scale = target.width / first.width;
-  // Bound the temporary change to the blur radius as the layer scales.
+  // A pan can stay on the translated layer until an edit or visibility
+  // change. Only a temporary zoom may also scale the CSS shadow radius.
+  if (motion === "pan" && scale !== 1) return null;
   if (!(scale > 0.65 && scale < 1.6)) return null;
   const x = target.centerX - (first.centerX - first.origin.x) * scale;
   const y = target.centerY - (first.centerY - first.origin.y) * scale;

@@ -51,7 +51,7 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
   useEffect(() => {
     if (!hasWidgets) return;
     const changed = () => refresh(version => version + 1);
-    const change = api.onChange(changed), scroll = api.onScrollChange(changed);
+    const change = api.onChange(changed);
     let gestureFrame = 0;
     const finishedGesture = () => {
       cancelAnimationFrame(gestureFrame);
@@ -63,7 +63,7 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
     const observer = new ResizeObserver(changed);
     if (root.current) observer.observe(root.current);
     return () => {
-      change(); scroll(); observer.disconnect(); cancelAnimationFrame(gestureFrame);
+      change(); observer.disconnect(); cancelAnimationFrame(gestureFrame);
       window.removeEventListener('pointerup', finishedGesture, true);
       window.removeEventListener('pointercancel', finishedGesture, true);
       window.removeEventListener('blur', finishedGesture);

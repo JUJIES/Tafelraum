@@ -113,11 +113,11 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
   },[pendingInkIds,paint]);
   useEffect(()=>{
     if(!api)return;
-    const scroll=api.onScrollChange(paint),change=api.onChange(paint);
+    const change=api.onChange(paint);
     const observer=new ResizeObserver(paint);
     if(canvasRef.current)observer.observe(canvasRef.current);
     paint();
-    return()=>{scroll();change();observer.disconnect();};
+    return()=>{change();observer.disconnect();};
   },[api,paint]);
 
   return <div className="room-ink-input" onPointerDownCapture={event=>{startInkStroke(event,false);}}>

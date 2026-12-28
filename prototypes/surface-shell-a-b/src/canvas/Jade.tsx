@@ -376,12 +376,12 @@ export function JadeLayer({
         }
     }
     refresh.current = render;
-    const changed = api.onChange(render),
-      scroll = api.onScrollChange(render);
+    const changed = api.onChange((_, __, ___, hint) => {
+      if (hint !== "camera" || nodes.size) render();
+    });
     render();
     return () => {
       changed();
-      scroll();
       observer.disconnect();
       layer.replaceChildren();
     };

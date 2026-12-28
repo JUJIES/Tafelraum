@@ -178,27 +178,25 @@ export function CoverTool({
   }, [armed]);
   useLayoutEffect(() => {
     let previous: string | undefined;
-    const update = () => {
-      const state = api.getAppState(),
-        all = api.getSceneElements();
-      const ids = new Set<string>();
-      for (const e of all) if (e.customData?.role === "image-cover") ids.add(String(e.customData.imageId));
-      let covers = "";
-      for (const e of all)
-        if (e.customData?.freeFrame || e.customData?.role === "image-cover" || ids.has(e.id) || recallImageCover(e))
-          covers += "|" + e.id + ":" + e.version + ":" + e.versionNonce;
+    let covers: string | undefined;
+    // The editor emits one onChange per commit, including scroll and zoom.
+    // Motion changes handle positions, but cannot change the cover inventory.
+    return api.onChange((_, state, __, hint) => {
+      if (hint !== "camera" || covers === undefined) {
+        const all = api.getSceneElements();
+        const ids = new Set<string>();
+        for (const e of all) if (e.customData?.role === "image-cover") ids.add(String(e.customData.imageId));
+        covers = "";
+        for (const e of all)
+          if (e.customData?.freeFrame || e.customData?.role === "image-cover" || ids.has(e.id) || recallImageCover(e))
+            covers += "|" + e.id + ":" + e.version + ":" + e.versionNonce;
+      }
       const view = armed || covers ? [state.scrollX, state.scrollY, state.zoom.value].join("/") : "";
       const key = view + "/" + Object.keys(state.selectedElementIds).join(",") + covers;
       if (key === previous) return;
       previous = key;
       refresh((n) => n + 1);
-    };
-    const change = api.onChange(update),
-      scroll = api.onScrollChange(update);
-    return () => {
-      change();
-      scroll();
-    };
+    });
   }, [api, armed]);
   useLayoutEffect(() => {
     if (preview.current && !preview.current.childElementCount) decorate(preview.current);

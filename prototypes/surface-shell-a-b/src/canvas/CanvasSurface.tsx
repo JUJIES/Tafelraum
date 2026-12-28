@@ -938,7 +938,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       sameImageAppearanceFrames(previous, nextMaterialShadowFrames) ? previous : nextMaterialShadowFrames
     ));
     const nextShapeShadowFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
-    setShapeShadows(previous => updateShapeShadows(previous, nextShapeShadowFrames, appState.shouldCacheIgnoreZoom));
+    const shadowMotion = appState.shouldCacheIgnoreZoom ? "zoom" : reuse ? "pan" : null;
+    setShapeShadows(previous => updateShapeShadows(previous, nextShapeShadowFrames, shadowMotion));
     const nextMaterialUsage = reuse ? materialUsage.current : readMaterialUsage(materials);
     if (materialUsage.current !== nextMaterialUsage && !sameCanvasMaterialUsage(materialUsage.current, nextMaterialUsage)) {
       materialUsage.current = nextMaterialUsage;
@@ -2316,7 +2317,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       sameImageAppearanceFrames(previous, nextFrames) ? previous : nextFrames
     ));
     const nextShapeFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
-    setShapeShadows(previous => updateShapeShadows(previous, nextShapeFrames, appState.shouldCacheIgnoreZoom));
+    setShapeShadows(previous => updateShapeShadows(previous, nextShapeFrames, appState.shouldCacheIgnoreZoom ? "zoom" : null));
   }, [api, materialShadows]);
 
   useEffect(() => {

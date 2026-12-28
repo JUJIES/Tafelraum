@@ -138,8 +138,10 @@ export function sameShapeShadowFrames(previous: readonly ShapeShadowFrame[], nex
 
 export type ShapeShadows = { frames: ShapeShadowFrame[]; transform: ShadowTransform | null };
 
-export function updateShapeShadows(previous: ShapeShadows, frames: ShapeShadowFrame[], zooming: boolean): ShapeShadows {
-  const transform = zooming ? rectangleShadowTransform(previous.frames, frames) : null;
+export function updateShapeShadows(
+  previous: ShapeShadows, frames: ShapeShadowFrame[], motion: "zoom" | "pan" | null,
+): ShapeShadows {
+  const transform = motion && rectangleShadowTransform(previous.frames, frames, motion);
   if (transform) return { frames: previous.frames, transform };
   // On the regular sharp pass restore exact CSS sizes and shadow radii.
   if (!previous.transform && sameShapeShadowFrames(previous.frames, frames)) return previous;

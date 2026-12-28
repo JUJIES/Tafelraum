@@ -87,8 +87,9 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
       setCamera(previous => previous.scrollX === state.scrollX && previous.scrollY === state.scrollY && previous.zoom.value === state.zoom.value
         && previous.width === state.width && previous.height === state.height ? previous : {...state});
     };
-    const unsub = api.onScrollChange(refresh), changed = api.onChange(() => {
+    const changed = api.onChange((_, __, ___, hint) => {
       refresh();
+      if (hint === "camera") return;
       const materialIds = new Set(latest.current.clips.map(clip => isMaterialClip(clip) ? clip.elementId : areaClipElementId(clip)));
       materialIds.delete(undefined);
       if (!materialIds.size) return;
@@ -106,7 +107,7 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
     });
     const observer = new ResizeObserver(refresh);
     if (layer.current) observer.observe(layer.current);
-    return () => { unsub(); changed(); scroll(); observer.disconnect(); };
+    return () => { changed(); scroll(); observer.disconnect(); };
   }, [api]);
   useEffect(() => {
     if (!externalCommit) return;

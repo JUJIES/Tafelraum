@@ -36,3 +36,19 @@ test("rebuild instead of transforming changed, clipped, reordered or replaced sh
   assert.equal(rectangleShadowTransform(base, zoomed.slice().reverse()), null);
   assert.equal(rectangleShadowTransform(base, zoomed.map(frame => ({...frame,width:144}))), null);
 });
+
+test("a fractional pan translates the entire layer without scaling blur or accepting an edit", () => {
+  const shifted = base.map(frame => ({
+    ...frame, origin: { x: 0, y: 1 }, centerX: frame.centerX - 3.25, centerY: frame.centerY + 1.75,
+  }));
+  const move = rectangleShadowTransform(base, shifted, "pan");
+  assert.ok(move);
+  assert.equal(move.scale, 1);
+  base.forEach((frame, i) => {
+    assert.ok(Math.abs(frame.centerX - frame.origin.x + move.x - shifted[i].centerX) < 1e-8);
+    assert.ok(Math.abs(frame.centerY - frame.origin.y + move.y - shifted[i].centerY) < 1e-8);
+  });
+  assert.equal(rectangleShadowTransform(base, zoomed, "pan"), null);
+  shifted[100].centerY += 1;
+  assert.equal(rectangleShadowTransform(base, shifted, "pan"), null);
+});
