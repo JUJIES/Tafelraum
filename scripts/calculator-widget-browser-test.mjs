@@ -94,6 +94,19 @@ try {
   const check = async (text) => {
     for (const view of [calc, projected]) await expect(view.locator('.readout')).toHaveText(text);
   };
+  const sound = (view) => view.getByRole('button', { name: 'Tastenton' });
+  const soundBox = await sound(calc).boundingBox();
+  assert.ok(soundBox.width >= 48 && soundBox.height >= 48);
+  const checkSound = async (enabled) => {
+    for (const view of [calc, projected]) await expect(sound(view)).toHaveAttribute('aria-pressed', String(enabled));
+  };
+  await checkSound(true);
+  if (mouse) await sound(projected).click();
+  else await sound(projected).tap();
+  await checkSound(false);
+  await sound(calc).press('Enter');
+  await checkSound(true);
+  await check('0');
   const eight = projected.locator('[data-key="8"]');
   const box = await eight.boundingBox();
   assert.ok(box.width >= 48 && box.height >= 48);

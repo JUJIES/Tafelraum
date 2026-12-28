@@ -165,6 +165,7 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
         aria-label={t('Taschenrechner')}
         onKeyDown={(event) => {
           if (!onAction || event.ctrlKey || event.metaKey || event.altKey || event.key === ' ') return;
+          if (event.key === 'Enter' && (event.target as Element).closest('.speaker')) return;
           const key = shortcuts[event.key] ?? event.key;
           if (!validKey(key)) return;
           event.preventDefault();
@@ -208,7 +209,9 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
             onAction?.(widget, 'sound');
           }}
         >
-          <Speaker />
+          <span className="speaker-key">
+            <Speaker aria-hidden="true" />
+          </span>
         </button>
         {buttons.map(({ key, frame, cap, backgroundPosition }) => {
           const second = widget.shift && alternate[key];

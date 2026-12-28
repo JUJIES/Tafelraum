@@ -1,5 +1,10 @@
 # Public edition decisions
 
+## 2026-12-28 · Calculator sound key
+
+Use a separate physical-style key above the LCD for the existing sound switch.
+Enter on this key toggles sound without evaluating the expression.
+
 ## 2026-12-28 · Calculator hover
 
 Keep the [calculator](../design/35_CALCULATOR_WIDGET_UI_BRIEF.md) still while the pointer crosses it. Both views use a static LCD reflection and reserve key movement and lighting for presses.
