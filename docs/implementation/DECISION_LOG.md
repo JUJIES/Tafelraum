@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Filter freehand hit candidates
+
+Reuse the [fork's scene bounds](../ENGINE_LAB.md#freehand-hit-testing)
+to reject distant strokes for selection and erasing. Keep the final
+geometry test and the existing marker rules. Do not retain a second
+point cache or reuse hit lists between pointer events.
+
 ## 2026-12-28 · Repaint local changes on dense boards
 
 Keep the last painted bounds in the fork per static canvas. Clip a

@@ -23,6 +23,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 13, host language (tafelraum/lesson-switch-28) | 3fab4acb864d189da34f5d1c87f160f6774524ed |
 | Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
 | Revision 15, local static edits (tafelraum/dirty-28) | 72b084a7928feb524b21733672447669ee3dba6d |
+| Revision 16, ink hit candidates (tafelraum/ink-hits-28) | 212eb2fcdf854c45ee1ca2c3de7f716d09add492 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -41,7 +42,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 72b084a7928feb524b21733672447669ee3dba6d
+  test "$(git rev-parse HEAD)" = 212eb2fcdf854c45ee1ca2c3de7f716d09add492
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -78,7 +79,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 15.
+and build their own tarball. This host needs revision 16.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
@@ -285,3 +286,13 @@ layer remain separate. No scene or archive migration is needed.
 
 Run the [static edit checks](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
 and the existing zoom interruption tests in both engines.
+
+## Freehand hit testing
+
+Revision 16 uses the existing versioned scene bounds in the fork before
+building a polyline for an unselected, unbound freehand element. Include
+zoom tolerance and a conservative margin. Exact hit testing still decides
+membership and selection order. The host retains the existing marker lock
+gate. No dependency on eraser trail drawing or static paint snapshots.
+Compare to host 65cd5000ae90a796b299f45288b57249c4d21f7e with revision 15.
+Use the fork ink hit tests and the dense static edit browser checks.

@@ -1464,3 +1464,26 @@ intervals of 15 → 15 ms for writing, 17.5 → 14.5 ms for erasing and
 17 → 15 ms for dragging. The threshold is a conservative default.
 Both WebKit environments matched full static redraws exactly across 54
 sampled comparisons. Chrome differed by at most one 8-bit channel level.
+
+## Freehand hit candidates
+
+Compare [revision 16](ENGINE_LAB.md#freehand-hit-testing) to revision 15
+with the same eraser trail and the dense 5,000-element fixture above.
+On the M4 WKWebView, median first grab interval fell from 73 to 43 ms,
+drag moves p95 from 19.5 to 19 ms and eraser p95 from 33 to 15 ms.
+Writing stayed at 15 ms p95. Four runs per build, ABBA BAAB.
+The median worst eraser interval was still 50.5 ms. With 8 ms of
+synchronous work per input, eraser p95 fell from 40 to 20 ms and
+the median number of intervals over 25 ms from 84 to 3 out of 86
+(two runs per build). These are synthetic frame intervals.
+
+For timing, keep counters outside the hit path. In separate checks
+record ordered hit IDs per sample, normalizing new stroke IDs by
+creation order. Compare against exact tests at 0.5x, 1x and 2x zoom
+with rotated, locked and selected ink. Rerun after changing eraser
+feedback before attributing any further gain to that change.
+
+In separate instrumented runs, all 168 ordered queries matched across
+builds. Exact tests for the eraser fell from 589,372 to 819. Both R16
+profiles still showed long intervals at moves 30, 54 and 77. Synchronous
+query and static paint times alone did not account for these intervals.
