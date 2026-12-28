@@ -900,6 +900,38 @@ separately from the click. Across startup, warm-up and measurement, the
 responses and 100 verified 304s. All PNG draws completed after 76.5 → 64.5
 ms median.
 
+### Opening a conversation
+
+Measure selection separately from startup. Use the workspace in
+`lesson-chat-results.browser.mjs` with the personal host fixture from
+`chat-host.test.mjs`, a visible synthetic lesson and no context files.
+Forward the fixture's state and selection requests to that local host.
+Alternate two five-exchange conversations and a 300-exchange one. Use a
+heading and about 1,000 characters with inline emphasis per answer and a
+distinct saved draft per conversation. Start at the row click. Sample the
+first changed selection indicator and the first frame with the target
+history at its end and the matching draft. Frame sampling approximates
+visibility and excludes pointer travel.
+
+WebKit development fixture, 1,190 × 760, baseline `b38145c`, A/B/B/A,
+medians in ms (12 short and 6 long selections per variant).
+
+| Exchanges | First response before / after | Usable before / after |
+| --- | ---: | ---: |
+| 5 | 267 / 14 | 572 / 259 |
+| 300 | 218 / 6 | 663 / 462 |
+
+The unchanged selection POST took 232 / 210 ms across these groups.
+The full state request followed it and started another Python process
+just to list an empty lesson context. A warm profile reader now checks
+the directory afresh and skips that startup for empty lists. The state
+request took 232 / 20 ms. Treat these as local observations. An earlier
+A/B/B/A run had much less comparable load (selection POST 661 / 206 ms),
+and a lighter baseline alone opened long conversations in 229 ms.
+These samples do not predict timings in the installed WKWebView.
+With context files or a cold reader the full helper still runs. Long
+histories still parse Markdown and lay out every exchange.
+
 ### Conversation size
 
 Start a fresh local Node process per synthetic dataset. Measure

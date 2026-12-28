@@ -107,6 +107,7 @@ function profileReader(archive, identity, profile, profileId) {
     return next;
   }
   return {
+    active: () => !!worker && !worker.exited,
     close: () => serial(stop),
     read: (command, data) => serial(async () => {
       clearTimeout(idle);
@@ -288,7 +289,14 @@ export async function openLessonFiles(archive, workspace) {
       return result;
     },
     async listContext(lessonId) {
-      return run('list-context', [digest(lessonId)], undefined, ([id, file]) => metadata(verifiedContext(file, id)));
+      const lesson = digest(lessonId);
+      // A warm reader can confirm an empty context list without starting Python
+      // again. Keep file bytes and their validation in the one-shot helper.
+      if (reader.active()) {
+        const [present] = await reader.read('has-context', {lesson});
+        if (present === false) return [];
+      }
+      return run('list-context', [lesson], undefined, ([id, file]) => metadata(verifiedContext(file, id)));
     },
     async readContext(lessonId, id) {
       const [file] = await run('read-context', contextArgs(lessonId, id), undefined, value => verifiedContext(value, id));

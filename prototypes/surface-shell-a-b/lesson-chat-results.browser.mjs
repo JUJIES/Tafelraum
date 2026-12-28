@@ -222,6 +222,71 @@ function silence() {
   return wav.toString('base64');
 }
 
+async function checkSelection(browser, origin, workspace) {
+  const page = await browser.newPage({viewport, reducedMotion: workspace ? 'reduce' : 'no-preference'});
+  const conversations = ['a', 'b', 'c'].map(id => ({id, title: 'Chat ' + id, revision: 1, status: 'active'}));
+  const firstWrite = Promise.withResolvers();
+  const firstRead = Promise.withResolvers();
+  const staleRead = Promise.withResolvers();
+  const writes = [];
+  await page.route('**/_agent-experiment/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/conversation')) {
+      const {conversationId} = route.request().postDataJSON();
+      writes.push(conversationId);
+      if (writes.length === 1) await firstWrite.promise;
+      if (writes.length === 5) return route.fulfill({status: 409, json: {error: 'Synthetic rejection'}});
+      return route.fulfill({json: {conversationId}});
+    }
+    if (!url.pathname.endsWith('/state')) return route.abort();
+    const id = url.searchParams.get('conversationId') || 'a';
+    if (id === 'c') await firstRead.promise;
+    if (id === 'b') await staleRead.promise;
+    return route.fulfill({json: {
+      lessonId: 'lesson', status: {phase: 'connected'}, busy: false, connectionId: 'alpha', chatVersion: 1,
+      conversationId: id, revision: 1, draftVersion: 0, conversations, draft: {text: id, attachments: [], saved: []},
+      messages: [{question: 'Question ' + id, answer: 'Answer ' + id}],
+    }});
+  });
+  await page.goto(origin + (workspace ? '/?lang=en&workspace' : '/?lang=de'));
+  const row = id => page.locator('[data-conversation-id="' + id + '"]');
+  const select = async id => {
+    if (!workspace) await page.locator('.lesson-chat-history').click();
+    await row(id).click();
+  };
+  const ready = async id => {
+    await page.locator('.lesson-chat-answer').getByText('Answer ' + id, {exact: true}).waitFor();
+    assert.equal(await page.locator('.lesson-chat-conversation textarea').inputValue(), id);
+    assert.equal(await page.locator('.lesson-chat-loading').count(), 0);
+  };
+  await ready('a');
+  const posted = page.waitForRequest(request => request.url().endsWith('/conversation'));
+  await select('b');
+  await posted;
+  assert.equal(await row('b').getAttribute('aria-busy'), 'true');
+  await row('c').click();
+  firstWrite.resolve();
+  const loading = page.locator('.lesson-chat-loading');
+  await loading.filter({hasText: workspace ? 'Loading chat…' : 'Chat lädt …'}).waitFor({timeout: 3000});
+  assert.equal(await loading.evaluate(node => getComputedStyle(node, '::before').animationName), workspace ? 'none' : 'chat-loading');
+  assert.equal(await page.locator('.lesson-chat-exchange, .lesson-chat-conversation textarea').count(), 0);
+  assert.deepEqual(writes, ['b', 'c']);
+  if (screenshotDir) await page.screenshot({path: join(screenshotDir, 'loading-' + browser.browserType().name() + '-' + workspace + '.png')});
+  firstRead.resolve();
+  await ready('c');
+  const read = page.waitForRequest(request => new URL(request.url()).searchParams.get('conversationId') === 'b');
+  await select('b');
+  await read;
+  await select('a');
+  await ready('a');
+  staleRead.resolve();
+  await select('c');
+  await page.getByText('Synthetic rejection', {exact: true}).waitFor();
+  assert.equal(await page.locator('.lesson-chat-loading').count(), 0);
+  assert.equal(await page.evaluate(() => window.chatFixture.readDraft().text), 'a');
+  await page.close();
+}
+
 async function checkDraftWrites(browser, origin) {
   const page = await browser.newPage({viewport});
   const requests = [];
@@ -1097,6 +1162,7 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
+      for (const workspace of [false, true]) await checkSelection(browser, origin, workspace);
       await checkDraftWrites(browser, origin);
       await checkStreaming(browser, origin);
       console.log(engine.name(), 'live text, permission changes and final snapshot passed');

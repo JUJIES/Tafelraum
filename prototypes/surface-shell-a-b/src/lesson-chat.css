@@ -180,7 +180,7 @@
   border-inline-start: 2px solid transparent;
   text-align: start;
 }
-.lesson-chat-panel .lesson-chat-row[aria-current="true"] {
+.lesson-chat-panel .lesson-chat-row:is([aria-current="true"], [aria-busy="true"]) {
   border-inline-start-color: var(--accent);
   background: var(--row-current);
   --button-hover-bg: var(--row-current);
@@ -251,6 +251,26 @@
 .lesson-chat-resize:is(:hover, :focus-visible) { outline: none; background: var(--button-hover-bg, var(--toolbar-strong)); }
 .lesson-chat-resize:is(:hover, :focus-visible)::before { background: var(--text-muted); }
 .lesson-chat-panel .action-button { min-height: 48px; min-width: 48px; flex-shrink: 0; }
+.lesson-chat-loading:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.lesson-chat-loading:not(:empty)::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .lesson-chat-loading::before { animation: chat-loading 850ms ease-in-out infinite alternate; }
+  @keyframes chat-loading { to { opacity: .35; } }
+}
 .lesson-chat-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 15px 16px 10px; }
 .lesson-chat-messages, .lesson-chat-context ul, .lesson-chat-references, .lesson-chat-attachments { list-style: none; padding: 0; margin: 0; }
 .lesson-chat-exchange { --chat-tile-gap: 8px; --chat-content-gap: 10px; overflow-wrap: anywhere; }

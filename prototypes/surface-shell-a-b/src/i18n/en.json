@@ -1090,6 +1090,7 @@
   "Verbinde ChatGPT, um den Stundenchat zu nutzen.": "Connect ChatGPT to use the lesson chat.",
   "Antwort nötig": "Reply needed",
   "Auftrag wird abgebrochen …": "Stopping task…",
+  "Chat lädt …": "Loading chat…",
   "Auftrag läuft …": "Task running…",
   "Die Medien-API ist im Testprofil deaktiviert.": "The media API is disabled in this test profile.",
   "Im Testprofil deaktiviert": "Disabled in the test profile",

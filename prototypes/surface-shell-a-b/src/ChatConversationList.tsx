@@ -28,6 +28,7 @@ export function ChatConversationList({chat, runningLabel, canManage, onSelect, o
   const menu = useRef<HTMLDivElement>(null);
   const source = useRef<string | undefined>(undefined);
   const [drop, setDrop] = useState<Target>();
+  const selectionDisabled = chat.changing && !chat.selecting;
   const items = chat.conversations.filter(item => item.status !== 'trash');
   const trash = chat.conversations.filter(item => item.status === 'trash');
   const target = anchor && chat.conversations.find(item => item.id === anchor.item.id
@@ -84,8 +85,9 @@ export function ChatConversationList({chat, runningLabel, canManage, onSelect, o
           }}>
           <button type="button" className="action-button lesson-chat-row" aria-current={item.id === chat.conversation?.id || undefined}
             data-context-target={target?.id === item.id || undefined}
-            data-conversation-id={item.id} data-status={item.status} aria-disabled={chat.changing || undefined}
-            title={item.title} onClick={() => { if (!chat.changing) onSelect(item); }}
+            data-conversation-id={item.id} data-status={item.status} aria-disabled={selectionDisabled || undefined}
+            aria-busy={chat.loadingConversation === item.id || undefined}
+            title={item.title} onClick={() => { if (!selectionDisabled) onSelect(item); }}
             draggable={sortable} onDragStart={event => {
               if (!sortable) return event.preventDefault();
               setAnchor(undefined);

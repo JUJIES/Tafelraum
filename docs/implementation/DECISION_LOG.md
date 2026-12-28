@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2026-12-28 · Opening saved conversations
+
+Keep the latest requested row separate from the confirmed conversation.
+Flush the draft once, serialize selection writes and only show matching
+messages and drafts. Delay the local status by 120 ms, never the result.
+A warm profile reader can check for context filenames under the usual
+store lock. It receives no file contents. Keep context validation, all
+conversation access and writes in their one-shot helpers.
+See [selection measurements](../DESKTOP_PERFORMANCE.md#opening-a-conversation).
+
 ## 2026-12-28 · Selection and timer rendering
 
 [Fork revision 25](../ENGINE_LAB.md#selection) aligns solid axis-aligned

@@ -265,8 +265,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [modelChangeConnection, setModelChangeConnection] = useState<string>();
   const switchingModel = !!modelChangeConnection && modelChangeConnection === snapshot?.connectionId;
-  const [changing, setChanging] = useState(false);
-  const changingRef = useRef(false);
+  const [changeInFlight, setChangeInFlight] = useState<ConversationChange>();
+  const changingRef = useRef<ConversationChange>(undefined);
+  const selecting = changeInFlight?.op === 'select' ? changeInFlight.conversationId : undefined;
   const [pending, setPending] = useState<{
     id: string;
     send?: {turnId: string; connectionId?: string; lessonId?: string; question: string};
@@ -400,7 +401,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     return () => { wakePoll.current = undefined; controller.abort(); clearTimeout(next); };
   }, [refreshVersion, selection]);
 
-  const selected = !selection || snapshot?.conversationId === selection ? snapshot?.conversationId : undefined;
+  const target = selecting ?? selection;
+  const selected = !target || snapshot?.conversationId === target ? snapshot?.conversationId : undefined;
+  const loadingConversation = !selected && snapshot?.status.phase !== 'unavailable' ? target : undefined;
   const conversation = snapshot?.conversations?.find(item => item.id === selected);
   const recipient = useRef<{id?: string; connectionId?: string; lessonId?: string}>(undefined);
   recipient.current = {id: selected, connectionId: snapshot?.connectionId, lessonId: viewLessonId};
@@ -578,9 +581,13 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
   }
 
   async function changeConversation(change: ConversationChange) {
-    if (changingRef.current) return;
-    changingRef.current = true;
-    setChanging(true);
+    // Only selection can supersede selection. Keep the draft barrier and
+    // serialize host writes, even when a later click overtakes a pending POST.
+    const previous = changingRef.current;
+    if (previous && (previous.op !== 'select' || change.op !== 'select')) return;
+    changingRef.current = change;
+    setChangeInFlight(change);
+    if (previous) return;
     try {
       // A file read can finish after selection moves on. Its draft write must
       // succeed before moving that conversation to the bin, where edits are rejected.
@@ -592,7 +599,23 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
       // Preserve the draft before an explicit switch. In-flight model work is
       // independent and can continue while another conversation is selected.
       if (selected && current && !current.error) await flushDraft(selected, current);
-      const result = await postConversation(change);
+      let result: ChangeResult;
+      for (;;) {
+        change = changingRef.current;
+        try {
+          result = await postConversation(change);
+          if (change.op === 'select' && result.conversationId !== change.conversationId) {
+            throw Error('Dieses Gespräch ist nicht verfügbar.');
+          }
+        } catch (error) {
+          if (change !== changingRef.current) continue;
+          // An overtaken write may have moved the host default. Keep the
+          // last visible thread on screen when the final selection fails.
+          if (change.op === 'select' && selected) setSelection(selected);
+          throw error;
+        }
+        if (change === changingRef.current) break;
+      }
       if (change.op === 'select' || change.op === 'create' || (change.op === 'purge' && selected === change.conversationId)) {
         setRecallSelection(undefined);
         setSelection(result.conversationId);
@@ -603,8 +626,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         edits.current.delete(change.conversationId);
       }
     } finally {
-      changingRef.current = false;
-      setChanging(false);
+      changingRef.current = undefined;
+      setChangeInFlight(undefined);
       refresh();
     }
   }
@@ -746,7 +769,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     answerSource: running?.conversationId === selected ? snapshot?.answerSource : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
-    conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
+    conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0,
+    changeConversation, changing: !!changeInFlight, selecting, loadingConversation,
     practiceModels, practicePrompt,
     messages: practiceMessages ?? (selected ? snapshot?.messages ?? [] : []),
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],

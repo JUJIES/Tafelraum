@@ -192,14 +192,21 @@ def lesson_operation(store, lesson, command, name, verify_store):
             record = read_record(selected, "chat.json", HISTORY_LIMIT)
             if record is not None:
                 emit([lesson, record])
-        elif command == "list-context":
+        elif command in ("list-context", "has-context"):
+            found = False
             for filename in os.listdir(selected):
                 match = CONTEXT.fullmatch(filename)
                 if match:
+                    if command == "has-context":
+                        found = True
+                        break
                     record = read_record(selected, filename, CONTEXT_LIMIT)
                     if record is None:
                         raise invalid_path()
                     emit([match[1], record])
+            if command == "has-context":
+                verify()
+                return found
         elif command == "read-context":
             record = read_record(selected, name, CONTEXT_LIMIT)
             if record is not None:
@@ -396,12 +403,18 @@ def read_profiles(path, expected, profile, profile_id):
         if not isinstance(message, list) or len(message) != 3:
             raise invalid_path()
         seq, command, request = message
-        if (type(seq) is not int or command not in ("profile-settings", "collection", "work-mode")
+        if (type(seq) is not int or command not in ("profile-settings", "collection", "work-mode", "has-context")
                 or not isinstance(request, dict)):
             raise invalid_path()
         # Verify again and release every descriptor and lock before replying.
-        with open_store(path, expected, command) as (_, _, _, verify):
-            values = profile_values(command, profile, profile_id, verify, request)
+        with open_store(path, expected, command) as (store, _, _, verify):
+            if command == "has-context":
+                lesson = request.get("lesson")
+                if not isinstance(lesson, str) or not KEY.fullmatch(lesson):
+                    raise invalid_path()
+                values = [bool(lesson_operation(store, lesson, command, "", verify))]
+            else:
+                values = profile_values(command, profile, profile_id, verify, request)
         emit([seq, values])
         sys.stdout.flush()
         del line, message, request, values, verify

@@ -141,6 +141,13 @@ test('a burst of profile checks releases locks, rejects a lost reader and closes
     files.profileSettings(a), files.profileSettings(b)]),
     [true, 'prepare', {granted: true, workMode: 'confirm'}, {granted: false, workMode: 'prepare'}]);
   assert.equal(readers.length, 1);
+  // The warm reader checks names anew. File validation stays on the normal path.
+  const file = attachment(sample);
+  assert.deepEqual(await files.listContext('lesson'), []);
+  await files.saveContext('lesson', file);
+  assert.deepEqual((await files.listContext('lesson')).map(item => item.id), [file.id]);
+  await files.removeContext('lesson', file.id);
+  assert.deepEqual(await files.listContext('lesson'), []);
   // A separate writer takes the exclusive lock between requests.
   await files.setCollectionGranted(a, false);
   assert.equal(await files.collectionGranted(a), false);

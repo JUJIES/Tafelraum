@@ -214,7 +214,12 @@ interrupted restore the teacher can retry or explicitly disconnect.
 **Medien-API** manages the separate media API key where available.
 
 In the sidebar, the arrow beside the conversation title opens the overview.
-Select a row to return. In either list, right-click or Shift+F10 targets that
+Select a row to return. Both lists highlight the requested row immediately.
+During a switch, only the matching snapshot can supply messages and the draft.
+After 120 ms a local **Chat lädt …** status appears in the empty history.
+Reduced motion keeps its dot still. A later selection supersedes pending
+selection requests without cancelling a running answer or a draft save.
+In either list, right-click or Shift+F10 targets that
 row without selecting it. Rename inline or move it to the bin. Bin actions
 restore or permanently delete with confirmation for permanent deletion.
 Drag a row above or below a sibling, or use Alt+Up/Down. The bin stays separate.

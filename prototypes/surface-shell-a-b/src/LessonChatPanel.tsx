@@ -506,6 +506,15 @@ function restoreReadingPosition(node: HTMLElement, position: ReadingPosition) {
 
 type ScrollLayout = {height: number; viewport: number};
 
+function ConversationLoading() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 120);
+    return () => clearTimeout(timer);
+  }, []);
+  return <div className="lesson-chat-loading" role="status">{visible && t('Chat lädt …')}</div>;
+}
+
 function observeConversationLayout(node: HTMLElement, messages: Element,
   positions: Map<string, ReadingPosition>, id: string,
   scrollLayout: RefObject<ScrollLayout | null>, followEnd: RefObject<boolean>) {
@@ -880,8 +889,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
 
   function change(change: Parameters<LessonChat['changeConversation']>[0], openConversation = false) {
     clearError();
+    if (change.op === 'select') requestJump.current = undefined;
     void chat.changeConversation(change).then(() => {
-      if (openConversation && overview && !workspace) showOverview(false);
+      if (openConversation && !chat.selecting && overview && !workspace) showOverview(false);
     }, fail);
   }
 
@@ -1113,9 +1123,10 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
           });
         }}>
+          {chat.loadingConversation && <ConversationLoading key={chat.loadingConversation}/>}
           <ChatWorkspace.Provider value={workspace ? select : undefined}>
           <ChatCanvas.Provider value={canvas}>
-          <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
+          <ol className="lesson-chat-messages" aria-busy={!!chat.loadingConversation} role="log" aria-live="off" aria-label={t('Gespräch')}>
             <ResultActions.Provider value={replyActions}>{replies}</ResultActions.Provider>
           </ol>
           </ChatCanvas.Provider>
