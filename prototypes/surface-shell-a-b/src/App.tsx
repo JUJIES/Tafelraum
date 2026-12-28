@@ -110,6 +110,7 @@ import {
   type ArchivePasteTarget,
   type ArchiveTrashItem,
   type CatalogOrderLevel,
+  type LessonClass,
   type LessonSeries,
   type LessonSubject,
   type LocalLessonCatalog,
@@ -605,6 +606,18 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
+// Keep the catalog lookup independent of the current editor and its event handlers.
+function chatLessonNames(lessonClasses: LessonClass[]) {
+  return (id: string) => {
+    const lesson = findVisibleLesson(id, lessonClasses);
+    if (!lesson) return;
+    const group = lessonClasses.find(item => item.id === lesson.classId);
+    const subject = group?.subjects.find(item => item.id === lesson.subjectId);
+    const series = subject?.series.find(item => item.id === lesson.seriesId);
+    return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
+  };
+}
+
 const noSceneSubscription = () => () => {};
 
 export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas }: {
@@ -627,6 +640,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
+  const chatLessonName = useMemo(() => chatLessonNames(lessonClasses), [lessonClasses]);
   const [openingBoard, setOpeningBoard] = useState<OpeningScene>();
   const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
   const visibleLesson = useMemo(
@@ -2550,14 +2564,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       </div>
 
       {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
-        lessonName={id => {
-          const lesson = findVisibleLesson(id, lessonClasses);
-          if (!lesson) return;
-          const group = lessonClasses.find(item => item.id === lesson.classId);
-          const subject = group?.subjects.find(item => item.id === lesson.subjectId);
-          const series = subject?.series.find(item => item.id === lesson.seriesId);
-          return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
-        }}
+        lessonName={chatLessonName}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
       {externalDrop.preview}

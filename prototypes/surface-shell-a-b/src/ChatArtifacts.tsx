@@ -1,10 +1,10 @@
 import {htmlPageSize} from './canvas/interactive-html-pages';
 import {flyMaterial} from './material-motion';
-import {startChatDrag, type ChatMaterialActions} from './chat-material-transfer';
+import {startChatDrag, type ChatMaterialActions, type ChatResultSession} from './chat-material-transfer';
 import {useContext, useEffect, useRef, useState, type ReactNode, type DragEvent} from 'react';
 import {Check, AudioLines, FileText, Image, ArrowUpRight, PanelsTopLeft, Video} from 'lucide-react';
 import {ChatAudio} from './ChatAudio';
-import type {LessonChat, ChatReference} from './lesson-chat-client';
+import type {ChatReference} from './lesson-chat-client';
 import {ChatWorkspace} from './ChatWorkspace';
 import {ChatPreviewLoading, type PreviewKind} from './ChatPreviewLoading';
 import {ChatImage, MaterialReference, defaultPreviewRatio, previewLayout} from './ChatPreview';
@@ -44,7 +44,7 @@ export type ChatArtifact = import('./canvas/material-drop-size').MaterialSizeHin
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
   revisionOf?: string; lessonId?: string; references?: ChatReference[];
 };
-type Props = ChatMaterialActions & {sourceLinks?: Map<string, ReactNode>; warningFor?(item: ChatArtifact): string | undefined; chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
+type Props = ChatMaterialActions & {sourceLinks?: Map<string, ReactNode>; warningFor?(item: ChatArtifact): string | undefined; chat: ChatResultSession; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
 
 function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adoptionTarget, onOpen, onDrag, onPlace}: Props & {item: ChatArtifact; adoptionTarget?: string}) {
   const card = useRef<HTMLDivElement>(null);

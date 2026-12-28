@@ -55,8 +55,9 @@ export type ChatMaterialActions = {
   onDrag(offer?: ChatMaterialOffer): void;
   onPlace(offer: ChatMaterialOffer): Promise<void>;
 };
+export type ChatResultSession = Pick<LessonChat, 'connected' | 'connectionId' | 'busy' | 'conversation' | 'isCurrent'>;
 export const ChatTransfers = createContext<{
-  actions: ChatMaterialActions; chat: LessonChat; lessonId?: string;
+  actions: ChatMaterialActions; chat: ChatResultSession; lessonId?: string;
 } | undefined>(undefined);
 
 export function startChatDrag(event: DragEvent<HTMLElement>, actions: ChatMaterialActions, title: string, offer?: ChatMaterialOffer, material?: LessonMaterial | ChatArtifact) {
