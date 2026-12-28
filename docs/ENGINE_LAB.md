@@ -14,9 +14,11 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 4, live updates (tafelraum/motion-28) | 6f3c11b32c8db5c02add19b30974508d141ff887 |
 | Revision 6, wheel (tafelraum/wheel-28) | bc890cf9aa773bc3f0157d4c902334d0ab2f596d |
 | Revision 7, embedded input (tafelraum/camera-28) | 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd |
+| Revision 7, viewport (tafelraum/viewport-28) | 2cc0c9ec88a910d74fe032d3e449403a0b660d65 |
 | Revision 8, camera hints (tafelraum/camera-28) | 1168d3d48bb440cb9494f5aa01a0fcc6448eaad0 |
 | Revision 9, hand pan (tafelraum/camera-28) | e4ab572f8904082e99b94c690f77dfb0ee91479f |
 | Revision 10, commands and ink (tafelraum/simple-28) | b9ef2c5126e2ab9e4a8a24cc27743b69a4f8f2a2 |
+| Revision 11, combined viewport and commands (tafelraum/simple-28) | 9fdb9daf6c1dc8fcdddf073a8ba0635424706098 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -35,7 +37,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = b9ef2c5126e2ab9e4a8a24cc27743b69a4f8f2a2
+  test "$(git rev-parse HEAD)" = 9fdb9daf6c1dc8fcdddf073a8ba0635424706098
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -144,7 +146,7 @@ describe revision 4. Repeat measurements before adopting this separate change.
 
 ## Shared wheel input
 
-Revision 7 also routes teacher materials, interactive worksheets and independent
+The camera branch at revision 7 also routes teacher materials, interactive worksheets and independent
 Room widgets through the same editor method, applyWheel. The embedding surface
 still owns target checks, iframe message validation and projection to window
 coordinates. Keep normal worksheet scrolling local. Do not replay pointer or
@@ -196,3 +198,13 @@ and appearance, a pure translation can move their shared layer. Check
 every box. Rebuild on visibility or appearance changes and when scale
 changes outside the existing zoom preview. Keep the underlying drawing
 and its hit tests in the original coordinate system.
+
+## Moving the teacher viewport
+
+Revision 11 includes the independent viewport branch, also numbered 7 on
+its own branch from revision 6. Use commit IDs to distinguish both builds. The static bitmap and visible scene bounds
+depend on the local viewport. The host can move it on screen without changing
+width, height, zoom or scroll. Preserve live offsets in AppState, pointer
+conversion and the interactive layer. Verify both a true resize and a pan
+still repaint after several fractional translations. See
+`tafelraumMotion.test.tsx` and the [host motion checks](DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board).

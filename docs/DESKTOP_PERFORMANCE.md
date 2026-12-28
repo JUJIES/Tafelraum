@@ -756,8 +756,27 @@ from 124 to 16 ms for the archive and 131 to 16 ms for the assistant.
 The same new timing on the old path still gave 122 and 131 ms. With
 12 ms of work per animation frame, the median largest step fell from
 39% to 23% on both sides. Archive onset went from 68 to 82 ms. The
-first frame can still be late. These samples describe one Mac window. Display frame
-rates and GPU utilisation were outside the measurement.
+first frame can still be late. These samples describe one Mac window.
+Display frame rates and GPU utilisation were outside the measurement.
+
+### Reusing the bitmap on translation
+
+[Fork revision 7](ENGINE_LAB.md#moving-the-teacher-viewport) updates input
+offsets while keeping the static layer on a position-only change. Repeat
+the same window measurements with the packed engine. At 12 ms of added
+work, median static `drawImage` calls per archive toggle fell from 2,480
+on revision 6 with the new motion to 248 on revision 7. Assistant calls
+stayed at 248. Both resized the bitmap once. The final canvas pixel hashes
+matched across variants. These counts include cached strokes and cannot
+be converted directly to elapsed time.
+
+With a 100 ms stall during the slide, window samples still showed five
+or six steps on each side inside the stall, after excluding its first
+16 ms. With the stall directly after the click, both sides waited for
+the main thread. At 12 ms of added work, median maximum steps were 23%
+on the left and 29% on the right, with first visible movement after 81
+and 88 ms. The two engine revisions were measured in separate rounds.
+The repeatable engine benefit was the avoided redraw.
 
 ### Earlier 160 ms workspace clipping pass
 

@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Reuse the static scene during host translation
+
+Pin [fork revision 7](../ENGINE_LAB.md#moving-the-teacher-viewport). Keep
+screen offsets live for input and the interactive layer. Use canvas-local
+coordinates for visibility and static paint. Keep dimension, camera and
+scene invalidations. No change to files, undo, exports or Room projection.
+
 ## 2026-12-28 · Move both teacher sidebars with the visible canvas edge
 
 Use matching compositor transforms on an explicit toggle and keep workspace
@@ -34,6 +41,8 @@ synthetic shortcuts and private history access with editor-scoped commands.
 Clip restoration stays with the host. A pending stroke enters history once
 without disappearing from the scene. The teacher and Room share native ink
 constructors. Keep the existing archive format and separate Room history.
+Revision 11 combines this with [viewport reuse](../ENGINE_LAB.md#moving-the-teacher-viewport)
+from the independent panel branch.
 
 ## 2026-12-28 · Keep drag sampling and relative motion in the editor
 
