@@ -1,4 +1,4 @@
-.timer-widget-layer{position:absolute;inset:0;z-index:8;pointer-events:none}
+.canvas-widget-layer{position:absolute;inset:0;z-index:8;pointer-events:none}
 .calculator-widget,.wheel-widget,.timer-widget{position:absolute;box-sizing:border-box;transform-origin:center;pointer-events:auto;touch-action:none;user-select:none;color:var(--text,#222);font-family:Nunito,system-ui,sans-serif}
 .timer-widget button,.timer-widget input{font:inherit;color:inherit}
 .timer-widget button{cursor:pointer;border:0;touch-action:manipulation}

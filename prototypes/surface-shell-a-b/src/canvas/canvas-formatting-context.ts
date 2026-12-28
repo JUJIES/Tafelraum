@@ -4,6 +4,7 @@ import type { AppState } from "@excalidraw/excalidraw/types";
 import { isBasicShapeType } from "./canvas-double-click";
 import type { BasicShape, ShapeFillMode } from "./canvas-port";
 import { richTextAlignment } from "./rich-text";
+import { bulletSelection } from "./rich-text-selection";
 import { richTextOf } from "./rich-text-scene";
 import { getShapeColor, getShapeFillMode } from "./shape-colors";
 import { textBoxHandlePosition, textBoxResizeHandles } from "./text-box-geometry";
@@ -119,8 +120,6 @@ export function getTextFormattingContext(
   const position = getContextFormattingPosition(container ?? element, appState, root, "text");
   if (!position) return null;
 
-  const sourceText = element.originalText || element.text;
-  const nonEmptyLines = sourceText.split("\n").filter((line) => line.trim().length > 0);
   const richText = richTextOf(element);
   const editor = appState.editingTextElement?.id === element.id
     ? root.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg") : null;
@@ -135,7 +134,7 @@ export function getTextFormattingContext(
     containerId: element.containerId,
     elementId: element.id,
     fontFamily: firstStyle?.fontFamily ?? element.fontFamily,
-    hasBullets: nonEmptyLines.length > 0 && nonEmptyLines.every((line) => /^\s*•\s/.test(line)),
+    hasBullets: bulletSelection(editor?.value ?? element.originalText ?? element.text, editor?.selectionStart, editor?.selectionEnd).active,
     italic: firstStyle?.italic ?? false,
     strokeColor: firstStyle?.color ?? element.strokeColor,
     strike: firstStyle?.strike ?? false,
@@ -152,7 +151,7 @@ export function getShapeFormattingContext(
   appState: AppState,
   root: HTMLDivElement | null,
 ): ShapeFormattingContext | null {
-  if (!isBasicShapeType(element.type)) return null;
+  if (element.locked || element.isDeleted || !isBasicShapeType(element.type)) return null;
   const position = getContextFormattingPosition(element, appState, root, "shape");
   if (!position) return null;
   return {

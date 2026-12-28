@@ -66,17 +66,24 @@ export function richTextParagraphRange(text: string, offset: number): { start: n
   return { start, end: nextBreak === -1 ? text.length : nextBreak };
 }
 
-export function transformBulletedLines(value: string, selectionStart: number, selectionEnd: number) {
+/** A collapsed editor selection targets its paragraph. Object selection targets the whole text. */
+export function bulletSelection(value: string, selectionStart = 0, selectionEnd?: number) {
   const blockStart = richTextParagraphRange(value, selectionStart).start;
   // DOM selections exclude their end. A selection ending after a newline
   // still belongs to the paragraph before that newline.
-  const lastOffset = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
-  const blockEnd = richTextParagraphRange(value, lastOffset).end;
+  const blockEnd = selectionEnd === undefined
+    ? value.length
+    : richTextParagraphRange(value, Math.max(selectionStart, selectionEnd - 1)).end;
   const lines = value.slice(blockStart, blockEnd).split("\n");
   const nonEmptyLines = lines.filter(line => line.trim().length > 0);
-  const remove = nonEmptyLines.length > 0 && nonEmptyLines.every(line => bulletPrefixPattern.test(line));
+  const active = nonEmptyLines.length > 0 && nonEmptyLines.every(line => bulletPrefixPattern.test(line));
+  return { blockStart, blockEnd, lines, active };
+}
+
+export function transformBulletedLines(value: string, selectionStart = 0, selectionEnd?: number) {
+  const { blockStart, blockEnd, lines, active } = bulletSelection(value, selectionStart, selectionEnd);
   const replacement = lines.map(line => {
-    if (remove) return line.replace(bulletPrefixPattern, "$1");
+    if (active) return line.replace(bulletPrefixPattern, "$1");
     if (!line.trim() || bulletPrefixPattern.test(line)) return line;
     return line.replace(/^(\s*)/, "$1• ");
   }).join("\n");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RichTextLayout } from "./rich-text.ts";
-import { richTextCaretRect, richTextOffsetAtPoint, richTextParagraphRange, richTextSelectionRects, richTextWordRange, transformBulletedLines } from "./rich-text-selection.ts";
+import { bulletSelection, richTextCaretRect, richTextOffsetAtPoint, richTextParagraphRange, richTextSelectionRects, richTextWordRange, transformBulletedLines } from "./rich-text-selection.ts";
 
 const style = { color: "#ffffff", fontFamily: 6, fontSize: 28, underline: false, strike: false };
 const layout: RichTextLayout = {
@@ -68,4 +68,17 @@ test("a caret on an empty first line produces a valid empty replacement range", 
   assert.deepEqual(transformBulletedLines("\nZwei", 1, 1), {
     blockStart: 1, blockEnd: 5, replacement: "• Zwei",
   });
+});
+
+test("bullet status and toggling use exactly the same written paragraphs", () => {
+  const value = "• Eins\nZwei\n";
+  assert.equal(bulletSelection(value).active, false);
+  assert.equal(bulletSelection(value, 3, 3).active, true);
+  assert.equal(bulletSelection(value, 0, 7).active, true);
+  assert.equal(bulletSelection(value, 7, 7).active, false);
+  assert.equal(bulletSelection("\n   ").active, false);
+  const marked = transformBulletedLines(value);
+  assert.deepEqual(marked, { blockStart: 0, blockEnd: value.length, replacement: "• Eins\n• Zwei\n" });
+  assert.equal(bulletSelection(marked.replacement).active, true);
+  assert.equal(transformBulletedLines(marked.replacement).replacement, "Eins\nZwei\n");
 });

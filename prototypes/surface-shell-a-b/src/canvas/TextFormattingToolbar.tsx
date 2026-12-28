@@ -2,7 +2,7 @@ import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { FONT_FAMILY } from "@excalidraw/excalidraw";
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Check, GripVertical, Italic, List, Strikethrough, Underline } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { t } from "../i18n";
 import { contextFormattingToolbarHeight, contextFormattingToolbarViewportInset, textFormattingToolbarWidth, type TextFormattingContext } from "./canvas-formatting-context";
 import { foregroundColor } from "./canvas-scene-theme";
@@ -43,20 +43,19 @@ type Menu = "color" | "font" | "vertical";
 type Props = {
   rootRef: RefObject<HTMLDivElement | null>;
   context: TextFormattingContext;
-  position: ToolbarPosition | null;
-  onPositionChange: Dispatch<SetStateAction<ToolbarPosition | null>>;
   formatting: ReturnType<typeof useCanvasTextFormatting>;
 };
 
 export function TextFormattingToolbar({
   rootRef, context: textFormattingContext,
-  position: textToolbarPosition, onPositionChange: setTextToolbarPosition,
   formatting,
 }: Props) {
   const {
     keepTextEditorFocused, applyRichTextFormatting, setActiveTextFont,
     setActiveTextAlign, setActiveTextVerticalAlign, setActiveTextColor, toggleActiveTextBullets,
   } = formatting;
+  // The key in CanvasSurface scopes both the menu and the drag to this text.
+  const [textToolbarPosition, setTextToolbarPosition] = useState<ToolbarPosition | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const toggleMenu = (next: Menu) => {
     setMenu(current => current === next ? null : next);
@@ -79,7 +78,7 @@ export function TextFormattingToolbar({
     observer.observe(toolbar);
     measure();
     return () => observer.disconnect();
-  }, [rootRef, setTextToolbarPosition]);
+  }, [rootRef]);
 
   const startTextToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     if (!rootRef.current || textToolbarDrag.current || event.button !== 0) return;
@@ -94,7 +93,7 @@ export function TextFormattingToolbar({
     textToolbarDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x, y, previous: textToolbarPosition };
     event.currentTarget.setPointerCapture(event.pointerId);
     setTextToolbarPosition({ x, y });
-  }, [rootRef, textToolbarPosition, setTextToolbarPosition]);
+  }, [rootRef, textToolbarPosition]);
 
   useLayoutEffect(() => {
     const move = (event: PointerEvent) => {
@@ -123,7 +122,7 @@ export function TextFormattingToolbar({
         ? clampTextToolbarPosition(drag.previous, root, toolbar) : drag.previous);
     };
     return listenCanvasDrag(move, finish, cancel);
-  }, [rootRef, setTextToolbarPosition, keepTextEditorFocused]);
+  }, [rootRef, keepTextEditorFocused]);
 
   const paletteAbove = textToolbarPosition
     ? textToolbarPosition.y >= paletteOuterHeight + contextFormattingToolbarViewportInset

@@ -122,7 +122,7 @@ export function ShapeFormattingToolbar({
     if (!api || !context) return;
     const elements = api.getSceneElements();
     const shapeElement = elements.find(element => element.id === context.elementId && isBasicShapeElement(element));
-    if (!shapeElement) return;
+    if (!shapeElement || shapeElement.locked) return;
 
     const color = "color" in change ? change.color : context.color;
     const fillMode = "fillMode" in change ? change.fillMode : context.fillMode;

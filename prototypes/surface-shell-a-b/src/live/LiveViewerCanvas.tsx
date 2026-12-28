@@ -100,7 +100,7 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
     const node = root.current;
     if (!node) return;
     const wheel = (event: WheelEvent) => {
-      if (!(event.target instanceof Element && event.target.closest('.timer-widget,.wheel-widget,.calculator-widget'))) return;
+      if (!(event.target instanceof Element && event.target.closest('.canvas-widget-layer'))) return;
       if (roomCameraIndependent) api?.applyWheel(event);
       event.preventDefault(); event.stopPropagation();
     };

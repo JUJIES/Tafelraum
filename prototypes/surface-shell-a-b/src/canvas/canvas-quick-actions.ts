@@ -1,5 +1,5 @@
 import { readCanvasSelection, selectedMaterialTarget } from "./image-annotation-selection";
-import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
+import { hasSharedSelectionBox, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { isEmbeddedAppElement } from "../embedded-apps";
@@ -210,11 +210,24 @@ function getInteractiveHtmlQuickActions(
   };
 }
 
+const noCanvasActions = { selectedElements: [], selectedGroupIds: [] };
+
+/** The marquee only previews candidates. A loose selection owns no individual
+ * toolbar, even when it contains a complete annotation group. Keep the actual
+ * editor selection intact for movement, keyboard commands and context menus. */
+export function readCanvasActionSelection(elements: readonly ExcalidrawElement[], appState: AppState) {
+  if (appState.selectionElement) return noCanvasActions;
+  const selection = readCanvasSelection(elements, appState);
+  const { selectedElements } = selection;
+  return selectedElements.length <= 1 || hasSharedSelectionBox(appState, selectedElements)
+    ? selection : noCanvasActions;
+}
+
 export function getSelectedInteractiveHtmlQuickActions(
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,
-  { selectedElements, selectedGroupIds } = readCanvasSelection(elements, appState),
+  { selectedElements, selectedGroupIds } = readCanvasActionSelection(elements, appState),
 ) {
   const selected = selectedMaterialTarget(selectedElements, selectedGroupIds, isInteractiveHtmlMaterialElement);
   if (appState.activeTool.type !== "selection" || !selected) return null;

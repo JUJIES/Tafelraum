@@ -81,7 +81,6 @@ import {
   CaptureUpdateAction,
   Excalidraw,
   getCommonBounds,
-  hasSharedSelectionBox,
   getSceneVersion,
   newElementWith,
   sceneCoordsToViewportCoords,
@@ -148,7 +147,7 @@ import {
   gateMarkerEraserHits,
   shapeAnnotationGroupPrefix,
 } from "./image-annotation-groups";
-import { readCanvasSelection, selectedMaterialTarget } from "./image-annotation-selection";
+import { selectedMaterialTarget } from "./image-annotation-selection";
 import { useCanvasElementContextMenu } from "./useCanvasElementContextMenu";
 import { useCoveredMaterialMove } from "./useCoveredMaterialMove";
 import { getMaterialMoveSelection, movesWithMaterialAnnotations, translateMaterialBundleElements } from "./material-bundle-drag";
@@ -173,6 +172,7 @@ import {
   getImageQuickActions,
   getSelectedInteractiveHtmlQuickActions,
   getVideoQuickActions,
+  readCanvasActionSelection,
   sameImageQuickActions,
   sameInteractiveHtmlQuickActions,
   sameVideoQuickActions,
@@ -256,6 +256,14 @@ type CanvasSurfaceProps = {
 
 const persistenceDelay = 160;
 const transformDragThreshold = 2;
+
+// The DOM overlay owns the visible hit even when another native element is later in scene order.
+// Laser double-clicks still edit the underlying text. Cover presses belong to the cover controls.
+const overlaySelector = ".document-image-dialog, .clip-layer, .rich-text-selection-overlay, .canvas-widget-layer";
+const gestureOverlaySelector = `${overlaySelector}, .laser-surface`;
+function hitsOverlay(target: EventTarget | null, selector = gestureOverlaySelector) {
+  return target instanceof Element && Boolean(target.closest(selector));
+}
 
 function canUpdateImageGroups(appState: AppState, transformingText: boolean, previewingInk: boolean, selectingCrop: boolean) {
   return appState.activeTool.type !== "eraser"
@@ -555,7 +563,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     apply();
     return () => window.cancelAnimationFrame(frame);
   }, [api, richEditorSelectionRevision]);
-  const [textToolbarPosition, setTextToolbarPosition] = useState<{ x: number; y: number } | null>(null);
   const [shapeFormattingContext, setShapeFormattingContext] = useState<ShapeFormattingContext | null>(null);
   const [simpleMarkerSelection, setSimpleMarkerSelection] = useState(false);
   const surfaceBackgroundAtPoint = useCallback((clientX: number, clientY: number) => {
@@ -795,10 +802,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       && !isCanvasEditing() && snapshotSceneVersion.current === getSceneVersion(elements)
       ? sceneMedia.current : null;
     if (!reuse) sceneMedia.current = null;
-    // A marquee previews candidates. Show object controls only after release.
-    const selection = appState.selectionElement
-      ? { selectedElements: [], selectedGroupIds: [] }
-      : readCanvasSelection(elements, appState);
+    const selection = readCanvasActionSelection(elements, appState);
     const { selectedElements, selectedGroupIds } = selection;
     const page = selectedElements.find(element => !element.locked && readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation));
     const pageOnly = page && selectedElements.every(element => element.id === page.id || element.groupIds.includes(imageAnnotationGroupId(page.id)));
@@ -1064,9 +1068,9 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     setTextFormattingContext((previous) => (
       sameTextFormattingContext(previous, nextTextFormattingContext) ? previous : nextTextFormattingContext
     ));
-    const selectedShapeGroupId = selectedGroupIds.find(isShapeAnnotationGroupId);
-    const groupedShape = selectedShapeGroupId
-      ? getElementsById().get(selectedShapeGroupId.slice(shapeAnnotationGroupPrefix.length)) ?? null : null;
+    const shapeGroup = selectedGroupIds.find(isShapeAnnotationGroupId);
+    const shapeId = shapeGroup?.slice(shapeAnnotationGroupPrefix.length);
+    const groupedShape = shapeId ? selectedElements.find(element => element.id === shapeId) : null;
     const selectedShape = selectedElements.length === 1 && isBasicShapeElement(selectedElements[0])
       ? selectedElements[0]
       : isBasicShapeElement(groupedShape) ? groupedShape : null;
@@ -1083,7 +1087,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     selectedImageId.current = selectedImage?.id ?? null;
     const selectingCropImageId = getCropImageId();
     const nextImageControls = appState.activeTool.type === "selection" && selectedImage
-      && (selectedElements.length === 1 || hasSharedSelectionBox(appState, selectedElements))
       && appState.croppingElementId !== selectedImage.id
       ? getImageControls(selectedImage, selectedElements, appState, rootRef.current)
       : null;
@@ -1563,7 +1566,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
     const routeProjectedMediaWheel = (event: WheelEvent) => {
       const fixedProjectedMediaTarget = event.target instanceof Element
-        && Boolean(event.target.closest(".audio-canvas-player, .local-video-canvas-player, .youtube-canvas-player, .timer-widget, .wheel-widget, .calculator-widget"));
+        && Boolean(event.target.closest(".audio-canvas-player, .local-video-canvas-player, .youtube-canvas-player, .canvas-widget-layer"));
       const interactiveHtmlTarget = event.target instanceof Element
         && Boolean(event.target.closest(".interactive-html-canvas-frame"));
       const laserTarget = event.target instanceof Element && Boolean(event.target.closest(".laser-surface"));
@@ -1900,11 +1903,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     window.addEventListener("keydown", handleEscape, true);
     return () => window.removeEventListener("keydown", handleEscape, true);
   }, [clearImageFocus]);
-
-  useEffect(() => {
-    setTextToolbarPosition(null);
-  }, [textFormattingContext?.elementId]);
-
 
   const toolCommands = useMemo(() => api ? createCanvasToolCommands(api, finishInkBeforeToolChange) : null, [api, finishInkBeforeToolChange]);
 
@@ -2338,9 +2336,9 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         setTextFormattingContext(previous => sameTextFormattingContext(previous, next) ? previous : next);
         setRichEditorSelectionRevision(revision => revision + 1);
       }}
-      onClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasClickCapture(event); }}
-      onContextMenuCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasContextMenu(event); }}
-      onDoubleClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .rich-text-selection-overlay, .timer-widget"))) handleCanvasDoubleClickCapture(event); }}
+      onClickCapture={event => { if (!hitsOverlay(event.target)) handleCanvasClickCapture(event); }}
+      onContextMenuCapture={event => { if (!hitsOverlay(event.target)) handleCanvasContextMenu(event); }}
+      onDoubleClickCapture={event => { if (!hitsOverlay(event.target, overlaySelector)) handleCanvasDoubleClickCapture(event); }}
       onTouchStartCapture={event => {
         // Excalidraw clears the selection on a two-finger touchstart independently of pointerdown.
         if (event.touches.length > 1 && isImageRotating()) event.stopPropagation();
@@ -2353,12 +2351,16 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           event.stopPropagation();
           return;
         }
-        if (event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget, .calculator-widget")) return;
+        if (hitsOverlay(event.target, `${gestureOverlaySelector}, .cover-input`)) return;
         updateMarkerEraserHit(event, "down");
         handleCanvasPointerDownCapture(event);
       }}
       data-page-selection={proportionalId ? "true" : undefined}
-      onPointerMoveCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) { updateMarkerEraserHit(event, "move"); handleCanvasPointerMoveCapture(event); } }}
+      onPointerMoveCapture={event => {
+        if (hitsOverlay(event.target)) return;
+        updateMarkerEraserHit(event, "move");
+        handleCanvasPointerMoveCapture(event);
+      }}
       onPointerUpCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog"))) updateMarkerEraserHit(event, "up"); }}
       onPointerCancelCapture={() => { markerEraserPointer.current = null; }}
       onPointerLeave={() => handleCanvasPointerMoveCapture()}
@@ -2475,8 +2477,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           key={textFormattingContext.elementId}
           rootRef={rootRef}
           context={textFormattingContext}
-          position={textToolbarPosition}
-          onPositionChange={setTextToolbarPosition}
           formatting={textFormatting}
         />
       )}

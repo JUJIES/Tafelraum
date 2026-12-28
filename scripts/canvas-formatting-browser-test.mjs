@@ -1,5 +1,6 @@
 // Exercise the teacher's formatting palettes with the real CanvasSurface and a temporary lesson.
 import assert from 'node:assert/strict';
+import { checkCanvasControlTargets } from './canvas-formatting-controls.mjs';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -19,7 +20,7 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-cursor', 'lesson-arrangement', 'lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
+const historyLessons = ['lesson-cursor', 'lesson-arrangement', 'lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover', 'lesson-menu-targets', 'lesson-text-format', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
   'lesson-ink-navigation', 'lesson-ink-target', 'lesson-ink-recovery'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
@@ -1807,7 +1808,8 @@ try {
   await checkArrangementMove(arrangementPage);
   await arrangementPage.close();
   const inkPage = await browser.newPage({viewport:{width:1800, height:1000}});
-  await checkDrawingCursors(inkPage); await checkToolCursor(inkPage);
+  await checkDrawingCursors(inkPage);
+  await checkToolCursor(inkPage);
   await checkInkPersistence(inkPage);
   await checkInkLessonSwitch(inkPage);
   await checkInkRecovery(inkPage);
@@ -1833,6 +1835,8 @@ try {
   const historyPage = await browser.newPage({ viewport: { width: 1920, height: 1050 } });
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-toolbar-resize`);
   await checkTextToolbarResize(historyPage);
+  await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-text-format&mixedText&paragraphText`);
+  await checkCanvasControlTargets(historyPage, { expect, applyHistory });
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-rotation`);
   await checkImageRotation(historyPage);
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-text-move&mixedText`);

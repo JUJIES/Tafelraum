@@ -71,11 +71,11 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
     };
   }, [api, hasWidgets]);
   // The runtime subscription above also wakes the layer for the first widget.
-  if (!hasWidgets) return <div ref={root} className="timer-widget-layer"/>;
+  if (!hasWidgets) return <div ref={root} className="canvas-widget-layer"/>;
   const current = widgetLayerItems(api.getSceneElements(), runtime ? { states: [...states,...wheelStates,...calculatorStates] } : { widgets: [...widgets,...wheels,...calculators] });
   const state = api.getAppState();
   const rect = root.current?.getBoundingClientRect();
-  return <div ref={root} className="timer-widget-layer">
+  return <div ref={root} className="canvas-widget-layer">
     {current.map(({ widget, locked }) => {
       const display = drag?.widget.id === widget.id ? { ...widget, x: widget.x + drag.dx, y: widget.y + drag.dy } : widget;
       const center = sceneCoordsToViewportCoords({ sceneX: display.x + display.width / 2, sceneY: display.y + display.height / 2 }, state);
