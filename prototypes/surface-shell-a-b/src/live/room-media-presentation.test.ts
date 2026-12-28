@@ -1,4 +1,4 @@
-import {getRoomVideoStatus,sendRoomVideoCommand} from './room-video-status.ts';
+import {clearRoomVideoStatus,getRoomVideoStatus,reportRoomVideoStatus,sendRoomVideoCommand} from './room-video-status.ts';
 import assert from 'node:assert/strict';
 import test, {mock} from 'node:test';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
@@ -7,6 +7,26 @@ import {roomTargetContainsMedia,roomTargetMedia} from './room-media-presentation
 const video={id:'video-1',type:'rectangle',version:1,isDeleted:false,x:100,y:100,width:640,height:360,angle:0,groupIds:[],
   customData:{materialKind:'video',sourceTitle:'Test',sourceLessonId:'lesson-1',sourceMaterialPath:'material/test.mp4'}} as unknown as ExcalidrawElement;
 const crop:RoomTarget={kind:'clip',clip:{id:'clip-2',number:2,x:250,y:120,width:300,height:220}};
+test('paused video snapshots stay stable until a change or a new command receipt', t=>{
+  t.after(clearRoomVideoStatus);
+  const paused={playing:false,position:13,volume:.4,duration:20};
+  const get=()=>getRoomVideoStatus(video.id);
+  reportRoomVideoStatus(video.id,paused,4);
+  reportRoomVideoStatus(video.id,{...paused},4);
+  assert.equal(get(),paused);
+  reportRoomVideoStatus(video.id,{...paused},5);
+  assert.notEqual(get(),paused);
+  for(const field of [{duration:22},{volume:.3},{position:12},{playing:true}]){
+    const changed={...paused,...field};
+    reportRoomVideoStatus(video.id,changed,5);
+    assert.equal(get(),changed);
+    reportRoomVideoStatus(video.id,paused,5);
+    assert.equal(get(),paused);
+  }
+  clearRoomVideoStatus();
+  assert.equal(get(),null);
+});
+
 test('Play retains a partially visible video crop, excluding unrelated, deleted and audio targets',()=>{
   assert.equal(roomTargetContainsMedia(crop,video),true);
   assert.equal(roomTargetContainsMedia(crop,{...video,x:900}),false);

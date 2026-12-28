@@ -439,7 +439,7 @@ export class RoomCanvasHost {
         &&Number.isSafeInteger(message.sequence)&&message.sequence>=(this.mediaPlayback.get(message.id)?.commandSequence??0)
         &&validRoomVideoStatus(message.status)){
         this.mediaPlayback.set(message.id,{playing:message.status.playing,position:message.status.position,volume:message.status.volume,commandSequence:message.sequence,updatedAt:Date.now()});
-        reportRoomVideoStatus(message.id,message.status);
+        reportRoomVideoStatus(message.id,message.status,message.sequence);
       }
       if(message.type==='media-fullscreen-exit'&&message.generation===this.generation
         &&message.id===this.state.mediaFullscreenId)this.setMediaFullscreen(message.id,false);
