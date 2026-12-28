@@ -146,6 +146,27 @@ for (const engine of [chromium, webkit]) {
       await both(p => p.waitForFunction(key => window.difference(key).changed === 0, target, {polling: 80}));
     }
     await ready("detached");
+
+    // A clipped canvas may move without triggering the editor's size observer.
+    await button("Stift").click();
+    await page.locator(".archive-toggle").click();
+    await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame);
+      await Promise.all(document.querySelector(".app-shell").getAnimations()
+        .filter(a => a.transitionProperty === "--archive-progress").map(a => a.finished));
+      await new Promise(requestAnimationFrame);
+    });
+    const canvas = await page.locator(".canvas-engine canvas.interactive").first().boundingBox();
+    const write = page.waitForResponse(r => r.url() === url && r.request().method() === "PUT" &&
+      r.request().postDataJSON().elements.length === saved.length + 1);
+    await page.mouse.move(canvas.x + 390, canvas.y + 310);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + 440, canvas.y + 340, {steps: 5});
+    await page.mouse.up();
+    assert.ok((await write).ok());
+    const stroke = (await board()).elements.at(-1);
+    assert.equal(stroke.type, "freedraw");
+    assert.ok(Math.abs(stroke.x - 390) < 1 && Math.abs(stroke.y - 310) < 1, JSON.stringify(stroke));
     assert.deepEqual(errors, []);
     console.log(engine.name(), "teacher and Room undo and redo match every committed pixel");
   } finally {

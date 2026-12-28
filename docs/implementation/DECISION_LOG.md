@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-28 · Keep panel motion and canvas input aligned
+
+Extend [workspace clipping](../DESKTOP_PERFORMANCE.md#sliding-teacher-panels-over-a-busy-board) to moving origins. Synchronise editor offsets on workspace resize because the editor bitmap can now retain its dimensions. Keep existing panel timings and reduced motion.
+
 ## 2026-12-28 · Personal Mac 0.2.9
 
 Test the paired shadow and ink changes with [fork revision 6](../ENGINE_LAB.md) and the Room and navigation improvements. Keep a fresh editor per lesson. The personal build stages the exact local engine tarball verified against the npm lock before installation. No change to archive format or update channels.
@@ -82,7 +86,7 @@ records to one archive server lifetime to prevent cross-restore ID reuse.
 
 Clip the canvas inside the moving workspace until the right panel reaches
 its open width. Keep the pointer origin fixed and preserve interactive
-divider resizing. See [measurements](../DESKTOP_PERFORMANCE.md#sliding-the-assistant-over-a-busy-board).
+divider resizing. See [measurements](../DESKTOP_PERFORMANCE.md#earlier-assistant-clipping-measurements).
 
 ## 2026-12-27 · Reuse the interpreter for nearby profile checks
 

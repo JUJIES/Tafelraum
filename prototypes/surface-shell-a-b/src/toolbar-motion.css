@@ -23,10 +23,12 @@
 [data-lesson-chat="closed"] [data-folded-dock="right"] > .workspace { --dock-right: 0px; }
 
 /* With stops at 0 (shared rail), 48px and --dock-size, the smaller
-   remainder is the distance from the lower stop. Only the right and
-   bottom edges can clip the bitmap without moving the input origin. */
+   remainder is the distance from the lower stop. The workspace moves
+   the input origin while its child keeps the larger bitmap. */
 @supports (width: mod(9px, 2px)) {
   .app-shell .lesson-chat-teacher-shell > .workspace {
+    --dock-clip-left: min(mod(var(--dock-left), var(--dock-size)), mod(var(--dock-left), 48px));
+    --dock-clip-top: min(mod(var(--dock-top), var(--dock-size)), mod(var(--dock-top), 48px));
     --dock-clip-right: min(mod(var(--dock-right), var(--dock-size)), mod(var(--dock-right), 48px));
     --dock-clip-bottom: min(mod(var(--dock-bottom), var(--dock-size)), mod(var(--dock-bottom), 48px));
   }

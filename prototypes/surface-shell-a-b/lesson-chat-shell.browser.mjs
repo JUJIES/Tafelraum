@@ -209,16 +209,15 @@ try {
         assert.equal(during.content, after.content);
         assert.deepEqual(during.rowLayout, before.rowLayout);
         assert.deepEqual(after.rowLayout, before.rowLayout);
-        if (property === '--lesson-chat-progress') {
-          for (const frame of [before, during, after]) {
-            assert.equal(frame.engineLeft, frame.left, 'Keep the pointer origin fixed');
-            assert.equal(frame.leaks, false, 'The covered area must not accept canvas input');
-          }
-          assert.equal(before.engineRight, before.right);
-          assert.equal(after.engineRight, after.right);
-          assert.ok(Math.abs(during.engineRight - Math.max(before.right, after.right)) < 1,
-            'Use the wider canvas throughout the slide ' + JSON.stringify(sample));
+        for (const frame of [before, during, after]) {
+          assert.equal(frame.engineLeft, frame.left, 'Keep the pointer origin aligned');
+          assert.equal(frame.leaks, false, 'The covered area must not accept canvas input');
         }
+        assert.equal(before.engineRight, before.right);
+        assert.equal(after.engineRight, after.right);
+        const wide = Math.max(before.right - before.left, after.right - after.left);
+        assert.ok(Math.abs(during.engineRight - during.engineLeft - wide) < 1,
+          'Use the wider canvas throughout the slide ' + JSON.stringify(sample));
       };
       await checkSlide('.archive-toggle', '--archive-progress');
       await checkSlide('.archive-edge', '--archive-progress');
@@ -474,8 +473,6 @@ try {
       assert.deepEqual([...unseen], []);
       await page.emulateMedia({reducedMotion:'no-preference'});
       await page.setViewportSize({width:1500, height:900});
-      await handle.press('ArrowDown');
-      await settleDock();
       const checkFold = async side => {
         const sample = await page.evaluate(async edge => {
           const workspace = document.querySelector('.workspace');
@@ -483,9 +480,11 @@ try {
           const measure = () => {
             const board = workspace.getBoundingClientRect();
             const bitmap = engine.getBoundingClientRect();
-            const x = edge === 'right' ? board.right + 1 : board.left + board.width / 2;
-            const y = edge === 'bottom' ? board.bottom + 1 : board.top + board.height / 2;
-            return {board: board[edge], bitmap: bitmap[edge], offset: [bitmap.left - board.left, bitmap.top - board.top],
+            const vertical = edge === 'top' || edge === 'bottom';
+            const size = vertical ? 'height' : 'width';
+            const x = !vertical ? board.right + 1 : board.left + board.width / 2;
+            const y = vertical ? board.bottom + 1 : board.top + board.height / 2;
+            return {board: board[size], bitmap: bitmap[size], offset: [bitmap.left - board.left, bitmap.top - board.top],
               leaks: !!document.elementFromPoint(x, y)?.closest('.canvas-engine')};
           };
           const before = measure();
@@ -510,6 +509,13 @@ try {
         if (sample.clips) assert.ok(Math.abs(during.bitmap - after.bitmap) < 1, JSON.stringify(sample));
         await settleDock();
       };
+      await handle.press('ArrowUp');
+      await settleDock();
+      await checkFold('top');
+      await page.locator('.toolbar-recall').click();
+      await settleDock();
+      await handle.press('ArrowDown');
+      await settleDock();
       await checkFold('bottom');
       assert.equal((await page.locator('.workspace').boundingBox()).height, 900 - 68 - 48);
       assert.equal(await page.locator('.toolbar-recall').innerText(), 'Werkzeugleiste');
@@ -548,8 +554,7 @@ try {
       await settleDock();
       await page.locator('.archive-toggle').click();
       await settleMotion(page.locator('.app-shell'));
-      await dock.locator('.toolbar-visibility-button').click();
-      await settleDock();
+      await checkFold('left');
       const archiveEdge = page.locator('.archive-edge');
       await settleMotion(archiveEdge);
       await settleMotion(recall);

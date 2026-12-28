@@ -50,7 +50,7 @@ button {
   min-height: 600px;
   color: var(--text);
   background: var(--app-bg);
-  --panel-motion: 160ms cubic-bezier(.2, .65, .25, 1);
+  --panel-motion: 160ms ease-out;
   /* WebKit can apply page zoom twice to a registered length. */
   --archive-offset: calc(48px + (var(--archive-panel-width) - 48px) * var(--archive-progress));
   transition: --archive-progress var(--panel-motion), --lesson-chat-progress var(--panel-motion),
@@ -2005,14 +2005,27 @@ button {
   inset: 0;
 }
 
+/* The archive moves the origin with the workspace. Keep the wider bitmap
+   until the fully open stop, including when a slide reverses. */
+@supports (width: round(down, 9.5px, 1px)) {
+  .app-shell .workspace {
+    --archive-clip: calc((var(--archive-panel-width) - 48px) *
+      (round(down, var(--archive-progress), 1) - var(--archive-progress)));
+  }
+}
+
 /* During a slide keep the larger backing bitmap inside the workspace
    clip. At rest both offsets are zero, including on shared rails. */
 .workspace > .canvas-engine {
-  right: calc(var(--chat-clip, 0px) - var(--dock-clip-right, 0px));
-  bottom: calc(0px - var(--dock-clip-bottom, 0px));
+  right: calc(var(--archive-clip, 0px) + var(--chat-clip, 0px)
+    - var(--dock-clip-left, 0px) - var(--dock-clip-right, 0px));
+  bottom: calc(0px - var(--dock-clip-top, 0px) - var(--dock-clip-bottom, 0px));
 }
 .workspace > :not(.canvas-engine), .workspace > .canvas-engine > * {
+  --archive-clip: initial;
   --chat-clip: initial;
+  --dock-clip-left: initial;
+  --dock-clip-top: initial;
   --dock-clip-right: initial;
   --dock-clip-bottom: initial;
 }
