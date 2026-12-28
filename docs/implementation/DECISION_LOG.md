@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Give teacher controls immediate feedback
+
+Paint contact inside existing targets. Keep the click cancellable and
+mount material with the opening command. Only the dock and shared rails
+adopt the sidebar timing. Keep previous result cards stable while their
+handlers follow the committed editor. Reuse an archive encoding for that
+read only and retain scene references after verifying eraser changes.
+The archive still confirms writes. See the [interaction checks](../DESKTOP_PERFORMANCE.md#teacher-control-response).
+
 ## 2026-12-28 · Reuse the static scene during host translation
 
 Pin [fork revision 7](../ENGINE_LAB.md#moving-the-teacher-viewport). Keep
