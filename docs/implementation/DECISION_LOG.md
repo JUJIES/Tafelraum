@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Repaint local changes on dense boards
+
+Keep the last painted bounds in the fork per static canvas. Clip a
+synchronous repaint to the affected area and preserve scene order.
+Include eraser preview changes even when element versions stay equal.
+Keep full painting for unsupported scenes and camera transitions.
+See [revision 15](../ENGINE_LAB.md#dense-static-edits) and the
+[host comparison](../DESKTOP_PERFORMANCE.md#local-static-edits).
+
 ## 2026-12-28 · Keep dense zoom responsive through the sharp pass
 
 Use the last fully covering static paint for a bounded camera-only zoom.

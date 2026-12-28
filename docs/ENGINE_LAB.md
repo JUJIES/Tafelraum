@@ -22,6 +22,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 12, desktop controls and first paint (tafelraum/lesson-switch-28) | 4e2dfba2562649570cdfcec73888e1e5cf88ccb7 |
 | Revision 13, host language (tafelraum/lesson-switch-28) | 3fab4acb864d189da34f5d1c87f160f6774524ed |
 | Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
+| Revision 15, local static edits (tafelraum/dirty-28) | 72b084a7928feb524b21733672447669ee3dba6d |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -40,7 +41,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656
+  test "$(git rev-parse HEAD)" = 72b084a7928feb524b21733672447669ee3dba6d
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -77,7 +78,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 14.
+and build their own tarball. This host needs revision 15.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
@@ -264,3 +265,23 @@ follow the existing paths.
 Run the [camera checks](../scripts/BROWSER_TESTS.md#camera-stress-test).
 Read both the visible DOM geometry and the settled bitmap. A bitmap hash
 cannot detect a CSS transform or a displaced input surface.
+
+## Dense static edits
+
+Compare with host a725f80269ee1fdcc6eed304a106056c5f6c6f9e and revision 14.
+Revision 15 keeps previous element footprints on the static canvas from
+2,000 visible elements onwards. Recompute affected bounds in the fork and
+clip the original paint routine to the area occupied before and after the
+change. Include intersecting shapes in scene order. A transparent marker
+can reveal the old pixels if either the background or an overlap is missing.
+
+The snapshot is temporary and local to each mounted canvas. A changed
+image reference, missing shape, changed object, revision or pending eraser
+status invalidates an entry. Use full painting for camera and order changes,
+a region covering at least 40% of the bitmap, and unsupported contents.
+A visible frame, link, arrow, embedded frame or bound label can disable
+the optimization for the whole view. The zoom preview and the active ink
+layer remain separate. No scene or archive migration is needed.
+
+Run the [static edit checks](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
+and the existing zoom interruption tests in both engines.

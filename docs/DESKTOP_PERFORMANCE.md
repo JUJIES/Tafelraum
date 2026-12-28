@@ -1425,3 +1425,42 @@ to 50–50.1 ms. The latter remains slow. Both pairs had identical final
 bitmap hashes. The WebKit path stays unchanged. Check fractional travel
 and release the hint without resetting the translation, including after
 a new gesture cancels the previous timeout.
+
+## Local static edits
+
+Compare [revision 15](ENGINE_LAB.md#dense-static-edits) with R14 in host
+a725f80269ee1fdcc6eed304a106056c5f6c6f9e. On an Apple M4 with macOS 26.2,
+load 3,496 short strokes, 500 translucent marker ribbons, 1,000 rectangles
+and four images into a 1,136 × 740 CSS pixel editor at zoom 1. In a separate
+native WKWebView, drag an 88 × 52 rectangle for 84 steps, write twelve
+short strokes with six moves each and erase across 420 scene units.
+Expect 4,941 objects after erasing. Send one synthetic event per animation
+frame. Exclude pauses. Use separate runs for synchronous pixel checks.
+
+The table shows median per-run p95 frame intervals in ms from R14 to R15.
+
+| Environment | Write | Erase | Move |
+| --- | ---: | ---: | ---: |
+| WKWebView, four runs per build | 24.5 → 15 | 76 → 36 | 30.5 → 21.5 |
+| WKWebView, 8 ms added per step | 35 → 21 | 75 → 42 | 38 → 30 |
+| Playwright WebKit 27.2 | 22 → 22.5 | 42 → 29.5 | 40 → 30.5 |
+| Chrome 159 | 50 → 16.7 | 50 → 33.3 | 50.05 → 25.05 |
+
+The other series use two runs per build. These intervals include main
+thread scheduling and do not measure physical pen latency. The existing
+preview already avoided static draws on all 72 pen moves in each native
+run. The reduction came at contact and commit. The native eraser still
+exceeded 25 ms on 84 of 86 inputs with added work. Keep hit testing and
+the host's marker checks in subsequent profiles. The first object grab
+still took a median 65.5 ms without a static draw.
+
+On the 1,200-element board both versions submitted the same counts.
+The partial paint path starts at 2,000 visible objects. Check
+[local paint and persistence](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
+before changing the threshold, coverage limit or bounds calculation.
+
+At 2,200 visible elements two native runs per revision gave median p95
+intervals of 15 → 15 ms for writing, 17.5 → 14.5 ms for erasing and
+17 → 15 ms for dragging. The threshold is a conservative default.
+Both WebKit environments matched full static redraws exactly across 54
+sampled comparisons. Chrome differed by at most one 8-bit channel level.
