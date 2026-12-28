@@ -256,6 +256,19 @@ try {
       assert.ok(fraction > .5 && fraction < 1, `${edge} should be crisp and antialiased, got ${fraction}`);
     }
     record('Zoomed Jade tick and rail retain narrow antialiased edges');
+    // A fractional post-paint translation resamples the complete widget in WKWebView.
+    await zoomToTimer(2.75);
+    await waitForGlass(900);
+    const placement = await page.locator('.timer-widget').evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+      const { offsetLeft, offsetTop } = window.clipFixture.api.getAppState();
+      return { x: rect.x + rect.width / 2 - offsetLeft, y: rect.y + rect.height / 2 - offsetTop,
+        dx: matrix.e, dy: matrix.f };
+    });
+    assert.ok(Math.abs(placement.x - 640) < 1 && Math.abs(placement.y - 450) < 1, JSON.stringify(placement));
+    assert.deepEqual([placement.dx, placement.dy], [0, 0], 'centre the widget in layout before compositing');
+    record('Fractional zoom preserves the widget centre without translating the painted layer');
     await page.evaluate(appState => window.clipFixture.api.updateScene({appState}), camera);
     await waitForGlass(600);
     record('Timer glass resolution follows zoom and returns to the base size');
