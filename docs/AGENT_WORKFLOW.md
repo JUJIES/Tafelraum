@@ -27,7 +27,10 @@ is still pending. Report that status explicitly.
 For worksheet design, use the [curated reference index](agent-references/README.md)
 as a starting point. Adapt strengths across subjects to the learning activity.
 Teacher instructions take priority. An approved archive item may be enough
-for a continuation or revision. The kit also includes [two technical starters](agent-examples/README.md).
+for a continuation or revision. For new HTML sheets with passive diagram details, start with the
+[v1 chart example](agent-examples/starter-chart/index.html). The
+[native starters](agent-examples/README.md) cover ordinary forms and choices.
+Check magnified detail, field positions and blank print layout separately.
 
 For digital activities, use the [interactive examples](agent-references/README.md#digitale-aktivitäten)
 to guide touch targets, decision feedback and retries. Choose by learning

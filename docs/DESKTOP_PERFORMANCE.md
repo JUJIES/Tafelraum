@@ -1719,6 +1719,41 @@ receive no automatic conversion. The [visible layer test](../scripts/html-zoom-l
 checks the painted swatch as well as input. A former offset in the
 manual simulation did not affect the production density rule.
 
+### Chart starter in motion (macOS, 2026-12-29)
+
+An isolated WKWebView run on dc266e5 with the new chart starter used
+CanvasSurface, its A4 placement and a 1160 × 840 teacher window at normal
+page zoom. The control used the same HTML without the opt-in declaration
+in a disposable archive. New canvas packages require v1. The control is
+only a measurement baseline. Room was closed. One-minute system load
+was about 13–15. Each row pools three gestures per mode.
+
+| Gesture | Control mean / max ms | v1 mean / max ms | Control stable ms | v1 stable ms |
+| --- | ---: | ---: | ---: | ---: |
+| Move sheet at 200% | 16.6 / 22 | 16.7 / 27 | 3–10 | 0–11 |
+| Pan at 200% | 16.6 / 21 | 16.6 / 20 | 19–28 | 26–28 |
+| Zoom 100 → 200% | 16.7 / 34 | 16.7 / 42 | 29–35 | 139–144 |
+| Zoom 200 → 100% | 16.6 / 18 | 16.7 / 26 | 29–35 | 26–33 |
+| Two short zoom cycles then 200% | 17.3 / 103 | 16.6 / 22 | 26–33 | 130–146 |
+
+The temporary probe adapted the zoom lab's mouse drags (120 × 40 points
+for selection, −120 × 60 for hand) and used 36 applyCanvasZoom steps
+per sequence. Reversals used two six-step rises and falls, then a
+twelve-step rise. Intervals measure animation callbacks during motion.
+The 95th percentiles were 17–20 ms. Maxima include individual stalls.
+These results do not predict hardware gesture latency or many-sheet load.
+
+ScreenCaptureKit sampled the chart's green pixels every other row and
+column. Stable time starts at native mouse release or the last zoom
+command and ends at the first persistent match to that run's settled
+pixel count and coordinate sums over a 650 ms observation. Zero means
+already stable at release. The control settles to a softer image. At
+200% the line region had 6,321 intermediate red samples in the control
+and 3,876 with v1 (53–194, x 143–951, y 492–687). The host requested
+2× at 103–105 ms after zoom in and 102–104 ms after reversals. Pan and
+drag retained the buffer. Zoom out released it as the effective sheet
+scale fell to one. Keep the existing 100 ms delay pending wider evidence.
+
 ### Fixed Room clips on an external display
 
 Test the clip path separately from a free camera. Select a 360 × 260 detail

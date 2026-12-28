@@ -1,6 +1,6 @@
 // Run with Node. The Room case uses the logical surface inside a half-size outer window.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,8 +11,10 @@ import { renderInteractiveMaterialHtml } from "./archive-server.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 const cacheDir = await mkdtemp(join(tmpdir(), "tafelraum-density-"));
 const entry = join(root, "density-fixture.js");
-const sheet = renderInteractiveMaterialHtml({}, '<body><div data-tafelraum-paint>Ink</div></body>',
-  { entry: "index.html", displayDensity: "v1" }, "index.html", new URL("http://localhost/index.html"));
+const chart = join(root, "../../docs/agent-examples/starter-chart");
+const manifest = JSON.parse(await readFile(join(chart, "manifest.json"), "utf8"));
+const sheet = renderInteractiveMaterialHtml({}, await readFile(join(chart, manifest.entry), "utf8"),
+  manifest, manifest.entry, new URL("http://localhost/index.html"));
 const server = await createServer({
   root, cacheDir, configFile: false, logLevel: "error",
   server: { host: "127.0.0.1", port: 0, watch: null, hmr: false },
@@ -32,7 +34,7 @@ const server = await createServer({
           const ref = useRef(null);
           useInteractiveHtmlDensity(ref, "/sheet", scale, covered);
           return createElement("iframe", { ref, src: "/sheet", sandbox: "allow-scripts",
-            style: { position: "absolute", left, top: 50, border: 0, width: 300, height: 200,
+            style: { position: "absolute", left, top: 50, border: 0, ...${JSON.stringify(manifest.defaultViewport)},
               transformOrigin: "0 0", transform: "scale(" + scale + ")" } });
         }
         if (location.pathname === "/room.html") window.__TAFELRAUM_ROOM_DENSITY__ = 2;
@@ -54,7 +56,7 @@ const server = await createServer({
   }],
 });
 
-async function verify(browser, room) {
+async function verify(browser, room, incoming) {
   const page = await browser.newPage({ viewport: room ? { width: 400, height: 275 } : { width: 800, height: 550 } });
   try {
     page.setDefaultTimeout(5000);
@@ -69,17 +71,47 @@ async function verify(browser, room) {
       return element.getBoundingClientRect().left;
     });
     assert.equal(left, 800);
+    const inside = frame.contentFrame();
+    const geometry = () => ink.evaluate(layer => {
+      const field = document.querySelector("#interval");
+      return [innerWidth, document.body.scrollHeight, layer.parentElement.offsetWidth,
+        field.offsetLeft, field.offsetTop, field.offsetWidth, document.querySelector("#reason").offsetTop];
+    });
+    const initial = await geometry();
+    assert.deepEqual(initial.slice(0, 3), [794, 1123, 680]);
+    // Relay only the state emitted by the material bridge between isolated views.
+    await frame.evaluate((element, state) => {
+      window.addEventListener("message", event => {
+        if (event.source === element.contentWindow && event.data?.type === "tafelraum:interactive-state")
+          window.answer = event.data.state;
+      });
+      if (state) element.contentWindow.postMessage({ type: "tafelraum:interactive-apply", state }, "*");
+    }, incoming);
+    const interval = inside.locator("#interval");
+    const owner = await (await frame.elementHandle()).ownerFrame();
+    const waitForAnswer = value => owner.waitForFunction(expected => window.answer?.interval === expected, value);
+    if (incoming) await waitForAnswer(incoming.interval);
+    assert.equal(await interval.inputValue(), incoming?.interval ?? "");
     async function check(density, { left = 100, scale = 2, covered = false } = {}) {
       await frame.evaluate((_, props) => window.place(props), { left, scale, covered });
       await frame.contentFrame().locator('html[data-tafelraum-density="' + density + '"]').waitFor({ state: "attached", timeout: 3000 });
+      assert.deepEqual(await geometry(), initial);
+      assert.deepEqual(await inside.locator("canvas").evaluate(c => [c.width, c.height]), [680*density, 260*density]);
     }
     await check(2);
+    const value = room ? "10 bis 12 Uhr" : "10 Uhr";
+    await interval.fill(value);
+    await waitForAnswer(value);
     await check(1, { left: 800 });
-    await check(2);
+    await check(2, { scale: 1.6 });
     await check(1, { covered: true });
     await check(2);
     await check(1, { scale: 1 });
+    assert.equal(await interval.inputValue(), value);
+    const answer = await frame.evaluate(() => window.answer);
+    assert.deepEqual(answer, { interval: value, reason: "" });
     console.log(browser.browserType().name(), room ? "Room" : "teacher", "edge, cover and zoom passed");
+    return answer;
   } finally { await page.close(); }
 }
 
@@ -88,8 +120,9 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
-      await verify(browser, false);
-      await verify(browser, true);
+      const teacher = await verify(browser, false);
+      const room = await verify(browser, true, teacher);
+      await verify(browser, false, room);
     } finally { await browser.close(); }
   }
 } finally {

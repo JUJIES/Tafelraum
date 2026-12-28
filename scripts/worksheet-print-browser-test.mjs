@@ -20,7 +20,7 @@ const files = await json(path.join(references,'files.json'));
 // Optional package paths exercise the same host plus tighter printable areas.
 const requested = process.argv.slice(3).map(directory=>path.resolve(directory));
 const starter = path.join(kit,'docs/agent-examples/starter-worksheet');
-const folders = requested.length ? requested : [starter,
+const folders = requested.length ? requested : [starter, path.join(kit,'docs/agent-examples/starter-chart'),
   ...files.filter(f=>f.endsWith('/manifest.json')).map(f=>path.join(references,path.dirname(f)))];
 const temporary = await mkdtemp(path.join(tmpdir(),'worksheet-proof-'));
 const pdf = path.join(temporary,'proof.pdf');

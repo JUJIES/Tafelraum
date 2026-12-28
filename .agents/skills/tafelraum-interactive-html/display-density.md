@@ -1,9 +1,20 @@
 # Display density for newly authored HTML
 
-Keep the native choice of format and layout. Once HTML is chosen, declare
-`"displayDensity":"native"` for ordinary HTML, controls, images and SVG.
-Use `"displayDensity":"v1"` for canvas or a separate rasterized display
-layer. Both modes keep the logical page and all hit targets unchanged.
+For a new HTML sheet, identify details learners need to read at board zoom.
+Prefer `"displayDensity":"v1"` for self-contained, passive diagram labels,
+SVG paths and fixed-size readouts. Canvas requires v1 and redraw from source.
+The [chart starter](../../../docs/agent-examples/starter-chart/index.html)
+draws a time series from the printable SVG path. A table exposes the values.
+The print host removes scripts, so keep a static equivalent of canvas content
+in the package. One passive layer contains
+the unit, SVG axes and canvas. Use only the parts your activity needs.
+A text or SVG layer alone needs no script or redraw callback.
+
+Keep instructions, wrapping text, labels for fields and the fields themselves
+in normal flow outside paint layers. Choose `"displayDensity":"native"`
+when the content depends on reflow, automatic sizing or interactive SVG
+and has no separate paint layer. Retain accessible text and reading order.
+Keep the logical page and all hit targets unchanged.
 Do not zoom the document, iframe, paper, interactive elements or pointer
 coordinates. Never send local resolution through Room state.
 
@@ -62,7 +73,11 @@ Adapt the dimensions to the content and check clipping in print.
 </div>
 ```
 
-Check at 1×, zoomed in and back in both teacher and Room views. Verify
+When a worksheet adds scripts, its `tafelraumLive` API owns all answer
+fields. Share semantic answers only. Redrawing must leave them intact.
+Compare 100%, 160%, 200% and back in teacher and Room. Check that the
+drawing stays aligned with its axes and targets. Inspect a blank A4 print
+after entering a test answer. Screen density styles must stay out of print. Verify
 visible detail, scroll, values, click and drag coordinates. For canvas,
 verify the buffer doubles, then returns to its initial size. The static
 checker cannot establish redraw quality or detect every dynamic element.

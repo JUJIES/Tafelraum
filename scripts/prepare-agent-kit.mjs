@@ -10,7 +10,7 @@ export {agentKitFormat};
 
 // A reviewed fingerprint shared across editions, independent of app and platform versions.
 const worksheetPath = name => name.startsWith('docs/agent-references/') ||
- name.startsWith('docs/agent-examples/starter-worksheet/') ||
+ name.startsWith('docs/agent-examples/starter-worksheet/') || name.startsWith('docs/agent-examples/starter-chart/') ||
  name.startsWith('.agents/skills/tafelraum-interactive-html/') ||
  name.startsWith('.agents/skills/tafelraum-unterrichtsmaterial/') ||
  ['scripts/check-interactive-material.mjs','scripts/install-interactive-material.mjs',

@@ -13,7 +13,13 @@ Die Formatwahl bleibt offen. Bei neu erstelltem HTML ist die Prüfung mit
 `material.displayDensity` zurück. Ohne diese Angabe fehlt der Nachweis für
 neues HTML. Alte Pakete bleiben ohne Deklaration lesbar und importierbar.
 
-- `"displayDensity":"native"` für normales HTML, Formulare und SVG.
+- Für neue HTML-Blätter mit abgegrenzten passiven Beschriftungen, SVG-Grafiken
+  oder Messanzeigen bevorzugt `"displayDensity":"v1"` verwenden. Das
+  [Temperaturdiagramm](../agent-examples/starter-chart/index.html) kombiniert
+  diese Ebenen mit einer zugänglichen Datentabelle und zwei Antwortfeldern.
+  Steuerelemente, Feldbeschriftungen und umbrechender Text bleiben außerhalb.
+- `"displayDensity":"native"` für gewöhnliche Formulare, Fließtext und
+  interaktive SVGs ohne separate Zeichenebene.
 - `"displayDensity":"v1"` für eigene Zeichenebenen. Die App liefert nur für
   diesen Einstieg die Bildschirmregeln für `data-tafelraum-paint` und die
   Anzeigehilfe mit. Canvas benötigt einen passiven Wrapper und

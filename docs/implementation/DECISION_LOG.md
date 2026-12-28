@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-29 · Passive detail in newly authored HTML
+
+Prefer the existing v1 display bridge for bounded passive text and SVG.
+The kit adds a printable chart with a model-backed canvas and shared answers.
+Keep native forms and flowing text available. No zoom or archive changes.
+Only replacement can accept the preceding kit without both chart files.
+
 ## 2026-12-29 · Widget placement at fractional zoom
 
 Centre widgets in layout before rotation and scaling. A percentage translation

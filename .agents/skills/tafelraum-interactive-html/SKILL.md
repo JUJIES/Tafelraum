@@ -83,8 +83,10 @@ migration on a compatible app. The sample CSS is optional.
 
 Choose the material format freely. Once creating HTML, follow the
 [display contract and snippets](display-density.md). Declare `displayDensity`
-as `native` for standard HTML/SVG or `v1` for canvas and dedicated paint
-layers. Use the host bridge for v1. Check zoom and input in teacher and
+in the manifest. For new sheets prefer `v1` for bounded passive text and
+SVG details and use it for canvas. See the [chart starter](../../../docs/agent-examples/starter-chart/index.html).
+Keep wrapping prose and controls in normal flow. Choose `native` when no
+separate paint layer is appropriate. Use the host bridge for v1. Check zoom and input in teacher and
 Room views for v1 and report any untested behaviour. Existing packages
 can still be read, imported or maintained without retrofitting this field.
 

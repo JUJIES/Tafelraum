@@ -6,6 +6,7 @@ export const agentKitFormat='tafelraum-agent-kit-v1';
 export const runtimePackage = 'prototypes/surface-shell-a-b/package.json';
 const generatedFiles = ['README.md', 'AGENTS.md', runtimePackage];
 const referenceIndex = 'docs/agent-references/files.json';
+const chartStarter = ['manifest.json','index.html'].map(file=>'docs/agent-examples/starter-chart/'+file);
 const displayGuide = '.agents/skills/tafelraum-interactive-html/display-density.md';
 const templateReference = '.agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md';
 const realtimeSpeech = 'scripts/lesson-realtime.mjs';
@@ -57,6 +58,7 @@ export function agentKitFilesFor(referenceFiles) {
   'docs/implementation/45_CANVAS_AGENT.md','docs/implementation/47_TEACHING_AGENT.md',
   'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md',
   'docs/agent-examples/README.md','docs/agent-examples/MEDIEN.md',delegationGuide,dialogueGuide,...dialogueExample,
+  ...chartStarter,
   ...['starter-worksheet','starter-interactive'].flatMap(name=>['manifest.json','index.html'].map(file=>'docs/agent-examples/'+name+'/'+file)),
  ];
  const targets = [...files, ...generatedFiles];
@@ -84,7 +86,7 @@ export function validateAgentKitManifest(manifest, referenceFiles, {replacement=
   const speech = ['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
   const animations = [...required].filter(name => name.startsWith('docs/agent-video/animationstechniken/'));
   const archivePaths = 'prototypes/surface-shell-a-b/archive-material-paths.mjs';
-  for (const group of [[displayGuide], videoPreviews, [delegationGuide], [templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
+  for (const group of [chartStarter, [displayGuide], videoPreviews, [delegationGuide], [templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
    if (!legacy && group.some(name => present.has(name))) break;
    for (const name of group) required.delete(name);
   }
