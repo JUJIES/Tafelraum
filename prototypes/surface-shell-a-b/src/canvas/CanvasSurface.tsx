@@ -1002,6 +1002,11 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
       if (persistenceTimer.current !== null) window.clearTimeout(persistenceTimer.current);
       persistenceTimer.current = window.setTimeout(persistLatestSnapshot, persistenceDelay);
+    } else if (previousSnapshot.elements !== snapshotElements) {
+      // An eraser toggle replaces objects without changing the saved scene.
+      // Keep the verified references so later tool changes need not compare
+      // every replacement again. In-place edits still use the version above.
+      previousSnapshot.elements = snapshotElements;
     }
 
     const getElementsById = createCanvasElementLookup(elements);
