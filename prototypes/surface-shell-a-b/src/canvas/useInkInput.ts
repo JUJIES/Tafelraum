@@ -60,12 +60,16 @@ export function useInkInput(
   previewId: RefObject<string | null>,
   onLivePreviewChange?: (elementId: string | null) => void,
   interactiveHtmlScrollOffsets?: RefObject<ReadonlyMap<string, InteractiveHtmlScrollOffset>>,
-  onExternalCommit?: (stroke: ExternalInkCommit, center: { x: number; y: number }) => void,
-  onTransientElement?: (element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement | null) => void,
+  external?: {
+    commit(stroke: ExternalInkCommit, center: { x: number; y: number }): void;
+    preview(element: InkGesture["element"] | null): void;
+  },
   resolveStartColor?: (event: ReactPointerEvent<HTMLDivElement>, color: string) => string,
   bounds?: InkBounds,
 ) {
   const enabled = tool !== null;
+  const onExternalCommit = external?.commit;
+  const onTransientElement = external?.preview;
   const gesture = useRef<InkGesture | null>(null);
   const commitRevision = useRef(0);
   const animation = useRef<number | null>(null);
@@ -84,11 +88,11 @@ export function useInkInput(
     if (!api || !current) return;
     const { points: sampled, tip } = current.sampler;
     const points = current.straight ? [sampled[0], tip] : sampled;
-    const scene = api.getSceneElements();
-    const index = scene.findIndex(element => element.id === current.element.id);
-    // Sampling replaces the tip on every accepted move. Reuse an unchanged
-    // pen preview on release only while the editor still holds that element.
-    if (current.kind === "pen" && current.renderedTip === tip && scene[index] === current.element) return;
+    // Room draws directly on its input canvas. The editor only needs the
+    // finished element while waiting for the teacher's authoritative frame.
+    const scene = onTransientElement ? null : api.getSceneElements();
+    const index = scene?.findIndex(element => element.id === current.element.id) ?? -1;
+    if (current.kind === "pen" && current.renderedTip === tip && (!scene || scene[index] === current.element)) return;
     // Straight preview is a separate transient view. It must not evict the
     // incrementally built freehand surface when Shift is released again.
     if (current.element.type === "freedraw") {
@@ -100,6 +104,10 @@ export function useInkInput(
         ...geometry, points: geometry.points as ExcalidrawLinearElement["points"],
       });
     }
+    if (!scene) {
+      onTransientElement?.(current.element);
+      return;
+    }
     const elements: ExcalidrawElement[] = scene.slice();
     if (index < 0) elements.push(current.element);
     else elements[index] = current.element;
@@ -107,7 +115,6 @@ export function useInkInput(
       elements,
       captureUpdate: CaptureUpdateAction.EVENTUALLY,
     });
-    onTransientElement?.(current.element);
   }, [api, onTransientElement]);
 
   const finish = useCallback((cancel = false) => {
@@ -123,6 +130,10 @@ export function useInkInput(
       const points = current.straight
         ? [current.sampler.points[0], current.sampler.tip]
         : [...current.sampler.points, current.sampler.tip];
+      api.updateScene({
+        elements: [...api.getSceneElements(), current.element],
+        captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      });
       onLivePreviewChange?.(null);
       onExternalCommit({
         id: current.element.id, kind: current.kind,
@@ -130,7 +141,11 @@ export function useInkInput(
       }, elementCenter(current.element));
       return;
     }
-    if (cancel) onTransientElement?.(null);
+    if (cancel && onTransientElement) {
+      onTransientElement(null);
+      onLivePreviewChange?.(null);
+      return;
+    }
     const elements = !cancel ? attachNewAnnotationsToCanvasTargets(
       api.getSceneElements(),
       new Set([current.element.id]),
@@ -271,7 +286,7 @@ export function useInkInput(
     // A scripted stroke has no OS pointer to capture. Its moves are dispatched directly.
     if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.querySelector<HTMLElement>(".excalidraw")?.focus();
-    api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+    if (!onExternalCommit) api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();
     return true;
   }, [api, color, enabled, finish, tool, onExternalCommit, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds]);

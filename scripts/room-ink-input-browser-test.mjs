@@ -107,6 +107,32 @@ try {
     const drawn=room.locator('.live-interactive-material__annotations path');
     await choose('Stift');
     let box=await sheet.boundingBox(),x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2);
+    // The local surface owns a held stroke even outside the HTML frames.
+    // Crossing two overlapping worksheets must not darken the marker twice.
+    const startX=Math.round(box.x)-110;
+    assert.ok(startX>0);
+    for(const name of ['Stift','Marker']){
+      await choose(name);
+      await touch('touchStart',startX,y);
+      await touch('touchMove',x+40,y);
+      await room.waitForFunction(({startX,x,y,marker})=>{
+        const canvas=document.querySelector('.room-ink-input canvas');
+        const rect=canvas.getBoundingClientRect(),scale=canvas.width/rect.width;
+        const alpha=px=>canvas.getContext('2d').getImageData(Math.round((px-rect.left)*scale),
+          Math.round((y-rect.top)*scale),1,1).data[3];
+        const expected=marker?82:255;
+        return [startX+40,x].every(px=>Math.abs(alpha(px)-expected)<=2);
+      },{startX,x,y,marker:name==='Marker'});
+      assert.equal(await count(),0);
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+      await room.waitForFunction(({x,y})=>{
+        const canvas=document.querySelector('.room-ink-input canvas');
+        const rect=canvas.getBoundingClientRect(),scale=canvas.width/rect.width;
+        return canvas.getContext('2d').getImageData(Math.round((x-rect.left)*scale),
+          Math.round((y-rect.top)*scale),1,1).data[3]===0;
+      },{x,y});
+    }
+    await choose('Stift');
     await touch('touchStart',x-40,y+50);await input('mousePressed',x,y);await input('mouseMoved',x+60,y);await input('mouseReleased',x+60,y);await touch('touchEnd');
     await drawn.first().waitFor();
     const first=await drawn.first().boundingBox();

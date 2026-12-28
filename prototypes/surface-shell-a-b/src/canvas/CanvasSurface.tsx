@@ -597,7 +597,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     automaticTextColor(color, surfaceBackgroundAtPoint(event.clientX, event.clientY)), [surfaceBackgroundAtPoint]);
   const { startInkStroke, finishInkBeforeToolChange, getInkInputState } = useInkInput(api, !laserControls?.active && !clipControls?.creating && (activeTool === "pen" || activeTool === "marker") ? activeTool : null,
     activeTool === "marker" ? markerColor : penColor, activeTool === "marker" ? markerStrokeWidth : penStrokeWidth, inkPreviewId, onLiveInkPreviewChange,
-    interactiveHtmlScrollOffsets, undefined, undefined, resolvePenStartColor);
+    interactiveHtmlScrollOffsets, undefined, resolvePenStartColor);
   onToolChangeRef.current = onToolChange;
   useEffect(() => {
     if (

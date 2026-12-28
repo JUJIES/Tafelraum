@@ -54,7 +54,7 @@ const preventViewerLink: NonNullable<ExcalidrawProps["onLinkOpen"]> = (_element,
 const viewerInitial = { appState: { activeTool: { type: "hand" as const, customType: null, lastActiveTool: null, locked: false } } };
 type PreparedFile = { file: BinaryFileData; decoded: HTMLImageElement };
 
-export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomActiveInkId=null, roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], roomCalculators=[], onCalculatorAction, onWheelAction, onTimerAction, onTimerTransform }: {
+export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], roomCalculators=[], onCalculatorAction, onWheelAction, onTimerAction, onTimerTransform }: {
   scene: Scene & JadeScene;
   renderVersion?:number;
   isPreview?: boolean;
@@ -64,7 +64,6 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
   onSceneReady?(generation:number,revision:number):void;
   roomCameraIndependent?:boolean;
   roomPendingInkIds?:readonly string[];
-  roomActiveInkId?:string|null;
   roomInkOverlay?:ReactNode;
   roomCalculators?:readonly CalculatorWidget[];
   onCalculatorAction?:CalculatorAction;
@@ -78,7 +77,6 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
   useUiLocale();
   const { presentation } = scene;
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
-  const roomActiveInkIdRef=useRef(roomActiveInkId);roomActiveInkIdRef.current=roomActiveInkId;
   const roomPendingInkIdsRef=useRef(new Set(roomPendingInkIds));roomPendingInkIdsRef.current=new Set(roomPendingInkIds);
   useEffect(()=>{
     onRoomApi?.(api);
@@ -188,8 +186,7 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
       const origins = canTransition ? translationOrigins(api.getSceneElements(), elements) : [];
       const moving = origins.some(Boolean);
       const display = (next: ExcalidrawElement[]) => {
-        const localInk=api.getSceneElements().filter(element=>element.id===roomActiveInkIdRef.current
-          ||roomPendingInkIdsRef.current.has(element.id));
+        const localInk=api.getSceneElements().filter(element=>roomPendingInkIdsRef.current.has(element.id));
         api.updateScene({ elements: localInk.length
           ? [...next,...localInk.filter(element=>!next.some(candidate=>candidate.id===element.id))] : next,
           appState: { viewBackgroundColor: content.background }, captureUpdate: CaptureUpdateAction.NEVER });

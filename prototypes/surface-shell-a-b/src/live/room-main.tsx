@@ -123,7 +123,6 @@ function RoomView() {
   const [historyState,setHistoryState]=useState<RoomHistoryState>({undo:false,redo:false});
   const [pendingInkIds,setPendingInkIds]=useState<string[]>([]);
   const [viewerApi,setViewerApi]=useState<ExcalidrawImperativeAPI|null>(null);
-  const [activeInkId,setActiveInkId]=useState<string|null>(null);
   const channelRef=useRef<BroadcastChannel|null>(null);
   const assets=useRef(new Map<string,string>());
   const scroll=useRef(new Map<string,{x:number;y:number}>());
@@ -162,6 +161,9 @@ function RoomView() {
     refreshErasePreview();
   };
   const onObjectPreview=(object:RoomVisibleObject|null,geometry?:RoomObjectGeometry)=>{
+    // Ordinary objects move only their selection outline until release.
+    // Recompose the projected scene only for a live annotation or its removal.
+    if(object&&!object.renderElement&&!objectPreview.current?.object.renderElement)return;
     if(!object&&!objectPreview.current)return;
     if(!object)clearTimeout(transformTimeout.current);
     objectPreview.current=object&&geometry?{object,geometry,revision:++previewSequence.current}:null;
@@ -709,11 +711,11 @@ function RoomView() {
         const object=editableObjects.find(object=>object.id===id&&object.version===version);
         if(object)objectCommand('transform',[object],geometry);
       }}
-      roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} roomActiveInkId={activeInkId} onRoomApi={setViewerApi}
+      roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} onRoomApi={setViewerApi}
       roomInkOverlay={toolsOpen&&roomReady&&viewerApi
         ?tool==='pen'||tool==='marker'
           ?<RoomInkInput bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
-            pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit} onPreviewChange={setActiveInkId}/>
+            pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit}/>
           :tool==='eraser'||tool==='selection'
             ?<RoomObjectInput pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}
               onErase={objects=>objectCommand('erase',objects)}
