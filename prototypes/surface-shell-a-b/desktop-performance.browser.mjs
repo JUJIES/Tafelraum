@@ -9,7 +9,10 @@ import {createDesktopServer, initializeEmptyArchive} from './desktop-server.mjs'
 // Exercise the actual production editor before diagnostics start their own
 // frame sampling. Count scheduling only, leaving all callbacks untouched.
 async function checkIdleCanvas(page) {
-  const box = await page.locator('.canvas-engine canvas.excalidraw__canvas.interactive').boundingBox();
+  const canvas = page.locator('.canvas-engine canvas.excalidraw__canvas.interactive');
+  await canvas.waitFor({state: 'visible'});
+  const box = await canvas.boundingBox();
+  assert.ok(box, 'The first board must be measurable before checking the pointer');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.down('y');
   await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 20);

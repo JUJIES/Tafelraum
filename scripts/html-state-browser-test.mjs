@@ -729,6 +729,8 @@ try {
   const finalBoard=await (await page.request.get(origin+'/api/archive/lessons/lesson-next/board')).text();
   assert.ok(finalBoard.includes(placement) && !finalBoard.includes('Nur temporär'));
   await revisionRoom.close();
+  // Closing the window precedes the host handing playback back to the teacher.
+  await page.waitForFunction(()=>!window.clipFixture.room.state.active);
   await teacherFrame.locator('textarea').fill('');
   await teacherFrame.locator('textarea').blur();
   await page.waitForFunction(async id=>{
