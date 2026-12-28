@@ -1623,6 +1623,55 @@ overview, small strokes were slightly lighter and the median transition
 widened from 1.23 to 1.41 px. Keep separate window captures for this
 check. Static bitmap hashes should agree between repeated views within
 each run, not necessarily between different context settings.
+
+### Integration review on 2026-12-28
+
+Compared the combined host at `44f6b80` (fork R21) with the R23 review
+snapshot. The [native clip probe](../scripts/html-zoom-lab/README.md#fixed-room-clips)
+used temporary archives with nine animated worksheets and 1,125 drawn
+elements. The teacher used its default density and Room used 2×.
+Each run started a new host, in the order R21, R23, R23, R21.
+
+| Mixed board | R21 | R23 |
+| --- | ---: | ---: |
+| First overview, first sharp static paint | 67–70 ms | 62–73 ms |
+| First overview, longest callback interval | 81–93 ms | 83 ms |
+| Repeated overview, first sharp static paint | 27–39 ms | 27–36 ms |
+| Peak footprint during teacher motion, host and WebKit helpers | 1,137–1,178 MiB | 1,157–1,190 MiB |
+
+Each first overview created 997 canvases. Repeats created none and
+reproduced the same static pixels. A separate pair without worksheets
+took 64 and 61 ms for the first overview. With both cameras following a
+free zoom, the [settle probe](../scripts/html-zoom-lab/README.md#sharp-paint-after-a-zoom)
+at normal page density saw sharp static paint after 318–346 ms (R21)
+and 315–359 ms (R23) for the teacher, 310–317 and 305–312 ms for Room.
+These are small, local samples excluding iframe contents and scanout.
+
+An additional [camera sweep](../scripts/BROWSER_TESTS.md#camera-stress-test)
+used the development server and WebKit at DPR 2. At 100 images and 2,000
+strokes the 95th percentile wheel interval was 99 ms on R21 and 102 ms
+on R23. The longest intervals coincided with zooming far out and copying
+roughly 2,000 visible bitmaps. In two further R23 control pairs, enabling
+small raster readback on the teacher raised the median from 18.5–19.5 to
+29.5–33 ms. The 95th percentile stayed near 100 ms. Keep that option
+scoped to Room. Compare future measurements within the same serving mode.
+
+A follow-up with R24 measured 71 ms for the first overview and 44 ms
+for the repeat, with matching pixels and no new repeat canvases. Peak
+footprint was 1,198 MiB. The dense WebKit wheel sweep measured 99 ms
+at p95 and 130 ms maximum. This remains a bottleneck at very small zoom.
+
+In Chromium, 360 moves with each pen and marker gave 16.7 ms at p95
+and zero long tasks on R21 and R24. A separate local save, flush and
+read of 2,500 shapes took 41 ms on R21 in both browsers and 38.3 ms
+in Chromium and 37 ms in WebKit on R24 (ten samples after two warm-ups).
+These checks used synthetic data on the development server.
+
+Fast release needed a separate correctness check. In WebKit, a sweep
+with twelve moves and a pause left a marker in 3 of 18 runs on R23
+and 0 of 18 on R24. The [marker regression](../prototypes/surface-shell-a-b/marker-preview.browser.mjs)
+also dispatches moves in one frame and verifies a single Undo.
+
 ## Local static edits
 
 Compare [revision 15](ENGINE_LAB.md#dense-static-edits) with R14 in host

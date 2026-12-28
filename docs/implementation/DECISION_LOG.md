@@ -1,5 +1,22 @@
 # Public edition decisions
 
+## 2026-12-28 · Integration review
+
+The combined development branch uses [fork revision 24](../ENGINE_LAB.md).
+Refresh the display density on monitor changes. Sample each eraser segment
+uniformly through pointer release. Restore a failed marker preview from
+its live points.
+
+Before adopting a board, recheck pending drafts. On failure, leave the
+board closed until retry or a lesson switch. The engine’s empty fallback
+must never become an autosave. The archive format is unchanged.
+
+Share the selection rule for object controls. Preserve formatting when
+toggling lists on a selected text. Widget menus target the visible widget.
+Room restores scroll after each mounted document reports ready. Keep the
+2× macOS Room surface and opt-in HTML density. In chat, respect scrolling
+away from a growing answer and reveal the focused conversation.
+
 ## 2026-12-28 · Shared development checkpoint
 
 Use codex/gesamt-28 with the adjacent tafelraum/gesamt-28 fork pinned in

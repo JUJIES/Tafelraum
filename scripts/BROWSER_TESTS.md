@@ -60,6 +60,12 @@ Before navigating, bind a writing Playwright context with `bindBrowserTestArchiv
 
 Run `npm run test:browser:archive-guard` in the app directory to exercise a successful write, an ordinary host and a host replacement in Chromium. Both archives used by the check are disposable.
 
+## Integration checks on the development server
+
+- `npm run test:canvas-formatting-browser` includes [selection and widget controls](canvas-formatting-controls.mjs) and the marker worker failure test. Check list edits, native text metrics, reload and a drag starting on an annotated shape’s text. The marker fixture also checks fast erasure through a queued move and release in the same frame, including a return sweep and single Undo.
+- `npm run test:html-state-browser` checks entry from the exact viewport edge, covering and zoom on the teacher and logical Room surfaces. `npm run test:room-presentation-browser` delays a returning worksheet to check readiness and the restored scroll position.
+- Run `npm run test:storage-material-browser` and `npm run test:hardening-browser` together for delayed board reads, recovery decisions, the failed editor, retry and navigation. The latter uses a synthetic desktop close request and checks retry at 960 × 640 with a long error path.
+
 ## Camera stress test
 
 From the repository root run `node scripts/ink-performance-production-server.mjs`.
