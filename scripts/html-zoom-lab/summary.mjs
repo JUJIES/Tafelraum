@@ -98,7 +98,8 @@ export function summarize(log) {
 
 // Physical footprint is sampled across the host and its WebKit helpers.
 // CPU seconds per second are expressed as a percentage of one logical core.
-export function summarizeLoad(log, room) {
+export function summarizeLoad(log, room, settle = false) {
+  const stops = room ? { teacher: [], room: [] } : { teacher: [] };
   const phases = {};
   let current;
   for (const line of log.split("\n")) {
@@ -108,11 +109,15 @@ export function summarizeLoad(log, room) {
       current.samples.push(line.split(" ").slice(1).map(Number));
     } else if (line.startsWith("{")) {
       const { phase, role, ...timing } = JSON.parse(line);
+      if (timing.stop) {
+        stops[role].push(timing);
+        continue;
+      }
       phases[phase][role] = timing;
     }
   }
   if (!log.includes("\ndone\n")) throw Error("Incomplete load measurement");
-  return Object.fromEntries(
+  const results = Object.fromEntries(
     ["idle", "motion", "settled"].map((name) => {
       const { samples, teacher, room: projection } = phases[name];
       if (!teacher?.frames || (room && !projection?.frames) || samples.length < 2)
@@ -131,4 +136,18 @@ export function summarizeLoad(log, room) {
       ];
     }),
   );
+  if (settle) {
+    for (const [role, samples] of Object.entries(stops)) {
+      if (samples.length !== 4 || samples.some((s) => !(s.ms > 0 && s.max > 0 && s.hash)))
+        throw Error("Missing sharp pass for " + role);
+      if (
+        samples[0].hash === samples[1].hash ||
+        samples[0].hash !== samples[2].hash ||
+        samples[1].hash !== samples[3].hash
+      )
+        throw Error("Unexpected settled bitmap for " + role + ". Inspect raw.log");
+    }
+    results.stops = stops;
+  }
+  return results;
 }

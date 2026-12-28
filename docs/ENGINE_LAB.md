@@ -23,6 +23,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 13, host language (tafelraum/lesson-switch-28) | 3fab4acb864d189da34f5d1c87f160f6774524ed |
 | Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
 | Revision 15, selection (tafelraum/marquee-28) | bb880573f1d68020b85d73250539473303aa6ab4 |
+| Revision 16, zoom settling (tafelraum/marquee-28) | 46db44475efc02cc2972150ba35732ac8cb367e0 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -41,7 +42,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = bb880573f1d68020b85d73250539473303aa6ab4
+  test "$(git rev-parse HEAD)" = 46db44475efc02cc2972150ba35732ac8cb367e0
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -251,6 +252,13 @@ of all four edges and a scale above 1 and at most 1.35 relative to that
 paint. Exclude grids, links, frames and pending erasure. Each new paint
 resets the reference. The normal renderer and its culling handle uncovered
 space, mixed changes and the final pass. Keep the pointer layer in place.
+
+Revision 16 keeps the 70 ms preparation delay and unchanged-frame check.
+Each slice prepares up to 24 outdated rasters in about 4 ms and requests
+the next slice after 2 ms. Include cached text alongside geometry. Reuse
+the private element canvas at the exact requested dimensions. Check
+[final paint times and pixels](../scripts/html-zoom-lab/README.md#sharp-paint-after-a-zoom)
+in both windows at new zoom levels.
 
 The host still owns the idle deadline. Keep rectangle shadows aligned
 with the actual camera. Hint the group transform while scaling. Outside

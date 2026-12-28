@@ -169,3 +169,25 @@ Repeat an ambiguous run in isolation. CPU percentages use one logical
 core as 100%. Peaks are sampled estimates. The totals exclude the Vite
 server and WindowServer and do not isolate GPU memory. Short runs cannot
 establish whether cached allocations will be released over longer periods.
+
+### Sharp paint after a zoom
+
+```sh
+node scripts/html-zoom-lab/run.mjs 1 3 --load --room --settle
+```
+
+After the continuous run, alternate between two new zoom levels twice
+with a pause at each. This exercises the final raster work even when the
+previous gesture returned to its original scale. Use the default camera
+and include drawing elements. The outer window records the first animation
+callback after the static renderer draws axis-aligned bitmaps with smoothing
+disabled and removes any temporary transform. Times start at the teacher
+command in both views. The probe records the largest callback gap in the
+first second, then hashes the static canvas outside that interval. Both
+visits to each destination must produce identical pixels within each view.
+
+These measurements include Room delivery but exclude physical scanout
+and the contents of HTML frames. The usual motion and settled metrics
+still cover the preceding continuous run. Read the separate stops array
+for individual sharp paint times (ms), worst gaps (max) and board canvas
+creation counts (created).

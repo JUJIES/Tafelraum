@@ -15,6 +15,7 @@ const root = fileURLToPath(new URL("../../prototypes/surface-shell-a-b/", import
 const require = createRequire(path.join(root, "package.json"));
 const { createServer } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
+const settle = process.argv.includes("--settle");
 const load = process.argv.includes("--load");
 const control = process.argv.includes("--drawing")
   ? "drawing"
@@ -32,6 +33,8 @@ if (
   (process.argv.includes("--drawing") && process.argv.includes("--html"))
 )
   throw Error("Choose one load scene and one camera method");
+if (settle && (!load || control === "html" || method !== "gesture"))
+  throw Error("Use --settle with --load and drawing elements");
 const room = process.argv.includes("--room");
 const side = Number(process.argv[3]);
 const factor = process.argv[2] ?? "3";
@@ -49,7 +52,7 @@ const output = path.resolve(
   cwd,
   "../../output/html-zoom-lab",
   load
-    ? `${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
+    ? `${settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
     : factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
 );
 await mkdir(output, { recursive: true });
@@ -123,7 +126,7 @@ try {
     "http://127.0.0.1:" +
     server.httpServer.address().port +
     (load
-      ? `/input-lab?method=${method}&control=${control}&side=${side}&live=${Number(room)}`
+      ? `/input-lab?settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
       : framed
         ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
         : "/src/live/clip.browser.html?lesson=lesson-start");
@@ -139,7 +142,7 @@ try {
   await writeFile(path.join(output, "raw.log"), log);
   if (load) {
     if (code !== 0) throw Error("Native load probe failed. See raw.log in " + output);
-    const results = summarizeLoad(log, room);
+    const results = summarizeLoad(log, room, settle);
     await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
     console.log(output, results);
   } else {

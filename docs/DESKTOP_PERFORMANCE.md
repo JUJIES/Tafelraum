@@ -1523,3 +1523,25 @@ different destination zooms before changing the idle deadline. Preserve
 the final sharp render. To investigate HTML cost, compare active and
 static sheets and measure fully offscreen content separately. Preserve
 form state, timers, audio, input and Room synchronization in any trial.
+
+### Settling at a different scale
+
+The [native stop probe](../scripts/html-zoom-lab/README.md#sharp-paint-after-a-zoom)
+compares revision 15 with 16 in two runs per build on the M4. Each run
+uses nine animated worksheets, 1,125 drawing elements and a separate
+Room window at 1×. Eight stops per view alternate between approximately
+83% and 72%. Times are medians in ms. The gap column summarizes the
+longest callback gap per stop.
+
+| View | Gap 15 → 16 | Sharp pass 15 → 16 | Worst gap 15 → 16 |
+| --- | ---: | ---: | ---: |
+| Teacher | 281 → 174 | 405 → 361 | 607 → 236 |
+| Room | 246 → 159 | 354 → 349 | 550 → 210 |
+
+Two baseline Room captures differed on the repeated second destination.
+All sixteen revision 16 bitmaps matched the respective first baseline
+reference for their view and target. The measured windows created no new
+board canvases during those stops. The host still requests the final
+pass after 300 ms. Scheduling and rendering can take longer. Treat the
+small Room timing difference as variation. This test does not measure
+HTML compositor sharpness, physical input or display scanout.

@@ -46,7 +46,7 @@
     }
     if (name === "idle") initial = geometry();
     if (name === "end" && JSON.stringify(initial) !== JSON.stringify(geometry())) {
-      post("error geometry");
+      post("error geometry " + JSON.stringify({ initial, end: geometry(), room: !!roomURL }));
       return;
     }
     if (times) {
@@ -75,10 +75,65 @@
     previous = name;
     times = [];
   }
+  // Observe the actual full-quality drawing pass. The renderer disables
+  // smoothing for axis-aligned element rasters only on that pass.
+  let probe;
+  function observe() {
+    const canvas = board.document.querySelector("canvas.excalidraw__canvas.static");
+    const context = canvas.getContext("2d");
+    const draw = context.drawImage;
+    context.drawImage = function (...args) {
+      if (probe && !this.imageSmoothingEnabled) probe.sharp = true;
+      return draw.apply(this, args);
+    };
+    function frame() {
+      if (probe) {
+        const now = performance.timeOrigin + performance.now();
+        const delay = now - probe.start;
+        if (delay >= 0) {
+          if (now - probe.last > 32)
+            probe.gaps.push([Math.round(delay), Math.round(now - probe.last), canvases - probe.before]);
+          probe.max = Math.max(probe.max, now - probe.last);
+          probe.last = now;
+          if (probe.sharp && !canvas.style.transform && !probe.ms) probe.ms = delay;
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  async function measureStop(start) {
+    const sample = { start, last: start, gaps: [], before: canvases, max: 0, ms: 0, sharp: false };
+    probe = sample;
+    await wait(1000);
+    probe = null;
+    const canvas = board.document.querySelector("canvas.excalidraw__canvas.static");
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", pixels))).join("-");
+    post(
+      JSON.stringify({
+        stop: true,
+        role: roomURL ? "room" : "teacher",
+        ms: sample.ms,
+        max: sample.max,
+        created: canvases - sample.before,
+        gaps: sample.gaps,
+        hash,
+      }),
+    );
+    if (!sample.ms || canvas.style.transform) post("error missing sharp paint");
+  }
   try {
     if (roomURL) {
       channel.onmessage = ({ data }) => {
+        if (data.stop) {
+          measureStop(data.stop)
+            .then(() => channel.postMessage({ ack: "stop" }))
+            .catch((e) => post("error " + e));
+          return;
+        }
         if (data.name) {
+          if (data.name === "end" && data.settle) observe();
           phase(data.name);
           channel.postMessage({ ack: data.name });
         } else if (frames().length === data.count) channel.postMessage({ ack: "loaded" });
@@ -168,7 +223,7 @@
       phase(name);
       post("phase " + name);
       if (live) {
-        channel.postMessage({ name });
+        channel.postMessage({ name, settle: params.get("settle") === "1" });
         while (ack !== name) await wait(5);
       }
       if (name === "motion") {
@@ -197,6 +252,18 @@
         camera(0, true);
         await next();
       } else if (name !== "end") await wait(2000);
+    }
+    if (params.get("settle") === "1") {
+      observe();
+      for (const k of [0.12, 0.04, 0.12, 0.04]) {
+        const stop = performance.timeOrigin + performance.now();
+        ack = "";
+        if (live) channel.postMessage({ stop });
+        camera(k, true);
+        await measureStop(stop);
+        if (live) while (ack !== "stop") await wait(5);
+        await wait(150);
+      }
     }
     post("done");
   } catch (e) {
