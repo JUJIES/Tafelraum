@@ -161,7 +161,21 @@ try {
         assert.notEqual(paint.tint, 'rgba(0, 0, 0, 0)');
         return paint.image;
       };
-      const highlight = await iconHover(page.locator('.settings-trigger'));
+      const settingsTrigger = page.locator('.settings-trigger');
+      const highlight = await iconHover(settingsTrigger);
+      // Contact is visible on the first paint. Dragging away must still cancel the click.
+      await page.mouse.down();
+      const contact = await settingsTrigger.evaluate(button => ({
+        paint: getComputedStyle(button).backgroundImage,
+        fading: button.getAnimations().some(a => a.transitionProperty === '--icon-tint'),
+        expanded: button.getAttribute('aria-expanded'),
+      }));
+      await page.mouse.move(10, 10);
+      await page.mouse.up();
+      assert.notEqual(contact.paint, highlight);
+      assert.equal(contact.fading, false);
+      assert.equal(contact.expanded, 'false');
+      assert.equal(await settingsTrigger.getAttribute('aria-expanded'), 'false');
       assert.equal(await iconHover(page.locator('.toolbar button[aria-label="Auswahl"]')), highlight);
       const series = page.locator('.archive-series > summary').first();
       const rowColor = () => series.evaluate(node => getComputedStyle(node).backgroundColor);
@@ -278,6 +292,17 @@ try {
       };
       await material.click();
       await settle();
+      // Reverse a close before the drawer unmounts. Its old exit must not close the new drawer.
+      await material.evaluate(async button => {
+        button.click();
+        await Promise.resolve();
+        const drawer = document.querySelector('.lesson-material-panel');
+        if (!drawer?.inert) throw Error('Closing drawer still accepts input');
+        button.click();
+      });
+      await settle();
+      assert.equal(await panel.getAttribute('data-state'), 'open');
+      assert.equal(await panel.evaluate(el => el.inert), false);
       assert.doesNotMatch(await panel.innerText(), /Word-Dateien/);
       await grip.click();
       assert.equal(await panel.getAttribute('data-position'), null);
