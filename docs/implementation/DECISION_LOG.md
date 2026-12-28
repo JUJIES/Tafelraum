@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Confirm local drafts without cloning the board
+
+Use the [paired IndexedDB stores](../ARCHITECTURE.md#data-and-command-flow)
+for JSON boards and their acknowledgement state. WebKit spent two frames
+cloning large scenes after editing, including once just to change status.
+Keep archive revisions, save delays and recovery choices unchanged. Use
+`test:storage-material-browser` with both engines for upgrades and rollback
+on transaction failure. The archive format stays unchanged.
+
 ## 2026-12-28 · Avoid repeated filtering of long D strokes
 
 The live canvas can reuse verified interior samples. Preserve the same

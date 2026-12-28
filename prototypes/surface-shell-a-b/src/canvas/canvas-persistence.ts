@@ -37,8 +37,10 @@ export type StoredCanvasSnapshot = {
 };
 
 const databaseName = "tafelraum-surface-lab";
-const databaseVersion = 3;
+const databaseVersion = 4;
 const snapshotStore = "canvas-snapshots";
+const statusStore = "canvas-snapshot-status";
+const snapshotStores = [snapshotStore, statusStore];
 const legacyAssetStore = "canvas-assets";
 const assetStore = "canvas-asset-records";
 const assetLessonIndex = "lessonId";
@@ -63,11 +65,26 @@ type LocalSnapshotRecord = {
 export type CanvasRecoveryChoice = "draft" | "archive";
 export type ResolveCanvasRecovery = () => Promise<CanvasRecoveryChoice>;
 const recoveryWrites = new Set<string>();
-function readRecord(value: StoredCanvasSnapshot | LocalSnapshotRecord | undefined): LocalSnapshotRecord | null {
-  if (!value) return null;
-  // Older caches did not record acknowledgements. A differing legacy value
-  // could be an unsent draft, so it must receive the same explicit recovery.
-  return "snapshot" in value ? value : { snapshot: value, pending: true, sequence: "legacy" };
+type SnapshotStatus = Omit<LocalSnapshotRecord, "snapshot">;
+
+function decodeRecord(value: unknown, status?: SnapshotStatus): LocalSnapshotRecord | null {
+  if (value === undefined && status === undefined) return null;
+  const invalid = () => new Error("Lokaler Tafelentwurf unvollständig oder beschädigt. Öffnen zum Schutz des Entwurfs gestoppt.");
+  if ((typeof value === "string") !== (status !== undefined)) throw invalid();
+  let record: LocalSnapshotRecord;
+  if (typeof value === "string" && status) {
+    try { record = { ...status, snapshot: JSON.parse(value) }; }
+    catch { throw invalid(); }
+  } else {
+    if (!value || typeof value !== "object") throw invalid();
+    // Raw legacy boards have no acknowledgement. Ask before discarding them.
+    record = "snapshot" in value ? value as LocalSnapshotRecord
+      : { snapshot: value as StoredCanvasSnapshot, pending: true, sequence: "legacy" };
+  }
+  if (typeof record.pending !== "boolean" || typeof record.sequence !== "string"
+    || record.snapshot?.schemaVersion !== 1 || !Array.isArray(record.snapshot.elements)
+    || !record.snapshot.viewport) throw invalid();
+  return record;
 }
 
 function requestResult<T>(request: IDBRequest<T>) {
@@ -95,6 +112,10 @@ function openDatabase() {
       if (!request.result.objectStoreNames.contains(snapshotStore)) {
         request.result.createObjectStore(snapshotStore);
       }
+      if (!request.result.objectStoreNames.contains(statusStore)) {
+        // Leave v3 drafts untouched until the next successful board write.
+        request.result.createObjectStore(statusStore);
+      }
       if (!request.result.objectStoreNames.contains(legacyAssetStore)) {
         request.result.createObjectStore(legacyAssetStore);
       }
@@ -119,43 +140,85 @@ function openDatabase() {
   return databasePromise.catch(error => { databasePromise = null; throw error; });
 }
 
-async function loadLocalCanvasSnapshot(lessonId: string) {
-  const database = await openDatabase();
-  const transaction = database.transaction(snapshotStore, "readonly");
-  const snapshot = await requestResult(transaction.objectStore(snapshotStore).get(lessonId));
-  return readRecord(snapshot)?.snapshot ?? null;
+async function readSnapshot(transaction: IDBTransaction, lessonId: string) {
+  const [body, status] = await Promise.all([
+    requestResult(transaction.objectStore(snapshotStore).get(lessonId)),
+    requestResult(transaction.objectStore(statusStore).get(lessonId)),
+  ]);
+  return decodeRecord(body, status);
 }
 
-async function updateLocalSnapshot(
-  lessonId: string,
-  update: LocalSnapshotRecord | ((current: LocalSnapshotRecord | null) => LocalSnapshotRecord | null),
-) {
+async function localRecord(lessonId: string, allowUnavailable = false) {
+  const database = await openDatabase().catch(error => {
+    if (allowUnavailable) return null;
+    throw error;
+  });
+  // An unavailable browser cache permits archive-only operation. A failed
+  // read of an existing draft must never look like an empty cache.
+  if (!database) return null;
+  return readSnapshot(database.transaction(snapshotStores), lessonId);
+}
+
+// Only await requests on this transaction. Abort even on a synchronous
+// failure of the second put/delete so neither half can commit alone.
+async function writeSnapshot(change: (transaction: IDBTransaction) => void | Promise<void>) {
   const database = await openDatabase();
-  const transaction = database.transaction(snapshotStore, "readwrite");
+  const transaction = database.transaction(snapshotStores, "readwrite");
   const done = transactionDone(transaction);
-  const store = transaction.objectStore(snapshotStore);
-  if (typeof update === "function") {
-    const request = store.get(lessonId);
-    request.addEventListener("success", () => {
-      const record = update(readRecord(request.result));
-      if (record) store.put(record, lessonId);
-    }, { once: true });
-  } else {
-    // Recovery already resolved this load. Avoid cloning the old scene a second time.
-    store.put(update, lessonId);
+  try {
+    await change(transaction);
+  } catch (error) {
+    try { transaction.abort(); } catch { /* Already aborted by IndexedDB. */ }
+    await done.catch(() => {});
+    throw error;
   }
   await done;
 }
 
-async function localRecord(lessonId: string) {
-  const database = await openDatabase();
-  return readRecord(await requestResult(database.transaction(snapshotStore).objectStore(snapshotStore).get(lessonId)));
+function putSnapshot(transaction: IDBTransaction, lessonId: string, encoded: string, status: SnapshotStatus) {
+  transaction.objectStore(snapshotStore).put(encoded, lessonId);
+  transaction.objectStore(statusStore).put(status, lessonId);
+}
+
+class LocalSnapshotChanged extends Error {}
+
+// Do not replace a draft saved while the archive GET or choice was pending.
+// A legacy row has no separate status until its first v4 write.
+async function checkOpening(transaction: IDBTransaction, lessonId: string, local: LocalSnapshotRecord | null) {
+  const status: SnapshotStatus | undefined = await requestResult(transaction.objectStore(statusStore).get(lessonId));
+  if (status?.pending && (status.sequence !== local?.sequence || status.pending !== local.pending
+    || status.baseRevision !== local.baseRevision)) {
+    throw new LocalSnapshotChanged("Der lokale Tafelstand wurde zwischenzeitlich geändert. Bitte die Stunde erneut öffnen.");
+  }
+}
+
+function deleteSnapshot(lessonId: string, local?: LocalSnapshotRecord) {
+  return writeSnapshot(async transaction => {
+    if (local) await checkOpening(transaction, lessonId, local);
+    transaction.objectStore(snapshotStore).delete(lessonId);
+    transaction.objectStore(statusStore).delete(lessonId);
+  });
+}
+
+function confirmSnapshot(lessonId: string, sequence: string, revision: string, previous: string | null) {
+  return writeSnapshot(async transaction => {
+    const store = transaction.objectStore(statusStore);
+    const current: SnapshotStatus | undefined = await requestResult(store.get(lessonId));
+    if (!current?.pending) return;
+    const matches = current.sequence === sequence;
+    if (!matches && (current.baseRevision ?? null) !== previous) return;
+    // An older acknowledgement advances the base of a newer draft only.
+    store.put({ ...current, pending: !matches, preservePrevious: false, baseRevision: revision }, lessonId);
+  });
 }
 
 // Start the read-only recovery lookup alongside the archive request. The
 // mounted editor still decides whether to recover, adopt or reject the scene.
 export function beginSnapshotRead(lessonId: string) {
-  return {board: beginBoardRead(lessonId), local: localRecord(lessonId).catch(() => null)};
+  const local = localRecord(lessonId, true);
+  // A speculative opening can be abandoned before the editor awaits it.
+  void local.catch(() => {});
+  return {board: beginBoardRead(lessonId), local};
 }
 
 export async function loadCanvasSnapshot(
@@ -164,7 +227,7 @@ export async function loadCanvasSnapshot(
   beforeAdoption?: Promise<void>,
   opening?: ReturnType<typeof beginSnapshotRead>,
 ) {
-  const localRead = opening?.local ?? localRecord(lessonId).catch(() => null);
+  const localRead = opening?.local ?? localRecord(lessonId, true);
   const board = await loadFileCanvasSnapshotWithEncoding(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening?.board);
   const fileSnapshot = board?.snapshot;
   const local = await localRead;
@@ -190,11 +253,7 @@ export async function loadCanvasSnapshot(
         return local.snapshot;
       }
       if (!fileSnapshot) {
-        const db = await openDatabase();
-        const transaction = db.transaction(snapshotStore, "readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(snapshotStore).delete(lessonId);
-        await done;
+        await deleteSnapshot(lessonId, local);
         return null;
       }
     }
@@ -203,7 +262,15 @@ export async function loadCanvasSnapshot(
     // Removed materials can change the GET projection even at the same revision.
     if (local && !local.pending && local.baseRevision === revision
         && matchesFile(local.snapshot, fileSnapshot.viewport)) return fileSnapshot;
-    await updateLocalSnapshot(lessonId, { snapshot: fileSnapshot, baseRevision: revision, pending: false, sequence: crypto.randomUUID() }).catch(error => console.warn("Archiv geladen; Canvascache nicht verfügbar.", error));
+    await writeSnapshot(async transaction => {
+      await checkOpening(transaction, lessonId, local);
+      putSnapshot(transaction, lessonId, encodeSnapshot(fileSnapshot), {
+        baseRevision: revision, pending: false, sequence: crypto.randomUUID(),
+      });
+    }).catch(error => {
+      if (error instanceof LocalSnapshotChanged) throw error;
+      console.warn("Archiv geladen; Canvascache nicht verfügbar.", error);
+    });
     return fileSnapshot;
   }
   // An authoritative reset is different from an unreachable archive. A
@@ -214,16 +281,24 @@ export async function loadCanvasSnapshot(
 
 async function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, sequence: string, initial = false) {
   let unchanged = false;
-  await updateLocalSnapshot(lessonId, current => {
+  const encoded = encodeSnapshot(snapshot);
+  await writeSnapshot(async transaction => {
+    let current: SnapshotStatus | undefined = await requestResult(transaction.objectStore(statusStore).get(lessonId));
     const preservePrevious = recoveryWrites.has(lessonId);
-    if (initial && current && !current.pending && !preservePrevious && current.baseRevision
-      && current.baseRevision === fileCanvasRevision(lessonId) && !fileCanvasSaveStatus(lessonId).pending
-      && encodeSnapshot(current.snapshot) === encodeSnapshot(snapshot)) {
-      unchanged = true;
-      return null;
+    // Only legacy records and the initial equality check need the body.
+    if (!current || (initial && !current.pending && !preservePrevious)) {
+      const body = await requestResult(transaction.objectStore(snapshotStore).get(lessonId));
+      const record = decodeRecord(body, current);
+      current = record ?? undefined;
+      if (initial && record && !record.pending && !preservePrevious && record.baseRevision
+        && record.baseRevision === fileCanvasRevision(lessonId) && !fileCanvasSaveStatus(lessonId).pending
+        && (typeof body === "string" ? body : encodeSnapshot(record.snapshot)) === encoded) {
+        unchanged = true;
+        return;
+      }
     }
-    return { snapshot, sequence, pending: true, preservePrevious,
-      baseRevision: current?.pending && !preservePrevious ? current.baseRevision : fileCanvasRevision(lessonId) };
+    putSnapshot(transaction, lessonId, encoded, { sequence, pending: true, preservePrevious,
+      baseRevision: current?.pending && !preservePrevious ? current.baseRevision : fileCanvasRevision(lessonId) });
   });
   return unchanged;
 }
@@ -258,11 +333,9 @@ async function saveScene(lessonId: string, snapshot: StoredCanvasSnapshot, initi
     preservePrevious: recoveryWrites.has(lessonId),
     confirmed: async (revision, previous) => {
       recoveryWrites.delete(lessonId);
-      await updateLocalSnapshot(lessonId, current => {
-        if (!current) return null;
-        if (current.sequence === sequence) return { ...current, pending: false, preservePrevious: false, baseRevision: revision };
-        return (current.baseRevision ?? null) === previous ? { ...current, preservePrevious: false, baseRevision: revision } : current;
-      });
+      // If the local write failed, the cache may still contain an older
+      // draft. Never rebase it onto the successful archive fallback.
+      if (cached) await confirmSnapshot(lessonId, sequence, revision, previous);
     },
   });
   // No durable browser fallback: wait for the actual canonical commit.
@@ -284,11 +357,7 @@ export async function clearCanvasSnapshot(lessonId: string) {
   await archiveFileCanvasSnapshot(lessonId);
   recoveryWrites.delete(lessonId);
   try {
-    const database = await openDatabase();
-    const transaction = database.transaction(snapshotStore, "readwrite");
-    const done = transactionDone(transaction);
-    transaction.objectStore(snapshotStore).delete(lessonId);
-    await done;
+    await deleteSnapshot(lessonId);
   } catch (error) { console.warn("Archivstand entfernt; Canvascache nicht verfügbar.", error); }
 }
 
@@ -434,7 +503,7 @@ export async function syncLocalCanvasStateToFileArchive() {
   let savedSnapshots = 0;
   let savedAssets = 0;
   for (const lessonId of lessonIds) {
-    const snapshot = await loadLocalCanvasSnapshot(lessonId);
+    const snapshot = (await localRecord(lessonId))?.snapshot;
     if (!snapshot) continue;
     const fileIds = [...new Set(snapshot.elements.flatMap(referencedImageFileIds))];
     const files = await loadCanvasFiles(lessonId, fileIds);

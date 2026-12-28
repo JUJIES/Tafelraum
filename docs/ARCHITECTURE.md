@@ -152,6 +152,16 @@ These are starting points. Add a case for the changed behaviour.
   `preservePrevious` on the pending local record until the archive confirms
   the recovery write. Recovery and native save-before-exit are described in
   [stability contract56 (German)](implementation/56_APP_STABILITY_AND_PERFORMANCE.md).
+- **Keep local board content and save status atomic.** IndexedDB v4 stores
+  the archive encoder's JSON in `canvas-snapshots` and the sequence, pending
+  flag, base revision and recovery flag in `canvas-snapshot-status`, keyed by
+  lesson. Read, replace and delete the pair in one transaction. The schema
+  upgrade only creates the store. Read raw boards as pending and honour v3
+  records until the next successful replacement. Stop adoption on malformed
+  pairs. A matching acknowledgement clears pending. A late one may advance
+  a newer draft's matching base. Both touch status alone. If caching fails,
+  wait for the archive and leave the previous draft's base untouched.
+  See [rollback guidance](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
 - **View changes do not revise drawings.** The active editor owns live
   coordinates. After the input debounce, `archive-file-persistence.ts`
   checks persisted scene values against one confirmed content string.
