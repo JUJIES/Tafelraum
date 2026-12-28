@@ -8,8 +8,8 @@
     "decimal.js": "10.6.0"
   },
   "excalidrawLocalFork": {
-    "commit": "6f3c11b32c8db5c02add19b30974508d141ff887",
-    "tafelraumRevision": 4
+    "commit": "bc890cf9aa773bc3f0157d4c902334d0ab2f596d",
+    "tafelraumRevision": 6
   },
   "excalidrawSource": {
     "repository": "excalidraw/excalidraw",

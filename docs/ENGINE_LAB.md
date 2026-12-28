@@ -12,6 +12,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 2 (tafelraum/ink-28) | e68f9211a0c32accce4afbc0ebfb168924f57435 |
 | Revision 3, camera | 329e1ec22cba0dd02175c94bbc7c3e8b54faf588 |
 | Revision 4, live updates (tafelraum/motion-28) | 6f3c11b32c8db5c02add19b30974508d141ff887 |
+| Revision 6, wheel (tafelraum/wheel-28) | bc890cf9aa773bc3f0157d4c902334d0ab2f596d |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -30,7 +31,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 6f3c11b32c8db5c02add19b30974508d141ff887
+  test "$(git rev-parse HEAD)" = bc890cf9aa773bc3f0157d4c902334d0ab2f596d
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -100,3 +101,12 @@ Revision 4 keeps the same scene and input protocol. It skips ordering repair
 for strictly increasing indices. It reuses the all-elements map and frame list
 only while the preview background matches and neither scene has deletions.
 Retain all deleted elements for the regular restore and history semantics.
+
+## Queued wheel input
+
+Revision 6 builds directly on revision 4 and excludes the document swap prototype.
+Each queued wheel event captures its own pivot and applies its delta to the latest
+queued zoom. Test three Ctrl-wheel events with deltaY 2 in a single task starting
+at 100%. The expected zoom is 94%. Revision 4 produced 98%. Also test direction
+changes and moving pointers with tafelraumWheel.test.tsx. The timings above
+describe revision 4. Repeat measurements before adopting this separate change.

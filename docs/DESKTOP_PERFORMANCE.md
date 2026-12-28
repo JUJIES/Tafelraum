@@ -1013,3 +1013,35 @@ the allowed range or zoom settles. Blur and offsets temporarily scale
 with the boxes. Ellipses, diamonds, media and input hit testing stay on
 their existing paths. Validate with shadows enabled and with the setting
 off. Recheck full-screen motion on the target display.
+
+## Camera and stroke checks in the engine lab
+
+The [local fork](ENGINE_LAB.md) compares revision 4 with the revision 2 host
+that already includes the Room input changes. Measure the regular teacher
+entry point. The optional `?dev=1` percentage readout also subscribes App to
+every change in rounded zoom. In separate Chromium diagnostic builds with
+1,300 elements and 88 zoom steps, both received 88 change callbacks. The
+ordinary entry invoked App zero times during motion and the development
+readout invoked it 88 times. CanvasSurface still rendered for camera changes.
+
+The local WKWebView check uses synthetic wheel gestures on a 1,440 × 868
+window at scale 2, two runs per build in opposite order. The mixed boards
+contain four PNG files, pen strokes, markers and rectangles. Compare the
+median of the per-run P95 frame intervals during motion with the median
+of each run's worst interval over the next 720 ms. Times are milliseconds.
+
+| Case | P95 during motion, control → candidate | Worst interval after motion, control → candidate |
+| --- | ---: | ---: |
+| 500 mixed, zoom | 18 → 18 | 48 → 19 |
+| 1,300 mixed, pan | 18 → 18 | 26.5 → 27 |
+| 1,300 mixed, zoom | 21.5 → 18 | 98.5 → 68 |
+| 1,500 rectangles, zoom | 102.5 → 18 | 118.5 → 86 |
+| 5,000 dense mixed, zoom | 69.5 → 17.5 | 81.5 → 109.5 |
+
+The rectangle case is deliberately extreme. The host can move verified
+rectangular shadows together while zooming. It restores exact CSS blur
+and geometry at the end. On a dense board, that last pass and sharp
+canvas paint can still occupy a long frame. Keep this regression visible.
+The camera and pen results are laboratory measurements, with no network
+latency, display timing, real archives or installed application involved.
+Avoid using these numbers to predict the latency of a physical pen.
