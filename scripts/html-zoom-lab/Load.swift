@@ -13,7 +13,15 @@ func helpers() -> [pid_t: String] {
     if proc_name(pid, &bytes, 128) > 0 {
       let name = String(
         decoding: bytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-      if name.hasPrefix("com.apple.WebKit.") { names[pid] = name }
+      guard name.hasPrefix("com.apple.WebKit.") else { continue }
+      // Playwright runs a separate WebKit build. proc_name truncates its
+      // Development suffix. Keep unknown paths in the ambiguity check.
+      var path = [CChar](repeating: 0, count: 4096)
+      if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
+        let executable = String(decoding: path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        if executable.contains("/ms-playwright/webkit-") && executable.hasSuffix(".Development") { continue }
+      }
+      names[pid] = name
     }
   }
   return names
@@ -21,19 +29,21 @@ func helpers() -> [pid_t: String] {
 let baseline = helpers()
 let requestedFactor = Int(CommandLine.arguments[3])!
 let url = URL(string: CommandLine.arguments[1])!
+let options = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+let clips = options.contains { $0.name == "clips" && $0.value == "1" }
+let teacherTrial = options.contains { $0.name == "teacher" && $0.value == "1" }
+let nativeRoom = teacherTrial || (clips && requestedFactor == 2)
 @MainActor final class Lab: NSObject, WKScriptMessageHandler {
   let store = WKWebsiteDataStore.nonPersistent()
   var windows = [NSWindow]()
   var cohort = [pid_t: String]()
   func open(_ target: URL) {
-    // The fixed-clip comparison varies only the external Room display.
-    let clips = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-      .contains { $0.name == "clips" && $0.value == "1" } == true
-    let factor = clips && windows.isEmpty ? 1 : requestedFactor
+    // Vary one window at a time. Teacher trials always use the shipping Room surface.
+    let factor = windows.isEmpty ? (clips ? 1 : requestedFactor) : (nativeRoom ? 2 : requestedFactor)
     let r = NSRect(x: 0, y: 0, width: 1160, height: 840)
     let w = NSWindow(contentRect: r, styleMask: .borderless, backing: .buffered, defer: false)
     let config = WKWebViewConfiguration()
-    if clips && !windows.isEmpty && factor == 2 {
+    if nativeRoom && !windows.isEmpty {
       config.userContentController.addUserScript(WKUserScript(
         source: "window.__TAFELRAUM_ROOM_DENSITY__ = 2;",
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -151,8 +161,7 @@ let url = URL(string: CommandLine.arguments[1])!
     if s.hasPrefix("/room.html?"), windows.count == 1 {
       var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
       parts.queryItems = [URLQueryItem(name: "room", value: s)]
-      if requestedFactor == 2 && URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-          .contains(where: { $0.name == "clips" && $0.value == "1" }) == true {
+      if nativeRoom {
         open(URL(string: s, relativeTo: url)!.absoluteURL)
       } else {
         open(parts.url!)

@@ -1594,6 +1594,43 @@ the final sharp render. To investigate HTML cost, compare active and
 static sheets and measure fully offscreen content separately. Preserve
 form state, timers, audio, input and Room synchronization in any trial.
 
+### Teacher-only 2× trial on macOS
+
+The [isolated teacher trial](../scripts/html-zoom-lab/README.md#teacher-density-with-production-room-scaling)
+compares a direct teacher with a constant 2× teacher and inverse frame.
+Room uses its shipping 2× surface in both runs. Keep the teacher default
+unchanged. The fixture uses CanvasSurface and a disposable archive.
+
+On 2026-12-29 (base b38145c), the steady input comparison at 300% passed
+74 geometry checks including ink paths, moving a sheet with its stroke,
+pan and marker bounds. On the heading's four lab scanlines, intermediate
+red samples fell from 340 to 252 (ink 869 to 847). SVG text also sharpened.
+A fixed 105 × 80 canvas still lacks source detail. The separate v1 wheel
+pair preserved the 360 × 320 document, 720 × 640 enlarged teacher frame,
+scroll and local drag from (15,14) to (39,32). Each view increased four
+visible buffers and released them at unit scale.
+
+| Teacher page zoom | Teacher / Room mean callback ms during wheel | Combined motion peak MiB | Combined last settled MiB |
+| --- | ---: | ---: | ---: |
+| 1× | 179.9 / 122.8 | 1805 | 1134 |
+| 2× | 225.8 / 47.9 | 2691 | 1488 |
+
+One sequential pair under heavy concurrent test load, nine v1 sheets and
+1,125 drawing elements. Teacher motion yielded only 39 and 32 intervals.
+Parallel work still competes for CPU and memory even when excluded from
+footprint accounting. Repeat in alternating order on a quiet machine before
+estimating cost. The samples flag memory pressure and cannot establish a
+typical slowdown or a Room speedup.
+
+The fixture header changed spacing. In a separate WKWebView check at fixed
+1160 CSS px, a default “Theme wechseln” button measured 104 then 91 px
+wide (horizontal padding 6 then 3 px). An explicitly styled button stayed
+120 px wide. Stable board dimensions alone cannot guarantee native control
+geometry in arbitrary packages. Before integration check real toolbar layout,
+Tauri commands, keyboard focus, printing, rotated and scrolled annotations,
+tablet input, window resizing and display changes. Never rewrite package CSS
+or resize arbitrary canvases to compensate.
+
 ### Settling at a different scale
 
 The [native stop probe](../scripts/html-zoom-lab/README.md#sharp-paint-after-a-zoom)

@@ -165,7 +165,9 @@ Room update latency. The host samples physical footprint and CPU time
 every 250 ms and at phase boundaries using proc_pid_rusage. This includes
 the native process and newly started WebKit GPU, network and content
 helpers. The runner rejects unexpected helper counts or lost processes.
-Repeat an ambiguous run in isolation. CPU percentages use one logical
+The meter excludes separately installed Playwright WebKit Development
+executables identified by path. Unknown helpers still count toward the
+startup check. Repeat an ambiguous run in isolation. CPU percentages use one logical
 core as 100%. Peaks are sampled estimates. The totals exclude the Vite
 server and WindowServer and do not isolate GPU memory. Short runs cannot
 establish whether cached allocations will be released over longer periods.
@@ -237,3 +239,31 @@ entries. The longest callback gap includes any work after the first sharp
 draw. Neither metric measures the time a display takes to present pixels.
 The static canvas hashes must match on return to each clip within a run.
 Use window captures separately for HTML and antialiasing comparisons.
+
+### Teacher density with production Room scaling
+
+Run sequentially on macOS, with a stable display arrangement. Use Node 22.18+
+and the dependencies described above. The first argument selects the teacher
+density at launch. Both runs keep the desktop Room surface at 2×.
+
+```sh
+node --test scripts/html-zoom-lab/teacher.test.mjs
+node scripts/html-zoom-lab/run.mjs 1 3 --teacher --load --room --wheel --host-density
+node scripts/html-zoom-lab/run.mjs 2 3 --teacher --load --room --wheel --host-density
+node scripts/html-zoom-lab/run.mjs 2 --input --steady
+```
+
+At 1× the teacher fixture runs directly in WKWebView. At 2× a 200% iframe
+with an inverse scale holds the same 1160 × 840 logical board throughout
+the run. Check `views` in each teacher-prefixed summary for the outer viewport,
+board viewport and iframe bounds. The two wheel runs use the same nine
+worksheets and 1,125 drawing elements. The host-density stage checks both
+views after motion, including actual worksheet drag and click coordinates.
+For legacy HTML omit `--host-density`. Keep the old combined-density runs
+separate. Their first argument normally changes both windows.
+
+The separate steady input run compares fixed-density blocks at 300% board
+zoom. Inspect board-shotbase.png and board-shotmag.png in 2x-input-steady.
+Both input blocks use the frame. The load trial additionally tests the
+direct 1× baseline. The prototype uses CanvasSurface and a temporary archive.
+It does not wrap the full Tauri app or change any saved preferences.

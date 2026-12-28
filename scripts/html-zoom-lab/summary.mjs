@@ -201,3 +201,19 @@ export function verifySelective(log, room, host = false) {
   }
   return reports;
 }
+
+// A comparison is only meaningful when Room stays at its shipping density
+// and both boards retain the same logical viewport and physical extent.
+export function verifyTeacherTrial(log, teacherFactor) {
+  const views = log.split("\n").filter(line => line.startsWith("viewport "))
+    .map(line => JSON.parse(line.slice(9)));
+  if (views.length !== 2) throw Error("Expected two teacher trial surfaces");
+  for (const role of ["teacher", "room"]) {
+    const view = views.find(item => item.role === role);
+    const factor = role === "room" ? 2 : teacherFactor;
+    const expected = [1160 / factor, 840 / factor, 1160, 840, 0, 0, 1160 / factor, 840 / factor];
+    if (view?.factor !== factor || JSON.stringify(view.viewport) !== JSON.stringify(expected))
+      throw Error("Unexpected teacher trial surface: " + role);
+  }
+  return views;
+}
