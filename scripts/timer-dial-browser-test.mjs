@@ -212,13 +212,14 @@ try {
   record('Competing Room revision cancels a held teacher draft');
   await room.close();
   if (rendered.painted) {
-    const camera = await page.evaluate(() => {
+    const zoomToTimer = value => page.evaluate(value => {
       const { api } = window.clipFixture;
       const { zoom, scrollX, scrollY } = api.getAppState();
       const timer = api.getSceneElements().find(e => e.customData?.surfaceKind === 'timer-widget');
-      api.updateScene({appState:{zoom:{value:3},scrollX:640/3-timer.x-timer.width/2,scrollY:450/3-timer.y-timer.height/2}});
+      api.updateScene({appState:{zoom:{value},scrollX:640/value-timer.x-timer.width/2,scrollY:450/value-timer.y-timer.height/2}});
       return {zoom, scrollX, scrollY};
-    });
+    }, value);
+    const camera = await zoomToTimer(3);
     const waitForGlass = width => page.waitForFunction(width => {
       const glass = document.querySelector('.timer-widget__dial[data-painted] canvas');
       return glass?.width === width && glass.height === width * 292 / 300;
@@ -226,6 +227,26 @@ try {
     await waitForGlass(900);
     await page.mouse.move(640, 210);
     await waitForGlass(900);
+    await zoomToTimer(4);
+    await waitForGlass(1200);
+    // At 4×, most of each transition should fit in one pixel step.
+    // Compare local contrast in the buffer, independent of CSS and display scale.
+    const edges = await page.locator('.timer-widget__glass').evaluate(canvas => {
+      const ctx = canvas.getContext('2d');
+      const cx = canvas.width / 2, cy = canvas.height / 2;
+      // From the top major tick to the face at radius 81 (red channel).
+      const tick = ctx.getImageData(cx, cy - 81 * 4, 5, 1).data.filter((_, i) => i % 4 === 0);
+      // Across the outer rail at radius 103, including the soft shadow (alpha).
+      const rim = ctx.getImageData(cx + 103 * 4 - 3, cy, 6, 1).data.filter((_, i) => i % 4 === 3);
+      return {
+        tick: (tick[1] - tick[2]) / (tick[0] - tick[4]),
+        rim: (rim[2] - rim[3]) / (rim[0] - rim[5]),
+      };
+    });
+    for (const [edge, fraction] of Object.entries(edges)) {
+      assert.ok(fraction > .5 && fraction < 1, `${edge} should be crisp and antialiased, got ${fraction}`);
+    }
+    record('Zoomed Jade tick and rail retain narrow antialiased edges');
     await page.evaluate(appState => window.clipFixture.api.updateScene({appState}), camera);
     await waitForGlass(600);
     record('Timer glass resolution follows zoom and returns to the base size');
