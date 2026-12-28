@@ -82,6 +82,7 @@ import {
   CaptureUpdateAction,
   Excalidraw,
   getCommonBounds,
+  hasSharedSelectionBox,
   getSceneVersion,
   newElementWith,
   sceneCoordsToViewportCoords,
@@ -790,13 +791,16 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       && !isCanvasEditing() && snapshotSceneVersion.current === getSceneVersion(elements)
       ? sceneMedia.current : null;
     if (!reuse) sceneMedia.current = null;
-    const selection = readCanvasSelection(elements, appState);
+    // A marquee previews candidates. Show object controls only after release.
+    const selection = appState.selectionElement
+      ? { selectedElements: [], selectedGroupIds: [] }
+      : readCanvasSelection(elements, appState);
     const { selectedElements, selectedGroupIds } = selection;
     const page = selectedElements.find(element => !element.locked && readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation));
     const pageOnly = page && selectedElements.every(element => element.id === page.id || element.groupIds.includes(imageAnnotationGroupId(page.id)));
     const audio = selectedElements.length === 1 && !selectedElements[0].locked
       && selectedElements[0].customData?.materialKind === "audio" ? selectedElements[0] : null;
-    setProportionalId(!appState.selectionElement && appState.activeTool.type === "selection"
+    setProportionalId(appState.activeTool.type === "selection"
       ? (pageOnly ? page.id : audio?.id ?? null) : null);
     const normalizedFrames = reuse ? elements : normalizeProportionalFrames(normalizeInteractiveHtmlFrameGeometry(elements));
     if (normalizedFrames !== elements && api) {
@@ -1076,6 +1080,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     selectedImageId.current = selectedImage?.id ?? null;
     const selectingCropImageId = getCropImageId();
     const nextImageControls = appState.activeTool.type === "selection" && selectedImage
+      && (selectedElements.length === 1 || hasSharedSelectionBox(appState, selectedElements))
       && appState.croppingElementId !== selectedImage.id
       ? getImageControls(selectedImage, selectedElements, appState, rootRef.current)
       : null;

@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-28 · Canvas selection
+
+Keep the marquee visible across the first text. Loose selections move together from a selected item and have no shared transform box. A single real group keeps its controls. [Engine revision 15](ENGINE_LAB.md#selection) owns rendering and hit testing.
+
 ## 2026-12-28 · Keep dense zoom responsive through the sharp pass
 
 Use the last fully covering static paint for a bounded camera-only zoom.

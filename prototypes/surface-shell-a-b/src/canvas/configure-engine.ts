@@ -8,4 +8,5 @@ configureTafelraum({
   inkPath: openingInkPath,
   loadImage: loadOpeningImage,
   remoteLasers: false,
+  individualSelectionBorders: true,
 });

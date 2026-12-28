@@ -1533,6 +1533,25 @@ async function checkArrangementMove(page) {
     await page.mouse.up();
   };
   const initial = await positions();
+  const selectedIds = () => page.evaluate(() => Object.keys(window.clipFixture.api.getAppState().selectedElementIds));
+  const handles = page.locator('.text-box-selection');
+  const interactive = page.locator('.canvas-engine canvas.interactive').first();
+  // Stop over exactly one text before continuing across the gap to the second.
+  await page.mouse.move(110, 650);
+  await page.mouse.down();
+  await page.mouse.move(600, 900);
+  await expect.poll(selectedIds).toHaveLength(1);
+  await expect(interactive).toHaveCSS('opacity', '1');
+  await expect(handles).toHaveCount(0);
+  await page.mouse.move(1620, 900);
+  await expect.poll(selectedIds).toHaveLength(2);
+  await page.mouse.up();
+  await expect(handles).toHaveCount(0);
+  // Empty space inside the former shared box must start another marquee.
+  await drag(650, 680, 900, 200);
+  await expect.poll(selectedIds).toHaveLength(1);
+  await expect(handles).toHaveCount(1);
+  assert.deepEqual(await positions(), initial);
   for (const [label, textsOnly, x, y] of [
     ['texts', true, 240, 705],
     ['image', false, 1100, 300],

@@ -22,6 +22,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 12, desktop controls and first paint (tafelraum/lesson-switch-28) | 4e2dfba2562649570cdfcec73888e1e5cf88ccb7 |
 | Revision 13, host language (tafelraum/lesson-switch-28) | 3fab4acb864d189da34f5d1c87f160f6774524ed |
 | Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
+| Revision 15, selection (tafelraum/marquee-28) | bb880573f1d68020b85d73250539473303aa6ab4 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -40,7 +41,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656
+  test "$(git rev-parse HEAD)" = bb880573f1d68020b85d73250539473303aa6ab4
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -264,3 +265,12 @@ follow the existing paths.
 Run the [camera checks](../scripts/BROWSER_TESTS.md#camera-stress-test).
 Read both the visible DOM geometry and the settled bitmap. A bitmap hash
 cannot detect a CSS transform or a displaced input surface.
+
+## Selection
+
+The host enables `individualSelectionBorders` in `configure-engine.ts`.
+The fork uses `hasSharedSelectionBox` for the shared outline, handles,
+cursor and blank-space hit test. The host checks it before positioning
+image rotation controls. Movement and snapping still use their own bounds.
+While `selectionElement` exists the engine owns the preview. Wait for
+release before replacing it with single-text handles or showing palettes.

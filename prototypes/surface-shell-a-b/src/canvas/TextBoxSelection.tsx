@@ -21,7 +21,8 @@ export function TextBoxSelection({api,root,scrollOffsets,onError,panReady,onBusy
   const drag=useRef<Drag|null>(null);
   const selectedText=()=>{
     const state=api.getAppState();
-    if(panReady||state.activeTool.type!=='selection'||state.editingTextElement||state.croppingElementId)return null;
+    // The custom handles replace the interactive canvas, including its live marquee.
+    if(panReady||state.selectionElement||state.activeTool.type!=='selection'||state.editingTextElement||state.croppingElementId)return null;
     // Camera updates are frequent, including when there are no handles.
     if (!Object.keys(state.selectedElementIds).length) return null;
     const selected=api.getSceneElements().filter(item=>!item.isDeleted&&state.selectedElementIds[item.id]);
