@@ -22,8 +22,7 @@
 .wheel-face .disk,.wheel-face .hub{position:absolute}
 .wheel-face .disk{width:100%;height:100%;inset:0;pointer-events:none;border-radius:50%;font-weight:600}
 .wheel-face .hub{width:18%;aspect-ratio:1;left:41%;top:41%;border-radius:50%;}
-.wheel-face .spent{opacity:.23}
-.wheel-face .rotor:has(.won) g:not(.won,.spent):has(>path){opacity:.65}
+.wheel-face .rotor:has(.won) g:not(.won):has(>path){opacity:.65}
 .wheel-face section{align-items:stretch;padding:20px;gap:14px}
 .wheel-face h2{font-size:19px}
 .wheel-face small{font-size:14px}
@@ -50,11 +49,11 @@
 @keyframes wheel-appear{from{opacity:0;transform:translateY(4px)}}
 }
 .wheel-face .instrument:not([hidden]){width:100%;display:flex;align-items:center;flex-direction:column}
-.wheel-face .options,.wheel-face .quick{display:flex;align-items:center;gap:6px}
-.wheel-face .options{margin-top:5px;color:var(--text-muted)}
-.wheel-face .options button,.wheel-face .quick button{min-height:44px}
-.wheel-face .options button:hover,.wheel-face .quick button:hover{background:var(--line);color:var(--text)}
-.wheel-face .options small,.wheel-face .audio[aria-pressed=true],.wheel-face .quick button:first-child{color:var(--success)}
+.wheel-face .quick{display:flex;align-items:center;gap:6px}
+.wheel-face .quick button:hover{background:var(--line);color:var(--text)}
+.wheel-face .options{margin-top:5px}
+.wheel-face .quick button{min-height:44px}
+.wheel-face .quick button:first-child{color:var(--success)}
 .wheel-face section{width:min(100%,410px);height:100%;border:0;gap:9px}
 .wheel-face .quick{justify-content:space-between}
 .wheel-face .quick button{padding:0 6px}
@@ -68,8 +67,11 @@
 .wheel-face .rotor{transform-origin:50% 50%;will-change:transform}
 .wheel-face .disk .marks{transition:opacity .13s ease-out}
 .wheel-face .disk .marks.fast{opacity:.26}
-.wheel-face .disk.overlay:has(.won) g:not(.won,.spent):has(>text){opacity:.65}
+.wheel-face .disk.overlay:has(.won) g:not(.won):has(>text){opacity:.65}
 .wheel-widget .timer-widget__show{cursor:pointer;border:0}
 .wheel-widget:has(.wheel-face section) .timer-widget__show{display:none}
 .wheel-widget:has(.timer-widget__show) .result{padding-inline:50px}
 .wheel-face .result b{max-width:100%}
+@media(prefers-reduced-motion:no-preference){
+.wheel-face .disk .marks.regroup{opacity:0;transition:opacity .25s ease-in .38s}
+}

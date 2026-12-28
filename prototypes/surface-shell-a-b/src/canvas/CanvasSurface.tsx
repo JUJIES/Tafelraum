@@ -457,7 +457,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       || isImageRotating() || isTextMoving() || isCropDragging() || (state && hasActiveCanvasEdit(state)));
   }, [getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, isCropDragging, isImageRotating, isProjectedMediaMoving, isTextMoving]);
   const [timerRuntime] = useState(() => new TimerRuntime({
-    onPrepareSound: () => { void timerSound.activate(); },
+    onPrepareSound: preview => { void timerSound.activate(preview); },
     isConfigurationBusy: isCanvasEditing,
     onConfig: (config, origin) => {
       const currentApi = canvasApiRef.current;

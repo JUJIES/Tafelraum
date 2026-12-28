@@ -7,6 +7,14 @@ remote focus markers in document coordinates to avoid a WebKit layer that
 can blur the entire iframe. Keep the iframe viewport stable for input and
 annotations. See [native checks](../DESKTOP_PERFORMANCE.md#interactive-html).
 
+## 2026-12-28 · Timer and wheel controls
+
+Use the shared icon row only for widget footers. The timer plays the
+locally generated “Sanft” pulse when ticking is enabled. The scale fades
+against the ring using the same reversible phase. The [wheel](../design/34_WHEEL_WIDGET_UI_BRIEF.md)
+removes drawn tickets from the current round while keeping the saved list.
+Keep the final angle, remaining sectors and labels in one layout update.
+
 ## 2026-12-28 · Independent timer sounds
 
 New timers enable the end alarm and leave ticking off. Preserve the existing

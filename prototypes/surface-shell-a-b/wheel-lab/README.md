@@ -28,17 +28,17 @@ time, including the tongue's damped return. Review both endings in video.
 With sound enabled the wheel clicks on release and lands with a lower tap.
 
 Run `node --experimental-strip-types wheel-lab/verify.mjs` with Node 22.18
-to exercise both endings, final slot and tip clearance for 2–32 entries.
+to exercise both endings, final slot and tip clearance for 1–32 remaining tickets.
 
 V4 subdivides sectors into odd numbers of equal intervals so that the
 boundaries keep a brighter stud and the initial pointer sits between studs.
 Eight entries yield 40 studs. Impacts use the audio clock with 75 ms of
 lookahead, independent of the display frame rate.
 
-V5 slows the last approach progressively, then releases the spring back
-toward normal speed. The playback clock maps impact times and its inverse
-maps animation frames. The free tongue vibrates in real time. The trajectory
-check also verifies increasing final click intervals and release geometry.
+As of 2026-12-28 the V5 slow-motion finish has been retired. After
+the 220 ms launch, elapsed time advances the mechanical model directly.
+Use the same clock for peg releases and the click track. The trajectory
+check covers final click intervals, release geometry and time to rest.
 
 V6 drives the existing Balance shader's drift from the middle layer of a
 thin-gap viscous flow model. Both walls follow the unwrapped wheel position.

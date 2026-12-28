@@ -102,7 +102,26 @@ try {
   await page.getByRole('button',{name:'Dauer einstellen',exact:true}).click();await page.getByRole('textbox').fill('0:01');await page.getByRole('button',{name:'Übernehmen',exact:true}).click();await waitDuration(1);
   record('Precise entry retains 1 second and 24 hours');
   await page.getByRole('button',{name:'2 Minuten',exact:true}).click();await waitDuration(120);
-  await page.locator('.timer-widget__start').click();await page.waitForTimeout(1100);
+  const actions=page.locator('.timer-widget__actions');
+  assert.equal(await actions.innerText(),'');
+  assert.equal(await actions.getByRole('button',{name:/.+/}).count(),4);
+  const sizes=await actions.locator('button').evaluateAll(nodes=>nodes.map(el=>[el.offsetWidth,el.offsetHeight]));
+  for(const size of sizes)assert.deepEqual(size,[48,48]);
+  async function checkScaleSweep(selector) {
+    const dial=page.locator('.timer-widget__dial');
+    if(!await dial.evaluate(el=>el.hasAttribute('data-painted')&&!matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+    // At mid-turn the right side has disappeared on start, or has yet
+    // to reappear on pause. The left side is visible in both directions.
+    await page.waitForFunction(selector=>{
+      const labels=document.querySelectorAll(selector);
+      return labels.length===11 && +getComputedStyle(labels[0]).opacity>.9
+        && +getComputedStyle(labels[10]).opacity<.1
+        && [...labels].some(el=>{const a=+getComputedStyle(el).opacity;return a>.05&&a<.95});
+    },selector,{timeout:2000});
+  }
+  await actions.getByRole('button',{name:'Starten',exact:true}).tap();
+  await checkScaleSweep('.timer-widget__fading-stop');
+  await page.waitForTimeout(1100);
   assert.equal(await page.locator('.timer-widget__stop').count(),0,'running countdown hides selection scale');
   // Check real presentation frames without requiring a particular refresh rate.
   // A browser without WebGL must advance the SVG on the same deadline.
@@ -121,8 +140,10 @@ try {
   const runningBefore=await geometry(), runningBox=await page.locator('.timer-widget').boundingBox();
   await touch('touchStart',{x:runningBox.x+10,y:runningBox.y+10});await touch('touchMove',{x:runningBox.x+35,y:runningBox.y+30});await touch('touchEnd',{});
   await page.waitForFunction(x=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget').x>x,runningBefore.x);
-  assert.equal(await page.locator('.timer-widget__start').textContent(),'Pause');
-  await page.locator('.timer-widget__start').click();assert.equal(await page.locator('.timer-widget__start').textContent(),'Weiter');
+  await actions.getByRole('button',{name:'Pausieren',exact:true}).click();
+  await checkScaleSweep('.timer-widget__stop');
+  await actions.getByRole('button',{name:'Fortsetzen',exact:true}).press('Enter');
+  await actions.getByRole('button',{name:'Pausieren',exact:true}).tap();
   await page.getByRole('button',{name:'Zurücksetzen',exact:true}).click();
   record('Start/pause/reset preserve runtime semantics');
   await page.getByRole('button',{name:'5 Minuten',exact:true}).press('Enter');await waitDuration(300);

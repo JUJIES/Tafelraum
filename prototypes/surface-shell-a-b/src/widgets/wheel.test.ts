@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WheelRuntime, available, validEntries, type WheelConfig } from './wheel/runtime.ts';
+import { WheelRuntime, available, spinPool, holdMs, shrinkMs, validEntries, type WheelConfig } from './wheel/runtime.ts';
 import { validRoomWheelCommand } from '../live/room-timer.ts';
 
 const carrier = {id:'wheel',type:'rectangle',customData:{surfaceKind:'wheel-widget',wheelEntries:['A','A','B']}};
@@ -55,4 +55,42 @@ test('only bounded entries and current Room draw controls are accepted',()=>{
   assert.ok(validRoomWheelCommand(cmd));
   assert.equal(validRoomWheelCommand({...cmd,revision:-1}),false);
   assert.equal(validRoomWheelCommand({...cmd,action:{type:'list',names:['A','B']}}),false);
+});
+
+test('each spin lands on the original ticket in the shrinking layout, including the last one',()=>{
+  const runtime=new WheelRuntime(()=>assert.fail('never persist a removal'));
+  const names=Array.from({length:32},(_,i)=>String(i%16));
+  runtime.reconcile([{...carrier,customData:{...carrier.customData,wheelEntries:names}}]);
+  const state=()=>runtime.get('wheel')!;
+  let now=0;
+  for(let size=32;size>0;size--){
+    const before=available(state());
+    assert.ok(runtime.apply('wheel',{type:'spin'},state().revision,now));
+    assert.deepEqual(spinPool(state()),before);
+    const {index,duration,end}=state().draw!;
+    const position=Math.round(-end*size/(2*Math.PI));
+    assert.equal(before[(position+size)%size],index);
+    assert.deepEqual(available(state()),before.filter(i=>i!==index));
+    now+=duration*1000+holdMs+shrinkMs;
+    assert.equal(runtime.apply('wheel',{type:size===1?'reset':'spin'},state().revision,now-1),false);
+    now=Math.ceil(now)+1;
+  }
+  assert.deepEqual(state().names,names);
+});
+
+test('changing mode starts a full round and reduced motion needs no removal delay',()=>{
+  const runtime=new WheelRuntime(()=>{},()=>true);
+  runtime.reconcile([carrier]);
+  const state=()=>runtime.get('wheel')!;
+  const names=state().names;
+  let now=0;
+  for(const once of [false,true]){
+    assert.ok(runtime.apply('wheel',{type:'list',names,once,replace:false},state().revision,now));
+    assert.deepEqual(state().history,[]);
+    assert.equal(state().draw,null);
+    for(let i=1;i<=3;i++){
+      assert.ok(runtime.apply('wheel',{type:'spin'},state().revision,++now));
+      assert.equal(available(state()).length,once?3-i:3);
+    }
+  }
 });

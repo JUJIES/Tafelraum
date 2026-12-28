@@ -1,4 +1,4 @@
-import { choose, mod, roll } from './wheel.ts';
+import { choose, mod, roll, studCount, tau } from './wheel.ts';
 
 export const wheelWidth = 396, wheelHeight = 510;
 export const defaultNames = ['Mila','Elias','Amira','Jonas','Leonie','Noah','Zoe','Finn'];
@@ -20,6 +20,20 @@ export type WheelAction = {type:'spin' | 'reset'} | {type:'sound'; enabled:boole
 
 export function available(state: WheelState) {
   return state.names.map((_,i)=>i).filter(i=>!state.once || !state.history.includes(i));
+}
+
+export const holdMs=440, shrinkMs=420;
+
+// Keep the closing seam near the winning sector and park between two studs.
+export function afterRemoval(end:number, slot:number, count:number) {
+  if(count<=1)return 0;
+  const step=tau/studCount(count-1);
+  const target=end+slot*tau/count-(slot-.5)*tau/(count-1);
+  return Math.round(target/step)*step;
+}
+
+export function spinPool(state:WheelState) {
+  return state.once && state.draw ? available({...state,history:state.history.slice(1)}) : available(state);
 }
 
 function remap(state: WheelState, names: string[]) {
@@ -67,7 +81,7 @@ export class WheelRuntime {
       const same=old && (old.names===names || old.names.join('\n')===names.join('\n'));
       if(same && old.once===once && old.sound===sound)continue;
       this.states.set(id,{id,names,once,sound,revision:++this.revision,
-        history:same?old.history:[],draw:same?old.draw:null});
+        history:same && old.once===once?old.history:[],draw:same && old.once===once?old.draw:null});
       changed=true;
     }
     for(const id of this.states.keys())if(!seen.has(id)){this.states.delete(id);changed=true;}
@@ -77,13 +91,19 @@ export class WheelRuntime {
     const current=this.states.get(id);
     if(!current || current.revision!==revision)return false;
     const {draw,names,history}=current;
-    if(action.type!=='sound' && draw && now<draw.started+draw.duration*1000)return false;
+    const removal=current.once && draw?.duration ? holdMs+shrinkMs : 0;
+    if(action.type!=='sound' && draw && now<draw.started+draw.duration*1000+removal)return false;
     const next={...current};
     if(action.type==='spin'){
       const pool=available(current);
       if(!pool.length)return false;
-      const index=choose(pool), start=draw?.end??0, rebound=Math.random()<.48, variation=Math.random();
-      const motion=roll(start,index,names.length,rebound,variation);
+      let start=draw?.end??0;
+      if(draw && current.once){
+        const previous=spinPool(current);
+        start=mod(afterRemoval(draw.end,previous.indexOf(draw.index),previous.length));
+      }
+      const index=choose(pool), rebound=Math.random()<.48, variation=Math.random();
+      const motion=roll(start,pool.indexOf(index),pool.length,rebound,variation);
       next.draw={index,start,rebound,variation,started:now,duration:this.reducedMotion()?0:motion.duration,end:mod(motion.end)};
       next.history=[index,...history.filter(slot=>slot!==index)];
     }else if(action.type==='reset'){
@@ -96,7 +116,11 @@ export class WheelRuntime {
         next.draw=null;
         next.names=action.names;
       }
-      next.once=action.once;
+      if(current.once!==action.once){
+        next.history=[];
+        next.draw=null;
+        next.once=action.once;
+      }
     }else if(action.type==='sound')next.sound=action.enabled;
     else return false;
     next.revision=++this.revision;

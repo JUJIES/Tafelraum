@@ -541,6 +541,7 @@
   "Text proportional skalieren": "Scale text proportionally",
   "Abspielen": "Play",
   "Pausieren": "Pause",
+  "Fortsetzen": "Resume",
   "Pausiert": "Paused",
   "Video pausieren oder verschieben": "Pause or move video",
   "Video abspielen oder verschieben": "Play or move video",
@@ -1338,5 +1339,6 @@
   "Namen eingeben oder Liste einfügen": "Enter names or paste a list",
   "Ein Eintrag pro Zeile": "One entry per line",
   "2 bis 32 Einträge mit je maximal 60 Zeichen": "2 to 32 entries, up to 60 characters each",
+  "Mit Wiederholung": "Allow repeats",
   "Ohne Wiederholung": "No repeats"
 }

@@ -241,3 +241,18 @@ test('busy scenes retain timer stacking, current locks and projected Room geomet
   assert.deepEqual(widgetLayerItems(scene, { states: runtime.getSnapshot() }), []);
   runtime.dispose();
 });
+
+test('only enabling a stopped teacher timer previews a tick', () => {
+  const previews: boolean[] = [];
+  const runtime = new TimerRuntime({ onPrepareSound: preview => previews.push(preview) });
+  runtime.reconcile([{ id: 'a', durationSeconds: 30, soundEnabled: false, tickEnabled: false }]);
+  runtime.apply('a', { type: 'tick', enabled: true });
+  runtime.apply('a', { type: 'tick', enabled: false });
+  runtime.apply('a', { type: 'tick', enabled: true }, undefined, 'room');
+  runtime.apply('a', { type: 'start' });
+  runtime.apply('a', { type: 'tick', enabled: false });
+  runtime.apply('a', { type: 'tick', enabled: true });
+  runtime.apply('a', { type: 'pause' });
+  assert.deepEqual(previews, [true, false, false, false]);
+  runtime.dispose();
+});

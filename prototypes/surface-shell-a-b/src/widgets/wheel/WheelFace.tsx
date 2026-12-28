@@ -1,12 +1,13 @@
 import {useEffect,useLayoutEffect,useRef,useState,useId} from 'react';
-import {Check,ChevronDown,Pencil,Plus,RotateCcw,Shuffle,Volume2,VolumeX,X} from 'lucide-react';
+import {Check,ChevronDown,ListMinus,SquarePen,Plus,Repeat,RotateCcw,Shuffle,Volume2,VolumeX,X} from 'lucide-react';
 import {t,useUiLocale} from '../../i18n';
-import {available,defaultNames,validEntries,type WheelAction,type WheelState} from './runtime';
+import {afterRemoval,available,holdMs,shrinkMs,spinPool,defaultNames,validEntries,type WheelAction,type WheelState} from './runtime';
+import '../widget-actions.css';
 import './wheel.css';
 import {createGpu} from './gpu';
 import {Fluid} from './fluid';
 import {jadeDensity,paintJade} from '../timer-jade';
-import {arm,mod,peg,pivot,rail,roll,SpinClock,studCount,tau,tip} from './wheel';
+import {arm,mod,peg,pivot,rail,roll,sectorPath,SpinClock,studCount,tau,tip} from './wheel';
 function presets(){return {
   Namen:defaultNames,
   Gruppen:Array.from({length:6},(_,i)=>t('Gruppe {0}',i+1)),
@@ -50,22 +51,25 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
   const preset=Object.keys(samples).find(k=>samples[k as keyof typeof samples].join('\n')===names.join('\n'))??'Eigene Liste';
   const [draft,setDraft]=useState<string|null>(null);
   const [completed,setCompleted]=useState<number|null>(null);
+  const [removed,setRemoved]=useState<number|null>(null);
   const busy=!!draw && completed!==draw.started;
   const winner=busy?null:draw?.index??null;
-  const history=busy?widget.history.slice(1):widget.history;
-  const pool=available({...widget,history});
+  const closing=once && !!draw && removed!==draw.started;
+  const pool=available(widget);
+  const slots=closing?spinPool(widget):pool;
+  const sectors=useRef<SVGGElement>(null);
   const submit=(action:WheelAction)=>onAction?.(widget.id,action,widget.revision);
   const host=useRef<HTMLDivElement>(null),rotor=useRef<SVGSVGElement>(null),pin=useRef<SVGGElement>(null);
   const labels=useRef<SVGGElement>(null);
   const marks=useRef<SVGGElement>(null);
   const angle=useRef(0),frame=useRef(0),bright=useRef(false),enabled=useRef(sound);
-  const count=names.length, slice=tau/count, editing=draft!==null;
+  const count=Math.max(1,slots.length), slice=tau/count, editing=draft!==null;
   const studs=studCount(count);
-  const finished=pool.length===0;
-  const disabled=busy||editing||!onAction;
+  const finished=!busy && pool.length===0;
+  const disabled=busy||closing||editing||!onAction;
   const entries=draft?.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)??[];
   const valid=validEntries(entries);
-  const compact=count>10 && !names.every(name=>/^\d{1,2}$/.test(name));
+  const compact=names.length>10 && !names.every(name=>/^\d{1,2}$/.test(name));
   const [custom,setCustom]=useState<string[]>(preset==='Eigene Liste'?names:[]);
   const [listKey,setListKey]=useState(preset);
   const [single,setSingle]=useState(once);
@@ -138,7 +142,7 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
       if(width>max)el.setAttribute('textLength',String(max));
     });
     return ()=>observer.disconnect();
-  },[names.join('\n'),editing]);
+  },[names.join('\n'),editing,slots.join(',')]);
   // Idle updates touch only the ring. Never run two painters during a spin.
   useEffect(()=>{
     const target=canvas;
@@ -201,9 +205,9 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
   useLayoutEffect(()=>{
     marks.current!.classList.remove('fast');
     pin.current!.removeAttribute('transform');
-    if(!draw){fluid.stop();paint(0);setCompleted(null);return;}
+    if(!draw){setRemoved(null);fluid.stop();paint(0);setCompleted(null);return;}
     const {index,start,rebound,variation,started}=draw;
-    const motion=roll(start,index,count,rebound,variation);
+    const motion=roll(start,slots.indexOf(index),slots.length,rebound,variation);
     const offset=Math.max(0,(Date.now()-started)/1000);
     if(offset>=draw.duration){
       fluid.stop();paint(draw.end);setCompleted(started);return;
@@ -264,7 +268,7 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
         if(reduce.matches){
           frame.current=0;
           fluid.stop();
-          paint(mod(motion.end));
+          paintRing();
           return;
         }
         fluid.advance(motion.duration-base+Math.min(10,(time-now)/1000),localPosition);
@@ -281,13 +285,59 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
     }
     frame.current=requestAnimationFrame(animate);
     return ()=>{cancelAnimationFrame(frame.current);frame.current=0};
-  },[draw?.started,count]);
+  },[draw?.started]);
+
+  // Only animate the SVG after landing. The ring keeps its existing settle clock.
+  useLayoutEffect(()=>{
+    if(!draw || busy || !closing)return;
+    const {started,duration,index,end}=draw;
+    const slot=slots.indexOf(index);
+    const target=afterRemoval(end,slot,count);
+    const paths=sectors.current!.querySelectorAll('path');
+    const words=labels.current!.children;
+    const begin=started+duration*1000+holdMs;
+    const seamShift=count===1?0:target-end+(slice-tau/(count-1))/2;
+    let pending=0;
+    function close(){
+      const progress=!duration||reduce.matches?1:Math.min(1,(Date.now()-begin)/shrinkMs);
+      if(progress>=1){
+        // The layout effect paints this angle with the new paths and labels.
+        // Rotating the old paths here would expose a mismatched frame.
+        angle.current=mod(target);
+        setRemoved(started);
+        return;
+      }
+      if(progress>0){
+        const t=progress*progress*(3-2*progress);
+        const width=count===1?slice:slice*(1+t/(count-1));
+        const radius=count===17?132-17*t:count>16?132:115;
+        let edge=-slice/2+t*seamShift;
+        for(let i=0;i<count;i++){
+          const next=edge+(i===slot?slice*(1-t):width);
+          paths[i].setAttribute('d',sectorPath(edge,next));
+          const [x,y]=point(end+(edge+next)/2,radius);
+          words[i].setAttribute('transform','translate('+x+' '+y+')'+(i===slot?' scale('+(1-t)+')':''));
+          edge=next;
+        }
+      }
+      pending=requestAnimationFrame(close);
+    }
+    close();
+    return ()=>cancelAnimationFrame(pending);
+  },[draw?.started,busy,closing]);
+
   function slotClass(i:number){
-    return winner===i?'won':once&&history.includes(i)?'spent':'';
+    return winner===i?'won':'';
   }
   function toggleSound(){
     if(!sound)enableClicks();
     submit({type:'sound',enabled:!sound});
+  }
+  const tally=once&&!busy&&widget.history.length?pool.length+' / '+names.length:slots.length;
+  const listLabel=t("Einträge bearbeiten")+' · '+t(preset)+' ('+tally+')';
+  const soundLabel=sound?t("Ton ausschalten"):t("Ton einschalten");
+  function changeMode(next:boolean){
+    if(once!==next)submit({type:'list',names,once:next,replace:false});
   }
   return <div className="wheel-face">
           <div className="instrument" hidden={editing}>
@@ -305,16 +355,16 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
               <circle r="193" fill="#192426" stroke="#0a1114" strokeWidth="2"/>
               <circle r={rail} fill="none" stroke="#425053" strokeWidth="12"/>
               <circle r="170" fill="#162124"/>
-              <g>
-                {names.map((_,i)=>{
-                  const a=i*slice;
+              <g ref={sectors}>
+                {slots.map((i,position)=>{
+                  const a=position*slice;
                   return <g key={i} className={slotClass(i)}>
-                    <path d={'M0 0 L'+point(a-slice/2,170)+' A170 170 0 0 1 '+point(a+slice/2,170)+' Z'} fill={color(i)} stroke="#142327" strokeWidth="1.5"/>
+                    <path d={sectorPath(a-slice/2,a+slice/2)} fill={color(i)} stroke="#142327" strokeWidth="1.5"/>
                   </g>
                 })}
                 <circle r="170" fill={'url(#'+uid+'depth)'}/>
               </g>
-              <g ref={marks} className="marks">
+              <g ref={marks} className={closing&&!busy?"marks regroup":"marks"}>
                 {Array.from({length:studs},(_,i)=>{
                   const [x,y]=point((i+.5)*tau/studs,rail);
                   const boundary=(2*i+1)%(studs/count)===0;
@@ -327,7 +377,8 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
             </svg>
             <svg className="disk overlay" viewBox="-244 -244 488 488" aria-hidden="true">
               <g ref={labels}>
-                {names.map((name,i)=>{
+                {slots.map(i=>{
+                  const name=names[i];
                   const limit=count>8?6:count>6?8:11;
                   const label=compact?String(i+1):name.length>limit?Array.from(name).slice(0,limit-1).join('')+'…':name;
                   return <g key={i} className={slotClass(i)}>
@@ -350,12 +401,14 @@ export function WheelFace({widget,teacher,onAction,scale=1}:Props){
               {finished?<RotateCcw/>:<Shuffle/>}
             </button>
           </div>
-          {teacher&&<div className="options">
-            <button className="names" ref={editButton} disabled={disabled} onClick={()=>{
+          {teacher&&<div className="options widget-actions">
+            <button className="names" title={listLabel} aria-label={listLabel} ref={editButton} disabled={disabled} onClick={()=>{
               if(preset==='Eigene Liste')setCustom(names);
               setSingle(once);setListKey(preset);setDraft(names.join('\n'));
-            }}><Pencil size={16}/>{t(preset==='Eigene Liste'?'Einträge':preset)}<small>{once&&history.length?pool.length+' / '+count:count}</small></button>
-            <button className="audio" title={sound?t("Ton ausschalten"):t("Ton einschalten")} disabled={!onAction} aria-pressed={sound} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
+            }}><SquarePen/></button>
+            <button disabled={disabled} aria-pressed={!once} title={t("Mit Wiederholung")} aria-label={t("Mit Wiederholung")} onClick={()=>changeMode(false)}><Repeat/></button>
+            <button disabled={disabled} aria-pressed={once} title={t("Ohne Wiederholung")} aria-label={t("Ohne Wiederholung")} onClick={()=>changeMode(true)}><ListMinus/></button>
+            <button className="audio" title={soundLabel} aria-label={soundLabel} disabled={!onAction} aria-pressed={sound} onClick={toggleSound}>{sound?<Volume2/>:<VolumeX/>}</button>
           </div>}
           </div>
           {editing&&<section aria-label={t("Einträge bearbeiten")} onKeyDown={e=>{

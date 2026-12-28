@@ -74,7 +74,7 @@ type RuntimeOptions = {
   onConfig?: (config: TimerConfig, origin: 'teacher' | 'room') => void;
   onTick?: () => void;
   onAlarm?: (id: string) => void;
-  onPrepareSound?: () => void;
+  onPrepareSound?: (previewTick: boolean) => void;
   isConfigurationBusy?: () => boolean;
 };
 
@@ -98,7 +98,7 @@ export class TimerRuntime {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.snapshot;
   get = (id: string) => this.states.get(id);
-  prepareSound() { this.options.onPrepareSound?.(); }
+  prepareSound(previewTick = false) { this.options.onPrepareSound?.(previewTick); }
   isConfigurationBusy() { return this.options.isConfigurationBusy?.() ?? false; }
   private publish() {
     this.snapshot = [...this.states.values()];
@@ -129,7 +129,10 @@ export class TimerRuntime {
     this.checkDeadlines();
     const state = this.states.get(id);
     if (!state || revision !== undefined && revision !== state.revision) return false;
-    if (action.type === 'start' || (action.type === 'sound' || action.type === 'tick') && action.enabled) this.prepareSound();
+    if (action.type === 'start' || (action.type === 'sound' || action.type === 'tick') && action.enabled) {
+      // A stopped timer has no upcoming second to acknowledge the switch.
+      this.prepareSound(action.type === 'tick' && !state.tickEnabled && state.status !== 'running' && origin === 'teacher');
+    }
     let next = state;
     if (action.type === 'start' && state.status !== 'running') {
       const remainingMs = state.status === 'finished' ? state.durationSeconds * 1000 : state.remainingMs;

@@ -10,7 +10,7 @@ import '../src/widgets/timer-widget.css';
 import './style.css';
 
 const timerSound=new TimerSound();
-const clock=new TimerRuntime({onPrepareSound:()=>void timerSound.activate(),onAlarm:()=>timerSound.play(),onTick:()=>timerSound.tick()});
+const clock=new TimerRuntime({onPrepareSound:preview=>void timerSound.activate(preview),onAlarm:()=>timerSound.play(),onTick:()=>timerSound.tick()});
 clock.reconcile([{id:'demo',durationSeconds:300,soundEnabled:true,tickEnabled:false}]);
 function TimerExample(){
   const [state]=useSyncExternalStore(clock.subscribe,clock.getSnapshot);
