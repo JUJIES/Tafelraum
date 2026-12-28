@@ -2132,7 +2132,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       >
         <div className="chat-material-drop-outline" ref={chatDrop.outline} hidden style={{left: 0, top: 0}} aria-hidden="true"/>
         {openingError ? (
-          <dialog open className="shortcut-help canvas-recovery-dialog" style={{inset: 0}} aria-labelledby="canvas-load-error">
+          <dialog open className="shortcut-help canvas-recovery-dialog canvas-opening-error" aria-labelledby="canvas-load-error">
             <h2 id="canvas-load-error">{t("Die Tafel konnte nicht geöffnet werden.")}</h2>
             <p role="alert">{t(openingError.message)}</p>
             <div className="canvas-recovery-actions">

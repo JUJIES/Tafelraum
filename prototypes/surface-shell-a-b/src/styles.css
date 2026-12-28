@@ -5160,6 +5160,15 @@ dialog.html-replacement-dialog {
 
 .canvas-recovery-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .canvas-recovery-dialog { padding: 24px; }
+/* The opening error stays inside the board so the archive remains usable. */
+.canvas-opening-error {
+  inset: 0;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.canvas-opening-error .canvas-recovery-actions { justify-content: flex-start; }
 .canvas-recovery-dialog .action-button { min-height: 48px; padding: 8px 16px; }
 
 

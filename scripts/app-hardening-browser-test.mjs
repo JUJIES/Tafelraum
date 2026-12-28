@@ -68,7 +68,7 @@ async function checkFailedOpening(page, origin) {
   const writes=[];
   await page.route(boardUrl,route=>{
     if(route.request().method()!=='GET')writes.push(route.request().method());
-    else if(fail)return route.fulfill({status:500,json:{error:'Simulated read failure'}});
+    else if(fail)return route.fulfill({status:500,json:{error:'Simulated read failure /'+'a'.repeat(160)}});
     return route.continue();
   });
   await page.goto(origin+'/?dev=1');
@@ -91,9 +91,14 @@ async function checkFailedOpening(page, origin) {
   await retry.waitFor();
   assert.deepEqual(writes,[],'A failed scene must never write an empty board');
   fail=false;
+  const size=page.viewportSize();
+  await page.setViewportSize({width:960,height:640});
+  const failure=page.getByRole('dialog',{name:'Die Tafel konnte nicht geöffnet werden.'});
+  assert.ok(await failure.evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth),'Wrap long paths in the board pane');
   const read=page.waitForResponse(response=>response.url()===boardUrl);
   await retry.click();
   await read;
+  await page.setViewportSize(size);
   await page.getByRole('button',{name:'Stift',exact:true}).click();
   await page.mouse.move(650,470);await page.mouse.down();
   await page.mouse.move(820,470,{steps:10});await page.mouse.up();
