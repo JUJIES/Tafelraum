@@ -40,7 +40,26 @@ try {
   const moved=await geometry();assert.equal(moved.duration,initial.duration);
   await page.locator('.timer-widget__move-edge.at-n.is-before').waitFor();
   const edge=await page.locator('.timer-widget__move-edge.at-n.is-before').boundingBox();
-  await touch('touchStart',{x:edge.x+edge.width/2,y:edge.y+edge.height/2});await touch('touchMove',{x:edge.x+edge.width/2+35,y:edge.y+edge.height/2+25});await touch('touchEnd',{});
+  await touch('touchStart',{x:edge.x+edge.width/2,y:edge.y+edge.height/2});await touch('touchMove',{x:edge.x+edge.width/2+35,y:edge.y+edge.height/2+25});
+  await page.waitForFunction(x=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget').x>x,moved.x);
+  // This fixture uses one device pixel per CSS pixel. Sample away from handles.
+  const strokes = await page.locator('.timer-widget').evaluate(async timer => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const canvas = document.querySelector('canvas.interactive');
+    const ctx = canvas.getContext('2d');
+    const origin = canvas.getBoundingClientRect();
+    const box = timer.getBoundingClientRect();
+    const alpha = (x, y, width, height) => {
+      const {data} = ctx.getImageData(Math.round(x - origin.x), Math.round(y - origin.y), width, height);
+      return [...data].filter((value, i) => i % 4 === 3 && value);
+    };
+    return [
+      ...[box.left, box.right].map(x => alpha(x - 9, box.top + 60, 19, 1)),
+      ...[box.top, box.bottom].map(y => alpha(box.left + 60, y - 9, 1, 19)),
+    ];
+  });
+  assert.deepEqual(strokes, [[255], [255], [255], [255]], 'each moving edge has one opaque pixel');
+  await touch('touchEnd',{});
   await page.waitForFunction(x=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget').x>x,moved.x);
   assert.equal((await geometry()).duration,initial.duration);
   record('Touch moves the timer from free space and the selected frame without changing its duration');

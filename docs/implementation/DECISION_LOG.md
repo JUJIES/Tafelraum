@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Selection and timer rendering
+
+[Fork revision 25](../ENGINE_LAB.md#selection) aligns solid axis-aligned
+selection outlines to device pixels. Keep scene and input coordinates exact.
+Timer hover colours the caption and fixed-size halos. Reserve movement of
+scale labels for press and keyboard focus.
+
 ## 2026-12-28 · Integration review
 
 The combined development branch uses [fork revision 24](../ENGINE_LAB.md).

@@ -35,6 +35,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 22, display density (tafelraum/gesamt-28) | ca56b6f838c809bcd05a4a0c4ec9e3773ba2e49f |
 | Revision 23, eraser sampling (tafelraum/gesamt-28) | 0374e9ae8e2cd1eaa1d133b787eed357fef5c157 |
 | Revision 24, eraser release (tafelraum/gesamt-28) | cf8c64d51b1bcffa860f72eb9d937c1e9d0f53a7 |
+| Revision 25, selection contrast (tafelraum/gesamt-28) | e2a2d3285b0a9bb0eaa6ed442e46d7a62fc7ea33 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -53,7 +54,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = cf8c64d51b1bcffa860f72eb9d937c1e9d0f53a7
+  test "$(git rev-parse HEAD)" = e2a2d3285b0a9bb0eaa6ed442e46d7a62fc7ea33
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -90,7 +91,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host pins revision 24 and needs the
+and build their own tarball. This host pins revision 25 and needs the
 getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.
@@ -337,6 +338,8 @@ The host enables `individualSelectionBorders` in `configure-engine.ts`.
 The fork uses `hasSharedSelectionBox` for the shared outline, handles,
 cursor and blank-space hit test. The host checks it before positioning
 image rotation controls. Movement and snapping still use their own bounds.
+Revision 25 snaps solid, unrotated selection strokes to physical pixels after
+zoom and scroll. Keep hit testing and element positions at scene precision.
 While `selectionElement` exists the engine owns the preview. Wait for
 release before replacing it with single-text handles or showing palettes.
 ## Dense static edits
