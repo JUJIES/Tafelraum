@@ -31,6 +31,17 @@ test("marker erasure ignores empty bounds, hollow interiors and retraced bridges
   assert.equal(markerRibbonHit(ring, { x: 50, y: 50 }, 2), false);
 });
 
+test("fast eraser sweeps cross thin ink but skip retraced bridges and empty gaps", () => {
+  const ribbon: MarkerPoint[] = [[0, 0], [100, 100], [101, 100], [101, 120], [100, 120], [100, 100], [0, 0]];
+  const sweep = (y: number, radius: number) =>
+    markerRibbonHit(ribbon, { x: 900, y }, radius, { x: -800, y });
+  assert.equal(sweep(110, 0), true);
+  assert.equal(sweep(50, 4), false);
+  assert.equal(sweep(124, 4), true);
+  assert.equal(sweep(125, 4), false);
+  assert.equal(markerRibbonHit(ribbon, { x: 0, y: 120 }, 1, { x: 100.5, y: 110 }), true);
+});
+
 test("backtracking and crossing strokes remain filled with the native evenodd rule", () => {
   const outline = markerOutline([[0, 0], [100, 0], [0, 0], [100, 0], [0, 0]], 20);
   for (let x = 10; x < 90; x += 5) {

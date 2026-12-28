@@ -588,20 +588,17 @@ Während die Lehrkraft privat schwenkt, bleibt das Clipbild im Raum stabil.
 
 `canvas-formatting-context.ts` leitet die Palettenanzeige aus Element, Editorselektion
 und Ansichtskoordinaten ab. `CanvasSurface.tsx` entscheidet bei jeder Szenenänderung,
-welches Objekt die Palette steuert. Die Surface hält die frei gewählte Position,
-damit die Textaktionen neben dem Editor der sichtbaren Leiste ausweichen können.
-`TextFormattingToolbar.tsx` rendert die Textpalette, ihre Griffe und Untermenüs.
+welches Objekt die Palette steuert. Die Surface hält die frei gewählte Position
+für die Dauer der Auswahl. `TextFormattingToolbar.tsx` erscheint automatisch
+bei Auswahl und Eingabe. Ihr Griff bewegt ausschließlich die einzeilige Leiste.
 Beim Ziehen und bei Größenänderungen von Canvas oder Leiste begrenzt sie die
 Position mit denselben Maßen. Passt die gewählte Position, bleibt sie erhalten.
 
-`useCanvasTextMove.ts` steuert den Griff **Text verschieben** für freien Text.
-Die Ziehschwelle wird in Bildschirmpixeln gemessen, der Weg in der Szene mit
-dem Zoom beim Anfassen berechnet. Ein Zeigerabbruch verwirft die Vorschau.
-Beim Loslassen schließt `commitCanvasGesture` die Bewegung als einen
-Undo-Schritt ab. Ein bereits geöffneter Texteditor folgt der Notiz.
-Am sichtbaren Griff behält der erste Kontakt den Zug bis zum Loslassen oder
-Abbruch. Ein weiterer Kontakt am mitgewanderten Griff kann weder den
-Startzustand ersetzen noch den Verlaufsschritt übernehmen.
+Freier Text wird direkt auf der Tafel über `useAnnotationMove.ts` bewegt.
+Die Eckgriffe der Textbox skalieren den Inhalt. Beim Loslassen erhält die
+Bewegung eine eigene Elementrevision, auch wenn die Vorschau bereits die
+Endposition zeigt. `commitCanvasGesture` erfasst Position und Bindung zusammen
+als einen Undo-Schritt. Ein Zeigerabbruch verwirft die Vorschau.
 `checkTwoFingerTextMove` prüft Zwischenposition, Fortsetzung, Endposition
 und je ein Undo/Redo am selben Text. Chromium verwendet zwei CDP-Touchkontakte,
 WebKit synthetische Pointer-Ereignisse mit getrenntem Loslassen des zweiten
@@ -680,8 +677,8 @@ Für das einzelne Verschieben startet `CanvasSurface.tsx` dieselbe Geste über
 die native Zeichenfläche und die dargestellte HTML-Notiz. `useAnnotationMove.ts`
 misst die Ziehschwelle in CSS-Pixeln des Zeigers und berechnet die Bewegung in
 Szenenkoordinaten. Beim Zeigerabbruch stellt es Position, Gruppe und Scrollanker
-des Ausgangselements wieder her. Solange eine Annotation oder der Griff
-**Text verschieben** gezogen wird, fängt die Canvas-Oberfläche weitere
+des Ausgangselements wieder her. Solange eine Annotation oder freier Text
+gezogen wird, fängt die Canvas-Oberfläche weitere
 Pointerdowns vor Auswahl und Pointer-Capture ab. Der erste Kontakt schließt
 die Geste mit einem Undo-Schritt ab oder bricht sie ab. Der Browsertest misst
 den sichtbaren Weg der kopierten Notiz bei 50 % und 200 % Canvaszoom und prüft
@@ -745,11 +742,11 @@ Stand 01.12.2026. Persönliche und öffentliche Arbeitsquelle wurden direkt verg
 | 19 | 1472–1564 | Zoom-Modifikator, Mausrad, HTML-Scrollversatz und Verschieben aus dem Iframe | Konsolidiert | HTML-Scrollen und Room-Kamera bleiben getrennt. useCanvasPan verarbeitet die Kamerazüge aus HTML. Clipwechsel und unabhängiges Scrollen im Browser geprüft. |
 | 20 | 1565–1603 | Pfeiltasten für Materialgruppen und einzelne Annotationen | Bleibt | Der Tastaturpfad teilt Gruppenauflösung und Versatz mit der Geste. Gesperrte Ziele und Texteingabe werden vor der Bewegung geprüft. |
 | 21 | 1604–1827 | Doppelklick, Texteintritt, Linkklick und Fokus mit Escape verlassen | Konsolidiert | `resolveCanvasDoubleClick` in `canvas-double-click.ts` entscheidet vor Werkzeugwechsel und Editoreinstieg über Objektwahl, Bearbeitung und leere Fläche. Bei aktivem Laser wählt ein Doppelklick Freitext oder die bestehende Gruppe der Blattnotiz. Die Browserprüfung deckt angehefteten und mit Y gehaltenen Laser ab. Doppelklick auf den Textabsatz, Hand-/Auswahlmodus in Room sowie Escape beim Materialfokus im Browser geprüft. Links benutzen den bestehenden Öffnungsadapter. |
-| 22 | 1828–1876 | Editor vermessen, Textaktionen und Werkzeugbefehle anbinden | Bleibt | Größenbeobachter lösen sich beim Editorwechsel. Verkleinern der Palette, Editieren und anschließende Farbwahl im Browser geprüft. |
+| 22 | 1828–1876 | Werkzeugbefehle anbinden | Aktualisiert | Der Editor benötigt keine separate Vermessung für Schnellaktionen. Verkleinern der Palette, Editieren und anschließende Farbwahl im Browser geprüft. |
 | 23 | 1877–1980 | CanvasPort erzeugen, Agentenbefehle, Bearbeitungssperren und Auswahldrehung | Bleibt | Codeprüfung. Port-Identität wird erst beim React-Commit veröffentlicht. Busy- und Auswahlrotation benötigen die aktuelle Engine-Szene. Beide bleiben am Port. |
 | 24 | 1981–2053 | CanvasPort: Platzieren, Archivbereinigung, Verlauf, Kamera, Fokus, Entwurf und Portübergabe | Konsolidiert | Entwurfssicherung vergleicht nach dem asynchronen Schreiben auch den aktuellen Viewport. Regression simuliert eine Kamerabewegung während der IndexedDB-Transaktion. |
 | 25 | 2054–2143 | Schriften laden, Theme und Schatten abgleichen, Werkzeug synchronisieren, Speicher-Timer aufräumen | Bleibt | Die Szenen- und Theme-Effekte haben verschiedene Auslöser. Werkzeugwechsel und Themewechsel im Browser geprüft. Härtungsfixture nutzt den lokalen Schriftadapter. |
-| 26 | 2144–2184 | Platz für Textpalette und Schnellaktionen berechnen | Bleibt | Aktive Palette, Editorgrenzen und Haupttoolbar bestimmen die Platzierung. Größenwechsel und erreichbare Farbauswahl im Browser geprüft. |
+| 26 | 2144–2184 | Textleiste platzieren | Aktualisiert | Die Auswahl bestimmt die Position der einzeiligen Leiste. Größenwechsel und erreichbare Farbauswahl im Browser geprüft. |
 | 27 | 2185–2294 | JSX: Dialoge, Eingabe, Seitenrahmen, Laser, Clips, Engine, Texteditor und Timer | Bleibt | Eingabepriorität und Reihenfolge der Ebenen bleiben am gemeinsamen Renderpunkt. Clip-/Room-Wechsel und Textübernahme im Browser geprüft. |
 | 28 | 2295–2387 | JSX: Medien, Schatten, Fokus, Abdeckungsgriffe und Formatleisten | Bleibt | Medienrahmen entstehen im Projektionsmodul. Fokus, Teilabdeckung, gemeinsamer Zweifingerzug und Palettenbedienung im Browser geprüft. |
 | 29 | 2388–2464 | JSX: Statusmeldungen, Textaktionen und Abdeckung für Canvasobjekte | Bleibt | Codeprüfung. Fehler-, Druckstatus und Textaktionen beziehen ihre Werte vom jeweiligen Adapter. Abdeckung und Textpalette in der Canvas-Suite. |

@@ -1,3 +1,4 @@
+import { segmentsWithinRadius } from "./segment-distance.ts";
 import polygonClipping, { type MultiPolygon } from "polygon-clipping";
 
 export type MarkerPoint = readonly [number, number];
@@ -17,6 +18,7 @@ type MarkerBuildState = {
 
 const markerBuildStates = new WeakMap<MarkerUnionCache, MarkerBuildState>();
 
+export const markerWidth = (toolWidth: number) => toolWidth * 4.25;
 export const markerOpacity = 32;
 export const markerRole = "marker-ribbon";
 
@@ -279,24 +281,26 @@ export function markerContainsPoint(points: readonly MarkerPoint[], point: { x: 
   return winding !== 0;
 }
 
-/** Hit the painted ribbon, excluding its retraced zero-area bridges. */
-export function markerRibbonHit(points: readonly MarkerPoint[], point: { x: number; y: number }, radius: number) {
+/** Sweep the whole eraser segment once. Only nearby edges can contribute,
+ * and retraced bridges cancel in pairs even when the sweep crosses them. */
+export function markerRibbonHit(points: readonly MarkerPoint[], point: { x: number; y: number }, radius: number, previous = point) {
   if (markerContainsPoint(points, point)) return true;
-  const edges = new Map<string, { a: MarkerPoint; b: MarkerPoint; winding: number }>();
+  const start: MarkerPoint = [previous.x, previous.y], end: MarkerPoint = [point.x, point.y];
+  const left = Math.min(start[0], end[0]) - radius, right = Math.max(start[0], end[0]) + radius;
+  const top = Math.min(start[1], end[1]) - radius, bottom = Math.max(start[1], end[1]) + radius;
+  const edges = new Map<string, number>();
   for (let index = 1; index < points.length; index++) {
     const a = points[index - 1], b = points[index];
-    const aKey = `${a[0]},${a[1]}`, bKey = `${b[0]},${b[1]}`;
-    if (aKey === bKey) continue;
-    const key = aKey < bKey ? `${aKey}:${bKey}` : `${bKey}:${aKey}`;
-    const edge = edges.get(key) ?? { a, b, winding: 0 };
-    edge.winding += aKey < bKey ? 1 : -1;
-    edges.set(key, edge);
+    if (Math.max(a[0], b[0]) < left || Math.min(a[0], b[0]) > right
+      || Math.max(a[1], b[1]) < top || Math.min(a[1], b[1]) > bottom) continue;
+    if (a[0] === b[0] && a[1] === b[1]) continue;
+    const forward = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+    const from = forward ? a : b, to = forward ? b : a;
+    if (!segmentsWithinRadius(start, end, from, to, radius)) continue;
+    const key = `${from}:${to}`;
+    const winding = (edges.get(key) ?? 0) + (forward ? 1 : -1);
+    if (winding) edges.set(key, winding);
+    else edges.delete(key);
   }
-  for (const { a, b, winding } of edges.values()) {
-    if (!winding) continue;
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const t = Math.max(0, Math.min(1, ((point.x - a[0]) * dx + (point.y - a[1]) * dy) / (dx * dx + dy * dy)));
-    if (Math.hypot(point.x - a[0] - t * dx, point.y - a[1] - t * dy) <= radius) return true;
-  }
-  return false;
+  return edges.size > 0;
 }

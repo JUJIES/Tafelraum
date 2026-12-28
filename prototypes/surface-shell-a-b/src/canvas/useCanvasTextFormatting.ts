@@ -78,38 +78,6 @@ export function useCanvasTextFormatting(
     }
   }, [api, findFormattingTarget, keepTextEditorFocused, onError, rootRef, textFormattingContext]);
 
-  const setActiveTextSize = useCallback((fontSize: number) => {
-    if (!api || !textFormattingContext) return;
-    if (applyRichTextFormatting({ kind: "style", style: { fontSize } })) return;
-    const elements = api.getSceneElements();
-    const textElement = findFormattingTarget(elements);
-    if (!textElement || textElement.fontSize === fontSize) return;
-
-    const scale = fontSize / textElement.fontSize;
-    const nextWidth = Math.max(1, textElement.width * scale);
-    const nextHeight = Math.max(1, textElement.height * scale);
-    const horizontalOffset = textElement.textAlign === "center"
-      ? (textElement.width - nextWidth) / 2
-      : textElement.textAlign === "right"
-        ? textElement.width - nextWidth
-        : 0;
-    const nextTextElement = newElementWith(textElement, {
-      fontSize,
-      height: nextHeight,
-      width: nextWidth,
-      x: textElement.x + horizontalOffset,
-    });
-    api.updateScene({
-      elements: elements.map((element) => element.id === nextTextElement.id ? nextTextElement : element),
-      appState: {
-        currentItemFontSize: fontSize,
-        editingTextElement: api.getAppState().editingTextElement?.id === nextTextElement.id ? nextTextElement : null,
-      },
-      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-    });
-    keepTextEditorFocused();
-  }, [api, applyRichTextFormatting, findFormattingTarget, keepTextEditorFocused, textFormattingContext]);
-
   const setActiveTextFont = useCallback((option: TextFontOption) => {
     if (!api || !textFormattingContext) return;
     if (applyRichTextFormatting({ kind: "style", style: { fontFamily: option.value } })) return;
@@ -220,7 +188,7 @@ export function useCanvasTextFormatting(
   }, [api, findFormattingTarget, rootRef]);
 
   return {
-    keepTextEditorFocused, applyRichTextFormatting, setActiveTextSize, setActiveTextFont,
+    keepTextEditorFocused, applyRichTextFormatting, setActiveTextFont,
     setActiveTextAlign, setActiveTextVerticalAlign, setActiveTextColor, toggleActiveTextBullets,
   };
 }

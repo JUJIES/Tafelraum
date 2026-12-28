@@ -1,5 +1,6 @@
 import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import { getCanvasAnnotationSelectionIntent, isShapeAnnotationGroupId } from "./image-annotation-selection.ts";
+import type { BasicShape } from "./canvas-port";
 
 const basicShapeTypes = new Set(["rectangle", "ellipse", "diamond"]);
 
@@ -17,7 +18,7 @@ type CanvasDoubleClickTarget = {
   y?: number;
 };
 
-export function isBasicShapeType(type: string) {
+export function isBasicShapeType(type: string): type is BasicShape {
   return basicShapeTypes.has(type);
 }
 

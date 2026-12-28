@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
-import { adaptiveTextColors, themeRichText, alignRichText, richTextAlignment, hasBulletedParagraph, layoutRichText, readRichText, rebaseRichText, richTextFromNative, scaleRichText, styleRichText } from "./rich-text.ts";
+import { adaptiveTextColors, themeRichText, alignRichText, richTextAlignment, hasBulletedParagraph, layoutRichText, paintRichText, readRichText, rebaseRichText, richTextFromNative, scaleRichText, styleRichText } from "./rich-text.ts";
 import { richTextOffsetAtPoint, transformBulletedLines } from "./rich-text-selection.ts";
 
 const source = { text: "Alpha\nBeta", strokeColor: "#111111", fontFamily: 6, fontSize: 28, textAlign: "left" } as ExcalidrawTextElement;
@@ -195,4 +195,20 @@ test('repeated glyphs share width inside one style and respect font changes and 
     if (previous === undefined) delete (globalThis as {document?: Document}).document;
     else Object.defineProperty(globalThis, 'document', {configurable:true, value:previous});
   }
+});
+
+test("text previews use each font’s native alphabetic baseline at the same line height", () => {
+  const baselines: number[] = [];
+  const context = {
+    fillText(_value: string, _x: number, y: number) { baselines.push(y); },
+  } as CanvasRenderingContext2D;
+  const chars = [5, 6, 8].map((fontFamily, start) => ({
+    value: "A", start, end: start + 1, width: 10,
+    style: { ...richTextFromNative(source).runs[0].style, fontSize: 20, fontFamily },
+  }));
+  paintRichText(context, { width: 30, height: 40, lines: [
+    { chars, x: 0, y: 10, width: 30, height: 30, align: "left", start: 0, end: 3 },
+  ] });
+  assert.equal(context.textBaseline, "alphabetic");
+  assert.deepEqual(baselines.map(y => Math.round(y * 100)), [3012, 3158, 3000]);
 });

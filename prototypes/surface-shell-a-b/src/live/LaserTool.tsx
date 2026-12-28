@@ -1,3 +1,4 @@
+import { restoreToolCursor } from "../tool-cursor";
 import { t, useUiLocale } from "../i18n";
 import { createPortal, flushSync } from 'react-dom';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -31,6 +32,7 @@ export function useLaserTool(api: ExcalidrawImperativeAPI | null, blocked: boole
       if(target?.closest('input,textarea,select,[contenteditable=true],iframe') || document.activeElement?.tagName==='IFRAME'
         || document.querySelector('dialog[open]') || latest.current.api?.getAppState().editingTextElement || latest.current.blocked) return;
       event.preventDefault();event.stopImmediatePropagation();
+      restoreToolCursor();
       // An explicit exit (double-click/Escape) lasts until the next Y press.
       if(event.repeat && down.current===null)return;
       if(down.current===null){down.current=event.code;flushSync(()=>{setHeld(true);setOptions(false);});}

@@ -13,7 +13,7 @@ export function RichTextCanvasPreview({content,frame,sceneWidth}:{content:TextBo
     const scale=Math.min(2,window.devicePixelRatio||1)*frame.width/Math.max(1,layout.width);
     canvas.current.width=Math.max(1,Math.ceil(layout.width*scale));canvas.current.height=Math.max(1,Math.ceil(layout.height*scale));
     const context=canvas.current.getContext('2d');if(!context)return;
-    context.scale(scale,scale);paintRichText(context,layout,content.lineHeight);
+    context.scale(scale,scale);paintRichText(context, layout);
   },[content,frame.width,frame.height,sceneWidth]);
   return <canvas ref={canvas} aria-hidden style={{position:'absolute',left:frame.centerX,top:frame.centerY,width:frame.width,height:frame.height,
     transform:`translate(-50%,-50%) rotate(${frame.angle}rad)`,pointerEvents:'none'}}/>;

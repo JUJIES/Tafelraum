@@ -1,6 +1,7 @@
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { Blend, Check, GripVertical, Square, SquareSlash } from "lucide-react";
+import { Check, GripVertical } from "lucide-react";
+import { ShapeFillButtons } from "./ShapeFillButtons";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { t } from "../i18n";
 import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
@@ -183,36 +184,7 @@ export function ShapeFormattingToolbar({
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
-        <button
-          className="context-formatting-button"
-          type="button"
-          aria-label={t("Form ohne Füllung")}
-          aria-pressed={context.fillMode === "empty"}
-          title={t("Ohne Füllung")}
-          onClick={() => applyShapeFormatting({ fillMode: "empty" })}
-        >
-          <SquareSlash aria-hidden="true" strokeWidth={1.9}/>
-        </button>
-        <button
-          className="context-formatting-button is-translucent"
-          type="button"
-          aria-label={t("Form transparent gefüllt")}
-          aria-pressed={context.fillMode === "translucent"}
-          title={t("Transparent")}
-          onClick={() => applyShapeFormatting({ fillMode: "translucent" })}
-        >
-          <Blend aria-hidden="true" strokeWidth={1.9}/>
-        </button>
-        <button
-          className="context-formatting-button is-solid"
-          type="button"
-          aria-label={t("Form deckend gefüllt")}
-          aria-pressed={context.fillMode === "solid"}
-          title={t("Deckend")}
-          onClick={() => applyShapeFormatting({ fillMode: "solid" })}
-        >
-          <Square aria-hidden="true" strokeWidth={1.9}/>
-        </button>
+        <ShapeFillButtons className="context-formatting-button" shape={context.shape} fillMode={context.fillMode} onSelect={fillMode => applyShapeFormatting({ fillMode })}/>
         <span className="context-formatting-divider" aria-hidden="true"/>
         <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
           {shapeColorOptions.map((option) => {

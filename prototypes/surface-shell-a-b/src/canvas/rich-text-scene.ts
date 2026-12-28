@@ -124,7 +124,7 @@ function buildRichTextScene(elements: readonly ExcalidrawElement[], {
       ? scaleRichText(rebased, source.fontSize / rebased.runs[0].style.fontSize) : rebased;
     const nativeFontSize = richText.runs[0]?.style.fontSize ?? source.fontSize;
     const wrap = Boolean(source.containerId) || !source.autoResize;
-    const nextFileId = renditionFileId(source.id, JSON.stringify([richText, wrap ? source.width : null, source.lineHeight]));
+    const nextFileId = renditionFileId(source.id, JSON.stringify(["alphabetic-v1", richText, wrap ? source.width : null, source.lineHeight]));
     const cached = sourceRasters.get(source);
     let raster = cached?.id === nextFileId ? cached.raster : rasterCache.get(nextFileId);
     if (!raster && initialImages) continue;

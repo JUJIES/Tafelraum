@@ -24,11 +24,6 @@ type ImageQuickActionLayoutInput = {
 
 const viewportMargin = 4;
 
-/** Reserved action-row width; never apply this minimum to the engine textarea. */
-export function getTextEntryMinimumWidth(zoom: number, buttonSize: number, gap: number): number {
-  return (3 * buttonSize + 2 * gap + 24) / Math.max(0.1, zoom);
-}
-
 function overflowScore(points: readonly { x: number; y: number }[], radius: number, viewportWidth: number, viewportHeight: number) {
   const minX = Math.min(...points.map((point) => point.x - radius));
   const maxX = Math.max(...points.map((point) => point.x + radius));

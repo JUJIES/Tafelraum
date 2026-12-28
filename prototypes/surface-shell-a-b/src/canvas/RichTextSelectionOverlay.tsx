@@ -50,7 +50,7 @@ export function RichTextSelectionOverlay({ element, appState, root, selectionRev
     const context = canvas.getContext("2d");
     if (!context) return;
     context.scale(zoom * density, zoom * density);
-    paintRichText(context, layout, element.lineHeight);
+    paintRichText(context, layout);
     onPreviewPainted(element.id);
   }, [layout, zoom, element.lineHeight, element.id, fontRevision, onPreviewPainted]);
   useLayoutEffect(() => {

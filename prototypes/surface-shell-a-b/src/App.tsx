@@ -1,3 +1,5 @@
+import { ShapeFillButtons } from "./canvas/ShapeFillButtons";
+import { restoreToolCursor } from "./tool-cursor";
 import { waitForPanelMotion } from "./panel-motion";
 import { clearNeighborImages, neighborIds, prepareNeighbors } from "./canvas/neighbor-images";
 import {PerformanceSettings} from './PerformanceSettings';
@@ -37,7 +39,6 @@ import { ShortcutHelp } from "./ShortcutHelp";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import {
   AlertTriangle,
-  Blend,
   CalendarDays,
   Check,
   Circle,
@@ -62,8 +63,6 @@ import {
   Settings,
   Dices, Calculator,
   Timer,
-  Square,
-  SquareSlash,
   Sun,
   Undo2,
   X,
@@ -506,36 +505,7 @@ function ShapeOptions({ activeShape, color, fillMode, onColorSelect, onFillSelec
         </button>
       ))}
       <span className="shape-options-divider" aria-hidden="true"/>
-      <button
-        className="shape-option"
-        type="button"
-        aria-label={t("Form ohne Füllung")}
-        aria-pressed={fillMode === "empty"}
-        title={t("Ohne Füllung")}
-        onClick={() => onFillSelect("empty")}
-      >
-        <SquareSlash aria-hidden="true" strokeWidth={1.9}/>
-      </button>
-      <button
-        className="shape-option is-translucent"
-        type="button"
-        aria-label={t("Form transparent gefüllt")}
-        aria-pressed={fillMode === "translucent"}
-        title={t("Transparent")}
-        onClick={() => onFillSelect("translucent")}
-      >
-        <Blend aria-hidden="true" strokeWidth={1.9}/>
-      </button>
-      <button
-        className="shape-option is-solid"
-        type="button"
-        aria-label={t("Form deckend gefüllt")}
-        aria-pressed={fillMode === "solid"}
-        title={t("Deckend")}
-        onClick={() => onFillSelect("solid")}
-      >
-        <Square aria-hidden="true" strokeWidth={1.9}/>
-      </button>
+      <ShapeFillButtons className="shape-option" shape={activeShape} fillMode={fillMode} onSelect={onFillSelect}/>
       <span className="shape-options-divider" aria-hidden="true"/>
       <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
         {shapeColorOptions.map((option) => (
@@ -1024,6 +994,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     const clip = desktopClipShortcutDecision(event);
     if (clip.suppress && !dialogOpen) {
       consume();
+      restoreToolCursor();
       if (clip.select && liveCanvas.ready) {
         laser.cancel();
         setOpenColorTool(null);
@@ -1048,6 +1019,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     // The reset layer owns tool keys even while focus is moving to its Cancel button.
     if (shortcut.tool && document.querySelector('.interactive-reset-dialog-layer [role="dialog"][aria-modal="true"]')) return;
     consume();
+    restoreToolCursor();
     if (!shortcut.tool) return;
     laser.cancel();
     liveCanvas.setCreatingClip(false);

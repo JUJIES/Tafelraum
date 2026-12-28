@@ -3,13 +3,12 @@ import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { isEmbeddedAppElement } from "../embedded-apps";
-import { getImageQuickActionLayout, getTextEntryMinimumWidth } from "./image-quick-actions";
+import { getImageQuickActionLayout } from "./image-quick-actions";
 import { rotateAroundCenter } from "./image-rotation-handle";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
 import { getInteractiveHtmlControlsBounds } from "./interactive-html-frame-geometry";
 import { getInteractiveHtmlPrintCapability } from "./interactive-html-live";
 import { isScanEnhancementActive } from "./scan-enhancement";
-import { textBoxHandleSpacing, textBoxRotationOffset } from "./text-box-geometry";
 import { isYouTubeMaterialElement } from "./youtube-embed";
 
 export type ImageQuickActions = {
@@ -38,14 +37,6 @@ export type InteractiveHtmlQuickActions = {
   reset: { x: number; y: number };
   elementId: ExcalidrawElement["id"];
 };
-
-export type TextQuickActions = {
-  edit?: { x: number; y: number };
-  format?: { x: number; y: number };
-  targetId: ExcalidrawElement["id"];
-};
-
-export type TextEditorBounds = { elementId: string; left: number; top: number; width: number; height: number };
 
 const desktopMaterialQuickActionSize = 32;
 const desktopMaterialQuickActionGap = 7;
@@ -133,45 +124,6 @@ export function getImageQuickActions(
     isEnhanced: isScanEnhancementActive(element),
     isCropping: appState.croppingElementId === element.id,
     print,
-  };
-}
-
-export function getTextQuickActions(
-  element: ExcalidrawElement,
-  appState: AppState,
-  root: HTMLDivElement | null,
-  obstacles: readonly { bottom: number; left: number; right: number; top: number }[] = [],
-  editorBounds?: TextEditorBounds | null,
-): TextQuickActions | null {
-  if (!root) return null;
-  const center = { x: element.x + element.width / 2, y: element.y + element.height / 2 };
-  const centerViewport = sceneCoordsToViewportCoords({ sceneX: center.x, sceneY: center.y }, appState);
-  const rootBounds = root.getBoundingClientRect();
-  const coarsePointer = root.ownerDocument.defaultView?.matchMedia("(pointer: coarse)").matches ?? false;
-  const actionBounds = element.type === "text" && !element.containerId
-    && element.angle === 0 && editorBounds?.elementId === element.id ? editorBounds : null;
-  const actionWidth = actionBounds ? Math.max(actionBounds.width, getTextEntryMinimumWidth(1,
-    coarsePointer ? coarseMaterialQuickActionSize : desktopMaterialQuickActionSize,
-    coarsePointer ? coarseMaterialQuickActionGap : desktopMaterialQuickActionGap)) : null;
-  const layout = getImageQuickActionLayout({
-    actionCount: 2,
-    angle: element.angle,
-    buttonSize: coarsePointer ? coarseMaterialQuickActionSize : desktopMaterialQuickActionSize,
-    centerX: (actionBounds ? actionBounds.left + actionWidth! / 2 : centerViewport.x) - rootBounds.left,
-    centerY: (actionBounds ? actionBounds.top + actionBounds.height / 2 : centerViewport.y) - rootBounds.top,
-    gap: coarsePointer ? coarseMaterialQuickActionGap : desktopMaterialQuickActionGap,
-    height: actionBounds ? actionBounds.height : Math.abs(element.height) * appState.zoom.value,
-    obstacles,
-    sidePreference: ["bottom", "top"],
-    sideInsets: element.type === "text" && !element.containerId && !appState.editingTextElement
-      ? {top:textBoxRotationOffset+24,bottom:textBoxHandleSpacing+24}:undefined,
-    viewportHeight: rootBounds.height,
-    viewportWidth: rootBounds.width,
-    width: actionWidth ?? Math.abs(element.width) * appState.zoom.value,
-  });
-  return {
-    edit: layout.points[0], format: layout.points[1],
-    targetId: element.id,
   };
 }
 

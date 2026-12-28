@@ -1,5 +1,21 @@
 # Public edition decisions
 
+## 2026-12-28 · Shared development checkpoint
+
+Use codex/gesamt-28 with the adjacent tafelraum/gesamt-28 fork pinned in
+[ENGINE_LAB](../ENGINE_LAB.md). Revision 21 combines the R20 ink and static
+edit path with individual selection, zoom settling and small Room rasters.
+Keep the macOS Room 2× bridge, prepared scene saves, chat layout reuse and
+the independent timer pulse and alarm. This checkpoint does not advance
+a release or install anything.
+
+Text selection opens a single toolbar. Drag the text itself to move it.
+Keep drag cancellation, the first pointer and one undo entry. Cache text
+renders with the alphabetic baseline version. Tool cursors share the icon
+geometry and use the existing teacher-only restore_pan_cursor command.
+Keep marker eligibility aligned with the engine's frame and release samples.
+Test with synthetic boards in Chromium and WebKit before packaging.
+
 ## 2026-12-28 · Room clip rasters
 
 Use the [revision 17 element cache](../ENGINE_LAB.md#room-clip-changes)

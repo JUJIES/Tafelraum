@@ -285,14 +285,9 @@ export function gateMarkerEraserHits(elements: readonly ExcalidrawElement[], poi
       y: -(p.x - cx) * s + (p.y - cy) * c + element.height / 2,
     });
     const start = local(previous), end = local(point);
-    let hit = false;
-    if (Math.max(start.x, end.x) >= -radius && Math.min(start.x, end.x) <= element.width + radius
-      && Math.max(start.y, end.y) >= -radius && Math.min(start.y, end.y) <= element.height + radius) {
-      const steps = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / Math.max(1, radius)));
-      for (let i = 0; i <= steps && !hit; i++) hit = markerRibbonHit(element.points, {
-        x: start.x + (end.x - start.x) * i / steps, y: start.y + (end.y - start.y) * i / steps,
-      }, radius);
-    }
+    const hit = Math.max(start.x, end.x) >= -radius && Math.min(start.x, end.x) <= element.width + radius
+      && Math.max(start.y, end.y) >= -radius && Math.min(start.y, end.y) <= element.height + radius
+      && markerRibbonHit(element.points, end, radius, start);
     const locked = !hit;
     if (element.locked === locked) return element;
     changed = true;

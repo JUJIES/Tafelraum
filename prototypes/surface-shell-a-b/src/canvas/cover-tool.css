@@ -155,6 +155,10 @@
       2 2,
     crosshair;
 }
+.cover-input.armed:has(.cover-draft:not([hidden])) {
+  cursor: crosshair;
+}
+
 
 .cover-hit.marked {
   outline: 2px solid #28947a;

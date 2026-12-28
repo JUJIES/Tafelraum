@@ -1,16 +1,17 @@
 import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawTextElement, TextAlign } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
-import type { ShapeFillMode } from "./canvas-port";
+import { isBasicShapeType } from "./canvas-double-click";
+import type { BasicShape, ShapeFillMode } from "./canvas-port";
 import { richTextAlignment } from "./rich-text";
 import { richTextOf } from "./rich-text-scene";
 import { getShapeColor, getShapeFillMode } from "./shape-colors";
+import { textBoxHandlePosition, textBoxResizeHandles } from "./text-box-geometry";
 
 export type TextFormattingContext = {
   containerId: ExcalidrawTextElement["containerId"];
   elementId: ExcalidrawTextElement["id"];
   fontFamily: number;
-  fontSize: number;
   hasBullets: boolean;
   italic: boolean;
   placement: "above" | "below";
@@ -25,6 +26,7 @@ export type TextFormattingContext = {
 };
 
 export type ShapeFormattingContext = {
+  shape: BasicShape;
   color: string;
   elementId: ExcalidrawElement["id"];
   fillMode: ShapeFillMode;
@@ -33,23 +35,31 @@ export type ShapeFormattingContext = {
   y: number;
 };
 
-export const textFormattingToolbarWidth = 550;
+// Ten 48px controls and four dividers. Bound text adds vertical alignment.
+export function textFormattingToolbarWidth(bound: boolean) {
+  const controls = bound ? 11 : 10;
+  const dividers = bound ? 5 : 4;
+  return controls * 48 + dividers * 7 + (controls + dividers - 1) * 4 + 16;
+}
 const shapeFormattingToolbarWidth = 550;
 export const contextFormattingToolbarHeight = 64;
-export const textFormattingToolbarHeight = 116;
 const contextFormattingToolbarGap = 12;
 export const contextFormattingToolbarViewportInset = 10;
 
-export function getContextFormattingPosition(
+function getContextFormattingPosition(
   element: ExcalidrawElement,
   appState: AppState,
   root: HTMLDivElement | null,
-  toolbarWidth: number,
-  toolbarHeight = contextFormattingToolbarHeight,
+  kind: "text" | "shape",
 ): Pick<TextFormattingContext, "placement" | "x" | "y"> | null {
   if (!root) return null;
 
   const rootBounds = root.getBoundingClientRect();
+  const isText = kind === "text";
+  const toolbarHeight = contextFormattingToolbarHeight;
+  const toolbarWidth = isText
+    ? Math.min(textFormattingToolbarWidth(element.type !== "text"), rootBounds.width - 2 * contextFormattingToolbarViewportInset)
+    : shapeFormattingToolbarWidth;
   const topCenter = sceneCoordsToViewportCoords({
     sceneX: element.x + element.width / 2,
     sceneY: element.y,
@@ -58,15 +68,28 @@ export function getContextFormattingPosition(
     sceneX: element.x + element.width / 2,
     sceneY: element.y + element.height,
   }, appState);
-  const localTop = topCenter.y - rootBounds.top;
-  const localBottom = bottomCenter.y - rootBounds.top;
-  const bottomReserved = toolbarHeight === textFormattingToolbarHeight ? 84 : 0;
+  let localTop = topCenter.y - rootBounds.top;
+  let localBottom = bottomCenter.y - rootBounds.top;
+  if (isText && element.type === "text" && !element.containerId && !appState.editingTextElement) {
+    // Leave the full 48px targets accessible, including on rotated text.
+    const frame = {
+      centerX: topCenter.x - rootBounds.left, centerY: (localTop + localBottom) / 2,
+      width: element.width * appState.zoom.value, height: localBottom - localTop, angle: element.angle,
+    };
+    for (const handle of [...textBoxResizeHandles, "rotate"] as const) {
+      const { y } = textBoxHandlePosition(frame, handle);
+      localTop = Math.min(localTop, y - 24);
+      localBottom = Math.max(localBottom, y + 24);
+    }
+  }
+  const bottomReserved = isText ? 84 : 0;
   const availableAbove = localTop - contextFormattingToolbarGap;
   const availableBelow = rootBounds.height - localBottom - contextFormattingToolbarGap - bottomReserved;
   const hasSpaceAbove = availableAbove >= toolbarHeight + contextFormattingToolbarViewportInset
     || availableAbove >= availableBelow;
   const halfWidth = toolbarWidth / 2;
-  const historyReserved = toolbarHeight === textFormattingToolbarHeight && hasSpaceAbove && localTop < 240 ? 140 : 0;
+  const historyReserved = isText && hasSpaceAbove && localTop < 240
+    ? Math.min(140, rootBounds.width - toolbarWidth - 2 * contextFormattingToolbarViewportInset) : 0;
   const x = Math.min(
     rootBounds.width - halfWidth - contextFormattingToolbarViewportInset - historyReserved,
     Math.max(halfWidth + contextFormattingToolbarViewportInset, topCenter.x - rootBounds.left),
@@ -93,7 +116,7 @@ export function getTextFormattingContext(
 ): TextFormattingContext | null {
   if (!root || !isFormattableText(element)) return null;
 
-  const position = getContextFormattingPosition(container ?? element, appState, root, textFormattingToolbarWidth, textFormattingToolbarHeight);
+  const position = getContextFormattingPosition(container ?? element, appState, root, "text");
   if (!position) return null;
 
   const sourceText = element.originalText || element.text;
@@ -112,7 +135,6 @@ export function getTextFormattingContext(
     containerId: element.containerId,
     elementId: element.id,
     fontFamily: firstStyle?.fontFamily ?? element.fontFamily,
-    fontSize: firstStyle?.fontSize ?? element.fontSize,
     hasBullets: nonEmptyLines.length > 0 && nonEmptyLines.every((line) => /^\s*•\s/.test(line)),
     italic: firstStyle?.italic ?? false,
     strokeColor: firstStyle?.color ?? element.strokeColor,
@@ -130,9 +152,11 @@ export function getShapeFormattingContext(
   appState: AppState,
   root: HTMLDivElement | null,
 ): ShapeFormattingContext | null {
-  const position = getContextFormattingPosition(element, appState, root, shapeFormattingToolbarWidth);
+  if (!isBasicShapeType(element.type)) return null;
+  const position = getContextFormattingPosition(element, appState, root, "shape");
   if (!position) return null;
   return {
+    shape: element.type,
     color: getShapeColor(element),
     elementId: element.id,
     fillMode: getShapeFillMode(element),
@@ -146,7 +170,6 @@ export function sameTextFormattingContext(previous: TextFormattingContext | null
   return previous.elementId === next.elementId
     && previous.containerId === next.containerId
     && previous.fontFamily === next.fontFamily
-    && previous.fontSize === next.fontSize
     && previous.hasBullets === next.hasBullets
     && previous.italic === next.italic
     && previous.placement === next.placement
@@ -164,6 +187,7 @@ export function sameShapeFormattingContext(previous: ShapeFormattingContext | nu
   if (previous === next) return true;
   if (!previous || !next) return false;
   return previous.elementId === next.elementId
+    && previous.shape === next.shape
     && previous.color === next.color
     && previous.fillMode === next.fillMode
     && previous.placement === next.placement

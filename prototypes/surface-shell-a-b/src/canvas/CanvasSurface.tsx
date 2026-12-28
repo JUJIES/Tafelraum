@@ -7,7 +7,7 @@ import { acceptImagePaste, anchorImagePaste } from "./editable-image-paste";
 import { QuickActionButton, MaterialFocusButton, MaterialPrintButton, ShowMaterialButton } from "./CanvasQuickActionButtons";
 import {CoverTool} from "./CoverTool";
 import type {CoverControls} from "./CoverButton";
-import { useCanvasTextMove } from "./useCanvasTextMove";
+import { canvasToolCursor, eraserRadius, useToolContact } from "./canvas-tool-cursor";
 import { useImageCoverGrips } from "./ImageCoverControls";
 import {
   isCoverTarget,
@@ -17,9 +17,8 @@ import {
 import { JadeLayer } from "./Jade";
 import { useCanvasCovers } from "./useCanvasCovers";
 import {
-  getContextFormattingPosition,
   getShapeFormattingContext, getTextFormattingContext, sameShapeFormattingContext, sameTextFormattingContext,
-  textFormattingToolbarHeight, textFormattingToolbarWidth, type ShapeFormattingContext, type TextFormattingContext,
+  type ShapeFormattingContext, type TextFormattingContext,
 } from "./canvas-formatting-context";
 import { createCanvasElementLookup } from "./canvas-element-lookup";
 import { createCanvasToolCommands } from "./canvas-tool-command";
@@ -88,7 +87,7 @@ import {
   sceneCoordsToViewportCoords,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import { ALargeSmall, ChevronDown, ChevronUp, Crop, LoaderCircle, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles, X } from "lucide-react";
+import { Crop, LoaderCircle, RotateCcw, Save, TriangleAlert, WandSparkles, X } from "lucide-react";
 import type {
   AppState,
   BinaryFileData,
@@ -171,7 +170,6 @@ import {
   type ImageControls,
 } from "./image-selection-geometry";
 import {
-  getTextQuickActions,
   getImageQuickActions,
   getSelectedInteractiveHtmlQuickActions,
   getVideoQuickActions,
@@ -180,7 +178,6 @@ import {
   sameVideoQuickActions,
   type ImageQuickActions,
   type InteractiveHtmlQuickActions,
-  type TextEditorBounds,
   type VideoQuickActions,
 } from "./canvas-quick-actions";
 import { useDocumentImageEnhancement } from "./useDocumentImageEnhancement";
@@ -411,10 +408,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const { startImageCoverDrag, isCoverDragging } = useImageCoverGrips(api, transformDragThreshold, toggleCanvasCover);
   const [textFormattingContext, setTextFormattingContext] = useState<TextFormattingContext | null>(null);
   const textFormatting = useCanvasTextFormatting(api, rootRef, textFormattingContext, setCanvasActionError);
-  const { keepTextEditorFocused } = textFormatting;
-  const { movingTextId, startActiveTextMove, isTextMoving } = useCanvasTextMove(
-    api, textFormattingContext?.elementId, transformDragThreshold, keepTextEditorFocused,
-  );
   const [rotationGeometry, setImageControls] = useState<ImageControls | null>(null);
   const imageControls = rotationGeometry?.imageId === activeCropImageId ? null : rotationGeometry;
   const { startImageRotation, isImageRotating, rotationPreview } = useImageRotation(
@@ -458,8 +451,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     const state = canvasApiRef.current?.getAppState();
     return Boolean(inkPreviewId.current || isProjectedMediaMoving() || getMovingAnnotationId()
       || proportionalTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
-      || isImageRotating() || isTextMoving() || isCropDragging() || (state && hasActiveCanvasEdit(state)));
-  }, [getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, isCropDragging, isImageRotating, isProjectedMediaMoving, isTextMoving]);
+      || isImageRotating() || isCropDragging() || (state && hasActiveCanvasEdit(state)));
+  }, [getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, isCropDragging, isImageRotating, isProjectedMediaMoving]);
   const [timerRuntime] = useState(() => new TimerRuntime({
     onPrepareSound: preview => { void timerSound.activate(preview); },
     isConfigurationBusy: isCanvasEditing,
@@ -523,11 +516,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const [projectedMediaZoomModifierActive, setProjectedMediaZoomModifierActive] = useState(false);
   const [videoQuickActions, setVideoQuickActions] = useState<VideoQuickActions | null>(null);
 
-  const [textFormattingExpanded, setTextFormattingExpanded] = useState(false);
   const [noteError,setNoteError]=useState<string|null>(null);
   const [noteDraft,setNoteDraft]=useState<ExcalidrawTextElement|null>(null);
-  const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  const [textEditorBounds, setTextEditorBounds] = useState<TextEditorBounds | null>(null);
   const [editingRichText, setEditingRichText] = useState(false);
   const [richEditorFrame, setRichEditorFrame] = useState<{ element: ExcalidrawTextElement; appState: AppState } | null>(null);
   const [richEditorSelectionRevision, setRichEditorSelectionRevision] = useState(0);
@@ -1011,7 +1001,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     const editingText = appState.editingTextElement?.type === "text"
       ? getElementsById().get(appState.editingTextElement.id) ?? appState.editingTextElement
       : null;
-    setEditingTextId(editingText?.id ?? null);
     const pendingTextColor = pendingBoundTextColor.current;
     if (
       api
@@ -1182,7 +1171,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       });
     }
     const end = phase === "up" && sweep?.pending ? sweep.pending : point;
-    const gated = gateMarkerEraserHits(api.getSceneElements(), end, 4 / state.zoom.value, sweep?.point ?? end);
+    const gated = gateMarkerEraserHits(api.getSceneElements(), end, eraserRadius / state.zoom.value, sweep?.point ?? end);
     if (gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
   }, [api]);
 
@@ -1905,50 +1894,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
   useEffect(() => {
     setTextToolbarPosition(null);
-    setTextFormattingExpanded(false);
   }, [textFormattingContext?.elementId]);
 
-  useLayoutEffect(() => {
-    if (!editingTextId || !rootRef.current) {
-      setTextEditorBounds(null);
-      return;
-    }
-    const root = rootRef.current;
-    let resizeObserver: ResizeObserver | null = null;
-    const attach = () => {
-      const editor = root.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg");
-      if (!editor) return;
-      mutationObserver.disconnect();
-      const measure = () => {
-        const { left, top, width, height } = editor.getBoundingClientRect();
-        setTextEditorBounds(previous => previous?.elementId === editingTextId && previous.left === left
-          && previous.top === top && previous.width === width && previous.height === height
-          ? previous : { elementId: editingTextId, left, top, width, height });
-      };
-      resizeObserver = new ResizeObserver(measure);
-      resizeObserver.observe(editor);
-      resizeObserver.observe(root);
-      measure();
-    };
-    const mutationObserver = new MutationObserver(attach);
-    mutationObserver.observe(root, { childList: true, subtree: true });
-    attach();
-    return () => { mutationObserver.disconnect(); resizeObserver?.disconnect(); };
-  }, [editingTextId, textFormattingContext?.x, textFormattingContext?.y]);
-
-  const editActiveText = useCallback(() => {
-    if (!api || !textFormattingContext) return;
-    if (api.getAppState().editingTextElement?.id === textFormattingContext.elementId) {
-      keepTextEditorFocused();
-      return;
-    }
-    api.editSelectedText(textFormattingContext.elementId);
-  }, [api, keepTextEditorFocused, textFormattingContext]);
-
-  const toggleTextFormatting = useCallback(() => {
-    setTextFormattingExpanded(expanded => !expanded);
-    keepTextEditorFocused();
-  }, [keepTextEditorFocused]);
 
   const toolCommands = useMemo(() => api ? createCanvasToolCommands(api, finishInkBeforeToolChange) : null, [api, finishInkBeforeToolChange]);
 
@@ -2070,7 +2017,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       busy:() => { const state=api.getAppState(); return Boolean(state.isLoading || hasActiveCanvasEdit(state)
         || state.selectionElement || inkPreviewId.current
         || proportionalTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
-        || isImageRotating() || isTextMoving() || isProjectedMediaMoving() || getMovingAnnotationId()
+        || isImageRotating() || isProjectedMediaMoving() || getMovingAnnotationId()
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },
       getClips:() => clipsRef.current, getHtmlState:getAgentStates, commitHtml, canSwapHtml, confirmHtmlLoss, canReplaceHtml,
       commitClips:next => {if(!agentClipCommit.current)throw new Error(t("Clipsteuerung noch nicht bereit.")); agentClipCommit.current(next);},
@@ -2255,7 +2202,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         }
       },
     };
-  }, [api, confirmedScenes, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, confirmedScenes, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.
@@ -2334,18 +2281,17 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     setShapeShadows(previous => updateShapeShadows(previous, nextShapeFrames, appState.shouldCacheIgnoreZoom ? "zoom" : null));
   }, [api, materialShadows]);
 
+
+  const toolContext = useMemo(() => ({
+    markerColor, markerStrokeWidth, penColor, penStrokeWidth, shape: activeShape, shapeColor, shapeFill, theme,
+  }), [activeShape, markerColor, markerStrokeWidth, penColor, penStrokeWidth, shapeColor, shapeFill, theme]);
   useEffect(() => {
-    toolCommands?.syncTool(activeTool, {
-      markerColor,
-      markerStrokeWidth,
-      penColor,
-      penStrokeWidth,
-      shape: activeShape,
-      shapeColor,
-      shapeFill,
-      theme,
-    });
-  }, [activeShape, activeTool, markerColor, markerStrokeWidth, penColor, penStrokeWidth, toolCommands, shapeColor, shapeFill, theme]);
+    toolCommands?.syncTool(activeTool, toolContext);
+  }, [activeTool, toolCommands, toolContext]);
+
+  const cursorTool = spacePanReady || panCursorDragging ? undefined : activeTool;
+  const cursorStyle = useMemo(() => canvasToolCursor(activeTool, toolContext), [activeTool, toolContext]);
+  useToolContact(rootRef, cursorTool ? cursorStyle : undefined);
 
   useEffect(() => () => {
     const snapshot = latestSnapshot.current;
@@ -2355,47 +2301,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     else if (snapshot && confirmedScenes.get(snapshot) === getSceneVersion(snapshot.elements)) return;
     persistLatestSnapshot();
   }, [confirmedScenes, persistLatestSnapshot]);
-
-  const textToolbarPlacement = textFormattingContext && textFormattingExpanded && api
-    ? (() => {
-      const elements = api.getSceneElements();
-      const text = elements.find(element => element.id === textFormattingContext.elementId);
-      const container = text?.type === "text" && text.containerId
-        ? elements.find(element => element.id === text.containerId) : null;
-      return text ? getContextFormattingPosition(container ?? text, api.getAppState(), rootRef.current, textFormattingToolbarWidth, textFormattingToolbarHeight)
-        ?? textFormattingContext : textFormattingContext;
-    })()
-    : textFormattingContext;
-  const textQuickActions = textFormattingContext && api
-    ? (() => {
-      const elements = api.getSceneElements();
-      const text = elements.find(element => element.id === textFormattingContext.elementId);
-      if (text?.type !== "text") return null;
-      const target = text.containerId ? elements.find(element => element.id === text.containerId) ?? text : text;
-      const root = rootRef.current;
-      const bounds = root?.getBoundingClientRect();
-      const toolbarWidth = bounds ? Math.min(textFormattingToolbarWidth, bounds.width - 20) : textFormattingToolbarWidth;
-      const paletteObstacle = textFormattingExpanded && textToolbarPlacement && bounds
-        ? (() => {
-          const left = textToolbarPosition ? textToolbarPosition.x : textToolbarPlacement.x - toolbarWidth / 2;
-          const top = textToolbarPosition ? textToolbarPosition.y : textToolbarPlacement.placement === "above"
-            ? textToolbarPlacement.y - textFormattingToolbarHeight : textToolbarPlacement.y;
-          return [{ left: left - 8, top: top - 8, right: left + toolbarWidth + 8, bottom: top + textFormattingToolbarHeight + 8 }];
-        })()
-        : [];
-      const mainToolbarBounds = root?.ownerDocument.querySelector<HTMLElement>("nav.toolbar")?.getBoundingClientRect();
-      const mainToolbarObstacle = bounds && mainToolbarBounds
-        ? [{
-          left: mainToolbarBounds.left - bounds.left - 8,
-          top: mainToolbarBounds.top - bounds.top - 8,
-          right: mainToolbarBounds.right - bounds.left + 8,
-          bottom: mainToolbarBounds.bottom - bounds.top + 8,
-        }]
-        : [];
-      return getTextQuickActions(target, api.getAppState(), root,
-        [...paletteObstacle, ...mainToolbarObstacle], textEditorBounds);
-    })()
-    : null;
 
   return (
     <>
@@ -2409,6 +2314,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     <div
       data-ui="canvas-engine"
       className={`canvas-engine${projectedMediaMoveActive ? " is-material-moving" : ""}${textFormattingContext?.containerId ? " is-editing-bound-text" : ""}${editingRichText ? " is-editing-rich-text" : ""}${simpleMarkerSelection ? " is-simple-marker-selection" : ""}${activeTool === "hand" || spacePanReady ? " is-pan-cursor-ready" : ""}${panCursorDragging ? " is-pan-cursor-dragging" : ""}${projectedMediaZoomModifierActive ? " is-projected-media-zooming" : ""}`}
+      style={cursorStyle}
+      data-cursor-tool={cursorStyle && cursorTool}
       ref={rootRef}
       onSelectCapture={() => {
         if (!api) return;
@@ -2432,7 +2339,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       onPointerDownCapture={event => {
         // Keep a second contact out of both the native canvas and projected hit targets
         // before they can change selection or capture the pointer.
-        if (getMovingAnnotationId() || isTextMoving() || isImageRotating()) {
+        if (getMovingAnnotationId() || isImageRotating()) {
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -2554,17 +2461,14 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         startImageCoverDrag={startImageCoverDrag} startCoveredMaterialDrag={startCoveredMaterialDrag}/>}
       {coverAnimations}
       <CanvasFocusLayer elementFocusFrames={elementFocusFrames} />
-      {textFormattingContext && textFormattingExpanded && textToolbarPlacement && (
+      {textFormattingContext && (
         <TextFormattingToolbar
           key={textFormattingContext.elementId}
           rootRef={rootRef}
           context={textFormattingContext}
-          placement={textToolbarPlacement}
           position={textToolbarPosition}
           onPositionChange={setTextToolbarPosition}
           formatting={textFormatting}
-          movingTextId={movingTextId}
-          onMoveText={startActiveTextMove}
         />
       )}
       <ShapeFormattingToolbar
@@ -2593,29 +2497,6 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         <div className="image-print-status" role="status" aria-live="polite">
           <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
           <span>{t("Druck wird geöffnet")}</span>
-        </div>
-      )}
-      {textQuickActions?.edit && textQuickActions.format && textFormattingContext && (
-        <div className="image-quick-actions text-quick-actions" aria-label={t("Textaktionen")}>
-          <QuickActionButton
-            label={t("Text bearbeiten")}
-            position={textQuickActions.edit}
-            onClick={editActiveText}
-          >
-            <TextCursorInput aria-hidden="true" strokeWidth={1.9}/>
-          </QuickActionButton>
-          <QuickActionButton
-            className="text-formatting-toggle"
-            label={textFormattingExpanded ? t("Textgestaltung schließen") : t("Textgestaltung öffnen")}
-            aria-expanded={textFormattingExpanded}
-            position={textQuickActions.format}
-            onClick={toggleTextFormatting}
-          >
-            <ALargeSmall aria-hidden="true" strokeWidth={1.9}/>
-            {textFormattingExpanded
-              ? <ChevronUp className="text-formatting-toggle-chevron" aria-hidden="true" strokeWidth={2.2}/>
-              : <ChevronDown className="text-formatting-toggle-chevron" aria-hidden="true" strokeWidth={2.2}/>}
-          </QuickActionButton>
         </div>
       )}
       {interactiveHtmlQuickActions && (

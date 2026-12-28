@@ -1,3 +1,4 @@
+import { restoreToolCursor } from "../tool-cursor";
 import { EyeOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -95,6 +96,7 @@ export function useCoverControls({ api, lessonId, tool, select, disabled, pan }:
           return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      restoreToolCursor();
       if (key.toggle && held.current === null) activate(event.code);
     }
     function up(event: KeyboardEvent) {

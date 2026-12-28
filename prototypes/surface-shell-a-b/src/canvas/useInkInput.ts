@@ -5,7 +5,7 @@ import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawFreeDrawElem
 import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
 import { startMarkerPreview } from "./marker-preview";
-import { canStraightenMarker, markerGeometry, type MarkerUnionCache } from "./marker-stroke";
+import { canStraightenMarker, markerGeometry, markerWidth, type MarkerUnionCache } from "./marker-stroke";
 import { createPenSampler, createStrokeSampler, samplePenPoint, sampleStrokePoint, type PenSampler, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
 import { panelTransitions } from "../panel-motion";
 import { penDiameter, penGeometry } from "./pen-stroke";
@@ -46,6 +46,7 @@ type InkGesture = {
   renderedTip: StrokePoint;
   renderedStraight: boolean;
   target: HTMLDivElement;
+  capture: HTMLCanvasElement;
   width: number;
   straight: boolean;
 };
@@ -180,7 +181,7 @@ export function useInkInput(
     current.mask?.stop();
     gesture.current = null;
     previewId.current = null;
-    if (current.target.hasPointerCapture(current.pointerId)) current.target.releasePointerCapture(current.pointerId);
+    if (current.capture.hasPointerCapture(current.pointerId)) current.capture.releasePointerCapture(current.pointerId);
     if (!cancel && onExternalCommit) {
       const points = current.straight
         ? [current.sampler.points[0], current.sampler.tip]
@@ -314,7 +315,7 @@ export function useInkInput(
     const point = viewportCoordsToSceneCoords(event, inkViewport(api, event.currentTarget, movingPanel));
     if (bounds && !materialContainsPoint(bounds, point)) return true;
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
-    const width = tool === "pen" ? penDiameter(strokeWidth) : strokeWidth * 4.25;
+    const width = tool === "pen" ? penDiameter(strokeWidth) : markerWidth(strokeWidth);
     const zoom = api.getAppState().zoom.value;
     const sampler = tool === "pen"
       ? createPenSampler([point.x, point.y], zoom, width, event.timeStamp)
@@ -324,13 +325,13 @@ export function useInkInput(
       : markerElement(startColor, markerGeometry(sampler.points, width));
     gesture.current = {
       movingPanel, bounds, kind: tool!, color: startColor, width, element, geometryCache: new Map(),
-      pointerId: event.pointerId, pointerType: event.pointerType, target: event.currentTarget,
+      pointerId: event.pointerId, pointerType: event.pointerType, target: event.currentTarget, capture: event.target,
       sampler, renderedTip: sampler.tip, straight: false, renderedStraight: false,
     };
     previewId.current = element.id;
     onLivePreviewChange?.(element.id);
     // A scripted stroke has no OS pointer to capture. Its moves are dispatched directly.
-    if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.isTrusted) event.target.setPointerCapture(event.pointerId);
     event.currentTarget.querySelector<HTMLElement>(".excalidraw")?.focus();
     if (!onExternalCommit) api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();

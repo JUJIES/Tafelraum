@@ -18,10 +18,12 @@ export type RichText = {
   paragraphs: RichTextParagraph[];
 };
 
-const fontNames: Record<number, string> = {
-  5: "Excalifont",
-  6: "Nunito",
-  8: "Comic Shanns",
+// Match Excalidraw's FontMetadata and getVerticalOffset. Its font registry
+// is internal. These signed ascenders/descenders are in thousandths of an em.
+const fonts: Record<number, { name: string; ascender: number; descender: number }> = {
+  5: { name: "Excalifont", ascender: 886, descender: -374 },
+  6: { name: "Nunito", ascender: 1011, descender: -353 },
+  8: { name: "Comic Shanns", ascender: 750, descender: -250 },
 };
 
 export const adaptiveTextColors = new Set(["#000000", "#111111", "#1e1e1e", "#ffffff", "#1b1b1f", "#1b222b", "#26323f", "#f4f3ef"]);
@@ -262,11 +264,11 @@ export type RichTextLayoutLine = { chars: RichTextLayoutChar[]; width: number; h
 export type RichTextLayout = { lines: RichTextLayoutLine[]; width: number; height: number };
 
 export function richTextFont(style: RichTextStyle) {
-  return `${style.italic ? "italic " : ""}${style.fontSize}px ${JSON.stringify(fontNames[style.fontFamily] ?? "Nunito")}`;
+  return `${style.italic ? "italic " : ""}${style.fontSize}px ${JSON.stringify((fonts[style.fontFamily] ?? fonts[6]).name)}`;
 }
 
-export function paintRichText(context: CanvasRenderingContext2D, layout: RichTextLayout, lineHeight: number): void {
-  context.textBaseline = "top";
+export function paintRichText(context: CanvasRenderingContext2D, layout: RichTextLayout): void {
+  context.textBaseline = "alphabetic";
   let paintedStyle: RichTextStyle | undefined;
   for (const line of layout.lines) {
     let x = line.x;
@@ -277,11 +279,13 @@ export function paintRichText(context: CanvasRenderingContext2D, layout: RichTex
         context.fillStyle = style.color;
         paintedStyle = style;
       }
-      context.fillText(char.value, x, line.y + (line.height - style.fontSize * lineHeight) / 2);
+      const { ascender, descender } = fonts[style.fontFamily] ?? fonts[6];
+      const baseline = line.y + line.height / 2 + style.fontSize * (ascender + descender) / 2000;
+      context.fillText(char.value, x, baseline);
       if (style.underline || style.strike) {
         const thickness = Math.max(1, style.fontSize / 16);
-        if (style.underline) context.fillRect(x, line.y + style.fontSize * 1.03, char.width, thickness);
-        if (style.strike) context.fillRect(x, line.y + style.fontSize * 0.55, char.width, thickness);
+        if (style.underline) context.fillRect(x, baseline + style.fontSize * 0.08, char.width, thickness);
+        if (style.strike) context.fillRect(x, baseline - style.fontSize * 0.3, char.width, thickness);
       }
       x += char.width;
     }
@@ -374,7 +378,7 @@ export function layoutRichText(richText: RichText, width: number, wrap: boolean,
   return { lines, width: contentWidth, height: Math.max(1, y) };
 }
 
-export function drawRichTextBitmap(canvas: HTMLCanvasElement, layout: RichTextLayout, lineHeight: number) {
+export function drawRichTextBitmap(canvas: HTMLCanvasElement, layout: RichTextLayout) {
   const { width: contentWidth, height: contentHeight } = layout;
   const scale = Math.min(2, 4096 / Math.max(contentWidth, contentHeight));
   canvas.width = Math.ceil(contentWidth * scale);
@@ -382,7 +386,7 @@ export function drawRichTextBitmap(canvas: HTMLCanvasElement, layout: RichTextLa
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Textdarstellung ist nicht verfügbar.");
   context.scale(scale, scale);
-  paintRichText(context, layout, lineHeight);
+  paintRichText(context, layout);
 }
 
 export function rasterizeRichText(richText: RichText, width: number, wrap: boolean, lineHeight: number): RichTextRaster {
@@ -390,6 +394,6 @@ export function rasterizeRichText(richText: RichText, width: number, wrap: boole
   const { width: contentWidth, height: contentHeight } = layout;
   if (contentWidth > 4096 || contentHeight > 4096) throw new Error("Dieser Text ist für gemischte Formatierung zu groß.");
   const canvas = document.createElement("canvas");
-  drawRichTextBitmap(canvas, layout, lineHeight);
+  drawRichTextBitmap(canvas, layout);
   return { dataURL: canvas.toDataURL("image/png") as DataURL, width: contentWidth, height: contentHeight };
 }

@@ -1,3 +1,4 @@
+import { distanceToSegment } from "./segment-distance";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { markerContainsPoint, markerRole } from "./marker-stroke";
 
@@ -28,20 +29,6 @@ function pointToUnrotatedElementSpace(element: ExcalidrawElement, point: { x: nu
     x: deltaX * cos + deltaY * sin + pivotX,
     y: -deltaX * sin + deltaY * cos + pivotY,
   };
-}
-
-function distanceToSegment(point: { x: number; y: number }, start: readonly [number, number], end: readonly [number, number]) {
-  const segmentX = end[0] - start[0];
-  const segmentY = end[1] - start[1];
-  const lengthSquared = segmentX * segmentX + segmentY * segmentY;
-  if (lengthSquared === 0) return Math.hypot(point.x - start[0], point.y - start[1]);
-  const progress = Math.max(0, Math.min(1, (
-    (point.x - start[0]) * segmentX + (point.y - start[1]) * segmentY
-  ) / lengthSquared));
-  return Math.hypot(
-    point.x - (start[0] + progress * segmentX),
-    point.y - (start[1] + progress * segmentY),
-  );
 }
 
 export function elementContainsPoint(element: ExcalidrawElement, point: { x: number; y: number }, padding: number) {

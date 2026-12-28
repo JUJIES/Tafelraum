@@ -15,7 +15,7 @@ const FormattedText = memo(function FormattedText({ formatting, width, lineHeigh
     const paint = () => {
       if (!active) return;
       const layout = layoutRichText(formatting.document, width, formatting.wrap, lineHeight);
-      drawRichTextBitmap(target, layout, lineHeight);
+      drawRichTextBitmap(target, layout);
     };
     paint();
     // Room is a separate document and can receive the note before its fonts load.

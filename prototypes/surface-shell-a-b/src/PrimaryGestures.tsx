@@ -92,7 +92,14 @@ export function PrimaryArt({ tool, shape, color }: { tool: string; shape?: strin
         />
       )}
       {tool === "eraser" && <path d="M1 21H22" strokeWidth="2.2" stroke="var(--success)" />}
-      {tool === "text" && <path d="M0 4v17" stroke="var(--success)" strokeWidth="1.7" />}
+      {tool === "text" && (
+        <>
+          <path d="M0 2v20" stroke="var(--success)" strokeWidth="1.6" />
+          {/* The Fluent pair trims the small A beside the large A. Mirror
+              its left foot only while the small letter stands alone. */}
+          <path d="M9.44 11.5l1.1 3.01a.75.75 0 0 0 1.42-.52l-1.3-3.48Z" fill="currentColor" stroke="none" opacity="0" />
+        </>
+      )}
       {tool === "shape" && (
         <>
           <path stroke={color} d={path} pathLength="1" strokeDasharray="1" />
@@ -176,7 +183,7 @@ export function primaryGestures(
     const icon = b.firstElementChild!,
       art = b.querySelector(".primary-art")!,
       detail = art.firstElementChild!;
-    const ms = 670;
+    const ms = b.dataset.tool === "text" ? 800 : 670;
     const run = (el: Element, frames: Keyframe[]) =>
       animations.push(el.animate(frames, { duration: ms, easing: "linear" }));
     const fade = (a: number, b: number) =>
@@ -277,32 +284,27 @@ export function primaryGestures(
         ]);
         break;
       case "text": {
-        const first = "polygon(0 0,52% 0,52% 32%,40% 67%,0 67%)";
-        const both = "polygon(0 0,100% 0,100% 40%,100% 100%,0 100%)";
-        run(icon, [
-          { clipPath: both, easing: "steps(1,end)" },
-          { clipPath: first, offset: 0.13, easing: "steps(1,end)" },
-          { clipPath: both, offset: 0.53 },
-          { clipPath: both },
-        ]);
-        slide(
-          [
-            [0, 13.7, 0],
-            [0.49, 13.7, 0],
-            [0.56, 23.5, 0],
-            [1, 23.5, 0],
-          ],
-          detail,
-        );
-        run(art, [
-          { opacity: 0 },
-          { opacity: 1, offset: 0.18 },
-          { opacity: 1, offset: 0.43 },
-          { opacity: 0.2, offset: 0.52 },
-          { opacity: 1, offset: 0.61 },
-          { opacity: 1, offset: 0.83 },
-          { opacity: 0 },
-        ]);
+        // The two Fluent A glyphs overlap horizontally. Cut through the
+        // diagonal gap and move the caret on the very same keystroke.
+        const first = "polygon(0 0,54% 0,54% 27%,40% 65%,0 65%)";
+        const keys = [
+          { offset: 0, clipPath: "none", x: 24 },
+          { offset: .12, clipPath: first, x: 14.5 },
+          { offset: .28, clipPath: "inset(0 100% 0 0)", x: 1.5 },
+          { offset: .51, clipPath: first, x: 14.5 },
+          { offset: .75, clipPath: "none", x: 24 },
+          { offset: 1, clipPath: "none", x: 24 },
+        ];
+        const easing = "steps(1,end)";
+        run(icon, keys.map(({ offset, clipPath }) => ({ offset, clipPath, easing })));
+        run(detail, keys.map(({ offset, x, clipPath }) => ({
+          offset, easing, transform: clipPath === first
+            ? `translate(${x}px, .7px) scaleY(.65)` : `translateX(${x}px)`,
+        })));
+        run(art.lastElementChild!, keys.map(({ offset, clipPath }) => ({
+          offset, easing, opacity: clipPath === first ? 1 : 0,
+        })));
+        fade(.08, .86);
         break;
       }
       case "shape":
