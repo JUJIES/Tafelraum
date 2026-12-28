@@ -9,11 +9,11 @@ import {roomObjectAtPoint,visibleRoomObject} from './room-object-edit';
 import type { WheelWidget } from "../widgets/wheel/runtime";
 import type { RoomCalculatorCommand, RoomWheelCommand, RoomTimerCommand, RoomTimerStateMessage } from "./room-timer";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { GripVertical, Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { ColoredPencilIcon } from '../icons/ColoredPencilIcon';
 import { ToolInkOptions, markerColors, penColors, type ToolColorId } from '../ToolInkOptions';
 import { defaultToolStrokeSizeId, toolStrokeWidth, type ToolStrokeSizeId } from '../canvas/tool-stroke-widths';
@@ -23,7 +23,7 @@ import {discardCommittedInkPreviews} from './viewer-elements';
 import {installRoomHtmlPlaybackReceiver,type HostPlaybackMessage} from './room-html-playback';
 import { RoomInkInput } from './RoomInkInput';
 import { RoomObjectInput } from './RoomObjectInput';
-import { clampRoomToolbarPosition, type RoomToolbarPosition, type RoomToolbarSize } from './room-toolbar-position';
+import { RoomToolbar } from './RoomToolbar';
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
 import { acceptsRoomHtmlScroll, type RoomHtmlScrollMessage } from './room-html-scroll';
 import type { RoomHtmlFocusMessage } from './room-html-focus';
@@ -107,10 +107,6 @@ function RoomView() {
   const [penSizeId,setPenSizeId]=useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [markerSizeId,setMarkerSizeId]=useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [openInkTool,setOpenInkTool]=useState<'pen'|'marker'|null>(null);
-  const [toolbarPosition,setToolbarPosition]=useState<RoomToolbarPosition|null>(null);
-  const [toolbarDragging,setToolbarDragging]=useState(false);
-  const toolbarRef=useRef<HTMLDivElement>(null);
-  const toolbarDrag=useRef<{pointerId:number;startX:number;startY:number;origin:RoomToolbarPosition;size:RoomToolbarSize}|null>(null);
   const pendingNote=useRef<{id:string;text:string}|null>(null);
   const noteDrafts=useRef(new Map<string,{original:RoomVisibleObject;text:string}>());
   const [savingNote,setSavingNote]=useState(false);
@@ -576,45 +572,6 @@ function RoomView() {
     const next=!toolsOpen;
     setToolsOpen(next);setTool('hand');setOpenInkTool(null);setInkError(null);
   };
-  const toolbarSize=():RoomToolbarSize=>({width:toolbarRef.current?.offsetWidth??0,height:toolbarRef.current?.offsetHeight??0});
-  const viewportSize=():RoomToolbarSize=>({width:window.innerWidth,height:window.innerHeight});
-  const startToolbarDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    if(event.button!==0||!toolbarRef.current)return;
-    event.preventDefault();event.stopPropagation();
-    const rect=toolbarRef.current.getBoundingClientRect();
-    toolbarDrag.current={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,
-      origin:{x:rect.left,y:rect.top},size:{width:rect.width,height:rect.height}};
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setToolbarPosition({x:rect.left,y:rect.top});setToolbarDragging(true);setOpenInkTool(null);
-  };
-  const moveToolbar=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    const drag=toolbarDrag.current;
-    if(!drag||drag.pointerId!==event.pointerId)return;
-    event.preventDefault();event.stopPropagation();
-    setToolbarPosition(clampRoomToolbarPosition({x:drag.origin.x+event.clientX-drag.startX,
-      y:drag.origin.y+event.clientY-drag.startY},drag.size,viewportSize()));
-  };
-  const finishToolbarDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    if(toolbarDrag.current?.pointerId!==event.pointerId)return;
-    event.preventDefault();event.stopPropagation();
-    toolbarDrag.current=null;setToolbarDragging(false);
-    if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-  const moveToolbarWithKeyboard=(event:ReactKeyboardEvent<HTMLButtonElement>)=>{
-    const direction:Record<string,RoomToolbarPosition>={ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1}};
-    const step=direction[event.key];
-    if(!step||!toolbarRef.current)return;
-    event.preventDefault();setOpenInkTool(null);
-    const rect=toolbarRef.current.getBoundingClientRect(),distance=event.shiftKey?48:24;
-    setToolbarPosition(clampRoomToolbarPosition({x:rect.left+step.x*distance,y:rect.top+step.y*distance},
-      {width:rect.width,height:rect.height},viewportSize()));
-  };
-  useEffect(()=>{
-    const keepVisible=()=>setToolbarPosition(position=>position
-      ?clampRoomToolbarPosition(position,toolbarSize(),viewportSize()):null);
-    window.addEventListener('resize',keepVisible);
-    return()=>window.removeEventListener('resize',keepVisible);
-  },[]);
   const changeHistory=(action:RoomHistoryCommand['action'])=>{
     const current=sceneRef.current;
     if(!current||!channelRef.current)return;
@@ -721,12 +678,8 @@ function RoomView() {
               onErase={objects=>objectCommand('erase',objects)}
               onTransform={(object,geometry)=>objectCommand('transform',[object],geometry)}/>:null:null}/>
       :<div className="room-wait" role="status">{t("Wird vorbereitet …")}</div>}
-    {scene&&!waiting&&<div ref={toolbarRef} className={`room-tools${!toolbarPosition&&calculators.length?' has-keypad':''}${toolsOpen?' is-open':''}${toolbarDragging?' is-dragging':''}${toolbarPosition&&toolbarPosition.y<76?' is-near-top':''}`}
-      style={toolbarPosition?{left:toolbarPosition.x,top:toolbarPosition.y,bottom:'auto',transform:'none'}:undefined}>
-      <div className="room-tools__items" role="toolbar" aria-label={t("Werkzeuge vorne")} aria-hidden={!toolsOpen} inert={!toolsOpen}>
-        <button className="room-tools__drag" type="button" aria-label={t("Werkzeugleiste verschieben")} title={t("Werkzeugleiste verschieben")}
-          onPointerDown={startToolbarDrag} onPointerMove={moveToolbar} onPointerUp={finishToolbarDrag} onPointerCancel={finishToolbarDrag}
-          onKeyDown={moveToolbarWithKeyboard}><GripVertical aria-hidden="true" strokeWidth={2}/></button>
+    <RoomToolbar visible={!!scene&&!waiting} toolsOpen={toolsOpen} hasKeypad={calculators.length>0}
+      onMoveStart={()=>setOpenInkTool(null)} controls={<>
         <button type="button" aria-label={t("Hand")} title={t("Hand")} aria-pressed={tool==='hand'} onClick={()=>{setTool('hand');setOpenInkTool(null);}}>
           <FluentToolbarIcon name="hand"/><span>{t("Hand")}</span>
         </button>
@@ -753,7 +706,7 @@ function RoomView() {
         <button className="room-tools__visibility" type="button" onClick={toggleTools} aria-label={t("Werkzeugleiste ausblenden")} title={t("Werkzeugleiste ausblenden")}>
           <FluentToolbarIcon name="chevronDown"/>
         </button>
-      </div>
+      </>}>
       {toolsOpen&&openInkTool&&<ToolInkOptions anchor={{x:0,y:0}} tool={openInkTool}
         colors={openInkTool==='pen'?currentPenColors:markerColors}
         selectedColor={openInkTool==='pen'?penColor.id:markerColor.id}
@@ -764,7 +717,7 @@ function RoomView() {
         <FluentToolbarIcon name="toolbarToggle"/>
       </button>}
       {inkError&&<div className="room-tools__error" role="alert">{t(inkError)}</div>}
-    </div>}
+    </RoomToolbar>
     <button className="room-fullscreen" type="button" onClick={()=>mediaFullscreen?exitVideoFullscreen():void toggleFullscreen()}
       aria-label={fullscreen||mediaFullscreen?t("Vollbild verlassen"):t("Vollbild")} title={fullscreen||mediaFullscreen?t("Vollbild verlassen"):t("Vollbild")}>
       {fullscreen||mediaFullscreen?<Minimize2 aria-hidden="true"/>:<Maximize2 aria-hidden="true"/>}

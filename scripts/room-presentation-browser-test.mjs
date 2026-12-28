@@ -74,6 +74,14 @@ try {
   await room.mouse.down();
   await room.mouse.move(100,120,{steps:12});
   await room.mouse.up();
+  const moved = await grip.boundingBox();
+  assert.ok(Math.abs(moved.y + moved.height / 2 - 120) < 3, 'grip follows the drag');
+  await grip.press('ArrowDown');
+  assert.equal((await grip.boundingBox()).y, moved.y + 24);
+  await grip.press('ArrowUp');
+  await button(room,'Werkzeugleiste ausblenden').click();
+  await button(room,'Werkzeugleiste einblenden').click();
+  assert.equal((await grip.boundingBox()).y, moved.y, 'toolbar keeps its position after folding');
   // The teacher can still be erasing when a student changes the timer on the display.
   await button(host, 'Radierer').click();
   await host.mouse.move(370, 650);
