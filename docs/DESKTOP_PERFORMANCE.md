@@ -717,6 +717,48 @@ while panning (330 intervals per build) and 13 / 15 ms while dragging
 a photo (216 intervals per build). For the restore check, build the app
 and run `node archive-restore.browser.mjs` from the app directory.
 
+## Teacher control response
+
+Measure **contact**, **command** and **movement** separately. Contact can
+be cancelled. Keep the action on click. For a held mouse press, let hover
+settle first and sample the button until release. For a direct click,
+sample the new panel or tool state. For travel, follow the canvas edge
+through the slide as described below. A React commit can precede all
+visible feedback. Test fast reversal, release outside, keyboard activation,
+both themes, reduced motion and input while either panel moves.
+
+The 28 December 2026 comparison used two local production builds
+starting at `b83bd12` with the same revision 7 engine. The
+isolated Mac WKWebView used 1440 × 868 at DPR 1, 1,500 synthetic lessons,
+60 in view, four PNGs and 320 strokes of 128 points per test board. Warm
+each build, alternate the order and add 12 ms of main-thread work per
+animation frame for the first 175 ms of control actions. Read the
+presented window separately from the page.
+
+- On the 804-object board, with guide hover already visible, send a local
+  mouse press to each folded archive, assistant and tool rail. At 16
+  changed samples in the button region, median visible response from
+  mouse down fell from 156 to 53 ms. Feedback preceded release in 12 of
+  12 presses, previously zero. Median hold was 94 ms. This includes the
+  time the button stayed down in the old path. Opening still needs a click.
+- On a separate direct-click test with 80 material cards, median time
+  to a visible change in the material panel fell from 68 to 56 ms. With
+  5,000 stored elements including the text rendition and 20 cards it fell
+  from 69 to 58 ms. Four openings per case and build, roughly one frame
+  of difference. Tool feedback on that larger board was 62 to 56 ms over
+  16 selections. Lesson readiness showed no consistent gain.
+- Across eight movements per side and build, the median largest visible
+  step under load was 23% then 15% for the archive and 24% then 23% for
+  the assistant. Without added work, start times moved in opposite
+  directions. A single 100 ms stall during motion still allowed five
+  or six steps on either side. A stall at click time delayed the start.
+
+In `lesson-chat-results.browser.mjs`, recheck both an unavailable preview
+becoming available on the same card and dragging an existing result after
+the scene handlers change. In `canvas-cover-browser-test.mjs`, sample the cover and
+its hit target at one common canvas position. WebKit can advance their
+shared translation even between two reads in the same frame.
+
 ## Sliding teacher panels over a busy board
 
 The teacher workspace defines the layout for tools and fit. When the user

@@ -77,7 +77,7 @@ Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
 and build their own tarball. This host needs revision 13.
-For a lesson switch comparison, use host 7d0963e451c03a761ad2cb5e92b70e9add0117bf
+For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
 updating the lock. Never switch the live teacher app or use a personal archive.

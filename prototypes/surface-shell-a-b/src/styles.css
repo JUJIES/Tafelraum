@@ -1301,6 +1301,7 @@ button {
    follows the workspace on every frame, including during pointer input. */
 .archive-tree, .archive-panel-header, .material-shadow-layer, .canvas-engine,
 .topbar > *, .toolbar > *, .lesson-chat-content > * {
+  --tool-motion: initial;
   --archive-progress: initial;
   --archive-offset: initial;
   --lesson-chat-progress: initial;
