@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-29 · Teacher toolbar edge transfers
+
+Keep the existing preview, confirmation and folding behaviour. During a
+transfer, move the [canvas clip and origin](../DESKTOP_PERFORMANCE.md#moving-the-teacher-toolbar-between-edges)
+on compositor layers. Keep the workspace for input and fit. Wait for
+replacement transitions before releasing the full bitmap. Room stays independent.
+
 ## 2026-12-28 · Selection and timer rendering
 
 [Fork revision 25](../ENGINE_LAB.md#selection) aligns solid axis-aligned

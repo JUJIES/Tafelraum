@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { GripVertical } from "lucide-react";
+import { waitForPanelMotion } from "./panel-motion";
 import { writeBrowserCache } from "./browser-cache";
 import { t } from "./i18n";
 import { previewDock, type DockBounds, type ToolbarPosition } from "./toolbar-docking";
@@ -78,7 +79,18 @@ export function useToolbarDock(initial: () => ToolbarPosition, closeOptions: () 
   function move(side: ToolbarPosition, commit = false) {
     if (displayed.current !== side) {
       departing.current?.remove();
-      if (dock.current && !reduced()) departing.current = leaveEdge(dock.current, displayed.current);
+      if (dock.current && !reduced()) {
+        const board = workspace.current;
+        // The departure measurement also establishes the current edge on
+        // the expanded bitmap. A reversal keeps the live translations.
+        // An archive slide already owns the engine's translate property.
+        if (board && !board.hasAttribute("data-docking") && !board.closest("[data-sliding-archive]")
+            && CSS.supports("width", "round(nearest, 9.5px, 1px)")) {
+          board.dataset.docking = "prepare";
+        }
+        departing.current = leaveEdge(dock.current, displayed.current);
+        if (board?.hasAttribute("data-docking")) board.dataset.docking = side;
+      }
       displayed.current = side;
       setToolbar(side);
     }
@@ -94,6 +106,21 @@ export function useToolbarDock(initial: () => ToolbarPosition, closeOptions: () 
       {duration: 280, easing: "cubic-bezier(.32,.08,.2,1)"});
     return () => entry.cancel();
   }, [toolbar, dock]);
+
+  useLayoutEffect(() => {
+    const board = workspace.current;
+    if (!board?.hasAttribute("data-docking")) return;
+    const controller = new AbortController();
+    const frame = requestAnimationFrame(async () => {
+      await waitForPanelMotion(board, controller.signal);
+      // A preview can already be queued while React is committing the previous side.
+      if (!controller.signal.aborted && board.dataset.docking === toolbar) delete board.dataset.docking;
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    };
+  }, [toolbar, workspace]);
 
   useLayoutEffect(() => {
     if (!menu) return;

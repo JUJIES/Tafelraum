@@ -626,6 +626,49 @@ try {
       assert.deepEqual([...unseen], []);
       await page.emulateMedia({reducedMotion:'no-preference'});
       await page.setViewportSize({width:1500, height:900});
+      // Hold layout still while the compositor advances, as during a long
+      // main-thread task. Measure the visible edges, not just the toolbar.
+      await settleDock();
+      for (const key of ['Down', 'Left', 'Right', 'Up']) {
+        const sample = await handle.evaluate(async (grip, key) => {
+          const board = document.querySelector('.workspace');
+          const clip = board.querySelector('.canvas-viewport');
+          const engine = clip.querySelector('.canvas-engine');
+          grip.dispatchEvent(new KeyboardEvent('keydown', {key: 'Arrow' + key, bubbles: true, cancelable: true}));
+          await new Promise(requestAnimationFrame);
+          const layout = board.getAnimations().filter(a => a.transitionProperty?.startsWith('--dock-'));
+          const layers = [clip, engine].flatMap(node => node.getAnimations()).filter(a => a.transitionProperty === 'translate');
+          if (!layout.length || !layers.length) throw Error('Missing dock motion ' + key);
+          const seek = (animations, fraction) => {
+            for (const a of animations) {
+              a.pause();
+              a.currentTime = a.effect.getTiming().duration * fraction;
+            }
+          };
+          const measure = () => {
+            const b = board.getBoundingClientRect(), c = clip.getBoundingClientRect(), e = engine.getBoundingClientRect();
+            return {layout: [b.left, b.top, b.right, b.bottom], visible: [e.left, e.top, c.right, c.bottom],
+              bitmap: [e.width, e.height]};
+          };
+          seek([...layout, ...layers], .1);
+          const start = measure();
+          seek(layers, .7);
+          const busy = measure();
+          seek(layout, .7);
+          const caughtUp = measure();
+          for (const a of [...layout, ...layers]) a.finish();
+          return {start, busy, caughtUp};
+        }, key);
+        const {start, busy, caughtUp} = sample;
+        assert.deepEqual(start.layout, busy.layout);
+        assert.ok(busy.visible.some((value, i) => Math.abs(value - start.visible[i]) > 10), JSON.stringify(sample));
+        for (const point of [start, caughtUp]) {
+          assert.deepEqual(point.bitmap, busy.bitmap);
+          assert.ok(point.visible.every((v, i) => Math.abs(v - point.layout[i]) < 0.1), JSON.stringify(sample));
+        }
+        await settleDock();
+        assert.equal(await page.locator('.workspace[data-docking]').count(), 0);
+      }
       const checkFold = async side => {
         const sample = await page.evaluate(async edge => {
           const workspace = document.querySelector('.workspace');

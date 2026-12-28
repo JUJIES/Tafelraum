@@ -21,9 +21,13 @@ export function beginPanelSlide(control: Element | null, side: "archive" | "less
 export function panelTransitions(target: Element | null) {
   const workspace = target?.closest(".workspace");
   const shell = target?.closest(".app-shell");
-  return [workspace, shell].flatMap(node => node?.getAnimations() ?? [])
+  const layers = workspace?.hasAttribute("data-docking")
+    ? workspace.querySelectorAll(":scope > .canvas-viewport, :scope > .canvas-viewport > .canvas-engine")
+    : [];
+  return [workspace, shell, ...layers].flatMap(node => node?.getAnimations() ?? [])
     .filter(animation => animation instanceof CSSTransition
       && (animation.transitionProperty.startsWith("--dock-")
+        || animation.transitionProperty === "translate"
         || animation.transitionProperty === "--archive-progress"
         || animation.transitionProperty === "--lesson-chat-progress"));
 }
