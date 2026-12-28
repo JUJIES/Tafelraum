@@ -109,6 +109,12 @@ Touch uses press feedback only. Skip motion when reduced motion is enabled.
 Keep values, input labels, results and keypad legends readable. These rules
 apply only to widget footers.
 
+Keep Lucide strokes relative to the square 24-unit viewBox in the shared
+`.canvas-widget-layer` rule (2 units as a percentage). Production minification
+converts a bare `2` to `2px`. On macOS 26.2, WKWebView scales pixel lengths and
+SVG stroke attributes twice under CSS zoom. Check the monitor arrow and muted
+controls at 2.2× and 6× in the built app. Playwright WebKit can miss this issue.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area

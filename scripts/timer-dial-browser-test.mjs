@@ -179,6 +179,15 @@ try {
       return room.start();
     });const room=await popup;
   room.on('pageerror',e=>errors.push(e.message));await room.waitForLoadState();await room.locator('.timer-widget').waitFor();
+  // Pixel strokes fill the monitor at high CSS zoom in macOS WKWebView.
+  await page.locator('.timer-widget__show').waitFor();
+  const iconStrokes = await page.locator('.timer-widget__show svg, .timer-widget__actions svg').evaluateAll(
+    icons => icons.map(icon => getComputedStyle(icon).strokeWidth));
+  assert.equal(iconStrokes.length, 5);
+  for (const stroke of iconStrokes) {
+    assert.ok(stroke.endsWith('%') && Math.abs(parseFloat(stroke) - 100 * 2 / 24) < .001,
+      `monitor and action strokes must stay relative to the Lucide viewBox, got ${stroke}`);
+  }
   await room.getByRole('button',{name:'Ticken einschalten'}).tap();
   await page.getByRole('button',{name:'Ticken ausschalten'}).waitFor();
   assert.equal(await alarm.getAttribute('aria-pressed'),'true');

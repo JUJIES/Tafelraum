@@ -232,7 +232,6 @@
     height: calc(4.1 * var(--unit));
     fill: none;
     stroke: currentColor;
-    stroke-width: 2;
   }
   @media (prefers-reduced-motion: reduce) {
     .cap,
