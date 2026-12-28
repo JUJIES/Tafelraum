@@ -15,6 +15,28 @@ const background = Array.from({length: 500}, (_, i) => ({
   isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,
 }));
 
+// Diagnostic runs only. A timer can keep advancing while WebKit defers
+// animation frames. Use one wall clock across both windows and the blank
+// control, and keep only intervals long enough to investigate.
+function observeStalls() {
+  const events = [];
+  let tick = Date.now(), frame = tick;
+  setInterval(() => {
+    const now = Date.now();
+    if (now - tick >= 40) events.push([tick, "timer", now - tick]);
+    tick = now;
+  }, 8);
+  const measure = () => {
+    const now = Date.now();
+    if (now - frame >= 40) events.push([frame, "frame", now - frame]);
+    frame = now;
+    requestAnimationFrame(measure);
+  };
+  requestAnimationFrame(measure);
+  window.stallEvents = (start, end) => events.filter(([at]) => at >= start && at < end)
+    .map(([at, kind, duration]) => [at - start, kind, duration]);
+}
+
 function observePaint() {
   const layer = "canvas.excalidraw__canvas:not(.interactive):not(.static)";
   const ctx = CanvasRenderingContext2D.prototype;
@@ -82,6 +104,8 @@ for (const engine of [chromium, webkit]) {
     context.setDefaultTimeout(10000);
     await context.route(address => address.origin !== origin, route => route.abort());
     await context.addInitScript(observePaint);
+    const trace = process.argv.includes("--measure") && process.argv.includes("--trace-stalls");
+    if (trace) await context.addInitScript(observeStalls);
     const errors = [];
     context.on("weberror", event => errors.push(event.error().message));
     const page = await context.newPage();
@@ -114,7 +138,10 @@ for (const engine of [chromium, webkit]) {
     // and browser on both builds, never frame rates across browser engines.
     if (process.argv.includes("--measure")) {
       const small = process.argv.includes("--writing");
-      const minute = process.argv.includes("--minute");
+      const control = trace ? await context.newPage() : null;
+      if (control) await control.goto("data:text/html,<title>clock</title>");
+      const twoMinutes = process.argv.includes("--two-minutes");
+      const minute = twoMinutes || process.argv.includes("--minute");
       const circles = minute || process.argv.includes("--circles");
       const marker = (!process.argv.includes("--pen") && circles) || process.argv.includes("--marker");
       const tool = marker ? "Marker" : "Stift";
@@ -165,6 +192,7 @@ for (const engine of [chromium, webkit]) {
           }
           const gaps = [], updates = [];
           let last = await frame();
+          const startedAt = Date.now();
           dispatch("pointerdown", 0);
           const start = last, initial = window.paintCounts().strokes;
           for (let i = 0; i < n;) {
@@ -177,6 +205,7 @@ for (const engine of [chromium, webkit]) {
             if (minute) updates.push(window.paintCounts().strokes - initial);
             last = next;
           }
+          const endedAt = Date.now();
           const release = performance.now();
           let nextTask, nextDown, followFrame;
           if (minute) setTimeout(() => {
@@ -201,8 +230,8 @@ for (const engine of [chromium, webkit]) {
             after.push(now - previous);
             previous = now;
           } while (previous - release < 600);
-          return {gaps, updates, upMs, nextTask, nextDown, followFrame, after};
-        }, {n: j === 0 ? 36 : minute ? 3600 : circles ? 360 : 120, j, small, marker, circles, minute, follow});
+          return {startedAt, endedAt, gaps, updates, upMs, nextTask, nextDown, followFrame, after};
+        }, {n: j === 0 ? 36 : twoMinutes ? 7200 : minute ? 3600 : circles ? 360 : 120, j, small, marker, circles, minute, follow});
         const taskMs = session ? (await tasks()) - cpu : null;
         assert.ok((await written).ok());
         await ready("detached");
@@ -227,6 +256,11 @@ for (const engine of [chromium, webkit]) {
         }
         const draws = after.map((a, i) => a.strokes - before[i].strokes);
         assert.ok(draws.every(count => count > 0));
+        if (j && control && minute) {
+          const [teacher, projection, idle] = await Promise.all([...windows, control].map(p =>
+            p.evaluate(([start, end]) => window.stallEvents(start, end), [timing.startedAt, timing.endedAt])));
+          timing.stalls = {teacher, projection, idle};
+        }
         if (j) console.log(JSON.stringify({engine: engine.name(), tool, small, circles, j, taskMs, ...timing, draws,
           profile: marker ? stroke.customData.markerGeometryVersion : stroke.customData.penGeometryVersion, points: stroke.points.length,
           bytes: Buffer.byteLength(JSON.stringify(stroke))}));

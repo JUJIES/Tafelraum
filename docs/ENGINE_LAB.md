@@ -26,6 +26,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 16, ink hit candidates (tafelraum/ink-hits-28) | 212eb2fcdf854c45ee1ca2c3de7f716d09add492 |
 | Revision 17, stabilized pen (tafelraum/stift-d-28) | 0b36f3f6f483987b52d889830cf5b6547b755155 |
 | Revision 18, live pen (tafelraum/ink-audit-28) | 99fa1cff9a35471e161ca70337b96873a0110ad3 |
+| Revision 19, pen centerline (tafelraum/webkit-ink-28) | 6b70898218ef8b643b9b92a930fadc10011fb239 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -44,7 +45,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 99fa1cff9a35471e161ca70337b96873a0110ad3
+  test "$(git rev-parse HEAD)" = 6b70898218ef8b643b9b92a930fadc10011fb239
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -81,8 +82,8 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 18 including
-the getFreeDrawCanvasPath export. If a browser fixture still resolves the
+and build their own tarball. This host pins revision 19 and needs the
+getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
@@ -352,3 +353,21 @@ limits. SVG export, version 2 and untagged strokes keep their renderer.
 Run `node ink-preview.browser.mjs` for pixel parity, cancellation, undo and
 the real release point. Use `--measure --minute --pen` for the continuous
 60 Hz route with Room. The full outline is still linear in point count.
+
+### Reuse of pen samples in revision 19
+
+Only the live D layer can remember an interior centerline. From 64 input
+points the fork checks the calibrated size and all previous local point
+values. A shifted origin, edited prefix or shortened stroke recomputes
+the interior. Never reuse the raw tip. The existing perfect-freehand
+filter processes new samples and the full outline is still evaluated.
+A tap, short stroke, static render, restore and SVG export continue to
+use the ordinary complete filter. No change to tool sampling, history,
+archive fields, public projection or Room delivery.
+
+Use `INK_ENGINE=webkit node ink-preview.browser.mjs --measure --two-minutes --pen --trace-stalls`
+for a 7,200-move stress run. The optional trace adds an independent blank
+page and an 8 ms timer in each page. Entries in stalls are start offset
+in milliseconds, kind and duration for intervals of at least 40 ms.
+Compare runs with the same instrumentation. Timers and windows sharing
+a process cannot by themselves identify a GC or GPU stall.

@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-28 · Avoid repeated filtering of long D strokes
+
+The live canvas can reuse verified interior samples. Preserve the same
+perfect-freehand geometry, actual tip and complete outline. Leave replay
+and storage independent of the cache. See [R19](../ENGINE_LAB.md#reuse-of-pen-samples-in-revision-19).
+
 ## 2026-12-28 · Keep pen feedback within the native live canvas
 
 Revision 18 draws the stabilized contour during the layout phase and

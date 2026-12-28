@@ -1670,3 +1670,33 @@ WebKit still showed sporadic pauses. Maximum frame gaps were 56 and 290 ms
 in controls, 123 and 351 ms in final runs. Counts above 25 ms fell from
 17 and 37 to 5 and 6. The final runs did not establish faster release
 in WebKit. Investigate individual stalls separately from mean throughput.
+
+## WebKit long-stroke stalls
+
+R19 reuses the already filtered interior of a D stroke on its live layer.
+The original R18 path recalculated every filtered point, including its
+vector, distance and running length on every update in both windows.
+The [engine note](ENGINE_LAB.md#reuse-of-pen-samples-in-revision-19)
+covers invalidation and the diagnostic command.
+
+M4, Playwright WebKit, local production builds, 500 shapes, Room active,
+7,200 synthetic moves over two minutes. One paired run, R19 first. The
+same fixture recorded frame callbacks, canvas draws and sparse timer
+gaps. The control used INK_WEB_ROOT pointing to the R18 production build.
+
+| Metric | R18 | R19 |
+| --- | ---: | ---: |
+| Teacher / Room draws | 6,636 / 3,173 | 7,170 / 3,416 |
+| Teacher frame gaps above 25 ms | 161 | 14 |
+| Gaps of at least 100 ms | 13 | 0 |
+| Maximum gap | 921 ms | 79 ms |
+| First frame after release | 65 ms | 16 ms |
+| Peak WebContent RSS, sampled about once a second | 2,039 MiB | 1,313 MiB |
+
+Near 96 s both R18 windows showed a 958 ms timer gap. The blank page
+had no recorded gap at or above 40 ms. The two app windows shared one
+WebContent process. The pattern is consistent with excessive allocation
+and pauses in the shared process. It does not identify a specific GC cycle.
+RSS includes other work in that process and still grew with R19. System
+load and available storage changed during the tests. Repeat before drawing
+conclusions about native WKWebView or longer gestures.
