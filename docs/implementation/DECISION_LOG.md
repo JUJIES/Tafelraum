@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-28 · Keep drag sampling and relative motion in the editor
+
+[Revision 9](../ENGINE_LAB.md#hand-pan-and-overlay-alignment) retains
+the last hand position in each frame and composes drag deltas against
+the queued zoom. Tafelraum validates worksheet gestures and owns overlay
+placement. Dense, unchanged rectangle shadows can share a translation.
+Always rebuild on a different visible set. Ink samples remain independent.
+
 ## 2026-12-28 · Share teacher gestures and distinguish camera updates
 
 [Revision 8 of the local editor](../ENGINE_LAB.md) processes native and

@@ -15,6 +15,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 6, wheel (tafelraum/wheel-28) | bc890cf9aa773bc3f0157d4c902334d0ab2f596d |
 | Revision 7, embedded input (tafelraum/camera-28) | 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd |
 | Revision 8, camera hints (tafelraum/camera-28) | 1168d3d48bb440cb9494f5aa01a0fcc6448eaad0 |
+| Revision 9, hand pan (tafelraum/camera-28) | e4ab572f8904082e99b94c690f77dfb0ee91479f |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -33,7 +34,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 1168d3d48bb440cb9494f5aa01a0fcc6448eaad0
+  test "$(git rev-parse HEAD)" = e4ab572f8904082e99b94c690f77dfb0ee91479f
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -143,3 +144,27 @@ checks the live session, viewport and full persistence data. The Room host
 sends the viewport immediately. During continuous camera-only input it
 checks points and files every 200 ms instead of 33 ms. A normal edit
 preempts that timer. Ink completion keeps its existing immediate check.
+
+## Hand pan and overlay alignment
+
+Revision 9 samples the last hand position in each frame. It composes
+relative viewport deltas in the same editor queue for hand, wheel and
+worksheet drags. A worksheet must first pass the current frame, tool and
+pointer checks in the host. The browser test starts a real middle-button
+drag and sends four pointer updates in a single frame. The final movement
+must be 20 by 12 CSS pixels even when release comes after the paint.
+When a worksheet reports a stationary release after a camera reset, ignore
+its old local position. Use bounded screen coordinates only for equality.
+Screen Y can run in opposite directions on different clients. Keep the
+actual drag in projected viewport coordinates. The browser test holds the
+release, resets the camera and delivers that same message from the worksheet.
+Run `npm run test:browser:clips` on both engines. Check touch, pointer
+cancellation, quick release and switching lessons while dragging separately.
+
+Use a single editor change subscription for overlays that need both
+camera and scene updates. Retain layout and host-specific listeners.
+When at least 160 visible rectangular shadows keep their identity, order
+and appearance, a pure translation can move their shared layer. Check
+every box. Rebuild on visibility or appearance changes and when scale
+changes outside the existing zoom preview. Keep the underlying drawing
+and its hit tests in the original coordinate system.

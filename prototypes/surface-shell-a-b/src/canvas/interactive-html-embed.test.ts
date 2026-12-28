@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   interactiveHtmlCanvasWheel,
   getInteractiveHtmlAnnotationScrollTranslation,
-  getInteractiveHtmlCanvasPan,
   getInteractiveHtmlContentProjection,
   getInteractiveHtmlCoverProjection,
   getInteractiveHtmlPlacementSize,
@@ -278,15 +277,15 @@ test("accepts only bounded background-pan bridge messages", () => {
   }), null);
 });
 
-test("pans the canvas by the viewport drag at the current zoom", () => {
-  assert.deepEqual(getInteractiveHtmlCanvasPan({ x: 60, y: -30 }, {
-    scrollX: 12,
-    scrollY: 24,
-    zoom: { value: 1.5 },
-  }), {
-    scrollX: 52,
-    scrollY: 4,
-  });
+test("worksheet drags use a bounded pair of screen coordinates when supplied", () => {
+  const move = {
+    type: "tafelraum:interactive-pan", phase: "move", pointerId: 7,
+    clientX: 9, clientY: 28, screenX: -450, screenY: 280,
+  };
+  assert.deepEqual(parseInteractiveHtmlPanMessage(move), move);
+  for (const patch of [{screenX: undefined}, {screenY: null}, {screenX: NaN}, {screenY: -100001}]) {
+    assert.equal(parseInteractiveHtmlPanMessage({ ...move, ...patch }), null);
+  }
 });
 
 test("content-only HTML uses the entire native frame at every canvas zoom", () => {

@@ -1,15 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
-import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { shouldPrepareTemporaryPan } from "../tool-shortcuts";
 import type { CanvasTool } from "./canvas-port";
-import { getInteractiveHtmlCanvasPan, type InteractiveHtmlPanMessage } from "./interactive-html-embed";
+import type { InteractiveHtmlPanMessage } from "./interactive-html-embed";
 
 type InteractiveHtmlPanDrag = {
   elementId: ExcalidrawElement["id"];
-  lastViewportPoint: { x: number; y: number };
+  lastPoint: { x: number; y: number };
+  lastMessage: InteractiveHtmlPanMessage;
   pointerId: number;
 };
 
@@ -132,7 +132,8 @@ export function useCanvasPan(
       if (interactiveHtmlPanDrag.current || (activeTool !== "hand" && !spacePanReadyRef.current)) return;
       interactiveHtmlPanDrag.current = {
         elementId,
-        lastViewportPoint: viewportPoint,
+        lastPoint: viewportPoint,
+        lastMessage: message,
         pointerId: message.pointerId,
       };
       setHtmlDragging(true);
@@ -141,17 +142,16 @@ export function useCanvasPan(
 
     const drag = interactiveHtmlPanDrag.current;
     if (!drag || drag.elementId !== elementId || drag.pointerId !== message.pointerId) return;
-    if (message.phase === "move" || message.phase === "end") {
-      const appState = api.getAppState();
-      const nextPan = getInteractiveHtmlCanvasPan({
-        x: viewportPoint.x - drag.lastViewportPoint.x,
-        y: viewportPoint.y - drag.lastViewportPoint.y,
-      }, appState);
-      drag.lastViewportPoint = viewportPoint;
-      api.updateScene({
-        appState: nextPan,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
+    // A stationary release can arrive after a camera reset. Its local
+    // coordinates belong to the old frame. Compare screen points only for
+    // equality, since the vertical screen axis differs across platforms.
+    const stationaryRelease = message.phase === "end"
+      && message.screenX !== undefined && message.screenY !== undefined
+      && message.screenX === drag.lastMessage.screenX && message.screenY === drag.lastMessage.screenY;
+    if (message.phase === "move" || (message.phase === "end" && !stationaryRelease)) {
+      api.panBy(viewportPoint.x - drag.lastPoint.x, viewportPoint.y - drag.lastPoint.y);
+      drag.lastPoint = viewportPoint;
+      drag.lastMessage = message;
     }
     if (message.phase === "end" || message.phase === "cancel") {
       interactiveHtmlPanDrag.current = null;

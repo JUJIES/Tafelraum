@@ -875,7 +875,7 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     ||event.target instanceof Element&&getComputedStyle(event.target).cursor==="pointer";
   const postPan=(phase,point=lastPoint)=>window.parent.postMessage({
     type:movingMaterial?"tafelraum:interactive-material-move":"tafelraum:interactive-pan",phase,pointerId:panPointerId,
-    clientX:point.clientX,clientY:point.clientY,...(movingMaterial?{screenX:point.screenX,screenY:point.screenY}:{})
+    clientX:point.clientX,clientY:point.clientY,screenX:point.screenX,screenY:point.screenY
   },"*");
   const finishPan=(phase,event)=>{
     if(panPointerId===null||event&&event.pointerId!==panPointerId)return;

@@ -86,6 +86,103 @@ async function checkCameraRendering(page) {
   await page.waitForFunction(() => !window.clipFixture.api.getAppState().shouldCacheIgnoreZoom);
 }
 
+// The editor unit tests run without frame throttling. Start a real drag,
+// then deliver four absolute points in one frame and release after paint.
+async function checkPanBurst(page) {
+  const canvas = page.locator('.canvas-engine canvas.interactive');
+  await canvas.hover({position:{x:400,y:278}});
+  const before = await page.evaluate(() => {
+    window.addEventListener('pointerdown', e => {
+      window.panStart = {pointerId:e.pointerId,x:e.clientX,y:e.clientY};
+    }, {once:true,capture:true});
+    const {scrollX,scrollY,zoom} = window.clipFixture.api.getAppState();
+    return {scrollX,scrollY,zoom:zoom.value};
+  });
+  await page.mouse.down({button:'middle'});
+  try {
+    await canvas.evaluate(async el => {
+      const {pointerId,x,y}=window.panStart;
+      for (let k=1;k<=4;k++) {
+        el.dispatchEvent(new PointerEvent('pointermove',{
+          bubbles:true, cancelable:true, pointerId, pointerType:'mouse',
+          isPrimary:true, buttons:4, button:-1, clientX:x+k*5, clientY:y+k*3,
+        }));
+      }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+  } finally {
+    await page.mouse.up({button:'middle'});
+  }
+  const delta = await page.evaluate(({scrollX,scrollY,zoom}) => {
+    const current = window.clipFixture.api.getAppState();
+    return [(current.scrollX-scrollX)*zoom,(current.scrollY-scrollY)*zoom];
+  },before);
+  assert.deepEqual(delta.map(Math.round),[20,12]);
+  await page.evaluate(({scrollX,scrollY})=>{
+    window.clipFixture.api.updateScene({appState:{scrollX,scrollY}});
+    delete window.panStart;
+  },before);
+  await page.waitForFunction(({scrollX,scrollY})=>{
+    const current = window.clipFixture.api.getAppState();
+    return current.scrollX===scrollX && current.scrollY===scrollY;
+  },before);
+}
+
+async function checkWorksheetPan(page,teacherHtml,settled,sheetScroll,savedView) {
+  // A worksheet moves with the board. Hold its actual release message so
+  // both engines exercise the case where a camera reset arrives first.
+  await page.getByRole('button',{name:'Hand',exact:true}).click();
+  const iframe=page.locator('.interactive-html-canvas-frame iframe');
+  await iframe.evaluate(el=>{
+    const hold=event=>{
+      if(event.source!==el.contentWindow || event.data?.type!=='tafelraum:interactive-pan'
+        || event.data.phase!=='end') return;
+      window.removeEventListener('message',hold,true);
+      event.stopImmediatePropagation();
+      window.worksheetRelease=event.data;
+    };
+    window.addEventListener('message',hold,true);
+  });
+  const bounds=await iframe.boundingBox();
+  const x=Math.round(bounds.x+bounds.width*.35), y=Math.round(bounds.y+bounds.height*.4);
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+80,y+48,{steps:20});
+  await page.mouse.up();
+  await page.waitForFunction(({scrollX,scrollY})=>{
+    const state=window.clipFixture.api.getAppState();
+    return window.worksheetRelease && Math.abs(state.scrollX-scrollX-80)<.1
+      && Math.abs(state.scrollY-scrollY-48)<.1;
+  },settled);
+  assert.equal(await teacherHtml.evaluate(main=>main.ownerDocument.defaultView.scrollY),sheetScroll);
+  const release=await page.evaluate(view=>{
+    window.clipFixture.api.updateScene({appState:view});
+    const message=window.worksheetRelease;
+    delete window.worksheetRelease;
+    return message;
+  },savedView);
+  const restored=view=>{
+    const current=window.clipFixture.api.getAppState();
+    return current.zoom.value===view.zoom.value && current.scrollX===view.scrollX && current.scrollY===view.scrollY;
+  };
+  await page.waitForFunction(restored,savedView);
+  await iframe.evaluate(el=>{
+    window.releaseDelivered=new Promise(resolve=>{
+      const received=event=>{
+        if(event.source!==el.contentWindow || event.data?.type!=='tafelraum:interactive-pan'
+          || event.data.phase!=='end') return;
+        window.removeEventListener('message',received);
+        requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)));
+      };
+      window.addEventListener('message',received);
+    });
+  });
+  await teacherHtml.evaluate((el,message)=>el.ownerDocument.defaultView.parent.postMessage(message,'*'),release);
+  await page.waitForFunction(()=>window.releaseDelivered);
+  await page.evaluate(()=>{delete window.releaseDelivered;});
+  assert.ok(await page.evaluate(restored,savedView),'A late release must not move the new camera');
+}
+
 async function checkRoomCameraReturn(page) {
   const ready = kind => page.waitForFunction(kind => {
     const {state} = window.clipFixture.room;
@@ -179,6 +276,7 @@ try {
       await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&inlineRoom');
       await page.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
       await checkCameraRendering(page);
+      await checkPanBurst(page);
       await page.getByRole('button', {name:'Testinhalt',exact:true}).click();
       await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
       await page.mouse.move(90,160); await page.mouse.down();
@@ -495,8 +593,7 @@ try {
         return {scrollX,scrollY};
       });
       assert.ok(Math.abs(settled.scrollX-savedView.scrollX)<.01 && Math.abs(settled.scrollY-savedView.scrollY)<.01);
-      await page.evaluate(view=>window.clipFixture.api.updateScene({appState:view}),savedView);
-      await page.waitForFunction(z=>window.clipFixture.api.getAppState().zoom.value===z,savedView.zoom.value);
+      await checkWorksheetPan(page,teacherHtml,settled,sheetScroll,savedView);
       await page.evaluate(async () => {
         const {getInteractiveHtmlScroll} = await import('/src/canvas/interactive-html-live.ts');
         window.readTeacherHtmlOffset = () => {
