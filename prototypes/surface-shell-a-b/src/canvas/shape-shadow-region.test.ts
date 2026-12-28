@@ -28,6 +28,8 @@ test('shadow culling accounts for rotation, overscan and re-entry', () => {
   const box = {centerX: -180, centerY: 100, width: 20, height: 420, angle: 0,
     viewportWidth: 800, viewportHeight: 600};
   assert.equal(intersectsShadowViewport(box), false);
+  assert.equal(intersectsShadowViewport(box, true), true);
+  assert.equal(intersectsShadowViewport({...box, centerX: -203}, true), false);
   assert.equal(intersectsShadowViewport({...box, angle: Math.PI / 2}), true);
   assert.equal(intersectsShadowViewport({...box, centerX: 880}), true);
   assert.equal(intersectsShadowViewport({...box, centerX: 400, centerY: 960}), false);

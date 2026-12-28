@@ -1,3 +1,4 @@
+import { isWebKitCanvas } from "./webkit.ts";
 import { measurePhase } from "../desktop-performance.ts";
 import { takePreparedImage } from "./neighbor-images.ts";
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
@@ -31,8 +32,7 @@ export function markOpeningImages(files: readonly BinaryFileData[], early = fals
   // WKWebView can spend several milliseconds per original in drawImage
   // after a warm return. Chromium already draws these cheaply and waiting
   // for another decode delays its first paint. Keep unknown engines unchanged.
-  const agent = globalThis.navigator?.userAgent ?? "";
-  const webkit = /AppleWebKit\//.test(agent) && !/(?:Chrome|Chromium|Edg)\//.test(agent);
+  const webkit = isWebKitCanvas();
   const demand = webkit ? batchLoader() : decodeImage;
   const candidates: BinaryFileData[] = [];
   let size = 0, count = 0;

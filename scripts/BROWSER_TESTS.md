@@ -77,3 +77,14 @@ intervals in milliseconds for 60 frames after 10 warmup frames. Compare
 repeated runs on the same machine and engine with similar final zoom.
 These are animation callback intervals, not input latency or hardware FPS.
 No fixed timing threshold applies.
+
+With the same isolated production server, run
+`node scripts/canvas-zoom-settle.mjs chromium mouse` and
+`node scripts/canvas-zoom-settle.mjs webkit pen`. Both engines accept
+either input mode and the same port and scale variables. The mouse route
+uses Playwright's mouse. The pen route taps the toolbar, then sends
+synthetic pen samples at the hit-tested canvas position. Both use a
+synthetic wheel gesture. Check 768 rotated and translucent rectangles
+through zoom, interruption, a change in the last group, final sharp
+paint and an immediate stroke. The test checks geometry, settled pixels,
+undo, redo and the saved stroke. It has no frame-time threshold.

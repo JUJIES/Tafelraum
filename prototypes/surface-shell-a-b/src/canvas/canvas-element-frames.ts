@@ -1,4 +1,4 @@
-import { rectangleShadowTransform, type ShadowTransform } from "./rectangle-shadow-transform";
+import { rectangleShadowTransform, retainShadowGroup, type ShadowTransform } from "./rectangle-shadow-transform";
 import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
@@ -21,6 +21,7 @@ type ShadowFrame = ElementFocusFrame & {
 
 export type ShapeShadowFrame = ShadowFrame & {
   shapeType: "rectangle" | "ellipse" | "diamond";
+  retainOnly?: boolean;
 };
 
 const elementFocusPadding = 10;
@@ -66,9 +67,11 @@ export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], app
     if (!isBasicShapeElement(element) || element.isDeleted || element.link || element.opacity <= 0
       || getShapeFillMode(element) === "empty") continue;
     const frame = getElementFocusFrame(element, appState, bounds, 0);
-    if (frame.width <= 0 || frame.height <= 0 || !intersectsShadowViewport(frame)) continue;
+    if (frame.width <= 0 || frame.height <= 0) continue;
+    const retainOnly = !intersectsShadowViewport(frame);
+    if (retainOnly && (element.type !== "rectangle" || !intersectsShadowViewport(frame, true))) continue;
     frames.push({
-      ...frame, origin,
+      ...frame, origin, retainOnly,
       // Preserve the integer CSS pixels of clientWidth/clientHeight for SVG
       // filter clipping, without sampling a newer layout during React render.
       viewportWidth: Math.round(bounds.width),
@@ -141,6 +144,7 @@ export type ShapeShadows = { frames: ShapeShadowFrame[]; transform: ShadowTransf
 export function updateShapeShadows(
   previous: ShapeShadows, frames: ShapeShadowFrame[], motion: "zoom" | "pan" | null,
 ): ShapeShadows {
+  frames = retainShadowGroup(previous.frames, frames);
   const transform = motion && rectangleShadowTransform(previous.frames, frames, motion);
   if (transform) return { frames: previous.frames, transform };
   // On the regular sharp pass restore exact CSS sizes and shadow radii.

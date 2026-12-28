@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canGroupRectangles, rectangleShadowTransform } from "./rectangle-shadow-transform.ts";
+import { canGroupRectangles, rectangleShadowTransform, retainShadowGroup } from "./rectangle-shadow-transform.ts";
 import type { ShapeShadowFrame } from "./canvas-element-frames";
 
 const base: ShapeShadowFrame[] = Array.from({length: 240}, (_, i) => ({
@@ -51,4 +51,21 @@ test("a fractional pan translates the entire layer without scaling blur or accep
   assert.equal(rectangleShadowTransform(base, zoomed, "pan"), null);
   shifted[100].centerY += 1;
   assert.equal(rectangleShadowTransform(base, shifted, "pan"), null);
+});
+
+test("only previously mounted rectangles can stay in the outer margin", () => {
+  const edge = zoomed.map((frame, i) => ({ ...frame, retainOnly: i >= 200 }));
+  const incoming = { ...edge[220], elementId: "outside" };
+  const full = [...edge, incoming];
+  assert.deepEqual(retainShadowGroup([], full), edge.slice(0, 200));
+  assert.deepEqual(retainShadowGroup(base.slice(100), full), edge.slice(0, 200));
+  const retained = retainShadowGroup(base, full);
+  assert.deepEqual(retained, edge);
+  assert.ok(rectangleShadowTransform(base, retained));
+  assert.equal(retainShadowGroup(base, zoomed), zoomed);
+  // A deleted box is absent from the outer projection too.
+  assert.deepEqual(retainShadowGroup(base, full.slice(1)), edge.slice(1));
+  assert.equal(rectangleShadowTransform(base, retainShadowGroup(base, full.slice(1))), null);
+  const mixed = base.map((frame, i) => i ? frame : { ...frame, shapeType: "diamond" as const });
+  assert.deepEqual(retainShadowGroup(mixed, full), edge.slice(0, 200));
 });

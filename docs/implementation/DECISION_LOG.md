@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Keep dense zoom responsive through the sharp pass
+
+Use the last fully covering static paint for a bounded camera-only zoom.
+Keep the interactive surface, document, history and exports independent.
+Restore exact rectangular shadows progressively in WebKit. Chromium keeps
+one group because splitting it increased stalls in the comparison.
+See [revision 14](../ENGINE_LAB.md#dense-zoom) and the
+[measurement limits](../DESKTOP_PERFORMANCE.md#dense-zoom-and-sharpening).
+
 ## 2026-12-28 · Opening the next lesson
 
 Keep per-lesson editors, undo and agent lifetimes. Avoid mounting the hidden

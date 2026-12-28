@@ -1366,3 +1366,49 @@ stroke paths and zero extra snapshot writes on repeat visits. Each
 departure must still receive its archive acknowledgement. Exercise
 `npm run test:agent-switch-browser` for conflicting navigation, distant
 lessons and the next agent context.
+
+## Dense zoom and sharpening
+
+Compare [revision 14](ENGINE_LAB.md#dense-zoom) with bd298cbe4650dcb1f8474c4fc5674156077fc54c
+and revision 13. Use each production build in a separate temporary teacher
+archive. On an M4 Mac with 16 GB and macOS 26.2, the headless browsers
+had a 1,440 × 868 window, a 1,136 × 740 board and device scale 2. Keep
+shadows enabled. The dense scene contains 3,496 pen strokes of 36 points,
+500 translucent marker ribbons, 1,000 rectangles and four PNG images.
+Use 68 Ctrl-wheel events, one per animation frame, deltaY starting at -1
+and reversing every 24 steps. The pivot is 47% across and 48% down.
+
+Alternate pair order and take the median of each per-run statistic.
+The active p95 uses the 65th of 68 sorted requestAnimationFrame timestamp
+intervals. The tail includes the first interval after the last sample.
+Measure its maximum over 720 ms, without bitmap reads during timing.
+The load variant spends another 10 ms on the main thread per input.
+
+| Scene | Runs per build and browser | Chrome 159 p95 / max after, ms | WebKit 27.2 p95 / max after, ms |
+| --- | ---: | --- | --- |
+| Dense mixed, 5,000 | 4 | 66.7 / 66.7 → 16.8 / 16.8 | 21.5 / 161 → 15.5 / 78.5 |
+| Rectangles, 1,500 | 4 | 100 / 100 → 16.8 / 16.8 | 15 / 161.5 → 14 / 38.5 |
+| Dense with load | 2 | 66.7 / 66.7 → 16.8 / 16.8 | 18 / 148 → 16 / 78.5 |
+| Mixed, 1,300 | 2 | 16.8 / 16.8 → 16.8 / 16.8 | 15.5 / 39 → 14.5 / 38 |
+| Frame, text, crop and rotation, 1,300 | 2 | 16.7 / 16.8 → 16.7 / 16.8 | 15 / 39 → 14.5 / 38.5 |
+| Mixed, 180 | 2 | 16.7 / 16.8 → 16.8 / 16.8 | 14 / 21 → 14 / 24.5 |
+
+On the 1,500 rectangles WebKit's largest active gap fell from 144.5 to
+14.5 ms. The p95 alone misses this. With 5,000 mixed elements the
+remaining WebKit pause was 76–81 ms. Do not equate these intervals with
+physical input latency, GPU time or a native WKWebView result.
+
+In separate instrumented runs, both browsers used one full static paint
+and 5,000 static drawImage calls during the 68 impulses, down from 68
+paints and 305,601 calls. Both still painted once on release. Keep
+Chromium's single shadow group. Splitting it produced pauses over 200 ms
+in exploratory runs. A separate staging canvas also changed settled
+pixels. Neither experiment is part of the production path.
+
+The isolated [zoom check](../scripts/BROWSER_TESTS.md#camera-stress-test)
+covers live geometry, resuming a zoom, an edit during motion, pen input,
+history and persistence. Compare settled screenshots as well. In the
+dense, rectangular and framed scenes the two builds matched at rest
+before and after zooming in and back out. Intermediate pixels do change.
+Dense WebKit runs also produced two static hashes on the same baseline.
+Treat a single hash as a diagnostic only.

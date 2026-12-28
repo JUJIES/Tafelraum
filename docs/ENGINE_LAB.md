@@ -21,6 +21,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 11, combined viewport and commands (tafelraum/simple-28) | 9fdb9daf6c1dc8fcdddf073a8ba0635424706098 |
 | Revision 12, desktop controls and first paint (tafelraum/lesson-switch-28) | 4e2dfba2562649570cdfcec73888e1e5cf88ccb7 |
 | Revision 13, host language (tafelraum/lesson-switch-28) | 3fab4acb864d189da34f5d1c87f160f6774524ed |
+| Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -39,7 +40,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 3fab4acb864d189da34f5d1c87f160f6774524ed
+  test "$(git rev-parse HEAD)" = 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -76,7 +77,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 13.
+and build their own tarball. This host needs revision 14.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
@@ -238,3 +239,26 @@ Check `tafelraumOpening.test.tsx`, `tafelraumLanguage.test.ts` and
 `navigation-performance.browser.mjs`. Its observer checks transient
 language and direction writes as well as the final scene. Exercise the
 teacher and Room locale change through `npm run test:ui-language`.
+
+## Dense zoom
+
+Compare with host bd298cbe4650dcb1f8474c4fc5674156077fc54c and revision 13.
+The configured editor can project the last synchronous static bitmap while
+the camera is zooming. Start at 500 visible elements. Require the same
+scene, render inputs and backing size, a camera-only change, full coverage
+of all four edges and a scale above 1 and at most 1.35 relative to that
+paint. Exclude grids, links, frames and pending erasure. Each new paint
+resets the reference. The normal renderer and its culling handle uncovered
+space, mixed changes and the final pass. Keep the pointer layer in place.
+
+The host still owns the idle deadline. Keep rectangle shadows aligned
+with the actual camera. While scaling, hint the group transform to the
+compositor. For WebKit groups of 320 or more rectangles, restore the exact
+CSS boxes in up to four frames. Recheck all boxes before reusing a group.
+An incompatible edit replaces its geometry in the same render. Cancel a
+pending frame on interruption or disposal. Other shapes and image shadows
+follow the existing paths.
+
+Run the [camera checks](../scripts/BROWSER_TESTS.md#camera-stress-test).
+Read both the visible DOM geometry and the settled bitmap. A bitmap hash
+cannot detect a CSS transform or a displaced input surface.

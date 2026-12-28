@@ -1,8 +1,9 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import type { CanvasTheme } from "./canvas-port";
 import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame, ShapeShadows } from "./canvas-element-frames";
 import { getElementFocusDimPanels } from "./element-focus";
-import { canGroupRectangles } from "./rectangle-shadow-transform";
+import { canGroupRectangles, minRectangleGroupSize, rectangleShadowTransform } from "./rectangle-shadow-transform";
+import { isWebKitCanvas } from "./webkit";
 import { shapeShadowRegion } from "./shape-shadow-region";
 
 const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows, originX, originY }: {
@@ -43,11 +44,54 @@ function rectangleShadow(frame: ShapeShadowFrame, originX: number, originY: numb
   />;
 }
 
-const RectangleBoxes = memo(function RectangleBoxes({ frames, theme }: {
+const RectangleBoxes = memo(function RectangleBoxes({ frames, theme, start = 0, size = frames.length }: {
+  start?: number; size?: number;
   frames: readonly ShapeShadowFrame[]; theme: CanvasTheme;
 }) {
   const { x, y } = frames[0].origin;
-  return frames.map(frame => rectangleShadow(frame, x, y, theme));
+  const boxes = size === frames.length ? frames : frames.slice(start, start + size);
+  return boxes.map(frame => rectangleShadow(frame, x, y, theme));
+});
+
+// A camera change can move the group at once. In WebKit, changing all
+// blur radii and box sizes together can then block the following frame.
+// Retain the checked projection for the boxes still waiting for exact CSS.
+const SettlingRectangles = memo(function SettlingRectangles({ frames, theme, zooming }: {
+  frames: readonly ShapeShadowFrame[]; theme: CanvasTheme; zooming: boolean;
+}) {
+  const [{ basis, completed }, setPaint] = useState({ basis: frames, completed: 0 });
+  // At most four composited groups, in the original stacking order.
+  const size = Math.max(minRectangleGroupSize, Math.ceil(frames.length / 4));
+  const move = useMemo(() => basis !== frames ? rectangleShadowTransform(basis, frames) : null, [basis, frames]);
+  const scaling = move && move.scale !== 1 ? move : null;
+  useEffect(() => {
+    if (basis === frames) return;
+    if (!scaling) {
+      setPaint({ basis: frames, completed: 0 });
+      return;
+    }
+    if (zooming) return;
+    const frame = requestAnimationFrame(() => {
+      const end = completed + size;
+      setPaint(end < frames.length ? { basis, completed: end } : { basis: frames, completed: 0 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [basis, frames, scaling, zooming, completed, size]);
+
+  const { x, y } = frames[0].origin;
+  const batches = [];
+  for (let start = 0; start < frames.length; start += size) {
+    const pending = scaling && start >= completed;
+    batches.push(<div key={start} style={{
+      position: "absolute", left: 0, top: 0, transformOrigin: "0 0",
+      transform: pending
+        ? `translate3d(${scaling.x - x}px, ${scaling.y - y}px, 0) scale(${scaling.scale})`
+        : "translate3d(0,0,0)",
+    }}>
+      <RectangleBoxes frames={pending ? basis : frames} theme={theme} start={start} size={size}/>
+    </div>);
+  }
+  return batches;
 });
 
 export const CanvasShadowLayer = memo(function CanvasShadowLayer({
@@ -64,16 +108,24 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   const first = materialShadowFrames[0] ?? shapeShadowFrames[0];
   if (!first) return null;
   const { x: originX, y: originY } = first.origin;
+  // Chromium is faster with a single repaint. Only WebKit benefits from
+  // splitting dense groups. Keep the same groups mounted throughout motion.
+  const split = shapeShadowFrames.length >= 2 * minRectangleGroupSize && isWebKitCanvas();
+  const zooming = !!transform && transform.scale !== 1;
   const shadows = (
     <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
       <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows} originX={originX} originY={originY}/>
       {canGroupRectangles(shapeShadowFrames) ? <div style={{
         position: "absolute", inset: 0, transformOrigin: "0 0",
+        // Avoid rerasterising the blurred layer at every intermediate scale.
+        willChange: zooming ? "transform" : undefined,
         transform: transform
           ? `translate3d(${transform.x - originX}px, ${transform.y - originY}px, 0) scale(${transform.scale})`
           : `translate3d(${shapeShadowFrames[0].origin.x - originX}px, ${shapeShadowFrames[0].origin.y - originY}px, 0)`,
       }}>
-        <RectangleBoxes frames={shapeShadowFrames} theme={theme}/>
+        {split
+          ? <SettlingRectangles frames={shapeShadowFrames} theme={theme} zooming={zooming}/>
+          : <RectangleBoxes frames={shapeShadowFrames} theme={theme}/>}
       </div> : shapeShadowFrames.map(frame => {
         // Use the same native box-shadow path as image materials for boxes.
         // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.

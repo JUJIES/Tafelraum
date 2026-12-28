@@ -22,10 +22,12 @@ export function shapeShadowRegion(
 export function intersectsShadowViewport(frame: {
   centerX: number; centerY: number; width: number; height: number; angle: number;
   viewportWidth: number; viewportHeight: number;
-}) {
+}, outerMargin = false) {
   if (frame.viewportWidth <= 0 || frame.viewportHeight <= 0) return true;
   const c = Math.abs(Math.cos(frame.angle)), s = Math.abs(Math.sin(frame.angle));
-  const pad = 96;
+  // Hysteresis for dense rectangle groups only. A second blur margin
+  // lets a short reverse gesture reuse boxes that just left the viewport.
+  const pad = outerMargin ? 192 : 96;
   const halfWidth = (frame.width * c + frame.height * s) / 2 + pad;
   const halfHeight = (frame.height * c + frame.width * s) / 2 + pad;
   return frame.centerX >= -halfWidth && frame.centerX <= frame.viewportWidth + halfWidth

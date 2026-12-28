@@ -2,8 +2,19 @@ import type { ShapeShadowFrame } from "./canvas-element-frames";
 
 export type ShadowTransform = { x: number; y: number; scale: number };
 
+export const minRectangleGroupSize = 160;
+
 export function canGroupRectangles(frames: readonly ShapeShadowFrame[]) {
-  return frames.length >= 160 && frames.every(frame => frame.shapeType === "rectangle");
+  return frames.length >= minRectangleGroupSize && frames.every(frame => frame.shapeType === "rectangle");
+}
+
+// Keep a mounted group stable at the culling edge without adding new
+// boxes in the outer margin. Outside both margins the caller drops them.
+export function retainShadowGroup(previous: readonly ShapeShadowFrame[], next: ShapeShadowFrame[]) {
+  if (!next.some(frame => frame.retainOnly)) return next;
+  const mounted = canGroupRectangles(previous)
+    ? new Set(previous.map(frame => frame.elementId)) : null;
+  return next.filter(frame => !frame.retainOnly || mounted?.has(frame.elementId));
 }
 
 /** Derive motion from the old rendered boxes. A single CSS transform must
