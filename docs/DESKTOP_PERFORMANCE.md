@@ -1179,3 +1179,70 @@ The worst interval in the 720 ms following zoom was still 112 → 116 ms
 (median of the per-run maxima). Keep sharpness, release, cancellation
 and re-entry in the test plan. Do not extrapolate these figures to a
 physical touch display, lesson loading or ordinary small boards.
+
+## Editor commands and ink completion
+
+Compare the [revision 9 control and combined revision 11](ENGINE_LAB.md)
+with the same panel and conversation code. Only the engine and its
+integration differ. The measurements below used synthetic boards on one
+Mac. The separate WebKit panel comparison uses revision 10 as the control
+to isolate the viewport change.
+
+- In Chromium and WebKit, repeat 32 alternating teacher undo and redo
+  actions twice with one clip, 1,300 elements and Room open. Target the
+  visible teacher buttons. Hidden editor controls can share their labels.
+  Across both browsers the 128 actions previously replaced the drawing
+  128 times.
+  The new commands replaced it zero times, generated no artificial key
+  events and delivered zero editor change callbacks. The next frame
+  remained near 13–14 ms in WebKit and 17 ms in Chromium. Run the clip
+  tests for saved content, shortcuts and scene identity.
+- On the same size board, count teacher scene updates starting at release.
+  Across 24 pen strokes and 24 marker strokes the count fell from 120 to 48.
+  Every release committed once. Eight cancellations left no live stroke.
+  Run `node ink-preview.browser.mjs` to check Room pixels, the last point
+  before the first frame and the stored deletion on undo.
+- With 480 shapes, 320 strokes and 80 synthetic chat turns, open and close
+  the two sidebars for 12 toggles each per build. Count static canvas
+  operations for 440 ms after each click. Median archive redraws went from 15 to 1
+  and drawImage calls from 3,795 to 253. The assistant stayed at one draw
+  pass. Final bitmap checksums matched. Median time to the first changed
+  workspace width was similar at 25–26 ms for the archive and 31–32 ms
+  for the assistant. Long frames still occurred on both sides.
+
+Using the native protocol above, 36 runs covered 2,400 input intervals
+including embedded worksheets. No active interval exceeded 33 ms. The
+median per-run p95 for fractional pan stayed at 15 ms at both 1,300 and
+5,000 elements. The final viewport and canvas checksum matched for every
+pair. The 5,000-element zoom still had a long interval during sharpening
+(110 → 111 ms, median maximum within 720 ms after input). These numbers
+describe frame callbacks in WKWebView and exclude physical display latency.
+
+For switches within a series use the production web assets of each host
+with its own pinned engine. Build each version first, then run this
+command in `prototypes/surface-shell-a-b`.
+
+```sh
+ENGINE=webkit ROUNDS=5 SWITCHES_ONLY=1 DENSE=1 LESSONS=1500 VISIBLE=68 \
+INK_STROKES=220 RICH_TEXTS=3 PHOTOS=4 ASSISTANT=1 MESSAGES=80 \
+node navigation-performance.browser.mjs
+```
+
+Run WebKit in control, candidate, candidate, control order. Reverse
+the pair order for Chromium. Repeat WebKit with 10 rounds in candidate,
+control order. Use the same
+two adjacent lessons and discard the initial warm-up pair in each run.
+Pool events by build. There were no full conversation rereads or extra
+snapshot writes after warm-up. Check the saved element IDs and ink data
+as well as the final photo draw.
+
+| Warm switches per build | Ready median / p95 in ms | Last photo median / p95 in ms | Largest frame gap per switch, p95 in ms |
+| --- | ---: | ---: | ---: |
+| WebKit, 40 | 90 / 95 → 89 / 99 | 105 / 115 → 103 / 123 | 48 → 48 |
+| Chromium, 20 | 89 / 106 → 87.5 / 108 | 158 / 180 → 152 / 181 | 66 → 64.4 |
+
+Median readiness was similar. The slower WebKit switches took longer in
+the first sample and less time in the second. In the combined WebKit
+sample 38 of 40 candidate switches still had a frame gap above 33 ms.
+The editor still mounts for each lesson. Profile this handoff separately
+from moving an already visible canvas.
