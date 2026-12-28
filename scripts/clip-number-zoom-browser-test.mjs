@@ -51,19 +51,23 @@ async function checkCameraRendering(page) {
     const box = {elementId:'a', angle:0, centerX:55, centerY:62, width:100, height:50,
       viewportWidth:800, viewportHeight:600, cornerRadius:5, opacity:1, shapeType:'ellipse'};
     const resized = {...box, viewportWidth:900};
-    const {applyCanvasZoom} = await import('/src/canvas/canvas-camera-commands.ts');
-    const {getInteractiveHtmlCanvasZoom} = await import('/src/canvas/interactive-html-embed.ts');
+    const {interactiveHtmlCanvasWheel} = await import('/src/canvas/interactive-html-embed.ts');
     const {api} = window.clipFixture;
     const start = api.getAppState();
-    const point = {clientX:start.offsetLeft+140, clientY:start.offsetTop+100};
+    const point = {x:140, y:100};
+    const root = {left:start.offsetLeft, top:start.offsetTop};
     const camera = () => {
       const {zoom,scrollX,scrollY,shouldCacheIgnoreZoom} = api.getAppState();
       return [zoom.value, scrollX, scrollY, shouldCacheIgnoreZoom];
     };
     const initial = camera();
     for (const deltaY of [3,3,-3,-3]) {
-      applyCanvasZoom(api, getInteractiveHtmlCanvasZoom({deltaY}, point, api.getAppState()));
+      api.applyWheel(interactiveHtmlCanvasWheel({
+        type:'tafelraum:interactive-zoom', deltaX:0, deltaY,
+      }, point, root));
     }
+    // Wheel deltas share a queued update. Observe the committed camera.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return {
       initial, current:camera(),
       image:sameImageAppearanceFrames([box],[resized]),

@@ -13,6 +13,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 3, camera | 329e1ec22cba0dd02175c94bbc7c3e8b54faf588 |
 | Revision 4, live updates (tafelraum/motion-28) | 6f3c11b32c8db5c02add19b30974508d141ff887 |
 | Revision 6, wheel (tafelraum/wheel-28) | bc890cf9aa773bc3f0157d4c902334d0ab2f596d |
+| Revision 7, embedded input (tafelraum/camera-28) | 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -31,7 +32,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = bc890cf9aa773bc3f0157d4c902334d0ab2f596d
+  test "$(git rev-parse HEAD)" = 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -110,3 +111,19 @@ queued zoom. Test three Ctrl-wheel events with deltaY 2 in a single task startin
 at 100%. The expected zoom is 94%. Revision 4 produced 98%. Also test direction
 changes and moving pointers with tafelraumWheel.test.tsx. The timings above
 describe revision 4. Repeat measurements before adopting this separate change.
+
+## Shared wheel input
+
+Revision 7 also routes teacher materials, interactive worksheets and independent
+Room widgets through the same editor method, applyWheel. The embedding surface
+still owns target checks, iframe message validation and projection to window
+coordinates. Keep normal worksheet scrolling local. Do not replay pointer or
+wheel events on a canvas or read a possibly stale zoom for each message.
+Teacher pinch and wheel gestures share a cancelable sharp pass. The toolbar
+has its own 10–300% steps and the tutorial supplies absolute animation positions.
+
+Test the projected pivot and shifted pan with the interactive HTML unit tests.
+Run the clip, HTML state, agent-switch and Room browser checks. Compare
+multiple wheel deltas per animation frame on the board and in an actual
+worksheet. Check that the viewport returns to its starting point and the
+saved scene contents are identical.

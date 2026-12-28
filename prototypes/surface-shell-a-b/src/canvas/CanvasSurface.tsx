@@ -23,8 +23,8 @@ import {
 } from "./canvas-formatting-context";
 import { createCanvasElementLookup } from "./canvas-element-lookup";
 import { createCanvasToolCommands } from "./canvas-tool-command";
-import { cancelZoomRefresh } from "./zoom-raster-cache";
-import { applyCanvasZoom, canvasCameraCommands, centerCameraOnMaterial } from "./canvas-camera-commands";
+import { cancelZoomRefresh, scheduleZoomRefresh } from "./zoom-raster-cache";
+import { canvasCameraCommands, centerCameraOnMaterial } from "./canvas-camera-commands";
 import { TextFormattingToolbar } from "./TextFormattingToolbar";
 import { ShapeFormattingToolbar } from "./ShapeFormattingToolbar";
 import { useCanvasTextFormatting } from "./useCanvasTextFormatting";
@@ -60,7 +60,6 @@ import { resolveAnnotationSelectionIntent, annotationAfterIndependentMove, annot
 import {normalizeProportionalFrames} from "./material-transform";
 import {ProportionalSelection} from "./ProportionalSelection";
 import { readHtmlPageOrientation } from "./interactive-html-pages";
-import { dispatchWheelToCanvas } from "./projected-media-gestures";
 import { TextBoxSelection } from "./TextBoxSelection";
 import { hasActiveCanvasEdit } from "./canvas-edit-state";
 import { isWheelWidget, WheelRuntime } from "../widgets/wheel/runtime";
@@ -116,7 +115,7 @@ import type { VideoCanvasPlayerFrame } from "./VideoCanvasPlayer";
 import type { InteractiveHtmlCanvasFrameData } from "./InteractiveHtmlCanvasFrame";
 import type { YouTubeCanvasPlayerFrame } from "./YouTubeCanvasPlayer";
 
-import { getInteractiveHtmlCanvasZoom, type InteractiveHtmlScrollOffset, type InteractiveHtmlWheelPanMessage, type InteractiveHtmlZoomMessage } from "./interactive-html-embed";
+import { interactiveHtmlCanvasWheel, type InteractiveHtmlScrollOffset, type InteractiveHtmlWheelPanMessage, type InteractiveHtmlZoomMessage } from "./interactive-html-embed";
 import { resolveCanvasDoubleClick, editableShapeAboveImageAtPoint, existingTextSelectionTarget } from "./canvas-double-click";
 import type { LessonSeed } from "../lesson-catalog";
 import { useCanvasPan } from "./useCanvasPan";
@@ -1555,7 +1554,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
+    if (!root || !api) return;
 
     const routeProjectedMediaWheel = (event: WheelEvent) => {
       const fixedProjectedMediaTarget = event.target instanceof Element
@@ -1570,31 +1569,23 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       });
       if (!intent || (interactiveHtmlTarget && intent === "pan")) return;
 
-      if (!dispatchWheelToCanvas(root, event)) return;
+      if (!api.applyWheel(event)) return;
       event.preventDefault();
       event.stopPropagation();
     };
 
     root.addEventListener("wheel", routeProjectedMediaWheel, { capture: true, passive: false });
     return () => root.removeEventListener("wheel", routeProjectedMediaWheel, true);
-  }, []);
+  }, [api]);
 
-  const routeInteractiveHtmlWheelPan = useCallback((
-    message: InteractiveHtmlWheelPanMessage,
+  const routeInteractiveHtmlWheel = useCallback((
+    message: InteractiveHtmlWheelPanMessage | InteractiveHtmlZoomMessage,
     viewportPoint: { x: number; y: number },
   ) => {
     const root = rootRef.current;
-    if (!root) return;
-    const rootBounds = root.getBoundingClientRect();
-    dispatchWheelToCanvas(root, {
-      clientX: rootBounds.left + viewportPoint.x,
-      clientY: rootBounds.top + viewportPoint.y,
-      deltaMode: message.deltaMode,
-      deltaX: message.deltaX,
-      deltaY: message.deltaY,
-      shiftKey: message.shiftKey,
-    });
-  }, []);
+    if (!api || !root) return;
+    api.applyWheel(interactiveHtmlCanvasWheel(message, viewportPoint, root.getBoundingClientRect()));
+  }, [api]);
 
   const rememberInteractiveHtmlScroll = useCallback((
     elementId: ExcalidrawElement["id"],
@@ -1619,17 +1610,9 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     if (api) return () => cancelZoomRefresh(api);
   }, [api]);
 
-  const routeInteractiveHtmlZoom = useCallback((
-    message: InteractiveHtmlZoomMessage,
-    viewportPoint: { x: number; y: number },
-  ) => {
-    const root = rootRef.current;
-    if (!api || !root) return;
-    const rootBounds = root.getBoundingClientRect();
-    const clientX = rootBounds.left + viewportPoint.x;
-    const clientY = rootBounds.top + viewportPoint.y;
-    const zoomState = getInteractiveHtmlCanvasZoom(message, { clientX, clientY }, api.getAppState());
-    applyCanvasZoom(api, zoomState, isCanvasEditing);
+  // Moving across an embed during a gesture must not start a second sharp pass.
+  const onZoomGesture = useCallback(() => {
+    if (api) scheduleZoomRefresh(api, "primary", isCanvasEditing);
   }, [api, isCanvasEditing]);
 
   useEffect(() => {
@@ -2473,6 +2456,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         langCode={uiLanguageTag()}
         name="Means of transport"
         onChange={handleChange}
+        onZoomGesture={api ? onZoomGesture : undefined}
         onDuplicate={handleDuplicate}
         onPaste={handlePaste}
         onLinkOpen={handleCanvasLinkOpen}
@@ -2546,9 +2530,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           onAnnotationPointerDown: startProjectedAnnotationMove,
           onBackgroundPan: routeInteractiveHtmlBackgroundPan,
           onMaterialMove: routeInteractiveHtmlMaterialMove,
-          onPanWheel: routeInteractiveHtmlWheelPan,
+          onCanvasWheel: routeInteractiveHtmlWheel,
           onScrollChange: rememberInteractiveHtmlScroll,
-          onZoomWheel: routeInteractiveHtmlZoom,
         }}
       />
       <CanvasShadowLayer

@@ -1,4 +1,4 @@
-import { canvasZoomAtPoint, type CanvasZoomState } from "./canvas-zoom.ts";
+import type { CanvasZoomState } from "./canvas-zoom.ts";
 import {
   constrainImageCoverRect,
   isImageCoverFull,
@@ -67,8 +67,6 @@ export function parseInteractiveHtmlMaterialMoveMessage(value: unknown): Interac
     || ![candidate.screenX, candidate.screenY].every(number => typeof number === "number" && Number.isFinite(number) && Math.abs(number) <= 100_000)) return null;
   return candidate as InteractiveHtmlMaterialMoveMessage;
 }
-
-export type InteractiveHtmlCanvasZoomState = CanvasZoomState;
 
 export function isInteractiveHtmlMaterialElement(element: {
   customData?: Record<string, unknown>;
@@ -304,7 +302,7 @@ export function parseInteractiveHtmlPanMessage(value: unknown): InteractiveHtmlP
 
 export function getInteractiveHtmlCanvasPan(
   delta: { x: number; y: number },
-  appState: Pick<InteractiveHtmlCanvasZoomState, "scrollX" | "scrollY" | "zoom">,
+  appState: Pick<CanvasZoomState, "scrollX" | "scrollY" | "zoom">,
 ) {
   const zoom = Math.max(0.01, appState.zoom.value);
   return {
@@ -313,18 +311,20 @@ export function getInteractiveHtmlCanvasPan(
   };
 }
 
-export function getInteractiveHtmlCanvasZoom(
-  message: InteractiveHtmlZoomMessage,
-  viewportPoint: { clientX: number; clientY: number },
-  appState: InteractiveHtmlCanvasZoomState,
+// The iframe has already scaled and rotated this point into board coordinates.
+// The editor expects window coordinates and owns all wheel math and ordering.
+export function interactiveHtmlCanvasWheel(
+  message: InteractiveHtmlZoomMessage | InteractiveHtmlWheelPanMessage,
+  point: { x: number; y: number },
+  root: Pick<DOMRect, "left" | "top">,
 ) {
-  const sign = Math.sign(message.deltaY);
-  const absoluteDelta = Math.abs(message.deltaY);
-  const limitedDelta = Math.min(10, absoluteDelta) * sign;
-  const currentZoom = appState.zoom.value;
-  const acceleratedDelta = Math.log10(Math.max(1, currentZoom))
-    * -sign
-    * Math.min(1, absoluteDelta / 20);
-  const nextZoom = Math.min(30, Math.max(0.1, Number((currentZoom - limitedDelta / 100 + acceleratedDelta).toFixed(6))));
-  return canvasZoomAtPoint(appState, viewportPoint, nextZoom);
+  return {
+    clientX: root.left + point.x,
+    clientY: root.top + point.y,
+    deltaX: message.deltaX,
+    deltaY: message.deltaY,
+    ctrlKey: message.type === "tafelraum:interactive-zoom",
+    metaKey: false,
+    shiftKey: message.type === "tafelraum:interactive-wheel-pan" && message.shiftKey,
+  };
 }

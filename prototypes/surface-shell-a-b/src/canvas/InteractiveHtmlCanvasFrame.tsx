@@ -80,9 +80,8 @@ type InteractiveHtmlCanvasFrameProps = {
   onAnnotationPointerDown(event: ReactPointerEvent<SVGElement>, elementId: string): void;
   onContextMenu(event: ReactMouseEvent<HTMLDivElement>, elementId: string): void;
   onMoveStart(event: ReactPointerEvent<HTMLElement>, elementId: string): void;
-  onPanWheel(message: InteractiveHtmlWheelPanMessage, viewportPoint: { x: number; y: number }): void;
+  onCanvasWheel(message: InteractiveHtmlWheelPanMessage | InteractiveHtmlZoomMessage, viewportPoint: { x: number; y: number }): void;
   onScrollChange(elementId: string, offset: InteractiveHtmlScrollOffset): void;
-  onZoomWheel(message: InteractiveHtmlZoomMessage, viewportPoint: { x: number; y: number }): void;
 };
 
 const selectionHandlePositions = [
@@ -140,7 +139,7 @@ function AnnotationSelectionBox({ annotation, zoom }: {
   );
 }
 
-export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActive, canvasSelectionActive, canvasToolActive, frame, materialShadow, onAnnotationPointerDown, onBackgroundPan, onContextMenu, onMaterialMove, onMoveStart, onUnlock, onPanWheel, onScrollChange, onZoomWheel }: InteractiveHtmlCanvasFrameProps) {
+export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActive, canvasSelectionActive, canvasToolActive, frame, materialShadow, onAnnotationPointerDown, onBackgroundPan, onContextMenu, onMaterialMove, onMoveStart, onUnlock, onCanvasWheel, onScrollChange }: InteractiveHtmlCanvasFrameProps) {
   useUiLocale();
   // Registry membership is the distribution boundary; no per-device connection gate.
   const appAllowed = !frame.embeddedApp || Boolean(embeddedAppById(frame.embeddedApp.id));
@@ -275,7 +274,8 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
       onScrollChange(frame.elementId, nextOffset);
       return;
     }
-    const message = zoomMessage ?? wheelPanMessage ?? panMessage ?? materialMoveMessage;
+    const wheel = zoomMessage ?? wheelPanMessage;
+    const message = wheel ?? panMessage ?? materialMoveMessage;
     if (!message) return;
     const localX = message.clientX * geometry.contentScale;
     const localY = geometry.titlebarHeight + message.clientY * geometry.contentScale;
@@ -288,8 +288,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
       y: geometry.centerY + offsetX * sine + offsetY * cosine,
     };
     if (materialMoveMessage) onMaterialMove(frame.elementId, materialMoveMessage, viewportPoint);
-    else if (zoomMessage) onZoomWheel(zoomMessage, viewportPoint);
-    else if (wheelPanMessage) onPanWheel(wheelPanMessage, viewportPoint);
+    else if (wheel) onCanvasWheel(wheel, viewportPoint);
     else if (panMessage) onBackgroundPan(frame.elementId, panMessage, viewportPoint);
   });
   useEffect(() => {

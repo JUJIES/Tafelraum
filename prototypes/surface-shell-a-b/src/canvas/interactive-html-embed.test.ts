@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  getInteractiveHtmlCanvasZoom,
+  interactiveHtmlCanvasWheel,
   getInteractiveHtmlAnnotationScrollTranslation,
   getInteractiveHtmlCanvasPan,
   getInteractiveHtmlContentProjection,
@@ -232,24 +232,20 @@ test("keeps annotations on their document position while HTML scrolls", () => {
   ), { x: 0, y: -75 });
 });
 
-test("zooms the canvas around the pointer from an interactive frame", () => {
-  const next = getInteractiveHtmlCanvasZoom({
-    type: "tafelraum:interactive-zoom",
-    clientX: 400,
-    clientY: 280,
-    deltaMode: 0,
-    deltaX: 0,
-    deltaY: -420,
-  }, { clientX: 500, clientY: 350 }, {
-    offsetLeft: 0,
-    offsetTop: 50,
-    scrollX: 0,
-    scrollY: 0,
-    zoom: { value: 1 },
+test("preserves the projected pointer, raw zoom delta and horizontal wheel intent for the editor", () => {
+  const local = { clientX: 400, clientY: 280, deltaMode: 0, deltaX: 0, deltaY: -420 };
+  const point = { x: 470, y: 300 };
+  const root = { left: 30, top: 50 };
+  assert.deepEqual(interactiveHtmlCanvasWheel({
+    ...local, type: "tafelraum:interactive-zoom",
+  }, point, root), {
+    clientX: 500, clientY: 350, deltaX: 0, deltaY: -420, ctrlKey: true, metaKey: false, shiftKey: false,
   });
-  assert.equal(next.zoom.value, 1.1);
-  assert.equal(Math.round(next.scrollX * 1000) / 1000, -45.455);
-  assert.equal(Math.round(next.scrollY * 1000) / 1000, -27.273);
+  assert.deepEqual(interactiveHtmlCanvasWheel({
+    ...local, type: "tafelraum:interactive-wheel-pan", deltaX: 17.5, deltaY: 0, shiftKey: true,
+  }, point, root), {
+    clientX: 500, clientY: 350, deltaX: 17.5, deltaY: 0, ctrlKey: false, metaKey: false, shiftKey: true,
+  });
 });
 
 test("accepts only bounded background-pan bridge messages", () => {

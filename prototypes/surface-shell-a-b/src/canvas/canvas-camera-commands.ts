@@ -1,4 +1,3 @@
-import { flushSync } from "react-dom";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -7,12 +6,11 @@ import { canvasZoomAtPoint, nextToolbarZoomPercent } from "./canvas-zoom";
 import { materialFocusCanvasOffsets } from "./element-focus";
 import { cancelZoomRefresh, scheduleZoomRefresh } from "./zoom-raster-cache";
 
-// Wheel events forwarded by embedded pages bypass Excalidraw's native wheel
-// handler. Reuse its rasters during the gesture, then redraw at the current zoom.
-export function applyCanvasZoom(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>, isEditing?: () => boolean) {
-  // The next forwarded delta reads getAppState immediately, even in the same frame.
-  flushSync(() => updateCamera(api, next, true));
-  scheduleZoomRefresh(api, "primary", isEditing);
+// The tutorial supplies absolute positions for its animation. Interactive
+// wheel input goes through the editor, including across embedded materials.
+export function applyCanvasZoom(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>) {
+  updateCamera(api, next, true);
+  scheduleZoomRefresh(api);
 }
 
 function updateCamera(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>, reuseRaster: boolean) {

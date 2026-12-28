@@ -4,7 +4,6 @@ import { canvasUIOptions } from "../canvas/canvas-ui-options";
 import type { JadeScene } from "./public-projection";
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
 import type {RoomVideoStatus} from './room-video-status';
-import { dispatchWheelToCanvas } from "../canvas/projected-media-gestures";
 import { JadeLayer } from "../canvas/Jade";
 import { CanvasWidgetLayer, type TimerGeometry } from "../widgets/CanvasWidgetLayer";
 import type { WheelWidget } from "../widgets/wheel/runtime";
@@ -101,12 +100,12 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
     if (!node) return;
     const wheel = (event: WheelEvent) => {
       if (!(event.target instanceof Element && event.target.closest('.timer-widget,.wheel-widget,.calculator-widget'))) return;
-      if (roomCameraIndependent) dispatchWheelToCanvas(node, event);
+      if (roomCameraIndependent) api?.applyWheel(event);
       event.preventDefault(); event.stopPropagation();
     };
     node.addEventListener('wheel', wheel, { capture: true, passive: false });
     return () => node.removeEventListener('wheel', wheel, true);
-  }, [roomCameraIndependent]);
+  }, [api, roomCameraIndependent]);
   const previewAssetsRef = useRef(previewAssets);
   previewAssetsRef.current = previewAssets;
   const requestContent = useRef<() => void>(() => {});
