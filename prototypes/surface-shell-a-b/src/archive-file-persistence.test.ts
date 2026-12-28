@@ -496,3 +496,24 @@ test("matching element versions cannot hide a changed drawing, clip or interacti
   Object.assign(loaded.elements[0], {x: 25});
   assert.equal(archive.queueConfirmedView("one", loaded, true), false);
 });
+
+test("the replica comparison uses the exact projection returned by this read", async t => {
+  const archive = await freshArchive();
+  const original = {...snapshot, elements: [{id: "sheet", version: 1} as never]};
+  const bodies = [original, snapshot];
+  t.mock.method(globalThis, "fetch", async () => Response.json(bodies.shift(), { headers: {
+    ETag: '"same"', "X-Tafelraum-Archive-Session": "one",
+  }}));
+  const first = (await archive.loadFileCanvasSnapshotWithEncoding("one"))!;
+  // Removing material can change what a GET returns without changing scene.json.
+  const second = (await archive.loadFileCanvasSnapshotWithEncoding("one"))!;
+  assert.equal(first.encoded, archive.encodeSnapshot(original));
+  assert.equal(second.encoded, archive.encodeSnapshot(snapshot));
+  assert.notEqual(first.encoded, second.encoded);
+  assert.equal(archive.queueConfirmedView("one", first.snapshot, true), false);
+  assert.equal(archive.queueConfirmedView("one", second.snapshot, true), true);
+  // A later in-place edit must not change the stored comparison.
+  Object.assign(second.snapshot, { clips: [{id: "new"}] });
+  assert.notEqual(second.encoded, archive.encodeSnapshot(second.snapshot));
+  assert.equal(archive.queueConfirmedView("one", second.snapshot, true), false);
+});

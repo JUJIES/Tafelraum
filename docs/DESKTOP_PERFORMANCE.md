@@ -1246,3 +1246,57 @@ the first sample and less time in the second. In the combined WebKit
 sample 38 of 40 candidate switches still had a frame gap above 33 ms.
 The editor still mounts for each lesson. Profile this handoff separately
 from moving an already visible canvas.
+
+## Opening an adjacent lesson
+
+Compare the same host at `7d0963e` with editor revision 11 and the
+[revision 13 integration](ENGINE_LAB.md#opening-a-lesson). Both use the
+same archive encoding and teacher press feedback. Keep a fresh editor per
+lesson. Count transient writes to the document language and direction,
+including writes that restore the old value before a frame is visible.
+Four German switches produced twelve such writes before and zero after.
+Switching the UI language on purpose must still update teacher and Room.
+
+These samples use production assets in a local macOS WKWebView at
+1,440 × 868, scale 1, with desktop diagnostics, no developer controls,
+1,500 synthetic lessons, 68 in the active class and 80 simulated chat
+turns. Alternate the build order, omit two initial switches per run and
+pool the remaining switches. The common scene has 480 base elements
+including three formatted texts, 120 distinct strokes of 106 points and
+four photos. The handwriting case has 196 strokes of 225 points instead.
+The media case includes twelve images, two PDF pages, two interactive
+worksheets and a video. First visits use different adjacent targets.
+
+| Switches per build | First feedback, ms | Ready, ms | Last photo, ms | Longest frame gap, ms | Gaps over 33.34 ms, switches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Common, 16 | 34 → 19 | 61.5 → 46.5 | 68.5 → 54 | 35 → 30.5 | 12 → 3 |
+| First visit, 8 | 14 → 14 | 82 → 65 | 85 → 68 | 29 → 20.5 | 0 → 0 |
+| Media, 16 | 32.5 → 19.5 | 79.5 → 64 | 121.5 → 112 | 39.5 → 38.5 | 10 → 9 |
+| Handwriting, 16 | 32.5 → 22 | 109.5 → 101 | 130.5 → 120 | 37.5 → 48.5 | 12 → 12 |
+
+Times are medians. Feedback is the first animation callback with a busy
+or selected row. Ready ends at the editor's initial scene signal and can
+precede the last image or embedded material. Compare the longest interval
+between animation callbacks per switch separately. The common p95 gap
+rose from 43 to 48 ms. The handwriting readiness p95 rose from 146 to
+231 ms with variable machine load. With 16 samples p95 is the maximum.
+Do not infer a frame-rate guarantee from earlier feedback. Final static
+bitmap hashes matched for each native pair. Verify embedded state and
+archive contents separately.
+
+For a repeatable browser check, build the selected revision, then run
+this from the app directory. Repeat with `ENGINE=chromium`. The browser
+fixture uses 225 points per stroke. Compare timings from the same
+environment only. The new observer requires a host-aware editor.
+
+```sh
+ENGINE=webkit LESSONS=1500 VISIBLE=68 INK_STROKES=120 CHECK_INK_REUSE=1 \
+  DENSE=1 SWITCHES_ONLY=1 PHOTOS=4 RICH_TEXTS=3 ROUNDS=3 MESSAGES=80 \
+  ASSISTANT=1 node navigation-performance.browser.mjs
+```
+
+Check zero language or direction writes, zero full history reads, stable
+stroke paths and zero extra snapshot writes on repeat visits. Each
+departure must still receive its archive acknowledgement. Exercise
+`npm run test:agent-switch-browser` for conflicting navigation, distant
+lessons and the next agent context.

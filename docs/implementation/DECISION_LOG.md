@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Opening the next lesson
+
+Keep per-lesson editors, undo and agent lifetimes. Avoid mounting the hidden
+desktop toolbar and painting a provisional empty backdrop. Keep document
+language with the host and language packs with the editor. Reuse the current
+GET encoding when checking the browser replica, including after a material
+removal. Preserve save acknowledgement, recovery choices, archive format
+and viewport rules. See the [fork contract](../ENGINE_LAB.md#opening-a-lesson).
+
 ## 2026-12-28 · Reuse the static scene during host translation
 
 The independent [viewport revision 7](../ENGINE_LAB.md#moving-the-teacher-viewport)

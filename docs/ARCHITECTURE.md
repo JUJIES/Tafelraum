@@ -116,6 +116,11 @@ These are starting points. Add a case for the changed behaviour.
   reused. Position, colour, clipping, selection, files and undo stay with
   the new editor. Live strokes skip the lookup. See the [build adapter
   and regression check](DESKTOP_PERFORMANCE.md#returning-to-handwriting).
+- **Each lesson mounts its own editor.** The configured fork waits for the
+  first scene before allocating an empty static bitmap. Teacher and Room
+  provide desktop controls via `canvas-ui-options.ts`. The host owns the
+  page language. Opening another editor changes neither the page language
+  nor the direction if it stays the same. See [opening a lesson](ENGINE_LAB.md#opening-a-lesson).
 - **Opening images belong to one editor.** The teacher marks the exact
   resolved file objects in `canvas-initial-data.ts`. A cold archive read
   can start large raster decodes in groups while IndexedDB caches the
@@ -145,6 +150,9 @@ These are starting points. Add a case for the changed behaviour.
 - **View changes do not revise drawings.** The active editor owns live
   coordinates. After the input debounce, `archive-file-persistence.ts`
   checks persisted scene values against one confirmed content string.
+  `loadFileCanvasSnapshotWithEncoding` shares one encoding of that GET with the local
+  replica check. Always encode the candidate again. Removed materials
+  can change the GET result without a new revision.
   This comparison covers element data, clips and interactive HTML, including
   in-place edits. A board POST with `If-Match` rechecks the on-disk bytes.
   An empty object confirms the revision alone. A changed viewport writes

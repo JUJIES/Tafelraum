@@ -263,6 +263,11 @@ try {
     const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(500);
+    // A remounted editor can briefly replace the host locale and immediately
+    // restore it. Checking only the final value would miss both mutations.
+    window.localeWrites = 0;
+    const locale = new MutationObserver(records => { window.localeWrites += records.length; });
+    locale.observe(document.documentElement, { attributeFilter: ['lang', 'dir'] });
     const results = [];
     const workspace = document.querySelector('.workspace');
     const rect = () => {
@@ -315,6 +320,7 @@ try {
         sample = null;
       }
     }
+    locale.disconnect();
     return results;
   }, {switchesOnly, exerciseAssistant, rounds, richCount, textWidth, photos});
   if (checkInk) {
@@ -338,14 +344,16 @@ try {
     assert.equal(moving, false, 'Unexpected reduced-motion transition for ' + selector);
   }
   assert.deepEqual(errors, []);
-  const {snapshotWrites, warmWrites} = await page.evaluate(() => ({
+  const {snapshotWrites, warmWrites, localeWrites} = await page.evaluate(() => ({
+    localeWrites: window.localeWrites,
     snapshotWrites: window.snapshotWrites, warmWrites: window.snapshotWrites - window.warmWrites,
   }));
-  console.log({fullReads, unboundReads, contextReads, boardWrites, snapshotWrites, warmWrites});
+  console.log({fullReads, unboundReads, contextReads, boardWrites, snapshotWrites, warmWrites, localeWrites});
   assert.ok(boardWrites >= warmSwitches + 2, 'Every departure still requires archive confirmation');
   if (!resources) {
     // A confirmed, unchanged departure rechecks the revision without
     // staging and acknowledging a second copy of the scene.
+    assert.equal(localeWrites, 0, 'Lesson switches must preserve the page language and direction');
     assert.equal(warmWrites, 0, 'Unexpected cache writes after warm-up');
     assert.equal(fullReads, 0, 'Lesson and panel changes must retain the conversation version');
     assert.equal(contextReads, warmSwitches + 2, 'Read the new context once per mounted lesson');

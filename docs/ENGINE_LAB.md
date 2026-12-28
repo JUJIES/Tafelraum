@@ -19,6 +19,8 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 9, hand pan (tafelraum/camera-28) | e4ab572f8904082e99b94c690f77dfb0ee91479f |
 | Revision 10, commands and ink (tafelraum/simple-28) | b9ef2c5126e2ab9e4a8a24cc27743b69a4f8f2a2 |
 | Revision 11, combined viewport and commands (tafelraum/simple-28) | 9fdb9daf6c1dc8fcdddf073a8ba0635424706098 |
+| Revision 12, desktop controls and first paint (tafelraum/lesson-switch-28) | 4e2dfba2562649570cdfcec73888e1e5cf88ccb7 |
+| Revision 13, host language (tafelraum/lesson-switch-28) | 3fab4acb864d189da34f5d1c87f160f6774524ed |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -37,7 +39,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 9fdb9daf6c1dc8fcdddf073a8ba0635424706098
+  test "$(git rev-parse HEAD)" = 3fab4acb864d189da34f5d1c87f160f6774524ed
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -67,15 +69,16 @@ npm run test:canvas-formatting-browser
 npm run test:browser:clips
 node ../../scripts/room-clip-edit-browser-test.mjs
 npm run test:agent-switch-browser
+npm run test:ui-language
 npm run test:agent-onboarding
 ```
 
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host uses APIs introduced in revision 10.
-For a direct comparison, use host ccf119b102d1ce3f84b545cbfc9e8f3f92a10840
-with revision 9. Both include the same panel and conversation changes.
+and build their own tarball. This host needs revision 13.
+For a lesson switch comparison, use host 7d0963e451c03a761ad2cb5e92b70e9add0117bf
+and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
 updating the lock. Never switch the live teacher app or use a personal archive.
 
@@ -216,3 +219,22 @@ and focused while still inheriting `pointer-events: none`. Run
 `npm run test:hardening-browser` to click through actual draft recovery
 in both browsers. `npm run test:room-video-browser` exercises the separate
 synthetic media controls in the clip fixture.
+
+## Opening a lesson
+
+Teacher and Room set `UIOptions.desktopControls` to false. Omit the
+hidden desktop toolbar, footer, default menu and library trigger. Keep
+the mobile path, editor actions, dialogs and sidebars. The static layer
+waits only while its first load is empty. Exiting loading must still
+paint a genuinely empty board. The interactive canvas mounts normally.
+
+Tafelraum owns the document language in each configured window. Leave
+the regional code on the editor dictionary. Resetting the page from de
+to de-DE and back on every lesson invalidates unrelated text. Maintain
+the existing direction for the toolbar and write it only when it changes.
+The default integration outside Tafelraum still handles both attributes.
+
+Check `tafelraumOpening.test.tsx`, `tafelraumLanguage.test.ts` and
+`navigation-performance.browser.mjs`. Its observer checks transient
+language and direction writes as well as the final scene. Exercise the
+teacher and Room locale change through `npm run test:ui-language`.
