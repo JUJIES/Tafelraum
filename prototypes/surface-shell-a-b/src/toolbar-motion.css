@@ -9,7 +9,10 @@
 /* An independent fold moves just 12 px. When the rail is shared,
    its split and the dock offset must follow the moving sidebar. */
 .app-shell { --tool-motion: 140ms ease-out; }
-.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat]) {
+/* Only the dock and its rails share the sidebar clock. Changing the
+   inherited value on the shell also restyles the full conversation. */
+.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat])
+  :is(.workspace, .toolbar, .toolbar-recall, .archive-edge, .lesson-chat-edge) {
   --tool-motion: var(--panel-motion);
 }
 .app-shell .lesson-chat-teacher-shell > .workspace {

@@ -396,6 +396,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   const stations = Array.from({length: 4}, (_, index) => ({
     ...offers[1], id: 'station-' + index, title: 'Reflexbogen – Station ' + (index + 1),
   }));
+  if (browserPreviews) stations[3].preview = false;
   const openedPdfs = [];
   let proofViews = 0;
   let delayFirstPreview;
@@ -539,6 +540,13 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   const thumbnail = (title,action) => exchange.getByRole('button', {exact: true, name: workspace
     ? '„' + title + '“ neben dem Chat öffnen' : title + ' ' + action});
   if (browserPreviews) {
+    // The existing card must start loading when a later reply adds its preview.
+    await cards.nth(3).waitFor();
+    await thumbnail(stations[0].title, 'vergrößern').locator('img').waitFor();
+    assert.ok(!requests.some(request => request.path.endsWith('/artifact-preview')
+      && request.body.artifactId === stations[3].id));
+    stations[3].preview = true;
+    version++;
     for (const {title, id} of stations) {
       const preview = thumbnail(title,'vergrößern');
       const box = await preview.locator('img').evaluate(async img => {
@@ -667,8 +675,13 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   assert.equal(await notes.getByRole('listitem').count(), 3);
   await summary.click();
   assert.equal(await notes.evaluate(node => Boolean(node.closest('.lesson-chat-question'))), true);
-  const noteBox = await exchange.locator('.lesson-chat-question').boundingBox();
-  const noteGap = (await exchange.locator('.lesson-chat-answer').boundingBox()).y - noteBox.y - noteBox.height;
+  // Read both boxes together. Collapsing the hints can scroll the conversation
+  // between two Playwright calls without changing the gap.
+  const noteGap = await exchange.evaluate(node => {
+    const question = node.querySelector('.lesson-chat-question').getBoundingClientRect();
+    const answer = node.querySelector('.lesson-chat-answer').getBoundingClientRect();
+    return answer.top - question.bottom;
+  });
   assert.ok(noteGap >= 8 && noteGap <= 12, 'Collapsed hints have compact spacing');
   const header = page.locator('.lesson-chat-header');
   assert.ok((await header.boundingBox()).height <= 50);

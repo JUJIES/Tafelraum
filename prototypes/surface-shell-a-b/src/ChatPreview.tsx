@@ -59,10 +59,15 @@ function CanvasCheck() {
 }
 
 // Defer previews from older replies. For private PDFs, also track when they leave the viewport.
-function useNearView(visibleOnly = false) {
+function useNearView({visibleOnly = false, available = true} = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
+    // A card can gain a preview later. Wait for a fresh intersection then.
+    if (!available) {
+      setNear(false);
+      return;
+    }
     if (!ref.current) return;
     const observer = new IntersectionObserver(([entry]) => {
       setNear(entry.isIntersecting);
@@ -70,7 +75,7 @@ function useNearView(visibleOnly = false) {
     }, {rootMargin: visibleOnly ? '0px' : '240px'});
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [visibleOnly]);
+  }, [visibleOnly, available]);
   return {ref, near};
 }
 
@@ -256,7 +261,7 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
   ratio?: number;
   title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; posterOnly?: boolean; pdf?: boolean; available?: boolean;
 }) {
-  const {ref, near} = useNearView(pdf);
+  const {ref, near} = useNearView({visibleOnly: pdf, available});
   const [src, setSrc] = useState('');
   const [failed, setFailed] = useState(false);
   const shouldLoad = near && available && !src && !failed;
