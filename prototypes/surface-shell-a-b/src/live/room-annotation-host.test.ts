@@ -3,7 +3,9 @@ import {mock,test} from 'node:test';
 import {withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 const viewport={x:0,y:0,width:800,height:600};
 let source:any[]=[];
-mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},newElementWith:(e:any,p:any)=>({...e,...p,version:e.version+1})}});
+mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},
+ convertToExcalidrawElements:(values:object[])=>values.map(value=>({...value,version:1,isDeleted:false,groupIds:[],angle:0})),
+ newElementWith:(e:any,p:any)=>({...e,...p,version:e.version+1})}});
 mock.module('@tauri-apps/api/core',{namedExports:{isTauri:()=>false,invoke:async()=>undefined}});
 mock.module('@tauri-apps/api/event',{namedExports:{listen:async()=>()=>undefined}});
 mock.module(new URL('../canvas/image-annotation-groups.ts',import.meta.url).href,{namedExports:{attachNewAnnotationsToCanvasTargets:(elements:any[])=>({elements})}});
@@ -17,7 +19,7 @@ mock.module(new URL('./public-projection.ts',import.meta.url).href,{namedExports
  roomObjects:withoutTemporaryEraserState(source).filter(e=>!e.isDeleted).map(e=>({id:`public_${e.id}`,sourceId:e.id,version:e.version,type:e.type,
  x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,erasable:e.type==='line'}))})})}});
 mock.module(new URL('./room-media.ts',import.meta.url).href,{namedExports:{isRoomMediaElement:()=>false,roomMediaFromElement:()=>null}});
-mock.module(new URL('./room-ink.ts',import.meta.url).href,{namedExports:{roomInkElement:()=>null,validRoomInkCommand:()=>false}});
+
 const {RoomCanvasHost}=await import('./room-canvas-host.ts');
 class Channel{
  static current:Channel;sent:any[]=[];onmessage:((event:{data:any})=>void)|null=null;
@@ -70,4 +72,60 @@ test('real Room command path preserves sheet/ink binding with active teacher era
   edit('ink',{...ink,x:140},{revision:Math.max(1,shown.scene.revision-1)});await wait(()=>channel.sent.filter(m=>m.type==='object-error').length>errorCount);
   assert.equal(JSON.stringify(source),before,'stale Room commands cannot alter canonical or temporary state');
  }finally{host.dispose();globalThis.BroadcastChannel=oldChannel;if(oldWindow)Object.defineProperty(globalThis,'window',oldWindow);else delete (globalThis as any).window;}
+});
+
+test('Room rechecks editing, order and lesson identity after marker preparation', async t=>{
+  const {markerGeometry}=await import('../canvas/marker-stroke.ts');
+  const originalWorker=Object.getOwnPropertyDescriptor(globalThis,'Worker');
+  const originalWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+  const originalChannel=globalThis.BroadcastChannel;
+  let reply:()=>void, terminated=false, editing=false;
+  class MarkerWorker {
+    onmessage?: (event:unknown)=>void;
+    postMessage(input:{points:readonly [number,number][];width:number}){
+      assert.deepEqual(Object.keys(input).sort(),['points','width']);
+      const receive=this.onmessage!;
+      reply=()=>receive({data:markerGeometry(input.points,input.width)});
+    }
+    terminate(){terminated=true;}
+  }
+  Object.defineProperty(globalThis,'Worker',{configurable:true,value:MarkerWorker});
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{open:()=>({closed:false,focus(){},close(){}})}});
+  globalThis.BroadcastChannel=Channel as any;
+  const host=new RoomCanvasHost();
+  t.after(()=>{
+    host.dispose();
+    globalThis.BroadcastChannel=originalChannel;
+    if(originalWorker)Object.defineProperty(globalThis,'Worker',originalWorker);else delete (globalThis as any).Worker;
+    if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete (globalThis as any).window;
+  });
+  source=[];
+  const api={getSceneElements:()=>source.filter(e=>!e.isDeleted),getSceneElementsIncludingDeleted:()=>source,getFiles:()=>({}),
+    getAppState:()=>({...viewport,scrollX:0,scrollY:0,zoom:{value:1},viewBackgroundColor:'#fff',isResizing:editing}),
+    onChange:()=>()=>{},onScrollChange:()=>()=>{},updateScene:({elements}:any)=>{source=elements;}};
+  host.attach(api as any,'lesson');await host.start();host.setCanvas();
+  const channel=Channel.current;
+  channel.receive({type:'ready',width:800,height:600});
+  await wait(()=>channel.sent.some(m=>m.type==='frame'));
+  const {generation,revision}=channel.sent.find(m=>m.type==='frame').scene;
+  channel.receive({type:'shown',generation,revision});
+  const marker={type:'ink-commit',kind:'marker',id:'m',color:'#223344',generation,width:12,
+    target:{mode:'free',id:null},points:[[50,50],[100,60],[170,70]] as [number,number][]};
+  channel.receive({...marker,marker:{points:[]},prepared:{points:[]}});
+  channel.receive({...marker,kind:'pen',id:'p'});
+  assert.equal(source.length,0);
+  editing=true;reply!();
+  assert.equal(source.length,0);
+  editing=false;await wait(()=>source.length===2);
+  assert.deepEqual(source.map(e=>e.id),['m','p']);
+  assert.deepEqual(source[0].points,markerGeometry(marker.points,marker.width).points);
+  assert.deepEqual(channel.sent.filter(m=>m.type==='ink-result').map(m=>[m.id,m.accepted]),[['m',true],['p',true]]);
+  channel.receive({type:'history',generation,action:'undo'});
+  assert.deepEqual(source.filter(e=>!e.isDeleted).map(e=>e.id),['m']);
+  channel.receive({...marker,id:'late'});
+  host.attach(api as any,'different-lesson');
+  assert.equal(terminated,true);
+  reply!();
+  assert.ok(!source.some(e=>e.id==='late'));
+  assert.ok(!channel.sent.some(m=>m.type==='ink-result'&&m.id==='late'));
 });

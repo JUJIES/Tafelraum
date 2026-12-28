@@ -32,7 +32,7 @@ export function validRoomInkCommand(value: unknown): value is RoomInkCommand {
 }
 
 /** Rebuild from a bounded gesture. No public scene element or engine metadata is trusted. */
-export function roomInkElement(command: RoomInkCommand): ExcalidrawFreeDrawElement | ExcalidrawLinearElement {
+export function roomInkElement(command: RoomInkCommand, prepared?: ReturnType<typeof markerGeometry>): ExcalidrawFreeDrawElement | ExcalidrawLinearElement {
   const points = command.points;
   if (command.kind === 'pen') {
     return {
@@ -44,7 +44,7 @@ export function roomInkElement(command: RoomInkCommand): ExcalidrawFreeDrawEleme
       id: command.id, type: 'freedraw', ...penGeometry(points),
     } as ExcalidrawFreeDrawElement;
   }
-  const geometry = markerGeometry(points, command.width);
+  const geometry = prepared ?? markerGeometry(points, command.width);
   if (geometry.points.length > 20_000) throw new Error('Der Markerstrich ist zu lang.');
   return {
     ...convertToExcalidrawElements([{ type: 'line', ...geometry,

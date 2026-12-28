@@ -28,6 +28,7 @@ import { roomTargetContainsMedia, roomTargetMedia } from './room-media-presentat
 import { isRoomMediaElement, roomMediaFromElement, type RoomMedia, type RoomMediaPlayback } from './room-media.ts';
 import { attachNewAnnotationsToCanvasTargets } from '../canvas/image-annotation-groups.ts';
 import { roomInkElement, validRoomInkCommand, type RoomInkCommand } from './room-ink.ts';
+import { RoomMarkerPreparation, type PreparedMarker } from './room-marker.ts';
 import { RoomActionHistory, validRoomHistoryCommand, type RoomHistoryCommand } from './room-history.ts';
 import { mergeRoomMaterialState, validRoomMaterialStateCommand, type RoomMaterialStateCommand } from './room-material-state.ts';
 import { transformRoomAnnotation, validRoomObjectCommand, type RoomObject, type RoomObjectCommand, type RoomVisibleObject } from './room-object-edit.ts';
@@ -130,7 +131,8 @@ export class RoomCanvasHost {
   private mediaPlayback = new Map<string,RoomMediaPlayback>();
   private mediaAttempt = 0;
   private mediaLoading = false;
-  private pendingActions:{command:RoomSceneCommand;receivedAt:number}[]=[];
+  private readonly marker = new RoomMarkerPreparation();
+  private pendingActions:{command:RoomSceneCommand;receivedAt:number;marker?:PreparedMarker}[]=[];
   private actionFlushTimer:ReturnType<typeof setTimeout>|undefined;
   private roomHistory=new RoomActionHistory();
   private roomHistoryState='';
@@ -289,7 +291,7 @@ export class RoomCanvasHost {
       this.mediaPlayback.clear();clearRoomVideoStatus();
       this.mediaAttempt=0;
       this.inkPreviewId=null;this.inkWire=null;clearTimeout(this.inkTimer);this.inkTimer=undefined;
-      this.pendingActions=[];clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;
+      this.clearRoomActions();
       this.roomHistory.clear();this.roomHistoryState='';
       this.roomTimerGeometry=[];this.roomObjects=[];
       this.update({target:waitingTarget,mediaId:null,mediaFullscreenId:null,ready:false,error:null});this.setPreview(null);
@@ -623,7 +625,7 @@ export class RoomCanvasHost {
     clearTimeout(this.startupTimer);this.startupTimer=undefined;
     this.epoch++;clearTimeout(this.timer);this.timer=undefined;clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
     clearTimeout(this.inkTimer);this.inkTimer=undefined;this.inkPreviewId=null;this.inkWire=null;
-    clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;this.pendingActions=[];
+    this.clearRoomActions();
     this.roomHistory.clear();this.roomHistoryState='';
     this.stopVideoCommands?.();this.stopVideoCommands=null;
     clearInterval(this.mediaLeaseTimer);this.mediaLeaseTimer=undefined;
@@ -657,6 +659,10 @@ export class RoomCanvasHost {
       this.channel?.postMessage({...reply,type});
     }
   }
+  private clearRoomActions(){
+    this.marker.stop();
+    clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;this.pendingActions=[];
+  }
   private queueRoomAction(command:RoomSceneCommand){
     if(this.pendingActions.length>=32){
       this.rejectRoomAction(command,command.type==='ink-commit'?'Zu viele Striche warten auf die Übernahme.'
@@ -667,7 +673,7 @@ export class RoomCanvasHost {
     this.flushRoomActions();
   }
   private flushRoomActions() {
-    if(this.actionFlushTimer!==undefined)return;
+    if(this.actionFlushTimer!==undefined||this.marker.busy)return;
     // Pointer-up may run before a delayed retry. Check the deadline even
     // when the teacher is no longer editing, using one cutoff for the batch.
     const cutoff=Date.now()-5_000;
@@ -684,7 +690,8 @@ export class RoomCanvasHost {
       return;
     }
     while(this.pendingActions.length){
-      const {command}=this.pendingActions.shift()!;
+      const pending=this.pendingActions.shift()!;
+      const {command}=pending;
       if(command.type==='timer-action'){this.applyTimerCommand(command);continue;}
       if(command.type==='history'){
         let error:string|null=null;
@@ -695,7 +702,7 @@ export class RoomCanvasHost {
           if(next){
             api.updateScene({elements:this.engineScene(attachNewAnnotationsToCanvasTargets(next,new Set()).elements),
               captureUpdate:CaptureUpdateAction.NEVER});
-            this.inspectChanged();
+            this.inspectChanged(0);
           }
         }catch(failure){error=failure instanceof Error?failure.message:'Der Schritt konnte nicht zurückgesetzt werden.';}
         if(error)this.channel?.postMessage({type:'history-error',channel:this.channelId,generation:command.generation,error});
@@ -742,7 +749,7 @@ export class RoomCanvasHost {
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.recordChanges(changes.map(({original,updated})=>({before:original,after:updated})));
           this.sendRoomHistoryState(true);
-          this.inspectChanged();
+          this.inspectChanged(0);
         }catch(failure){error=failure instanceof Error?failure.message:'Das Objekt konnte nicht bearbeitet werden.';}
         if(error)this.channel?.postMessage({type:'object-error',channel:this.channelId,generation:command.generation,error});
         continue;
@@ -762,7 +769,17 @@ export class RoomCanvasHost {
           if(command.points.some(([x,y])=>material ? !materialContainsPoint(material,{x,y},1)
             : clip && (x<clip.x-1||y<clip.y-1||x>clip.x+clip.width+1||y>clip.y+clip.height+1)))
             throw new Error('Der Strich liegt außerhalb des gezeigten Bereichs.');
-          const element=roomInkElement(command);
+          // Never accept geometry from the receiver. Re-enter through the same
+          // queue so age, target, teacher edits and bounds are checked again.
+          if(command.kind==='marker' && pending.marker===undefined && this.marker.start(command,result=>{
+            pending.marker=result;
+            this.flushRoomActions();
+          })){
+            this.pendingActions.unshift(pending);
+            return;
+          }
+          if(pending.marker===null)throw new Error('Der Strich konnte nicht übernommen werden.');
+          const element=roomInkElement(command,pending.marker==='fallback'?undefined:pending.marker);
           const scrollOffsets=new Map<string,{x:number;y:number}>();
           if(material?.customData?.materialKind==='interactive-html')
             scrollOffsets.set(material.id,getInteractiveHtmlScroll(material.id));
@@ -773,7 +790,7 @@ export class RoomCanvasHost {
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.record(next.find(candidate=>candidate.id===element.id)!);
           this.sendRoomHistoryState(true);
-          this.inspectChanged();
+          this.inspectChanged(0);
         }
       }catch(failure){error=failure instanceof Error?failure.message:'Der Strich konnte nicht übernommen werden.';}
       this.channel?.postMessage({type:'ink-result',channel:this.channelId,generation:command.generation,
@@ -1012,7 +1029,9 @@ export class RoomCanvasHost {
     this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
     return true;
   }
-  private inspectChanged() {
+  // Group ordinary editor changes. For completed Room actions, publish on
+  // the next task so the receiver can replace its temporary local feedback.
+  private inspectChanged(delay?:number) {
     if(!this.state.active||!this.api)return;
     this.sendRoomHistoryState();
     const elements=this.api.getSceneElements();
@@ -1025,7 +1044,7 @@ export class RoomCanvasHost {
     if(!this.sampleProjectionSource(this.api,elements))return;
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if(this.state.target.kind==='waiting')return;
-    this.schedule();
+    this.schedule(delay);
   }
   private reportMaterialEditError(edit:RoomMaterialStateCommand,error:string) {
     if(edit.channel!==this.channelId||edit.generation!==this.generation)return;

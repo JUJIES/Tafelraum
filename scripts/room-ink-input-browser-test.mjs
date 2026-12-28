@@ -132,6 +132,43 @@ try {
           Math.round((y-rect.top)*scale),1,1).data[3]===0;
       },{x,y});
     }
+    // A real marker uses the teacher's geometry worker on release. Until then
+    // it stays local. Undo removes just that single confirmed stroke.
+    const markerCount=()=>window.clipFixture.api.getSceneElements()
+      .filter(e=>e.customData?.role==='marker-ribbon').length;
+    await choose('Marker');
+    await touch('touchStart',x-40,y);
+    await touch('touchMove',x,y);
+    await touch('touchMove',x+40,y);
+    assert.equal(await page.evaluate(markerCount),0);
+    // Keep the command in transit for one paint. The pending stroke must
+    // have the same opacity even where the two HTML sheets overlap.
+    const release=await room.evaluateHandle(()=>{
+      const post=BroadcastChannel.prototype.postMessage;
+      let send;
+      BroadcastChannel.prototype.postMessage=function(message){
+        if(message.type==='ink-commit')send=()=>post.call(this,message);
+        else post.call(this,message);
+      };
+      return ()=>{BroadcastChannel.prototype.postMessage=post;send();};
+    });
+    try {
+      await touch('touchEnd');
+      const alpha=await room.locator('.room-ink-input canvas').evaluate(async(c,{x,y})=>{
+        await new Promise(requestAnimationFrame);
+        const rect=c.getBoundingClientRect(),scale=c.width/rect.width;
+        return c.getContext('2d').getImageData(Math.round((x-rect.left)*scale),
+          Math.round((y-rect.top)*scale),1,1).data[3];
+      },{x,y});
+      assert.ok(Math.abs(alpha-82)<=2,'pending marker alpha '+alpha);
+    } finally { await release.evaluate(send=>send());await release.dispose(); }
+    await page.waitForFunction(()=>window.clipFixture.api.getSceneElements()
+      .some(e=>e.customData?.role==='marker-ribbon'));
+    assert.equal(await page.evaluate(markerCount),1);
+    assert.ok(page.workers().some(worker=>worker.url().includes('room-marker.worker')));
+    await choose('Rückgängig');
+    await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements()
+      .some(e=>e.customData?.role==='marker-ribbon'));
     await choose('Stift');
     await touch('touchStart',x-40,y+50);await input('mousePressed',x,y);await input('mouseMoved',x+60,y);await input('mouseReleased',x+60,y);await touch('touchEnd');
     await drawn.first().waitFor();

@@ -73,14 +73,20 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
     };
     // A released stroke is already in the viewer scene. Only HTML frames
     // obscure it until the confirmed annotations arrive.
-    if(pending)for(const material of materialsRef.current){
-      const center=sceneCoordsToViewportCoords({sceneX:material.x+material.width/2,sceneY:material.y+material.height/2},state);
+    if(pending){
+      // A single nonzero clip covers the union of the worksheets. Painting
+      // per frame would darken translucent markers where two sheets overlap.
       context.save();
-      context.translate(center.x-rect.left,center.y-rect.top);
-      context.rotate(material.angle);
-      context.beginPath();context.rect(-material.width*zoom/2,-material.height*zoom/2,material.width*zoom,material.height*zoom);
+      context.beginPath();
+      for(const material of materialsRef.current){
+        const center=sceneCoordsToViewportCoords({sceneX:material.x+material.width/2,sceneY:material.y+material.height/2},state);
+        context.save();
+        context.translate(center.x-rect.left,center.y-rect.top);
+        context.rotate(material.angle);
+        context.rect(-material.width*zoom/2,-material.height*zoom/2,material.width*zoom,material.height*zoom);
+        context.restore();
+      }
       context.clip();
-      context.setTransform(ratio,0,0,ratio,0,0);
       for(const element of previews.current.values())if(element!==active)draw(element);
       context.restore();
     }
