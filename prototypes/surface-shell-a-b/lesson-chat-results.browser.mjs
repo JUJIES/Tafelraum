@@ -280,22 +280,43 @@ async function checkStreaming(browser, origin) {
   const answer = page.locator('.lesson-chat-answer');
   await answer.waitFor();
   const expectText = text => page.waitForFunction(value => document.querySelector('.lesson-chat-answer')?.textContent.trim() === value, text);
-  // First partial snapshot establishes the subscription.
+  // The full response already established the streaming subscription.
+  const firstCommit = await page.evaluate(() => window.hostCommits);
   running = {...running, answer: 'Zweiter Satz.', streamVersion: 2};
   await expectText(running.answer);
   const commits = await page.evaluate(() => window.hostCommits);
+  assert.equal(commits, firstCommit, 'The first text update must also stay within the chat');
   running = {...running, answer: 'Korrigierter Satz.', streamVersion: 3};
   await expectText(running.answer);
   assert.equal(await page.evaluate(() => window.hostCommits), commits, 'Text-only updates must stay within the chat');
+  // Hold a board response across a return to the original lesson. Its
+  // cursor and permissions must not replace the still-streaming answer.
+  const held = Promise.withResolvers();
+  await page.route('**/_agent-experiment/state?lesson=other&*', route => held.resolve(route), {times: 1});
+  const switchTo = lessonId => page.evaluate(lessonId => window.setScene({lessonId, elements: []}), lessonId);
+  const request = page.waitForRequest('**/_agent-experiment/state?lesson=other&*');
+  await switchTo('other');
+  const query = new URL((await request).url()).searchParams;
+  assert.equal(query.get('version'), '1');
+  assert.equal(query.get('previousLesson'), 'lesson');
+  await switchTo('lesson');
+  await page.waitForFunction(() => window.chatFixture.isCurrent('current', 'alpha', 'lesson'));
+  running = {...running, answer: 'Nach dem Wechsel.', streamVersion: 4};
+  await (await held.promise).fulfill({json: {
+    lessonId: 'other', status: {phase: 'connected'}, busy: false, connectionId: 'alpha',
+    chatVersion: 1, conversationId: 'current', workMode: 'confirm', context: [], materialUpdates: [],
+  }});
+  await expectText(running.answer);
+  assert.equal(await page.evaluate(() => window.workMode), 'draft');
   // The host can change rights and ask for approval without replacing the saved conversation.
   workMode = 'confirm';
   await page.waitForFunction(() => window.workMode === 'confirm');
   running = {...running, pending: {id: 'gate', kind: 'approval', text: 'Beispiel freigeben?'}};
   await page.getByText('Beispiel freigeben?', {exact: true}).waitFor();
-  running = {...running, pending: undefined, answer: 'Neuer Entwurf.', streamVersion: 4};
+  running = {...running, pending: undefined, answer: 'Neuer Entwurf.', streamVersion: 5};
   await expectText(running.answer);
   await page.locator('.lesson-chat-request-card').waitFor({state: 'detached'});
-  running = {...running, answer: '', streamVersion: 5};
+  running = {...running, answer: '', streamVersion: 6};
   await answer.waitFor({state: 'detached'});
   running = undefined;
   await expectText('Gespeicherte Antwort.');

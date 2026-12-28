@@ -125,6 +125,17 @@ type ChatState = {
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
 };
 
+type MaterialUpdate = Pick<ChatExchange, 'artifacts' | 'uploads'> & {index: number};
+
+function updateMaterials(messages?: ChatExchange[], updates?: MaterialUpdate[]) {
+  if (!messages || !updates?.length) return messages;
+  const next = messages.slice();
+  for (const {index, artifacts, uploads} of updates) {
+    if (next[index]) next[index] = {...next[index], artifacts, uploads};
+  }
+  return next;
+}
+
 function canRetrySend(previous: SendAttempt | undefined, next: SendAttempt, fresh: ChatState) {
   return previous?.draft === next.draft && previous.lessonId === next.lessonId
     && previous.connectionId === next.connectionId && fresh.connectionId === next.connectionId
@@ -230,6 +241,12 @@ type AnswerSource = ReturnType<typeof streamingAnswer>;
 type ChatSnapshot = ChatState & {answerSource?: Pick<AnswerSource, 'getSnapshot' | 'subscribe'>};
 
 export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisible = false) {
+  const currentBoard = useEffectEvent(() => viewLessonId);
+  const initialLesson = useEffectEvent(() => lessonId === 'lesson-start');
+  const wakePoll = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    if (viewLessonId) wakePoll.current?.();
+  }, [viewLessonId]);
   const followLive = useEffectEvent(() => panelVisible && !document.hidden);
   const example = useContext(PracticeChatContext);
   const practiceMessages: ChatExchange[] | undefined = lessonChatMode === 'practice' && example && example.lessonId === viewLessonId
@@ -271,13 +288,20 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     const controller = new AbortController();
     let version = -1;
     let streamVersion: number | undefined;
-    let lastPartial: {signature: string; answerSource?: AnswerSource} | undefined;
+    let lastPoll: {signature: string; answerSource?: AnswerSource} | undefined;
     let next = 0;
+    let inFlight = false;
+    let previousLesson: string | undefined;
     const sync = async () => {
+      inFlight = true;
+      // A mounting editor has no target yet. Continue live polling with
+      // the last projection, without requesting an intermediate history.
+      const lesson = currentBoard() ?? previousLesson ?? '';
       let busy = false;
       let awaitingStart = false;
       try {
-        const query = new URLSearchParams({lesson: viewLessonId ?? '', version: String(version)});
+        const query = new URLSearchParams({lesson, version: String(version)});
+        if (previousLesson !== undefined && lesson !== previousLesson) query.set('previousLesson', previousLesson);
         if (selection) query.set('conversationId', selection);
         if (streamVersion !== undefined && followLive()) query.set('after', String(streamVersion));
         const response = await fetch(endpoint + 'state?' + query, {
@@ -288,8 +312,12 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
           setSelection(undefined);
           return;
         }
-        const fresh = await parsed<ChatState>(response);
+        const {materialUpdates, ...fresh} = await parsed<ChatState & {materialUpdates?: MaterialUpdate[]}>(response);
         if (controller.signal.aborted) return;
+        // A faster switch may have overtaken the context read. The next
+        // request must still be relative to the last applied projection.
+        if (currentBoard() && currentBoard() !== lesson) return;
+        previousLesson = lesson;
         busy = fresh.busy;
         const live = busy && fresh.running && 'question' in fresh.running && !fresh.running.pending
           && fresh.running.conversationId === fresh.conversationId ? fresh.running : undefined;
@@ -313,16 +341,19 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         // Observe pending replies even on repeated idle polls. Permissions and
         // connection status may change independently of the chat version.
         // Compare every field except the live text and its polling cursor.
-        const partial = !full && !fresh.bootstrap && !fresh.messages && !fresh.draft && !fresh.conversations && !fresh.context;
-        const stream = partial && streamVersion !== undefined && fresh.status.phase === 'connected' ? live : undefined;
-        const signature = partial ? JSON.stringify(stream
-          ? {...fresh, running: {...stream, answer: undefined, streamVersion: undefined}} : fresh) : undefined;
-        if (lastPartial && signature === lastPartial.signature) {
-          if (stream) lastPartial.answerSource?.update(stream.answer);
+        const partial = !full && !materialUpdates && !fresh.bootstrap && !fresh.messages && !fresh.draft && !fresh.conversations && !fresh.context;
+        // Seed the comparison on full and context reads too. The next
+        // unchanged poll must not render the teacher shell a second time.
+        const stream = streamVersion !== undefined && fresh.status.phase === 'connected' ? live : undefined;
+        const {messages, draft, conversations, skippedLegacy, context, ...status} = fresh;
+        const signature = JSON.stringify(stream
+          ? {...status, running: {...stream, answer: undefined, streamVersion: undefined}} : status);
+        if (partial && lastPoll && signature === lastPoll.signature) {
+          if (stream) lastPoll.answerSource?.update(stream.answer);
           return;
         }
         const answerSource = stream ? streamingAnswer(stream.answer) : undefined;
-        lastPartial = signature === undefined ? undefined : {signature, answerSource};
+        lastPoll = {signature, answerSource};
         setSnapshot(previous => {
           const sameConversation = previous?.conversationId === fresh.conversationId;
           const sameContext = !!previous && previous.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
@@ -330,37 +361,44 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
           return {...fresh, answerSource,
             conversations: fresh.conversations ?? previous?.conversations,
             skippedLegacy: fresh.skippedLegacy ?? previous?.skippedLegacy,
-            messages: fresh.messages ?? (sameConversation ? previous?.messages : undefined),
-            context: full ? fresh.context : sameContext ? previous?.context : undefined,
+            messages: fresh.messages ?? (sameConversation ? updateMaterials(previous?.messages, materialUpdates) : undefined),
+            context: full || !sameContext ? fresh.context : previous?.context,
           };
         });
         // The original offline fixture opens its start lesson once the canvas is ready.
-        if (fresh.bootstrap && lessonId === 'lesson-start' && !busy) await chatAction('lesson');
+        if (fresh.bootstrap && initialLesson() && !busy) await chatAction('lesson');
       } catch {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && (!currentBoard() || currentBoard() === lesson)) {
           version = -1;
           awaitingStart = false;
           streamVersion = undefined;
-          lastPartial = undefined;
+          lastPoll = undefined;
           setSnapshot(previous => previous && {
             ...previous, status: {phase: 'unavailable'}, running: undefined, answerSource: undefined, context: undefined,
           });
         }
       } finally {
         if (!controller.signal.aborted) {
+          inFlight = false;
           // Keep one request in flight. Coalesce bursts only in the visible turn.
           const following = (streamVersion !== undefined || awaitingStart) && followLive();
           const active = !document.hidden && (busy || (version !== -1 && pendingReply.current));
-          next = window.setTimeout(sync, following ? 90 : active ? 250 : 1600);
+          const switched = currentBoard() && currentBoard() !== lesson;
+          next = window.setTimeout(sync, switched ? 0 : following ? 90 : active ? 250 : 1600);
         }
       }
     };
     // A remount briefly has no ready lesson. Avoid reading the entire chat
     // twice. A slow or blocked board still gets a context-free poll.
-    if (viewLessonId) void sync();
+    wakePoll.current = () => {
+      if (inFlight || previousLesson === currentBoard()) return;
+      clearTimeout(next);
+      void sync();
+    };
+    if (currentBoard()) void sync();
     else next = window.setTimeout(sync, 120);
-    return () => { controller.abort(); clearTimeout(next); };
-  }, [lessonId, viewLessonId, refreshVersion, selection]);
+    return () => { wakePoll.current = undefined; controller.abort(); clearTimeout(next); };
+  }, [refreshVersion, selection]);
 
   const selected = !selection || snapshot?.conversationId === selection ? snapshot?.conversationId : undefined;
   const conversation = snapshot?.conversations?.find(item => item.id === selected);
@@ -700,7 +738,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
     },
     status: lessonChatMode === 'practice' ? practiceStatus : snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
     automation: snapshot?.status.phase === 'connected' ? snapshot.automation : undefined,
-    undoEffectId: snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,
+    undoEffectId: snapshot?.lessonId === viewLessonId && snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,
     workMode: snapshot?.status.phase === 'connected' ? snapshot.workMode : undefined,
     workModeError: Boolean(snapshot?.workModeError),
     manualRights: Boolean(snapshot?.connectionId && manualConnection === snapshot.connectionId),

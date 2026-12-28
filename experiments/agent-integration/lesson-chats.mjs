@@ -437,6 +437,13 @@ export async function createConversations(files) {
   }
 
   return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
+    // A different board only changes the projection of adopted materials.
+    // Keep message text, draft files and native thread data out of this read.
+    adoptedRows(id) {
+      return structuredClone(get(id)?.messages.flatMap(({status, recipient, dependencies, artifacts, uploads}, index) =>
+        status !== 'running' && (artifacts?.some(item => item.adoption) || uploads?.some(item => item.adoption))
+          ? [{index, recipient, dependencies, artifacts, uploads}] : []) ?? []);
+    },
     nativeState(id) {
       const last = get(id)?.messages.at(-1);
       return {inFlight: last?.status === 'running', generation: last?.nativeThread?.generation};

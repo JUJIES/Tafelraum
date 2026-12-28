@@ -830,10 +830,27 @@ export async function createLessonChatHost({
     return json(200, {ok: true});
   }
 
-  function projectMessages(detail, lessonId, disclose, collection) {
-    const canPreview = disclose && connection?.conversationId === detail.id;
+  function projectMaterials({uploads, artifacts, dependencies}, owned, lessonId, collection) {
     const project = (item, available) =>
       projectMaterialResult(item, available, artifactAction?.artifactId === item.id, lessonId);
+    return {
+      ...(owned && Array.isArray(uploads) && {uploads: uploads.map(item => ({...project(item, true), index: item.index}))}),
+      ...(Array.isArray(artifacts) && {artifacts: artifacts.map(item => project(item,
+        owned && (!resultDependencies(item, dependencies)?.collection || collection)))}),
+    };
+  }
+
+  function changedMaterials(detail, from, lessonId, disclose, collection) {
+    const changed = item => materialAdoption(item, from) !== materialAdoption(item, lessonId);
+    return chats.adoptedRows(detail.id).flatMap(row => {
+      if (!row.artifacts?.some(changed) && !row.uploads?.some(changed)) return [];
+      const owned = disclose && detail.status !== 'trash' && row.recipient === login?.recipient;
+      return [{index: row.index, ...projectMaterials(row, owned, lessonId, collection)}];
+    });
+  }
+
+  function projectMessages(detail, lessonId, disclose, collection) {
+    const canPreview = disclose && connection?.conversationId === detail.id;
     return detail.messages.map(({recipient, dependencies, requestHash, artifacts, uploads, textSources, nativeThread, failure, diagnostics, ...message}) => {
       const owned = disclose && detail.status !== 'trash' && recipient === login?.recipient;
       const effects = message.effects?.map(({requestDigest, ...effect}) =>
@@ -842,9 +859,7 @@ export async function createLessonChatHost({
           ? {...effect, previewAvailable: false} : effect);
       if (message.status === 'running') return {...message, effects};
       return {...message, effects,
-        ...(owned && Array.isArray(uploads) && {uploads: uploads.map(item => ({...project(item, true), index: item.index}))}),
-        ...(Array.isArray(artifacts) && {artifacts: artifacts.map(item => project(item,
-          owned && (!resultDependencies(item, dependencies)?.collection || collection)))}),
+        ...projectMaterials({uploads, artifacts, dependencies}, owned, lessonId, collection),
       };
     });
   }
@@ -892,9 +907,11 @@ export async function createLessonChatHost({
     const stateVersion = chatVersion;
     const permissionVersion = accessVersion;
     const fresh = url.searchParams.get('version') !== String(stateVersion);
+    const from = url.searchParams.get('previousLesson');
+    const changedLesson = !fresh && from !== null && from !== lessonId;
     let context;
     let visible;
-    if (fresh && connectionStatus().phase === 'connected' && lessonId) {
+    if ((fresh || changedLesson) && connectionStatus().phase === 'connected' && lessonId) {
       visible = await visibleCatalog().catch(() => undefined);
       if (visible?.has(lessonId)) {
         const listed = await files.listContext(lessonId);
@@ -925,7 +942,9 @@ export async function createLessonChatHost({
       suggestionTurnId: disclose ? suggestionFor(id)?.turnId : undefined,
       running: disclose ? liveTurn?.snapshot(id) : undefined,
       ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
-        messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
+        messages, draft: detail?.draft} : {}),
+      ...((fresh || changedLesson) && disclose && {context}),
+      ...(changedLesson && detail && {materialUpdates: changedMaterials(detail, from, lessonId, disclose, collection)})});
   }
 
   async function handleLessonContext({action, req, json}) {

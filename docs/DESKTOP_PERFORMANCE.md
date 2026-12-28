@@ -122,9 +122,12 @@ boards of 24 rectangles each and an intercepted chat with 18 exchanges.
 No login or model is required. Each action runs twice per round for six
 rounds by default. `ASSISTANT=1` also opens and closes the assistant.
 `MESSAGES` controls the synthetic conversation length. `WINDOW_WIDTH`
-starts at 1440 CSS pixels and must be at least 1000 for the expanded archive. Chat request counts include warm-up and requests that may be
-cancelled. Unbound requests have no ready lesson. A slow editor can
-legitimately trigger one after 120 ms.
+starts at 1440 CSS pixels and must be at least 1000 for the expanded archive. The development run starts counting after the initial conversation loads.
+Counts include the warm-up round. With an unchanged chat expect zero
+`fullReads` and one `contextReads` request for each lesson switch. A slow
+first mount can start a context-free poll after 120 ms. Later editor
+mounts keep the conversation cursor. Older comparison builds can still
+report full reads on every switch.
 
 Use `PHOTOS=1` through `PHOTOS=35` with `SWITCHES_ONLY=1` and the default
 window width for two image-heavy boards. Each image has deterministic
@@ -543,9 +546,17 @@ on actual hardware before claiming touch latency.
 
 Measure the personal chat host separately from canvas ready. Use the local
 fixture with navigation, a temporary profile, two neighbouring targets and
-one saved synthetic context file. Fetch a full state for each alternating
-lesson, check its own context, and count both catalogue reads. A repeated
-unchanged poll with the last version should skip the context listing.
+one saved synthetic context file. Compare each context update with a full
+read of the same lesson. Both must check visibility before and after the
+file listing. A repeated unchanged poll skips that listing.
+
+With `ROUNDS=2 MESSAGES=78 ASSISTANT=1 node navigation-performance.browser.mjs`,
+WebKit made six full history reads on b42e150 and six context reads with
+zero full reads after the change. Archive, toolbar and assistant toggles
+required no extra context reads. Both runs made seven board writes and
+seven snapshot puts including warm-up. Median time through canvas ready
+was 45 ms in both runs. The fixture intercepts chat responses, so these
+counts measure client behaviour without host latency.
 
 A local Mac A/B/B/A check compared the host before conditional catalogue
 reads and joint profile checks with both enabled. Each run measured 12 full

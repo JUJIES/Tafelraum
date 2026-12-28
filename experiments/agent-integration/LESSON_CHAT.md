@@ -93,8 +93,19 @@ The final dimensions still follow the declared viewport. Respect reduced motion.
 Keep one keyed list for live and saved replies. WebKit can clamp the scroll
 offset during replacement even if the row height stays the same. Recheck
 the pinned end at turn boundaries and observe subsequent layout changes.
-Preserve manual reading positions. Exercise the transition with
-`lesson-chat-results.browser.mjs` in Chromium and WebKit.
+Keep the first visible exchange and its offset when previews above it
+resize. When focus moves to a control in the history, let the browser
+reveal the focused control. Exercise the transition in `lesson-chat-results.browser.mjs` and
+the real lesson picker in `lesson-chat-shell.browser.mjs` in Chromium and WebKit.
+
+The teacher keeps one state poll across editor mounts. A ready lesson
+wakes it with the existing version and `previousLesson` from the last
+applied response. For the same chat version the host returns the new
+context and `materialUpdates` for exchanges whose adoption differs.
+Indices are valid only within that version. A version change returns the
+full conversation. Keep permission checks and the target lesson check on
+placement, send and undo. Discard superseded board responses. Ship the
+client and host together.
 
 The selected live turn uses `previewKinds` to reserve inert tiles for
 verified visual offers plus one draft per active category, up to five tiles in total. Never
