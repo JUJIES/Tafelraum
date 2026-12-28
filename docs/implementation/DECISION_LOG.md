@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-28 · Widget zoom
+
+Use layout zoom for enlargement so animated widget layers have full-size
+text. Keep rotation and reduction in the transform. WebKit double-scales
+container units under zoom, so calculator geometry uses the base sprite
+grid. This is separate from the editor's static bitmap preview.
+
 ## 2026-12-28 · Canvas selection
 
 Keep the marquee visible across the first text. Loose selections move together from a selected item and have no shared transform box. A single real group keeps its controls. [Engine revision 15](../ENGINE_LAB.md#selection) owns rendering and hit testing.

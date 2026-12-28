@@ -14,7 +14,7 @@ const getDuration=()=>page.evaluate(()=>window.clipFixture.api.getSceneElements(
 const waitDuration=value=>page.waitForFunction(value=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget')?.customData.timerDurationSeconds===value,value);
 const dialPoint=async(fraction,scope=page)=>scope.locator('.timer-widget__dial').evaluate((el,f)=>{
   const r=el.getBoundingClientRect(),a=(-225+270*f)*Math.PI/180;
-  const matrix=new DOMMatrixReadOnly(getComputedStyle(el.parentElement).transform);
+  const matrix=el.querySelector('svg').getScreenCTM();
   const dx=96*Math.cos(a),dy=96*Math.sin(a);
   return {x:r.left+r.width/2+matrix.a*dx+matrix.c*dy,y:r.top+r.height/2+matrix.b*dx+matrix.d*dy};
 },fraction);

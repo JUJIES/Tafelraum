@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { t } from '../../i18n';
-import { alternate, rows, validKey, type CalculatorAction, type CalculatorWidget, type Key } from './runtime';
+import { calculatorWidth, alternate, rows, validKey, type CalculatorAction, type CalculatorWidget, type Key } from './runtime';
 import { clickSound } from './sound';
 import './calculator.css';
 
-const unit = (n: number) => n / 10.24 + 'cqw';
+// Use the original sprite grid at the widget's base size. WebKit applies
+// CSS zoom twice to container query units inside an enlarged widget.
+const faceWidth = calculatorWidth * 1.2765;
+const faceUnit = faceWidth / 100;
+const unit = (n: number) => (n * faceWidth) / 1024 + 'px';
 function geometry(key: Key, row: number, column: number) {
   const [x, y, w, h, hit] =
     row === 0
@@ -28,7 +32,7 @@ function geometry(key: Key, row: number, column: number) {
     top: unit(y + (h - hit) / 2),
     width: unit(w + 2 * pad),
     height: unit(hit),
-    borderRadius: key === '←' ? '5cqw 0 0 5cqw' : key === '→' ? '0 5cqw 5cqw 0' : undefined,
+    borderRadius: key === '←' ? 'var(--arrow-radius) 0 0 var(--arrow-radius)' : key === '→' ? '0 var(--arrow-radius) var(--arrow-radius) 0' : undefined,
   };
   const cap = { left: unit(pad), top: unit((hit - h) / 2), width: unit(w), height: unit(h) };
   return { frame, cap, backgroundPosition: unit(-x) + ' ' + unit(-y) };
@@ -92,9 +96,9 @@ function DisplayLine({ name, size, children }: { name: string; size: number; chi
   useLayoutEffect(() => {
     const el = ref.current!,
       child = el.firstElementChild as HTMLElement;
-    el.style.fontSize = size + 'cqw';
-    el.style.fontSize =
-      Math.max(3.2, Math.min(size, (size * (el.clientWidth - 3)) / Math.max(1, child.offsetWidth))) + 'cqw';
+    el.style.fontSize = size * faceUnit + 'px';
+    const fitted = Math.min(size, (size * (el.clientWidth - 3)) / Math.max(1, child.offsetWidth));
+    el.style.fontSize = Math.max(3.2, fitted) * faceUnit + 'px';
     const cursor = el.querySelector<HTMLElement>('.cursor');
     el.scrollLeft = cursor ? cursor.offsetLeft - el.clientWidth * 0.8 : el.scrollWidth;
   }, [children, size]);
@@ -161,6 +165,7 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
     <div className="calculator-case">
       <div
         className="calculator-face"
+        style={{ width: faceWidth, '--unit': faceUnit + 'px' } as CSSProperties}
         role="group"
         aria-label={t('Taschenrechner')}
         onKeyDown={(event) => {

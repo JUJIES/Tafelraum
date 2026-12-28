@@ -21,9 +21,8 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 127.65%;
+  --arrow-radius: calc(5 * var(--unit));
   aspect-ratio: 2/3;
-  container-type: inline-size;
   background: url('./housing.png') center/100% 100%;
   user-select: none;
   -webkit-user-select: none;
@@ -37,17 +36,17 @@
     top: 13.32%;
     width: 66.4%;
     height: 15.72%;
-    border-radius: 3.3cqw 2.2cqw 2cqw 2.7cqw;
+    border-radius: calc(3.3 * var(--unit)) calc(2.2 * var(--unit)) calc(2 * var(--unit)) calc(2.7 * var(--unit));
     background: linear-gradient(120deg, #c1cec0, #b8c6b5 65%, #a7b5a5);
     color: #152019;
     box-shadow:
-      inset 0 0.45cqw 1.4cqw #111d16aa,
-      inset 0 0 0.35cqw #091009;
+      inset 0 calc(0.45 * var(--unit)) calc(1.4 * var(--unit)) #111d16aa,
+      inset 0 0 calc(0.35 * var(--unit)) #091009;
     overflow: hidden;
     font:
-      bold 3.2cqw Menlo,
+      bold calc(3.2 * var(--unit)) Menlo,
       monospace;
-    text-shadow: 0.1cqw 0.15cqw 0.13cqw #26392840;
+    text-shadow: calc(0.1 * var(--unit)) calc(0.15 * var(--unit)) calc(0.13 * var(--unit)) #26392840;
   }
   .lcd:after {
     content: '';
@@ -56,7 +55,7 @@
     background:
       linear-gradient(132deg, #fff1 2%, #fff5 9%, transparent 10%),
       linear-gradient(118deg, transparent 30%, #fff1 48%, transparent 65%),
-      repeating-linear-gradient(0deg, #162e1c09 0 0.1cqw, transparent 0.1cqw 0.29cqw);
+      repeating-linear-gradient(0deg, #162e1c09 0 calc(0.1 * var(--unit)), transparent calc(0.1 * var(--unit)) calc(0.29 * var(--unit)));
     pointer-events: none;
   }
   .lcd::before {
@@ -67,36 +66,36 @@
   }
   .indicators {
     position: absolute;
-    inset: 1.35cqw 2.5cqw auto;
+    inset: calc(1.35 * var(--unit)) calc(2.5 * var(--unit)) auto;
     display: flex;
     justify-content: space-between;
-    font-size: 2.9cqw;
+    font-size: calc(2.9 * var(--unit));
   }
   .term,
   .readout {
     position: absolute;
-    left: 2.6cqw;
-    right: 2.6cqw;
+    left: calc(2.6 * var(--unit));
+    right: calc(2.6 * var(--unit));
     white-space: nowrap;
     overflow: hidden;
     display: flex;
     align-items: center;
-    height: 9.6cqw;
-    top: 4.15cqw;
-    font-size: 6.4cqw;
-    letter-spacing: -0.28cqw;
+    height: calc(9.6 * var(--unit));
+    top: calc(4.15 * var(--unit));
+    font-size: calc(6.4 * var(--unit));
+    letter-spacing: calc(-0.28 * var(--unit));
   }
   .readout {
     top: auto;
-    bottom: 1.05cqw;
-    font-size: 9cqw;
+    bottom: calc(1.05 * var(--unit));
+    font-size: calc(9 * var(--unit));
     justify-content: flex-end;
   }
   .term > span,
   .readout > span {
     display: inline-block;
     flex: none;
-    background: linear-gradient(90deg, #162019 94%, #445046 94%) 0 0/0.45cqw 0.45cqw;
+    background: linear-gradient(90deg, #162019 94%, #445046 94%) 0 0/calc(0.45 * var(--unit)) calc(0.45 * var(--unit));
     background-clip: text;
     color: transparent;
   }
@@ -107,13 +106,13 @@
   .root {
     display: inline-block;
     line-height: 1;
-    border-top: 0.42cqw solid currentColor;
+    border-top: calc(0.42 * var(--unit)) solid currentColor;
     color: #162019;
-    padding-top: 0.12cqw;
+    padding-top: calc(0.12 * var(--unit));
   }
   .cursor {
     display: inline-block;
-    width: 0.32cqw;
+    width: calc(0.32 * var(--unit));
     background: #14291c;
     height: 1em;
     vertical-align: middle;
@@ -131,11 +130,11 @@
     cursor: pointer;
     touch-action: none;
     outline: none;
-    border-radius: 3cqw;
+    border-radius: calc(3 * var(--unit));
   }
   button:focus-visible {
-    outline: 0.38cqw solid #a2fae1;
-    outline-offset: -0.3cqw;
+    outline: calc(0.38 * var(--unit)) solid #a2fae1;
+    outline-offset: calc(-0.3 * var(--unit));
   }
   .well,
   .cap,
@@ -148,13 +147,13 @@
   .well {
     background: #090a0b;
     box-shadow:
-      inset 0 0.65cqw 0.65cqw #000,
-      0 0.14cqw 0.16cqw #ffffff36;
+      inset 0 calc(0.65 * var(--unit)) calc(0.65 * var(--unit)) #000,
+      0 calc(0.14 * var(--unit)) calc(0.16 * var(--unit)) #ffffff36;
     opacity: 0;
   }
   .cap {
     background-image: url('./housing.png');
-    background-size: 100cqw 150cqw;
+    background-size: calc(100 * var(--unit)) calc(150 * var(--unit));
     transform-origin: center;
     transition:
       transform 155ms cubic-bezier(0.15, 1.66, 0.35, 1),
@@ -180,13 +179,13 @@
     place-items: center;
     background: linear-gradient(#404447, #232527);
     box-shadow:
-      inset 0 0.19cqw 0.3cqw #ffffffa6,
-      inset 0 -0.5cqw 0.5cqw #000a;
+      inset 0 calc(0.19 * var(--unit)) calc(0.3 * var(--unit)) #ffffffa6,
+      inset 0 calc(-0.5 * var(--unit)) calc(0.5 * var(--unit)) #000a;
     color: #acedd4;
-    font: bold 3.4cqw Arial;
+    font: bold calc(3.4 * var(--unit)) Arial;
   }
   .down .cap {
-    transform: perspective(45cqw) translateY(0.62cqw) scale(0.952, 0.925) rotateX(var(--rx)) rotateY(var(--ry));
+    transform: perspective(calc(45 * var(--unit))) translateY(calc(0.62 * var(--unit))) scale(0.952, 0.925) rotateX(var(--rx)) rotateY(var(--ry));
     filter: brightness(0.85);
     transition-duration: 38ms;
     transition-timing-function: ease-out;
@@ -200,25 +199,25 @@
   .speaker {
     left: 50.6%;
     top: 8.75%;
-    width: 10cqw;
-    height: 10cqw;
+    width: calc(10 * var(--unit));
+    height: calc(10 * var(--unit));
     transform: translate(-50%, -50%);
     display: grid;
     place-items: center;
-    border-radius: 2cqw;
+    border-radius: calc(2 * var(--unit));
   }
   .speaker-key {
     display: grid;
     place-items: center;
-    width: 8.6cqw;
-    height: 6.4cqw;
-    border-radius: 1.65cqw;
+    width: calc(8.6 * var(--unit));
+    height: calc(6.4 * var(--unit));
+    border-radius: calc(1.65 * var(--unit));
     background: linear-gradient(#48494b, #242527 85%);
     box-shadow:
-      0 0 0 0.35cqw #111,
-      0 0.45cqw 0.55cqw #000,
-      inset 0 0.2cqw 0.3cqw #ffffff70,
-      inset 0 -0.5cqw 0.35cqw #0009;
+      0 0 0 calc(0.35 * var(--unit)) #111,
+      0 calc(0.45 * var(--unit)) calc(0.55 * var(--unit)) #000,
+      inset 0 calc(0.2 * var(--unit)) calc(0.3 * var(--unit)) #ffffff70,
+      inset 0 calc(-0.5 * var(--unit)) calc(0.35 * var(--unit)) #0009;
     color: #eee;
   }
   .speaker[aria-pressed='true'] .speaker-key {
@@ -226,11 +225,11 @@
   }
   .speaker:active:enabled .speaker-key {
     filter: brightness(0.8);
-    transform: translateY(0.35cqw);
+    transform: translateY(calc(0.35 * var(--unit)));
   }
   .speaker svg {
-    width: 4.1cqw;
-    height: 4.1cqw;
+    width: calc(4.1 * var(--unit));
+    height: calc(4.1 * var(--unit));
     fill: none;
     stroke: currentColor;
     stroke-width: 2;

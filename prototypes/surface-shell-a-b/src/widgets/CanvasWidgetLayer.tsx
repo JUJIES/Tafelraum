@@ -85,10 +85,14 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
       const title = calculator ? t('Taschenrechner') : wheel ? t('Glücksrad') : 'Timer';
       const show = calculator ? t('Taschenrechner zeigen') : wheel ? t('Glücksrad zeigen') : t('Timer zeigen');
       const scale = Math.min(display.width / width, display.height / height) * state.zoom.value;
-      const style = { left: center.x - (rect?.left ?? 0), top: center.y - (rect?.top ?? 0),
+      // Lay out enlarged text and controls at display resolution. A composited
+      // transform alone can magnify a low-resolution layer during animation.
+      const zoom = Math.max(1, scale);
+      const style = { left: (center.x - (rect?.left ?? 0)) / zoom, top: (center.y - (rect?.top ?? 0)) / zoom,
+        zoom,
         width, height,
         '--timer-edge-scale': 1 / scale,
-        transform: `translate(-50%, -50%) rotate(${display.angle}rad) scale(${scale})` } as CSSProperties;
+        transform: `translate(-50%, -50%) rotate(${display.angle}rad) scale(${scale / zoom})` } as CSSProperties;
       const movable = !readOnly && !disabled && !locked && Boolean(onMoveStart || onTransform);
       const selectionMode = onTransform ? true : state.activeTool.type === 'selection';
       const selected = Boolean(state.selectedElementIds[widget.id]);
@@ -107,8 +111,8 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
           if (target.closest('button,input,form,select,textarea,.timer-widget__move-edge')) return;
           if (wheel || calculator) { startMove(event); return; }
           const rect = event.currentTarget.getBoundingClientRect();
-          const matrix = new DOMMatrixReadOnly(getComputedStyle(event.currentTarget).transform);
-          const inverse = new DOMMatrix([matrix.a, matrix.b, matrix.c, matrix.d, 0, 0]).inverse();
+          const matrix = new DOMMatrix().rotate(display.angle * 180 / Math.PI).scale(scale);
+          const inverse = matrix.inverse();
           const point = new DOMPoint(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2)).matrixTransform(inverse);
           const x = point.x + timerWidth / 2, y = point.y + timerHeight / 2;
           // Keep the complete dial and its labels reserved for time selection.
