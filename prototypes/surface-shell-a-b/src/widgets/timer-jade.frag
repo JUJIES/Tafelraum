@@ -11,6 +11,12 @@ const float PI=3.14159265;
 const float TAU=2.*PI;
 float bell(float x){return exp(-x*x);}
 float cover(float d){return 1.-smoothstep(-.45,.45,d);}
+// Keep engraved ticks and glass contours at the original 2x softness in
+// buffer pixels. The face and bead retain their design-space falloff.
+float edgeCover(float d){
+  float halfWidth=.9/density;
+  return 1.-smoothstep(-halfWidth,halfWidth,d);
+}
 vec2 polar(float a){return vec2(cos(a),sin(a));}
 
 // Layer two moving bands of refracted light across the glass.
@@ -25,7 +31,7 @@ float ticks(float angle,float radius,float sweep,float count){
   float units=f/spacing;
   float mark=abs(fract(units+.5)-.5);
   float major=step(.8,cos(TAU*units/5.));
-  float tick=cover((mark-.053)*8.)*cover(abs(radius-82.+major*1.5)-2.-major*1.5);
+  float tick=edgeCover((mark-.053)*8.)*edgeCover(abs(radius-82.+major*1.5)-2.-major*1.5);
   return tick*step(units,count+.1)*(.38+.48*major);
 }
 void main(){
@@ -116,10 +122,10 @@ void main(){
   float halo=clamp(haze+.52*pulse,0.,1.);
   vec3 color=mix(face,jade,halo*(1.-alpha)/max(.001,alpha+halo*(1.-alpha)));
   alpha+=halo*(1.-alpha);
-  float rail=cover(track-width);
+  float rail=edgeCover(track-width);
   color=mix(color,groove,rail);
   alpha=max(alpha,rail);
-  float coverage=cover(band-width)*smoothstep(0.,.002,span);
+  float coverage=edgeCover(band-width)*smoothstep(0.,.002,span);
   color=mix(color,ink,coverage);
   alpha=max(alpha,coverage);
   float bead=cover(dHead-mix(7.,2.,motion));

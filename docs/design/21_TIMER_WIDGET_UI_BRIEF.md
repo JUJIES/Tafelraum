@@ -114,4 +114,8 @@ Lehrer und Room nutzen das feste Balance-Profil. Der Glasring dreht sich beim St
 - `timerConfigs` collects saved configuration in one traversal without allocating arrays per unrelated shape. With no timers or wheels the shared layer keeps its runtime subscription but skips scene and viewport listeners. `widgetLayerItems` resolves geometry and locks without a scene search per timer. Keep teacher stacking in scene order and Room geometry in projection order.
 - The Jade fragment shader skips arc work in the opaque centre outside intro/alarm effects. Tick and refraction bounds include antialiasing. Keep them aligned with the Balance radii. Shared context, deadlines and SVG fallback are unchanged.
 - Synthetic Chromium check with 2,000 shapes and four running timers confirmed no dial paints for two seconds outside the viewport and current values on return. Intersection measures viewport clipping, not occlusion behind another object. Separate M4 shader checks are not whole-app FPS measurements.
-- The historical `live-canvas-browser-check.mjs` launcher cited above is absent in this tree. For `timer-dial-browser-test.mjs` use the clip fixture on an isolated loopback Vite host with `scripts/browser-test-archive.mjs` and an empty temporary archive. Set `LIVE_CANVAS_HOST_PORT` to that host.
+- Run `node scripts/widget-browser-test.mjs` from the repository root for the timer and wheel in a temporary archive. The timer check samples the rendered tick and rail at maximum density when WebGL is active.
+
+### Jade edges · 2026-12-29
+
+- In `timer-jade.frag`, use `edgeCover` for the engraved ticks and the rail and progress contours shared with the wheel. Its half-width is 0.9 buffer pixels, preserving the original 2× appearance at the base density. Keep the face, bead, reflections, glow and shadow in design units. The 4× buffer limit still applies at high zoom.

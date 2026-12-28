@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-29 · Jade edge rendering
+
+Scale [tick and glass edge smoothing](../design/21_TIMER_WIDGET_UI_BRIEF.md#jade-edges--2026-12-29)
+with the existing timer and wheel buffer density. Keep the lighting profile,
+animation and memory limits unchanged.
+
 ## 2026-12-29 · Calculator press feedback
 
 Animate one numeric CSS property per key for depth, shade and light.
