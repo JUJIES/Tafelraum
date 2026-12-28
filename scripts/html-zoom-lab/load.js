@@ -6,12 +6,17 @@
   const nativeRoom = location.pathname === "/room.html";
   const roomURL = nativeRoom ? location.href : params.get("room");
   if (nativeRoom) while (!document.querySelector("iframe")) await wait(20);
-  const host = document.querySelector("iframe");
-  if (!nativeRoom) {
+  const teacher = params.get("teacher") === "1";
+  const direct = teacher && factor === 1;
+  const host = direct ? null : document.querySelector("iframe");
+  if (!nativeRoom && host) {
+    if (teacher) {
+      host.style.width = host.style.height = "200%";
+    }
     host.style.transform = "scale(" + 1 / factor + ")";
     host.src = roomURL || "/src/live/clip.browser.html?lesson=lesson-start";
   }
-  const board = host.contentWindow;
+  const board = direct ? window : host.contentWindow;
   const channel = new BroadcastChannel("load-lab");
   const frames = () => [...board.document.querySelectorAll("iframe")];
   const geometry = () =>
@@ -51,6 +56,12 @@
     if (name === "idle") {
       if (nativeRoom && (innerWidth !== 580 || board.innerWidth !== 1160 || board.innerHeight !== 840))
         throw Error("Unexpected native Room viewport");
+      if (teacher || nativeRoom) {
+        const { x, y, width, height } = host?.getBoundingClientRect() ??
+          { x: 0, y: 0, width: innerWidth, height: innerHeight };
+        const viewport = [innerWidth, innerHeight, board.innerWidth, board.innerHeight, x, y, width, height];
+        post("viewport " + JSON.stringify({ role: nativeRoom ? "room" : "teacher", factor, viewport }));
+      }
       initial = geometry();
     }
     if (name === "end" && JSON.stringify(initial) !== JSON.stringify(geometry())) {
