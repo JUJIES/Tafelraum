@@ -116,7 +116,7 @@ for (const engine of [chromium, webkit]) {
       const small = process.argv.includes("--writing");
       const minute = process.argv.includes("--minute");
       const circles = minute || process.argv.includes("--circles");
-      const marker = circles || process.argv.includes("--marker");
+      const marker = (!process.argv.includes("--pen") && circles) || process.argv.includes("--marker");
       const tool = marker ? "Marker" : "Stift";
       await button(tool).click();
       await ready("detached");
@@ -209,10 +209,11 @@ for (const engine of [chromium, webkit]) {
         const stored = (await board()).elements;
         const stroke = stored.at(follow ? -2 : -1), after = await paints();
         if (follow) {
-          assert.equal(stored.at(-1).customData.role, "marker-ribbon");
+          assert.equal(stored.at(-1).customData.role, marker ? "marker-ribbon" : "ink-pen");
           assert.notEqual(stored.at(-1).id,stroke.id);
           assert.ok(stored.at(-1).width > 20 && stored.at(-1).width < 150);
-          assert.ok(stroke.width > 750);
+          if (marker) assert.ok(stroke.width > 750);
+          else assert.ok(stroke.points.length > 500);
         }
         if (marker) {
           assert.equal(stroke.type, "line");
@@ -278,7 +279,12 @@ for (const engine of [chromium, webkit]) {
       ["Wiederholen", "Stift"], ["Wiederholen", "Marker"],
     ]) {
       await button(action).click();
-      await both(p => p.waitForFunction(key => window.difference(key).changed === 0, target, {polling: 80}));
+      try {
+        await both(p => p.waitForFunction(key => window.difference(key).changed === 0, target, {polling: 80}));
+      } catch (error) {
+        console.error(engine.name(), action, target, await differences(target));
+        throw error;
+      }
     }
     await ready("detached");
 
@@ -420,9 +426,62 @@ for (const engine of [chromium, webkit]) {
         const ribbon = (await board()).elements.at(-1);
         assert.ok(ribbon.width > 290 && ribbon.height > 230);
         assert.equal(ribbon.customData.role, "marker-ribbon");
+        const removed = savedWhen(elements => !elements.some(e => e.id === ribbon.id && !e.isDeleted));
         await button("Rückgängig").click();
+        assert.ok((await removed).ok());
         await both(p => p.waitForFunction(() => window.difference("beforeMask").changed === 0));
       }
+    }
+    await button("Stift").click();
+    await ready("detached");
+    const inkCanvas = page.locator(".canvas-engine canvas.interactive").first();
+    for (const cancel of [true, false]) {
+      // Starting a new gesture after undo can discard the redo tombstone.
+      // Compare live IDs so a premature commit cannot replace it unnoticed.
+      const activeIds = elements => elements.filter(e => !e.isDeleted).map(e => e.id);
+      const initial = activeIds((await board()).elements);
+      await remember("beforeLongPen");
+      await inkCanvas.evaluate(async canvas => {
+        const {x,y} = canvas.getBoundingClientRect();
+        window.drawSample = (type, i) => canvas.dispatchEvent(new PointerEvent(type, {
+          pointerType: "mouse", pointerId: 72, isPrimary: true,
+          button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1,
+          clientX: x + 340 + 145 * Math.cos(i / 18), clientY: y + 280 + 110 * Math.sin(i / 18),
+          bubbles: true, cancelable: true,
+        }));
+        window.drawSample("pointerdown", 0);
+        for (let i=1; i<=650; i++) {
+          window.drawSample("pointermove", i);
+          if (i%5===0) await new Promise(requestAnimationFrame);
+        }
+      });
+      const before = await paints();
+      await page.evaluate(async () => {
+        for (let i=651; i<=670; i++) {
+          window.drawSample("pointermove", i);
+          await new Promise(requestAnimationFrame);
+        }
+      });
+      await delay(180);
+      const after = await paints();
+      for (const [i, counts] of after.entries()) assert.ok(counts.strokes > before[i].strokes);
+      assert.deepEqual(activeIds((await board()).elements), initial);
+      for (const delta of await differences("beforeLongPen")) assert.ok(delta.changed > 100);
+      if (cancel) await page.keyboard.press("Escape");
+      const written = cancel ? null : savedWhen(elements => activeIds(elements).length === initial.length + 1);
+      await page.evaluate(() => window.drawSample("pointerup", 675));
+      if (written) {
+        assert.ok((await written).ok());
+        const current = (await board()).elements;
+        assert.deepEqual(activeIds(current).slice(0, -1), initial);
+        const pen = current.find(e => !e.isDeleted && !initial.includes(e.id));
+        assert.equal(pen.customData.penGeometryVersion, 3);
+        assert.ok(pen.points.length >= 512);
+        assert.ok(Math.abs(pen.x + pen.points.at(-1)[0] - 340 - 145 * Math.cos(675/18)) < 1);
+        await button("Rückgängig").click();
+      }
+      await both(p => p.waitForFunction(() => window.difference("beforeLongPen").changed === 0));
+      if (cancel) assert.deepEqual(activeIds((await board()).elements), initial);
     }
     assert.deepEqual(errors, []);
     console.log(engine.name(), "teacher and Room undo/redo pixels, hold and Shift verified");

@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-28 · Keep pen feedback within the native live canvas
+
+Revision 18 draws the stabilized contour during the layout phase and
+reuses a private bitmap. This preserves the same element, camera and
+history throughout the gesture. Replay uses the same Path2D commands to
+avoid WebKit edge rounding differences. Keep the input filter, profile 3, export
+and Room protocol unchanged. See [live pen](../ENGINE_LAB.md#live-pen-in-revision-18).
+
 ## 2026-12-28 · Align temporary marker locks with the eraser
 
 Gate the segment consumed by the fork for both frame and release. A

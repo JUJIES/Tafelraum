@@ -1638,3 +1638,35 @@ the lock fix alone cleared 827, matching the engine segment cleared 1,500.
 The engine uses the first queued move per frame and flushes the latest
 one on early release. Keep the two burst cases in canvas-static-edits.mjs
 in sync with the fork's throttleRAF.
+
+## One-minute pen with Room
+
+Run `node ink-preview.browser.mjs --measure --minute --pen` in the built
+app, once per INK_ENGINE (chromium or webkit). Use INK_WEB_ROOT for a
+separate control build. The fixture sends 3,600 synthetic moves on a
+60 Hz clock over 500 shapes, with a second window showing Room. Counts
+are canvas draws, not physical display refreshes. The release column is
+time to the next animation frame. M4, 1440 × 868, 100% zoom.
+
+| Browser and revision | Teacher draws/s last 5 s | Teacher draws | Room draws | Release |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium R17 | 42.2 | 2,995 | 1,433 | 46.2 ms |
+| Chromium R17 repeat | 17.0 | 2,990 | 1,410 | 29.9 ms |
+| Chromium R18 preview | 54.4 | 3,554 | 1,557 | 24.8 ms |
+| Chromium R18 final | 59.8 | 3,599 | 1,658 | 18.5 ms |
+| WebKit R17 | 58.6 | 3,555 | 1,718 | 14.0 ms |
+| WebKit R17 repeat | 58.8 | 3,463 | 1,679 | 24.0 ms |
+| WebKit R18 preview | 59.6 | 3,587 | 1,721 | 18.0 ms |
+| WebKit R18 final | 58.4 | 3,584 | 1,721 | 21.0 ms |
+| WebKit R18 repeat | 59.4 | 3,555 | 1,711 | 28.0 ms |
+
+Chromium teacher task duration fell from 37.7–38.0 to 29.2–29.4 seconds.
+Preview runs precede the WebKit replay fix. Final runs include it.
+Frame callbacks alone missed the drop in actual pen draws. The engine
+still evaluates the complete contour on each update. Do not extrapolate
+these samples to arbitrary lengths or installed desktop builds.
+
+WebKit still showed sporadic pauses. Maximum frame gaps were 56 and 290 ms
+in controls, 123 and 351 ms in final runs. Counts above 25 ms fell from
+17 and 37 to 5 and 6. The final runs did not establish faster release
+in WebKit. Investigate individual stalls separately from mean throughput.

@@ -25,6 +25,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 15, local static edits (tafelraum/dirty-28) | 72b084a7928feb524b21733672447669ee3dba6d |
 | Revision 16, ink hit candidates (tafelraum/ink-hits-28) | 212eb2fcdf854c45ee1ca2c3de7f716d09add492 |
 | Revision 17, stabilized pen (tafelraum/stift-d-28) | 0b36f3f6f483987b52d889830cf5b6547b755155 |
+| Revision 18, live pen (tafelraum/ink-audit-28) | 99fa1cff9a35471e161ca70337b96873a0110ad3 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -43,7 +44,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 0b36f3f6f483987b52d889830cf5b6547b755155
+  test "$(git rev-parse HEAD)" = 99fa1cff9a35471e161ca70337b96873a0110ad3
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -80,7 +81,10 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 16.
+and build their own tarball. This host needs revision 18 including
+the getFreeDrawCanvasPath export. If a browser fixture still resolves the
+previous local package after rebuilding, clear only that fixture’s generated
+Vite dependency cache and rerun it. The upstream package version is unchanged.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
@@ -331,3 +335,20 @@ again. For the reverse projection, only the recognized numeric version
 crosses the public boundary. Reconstruct the local profile for viewer
 updates, annotations and raster exports. Never forward private customData.
 See the [comparison](DESKTOP_PERFORMANCE.md#stabilized-pen-comparison).
+
+### Live pen in revision 18
+
+The existing new-element canvas schedules painting in the React layout
+phase. For transparent D strokes on that layer the renderer builds Path2D
+quadratics from the same complete outline as SVG. Keep the existing bitmap
+size, padding, offsets and alpha blending. Drawing directly on the viewport
+changed edge pixels on release. The layer owns one reusable bitmap, never
+shared with a saved element. The path can be reused on commit through the
+ordinary shape cache. A changed endpoint gets a new path. The opening path
+factory also uses getFreeDrawCanvasPath so redo, restore and live D paths
+use identical canvas commands. Keep the existing opening-cache key and
+limits. SVG export, version 2 and untagged strokes keep their renderer.
+
+Run `node ink-preview.browser.mjs` for pixel parity, cancellation, undo and
+the real release point. Use `--measure --minute --pen` for the continuous
+60 Hz route with Room. The full outline is still linear in point count.

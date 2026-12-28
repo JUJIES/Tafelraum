@@ -15,7 +15,7 @@ const entryLimit = 512;
 
 export function openingInkPath(
   stroke: ExcalidrawFreeDrawElement,
-  outline: (element: ExcalidrawFreeDrawElement) => string,
+  createPath: (element: ExcalidrawFreeDrawElement) => Path2D,
 ): Path2D {
   const {points, pressures, strokeWidth, simulatePressure, lastCommittedPoint} = stroke;
   if (!opening.delete(points) || points.length < 8 || points.length > 4096
@@ -23,10 +23,10 @@ export function openingInkPath(
     || !Number.isFinite(strokeWidth) || typeof simulatePressure !== "boolean"
     || !pressures.every(Number.isFinite)
     || !points.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite))) {
-    return new Path2D(outline(stroke));
+    return createPath(stroke);
   }
 
-  // Match every input of getFreeDrawSvgPath. Neither an element ID nor a
+  // Match every input of getFreeDrawCanvasPath. Neither an element ID nor a
   // version counter identifies geometry after restoring an older archive.
   const key = JSON.stringify([points, pressures, strokeWidth, simulatePressure, !!lastCommittedPoint, penRenderingProfile(stroke.customData)]);
   const hit = paths.get(key);
@@ -35,7 +35,7 @@ export function openingInkPath(
     paths.set(key, hit);
     return hit.path;
   }
-  const path = new Path2D(outline(stroke));
+  const path = createPath(stroke);
   paths.set(key, {path, points: points.length});
   retained += points.length;
   while (paths.size > entryLimit || retained > pointLimit) {
