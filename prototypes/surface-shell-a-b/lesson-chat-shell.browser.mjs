@@ -348,9 +348,52 @@ try {
       await checkSlide('.archive-edge', '--archive-progress');
       await checkSlide('.lesson-chat-edge', '--lesson-chat-progress');
       await checkSlide('[aria-label="Assistent einklappen"]', '--lesson-chat-progress');
+      const priorSize = page.viewportSize();
+      // The first tool must stay beside the grip even as the two pagers
+      // appear. Check layout after resize delivery, including the last paint.
+      for (const width of [1360, 760]) {
+        await page.setViewportSize({width, height: 850});
+        const samples = await page.locator('.toolbar').evaluate(async bar => {
+          const strip = bar.querySelector('.toolbar-items');
+          const grip = bar.querySelector('.drag-handle');
+          const frames = [];
+          const sample = () => {
+            const row = strip.getBoundingClientRect();
+            const end = bar.querySelector('.toolbar-visibility-button').getBoundingClientRect();
+            frames.push({
+              gap: row.left - grip.getBoundingClientRect().right,
+              inset: bar.getBoundingClientRect().right - end.right,
+              pages: bar.querySelectorAll('.toolbar-overflow-button').length,
+              width: row.width,
+            });
+          };
+          const observer = new ResizeObserver(sample);
+          observer.observe(bar);
+          observer.observe(strip);
+          const frame = () => new Promise(requestAnimationFrame);
+          await frame();
+          for (const selector of ['.lesson-chat-edge', '[data-ui="chat-close"]']) {
+            document.querySelector(selector).click();
+            await frame();
+            await Promise.all(document.querySelector('.app-shell').getAnimations().map(a => a.finished));
+            await frame();
+            await frame();
+            sample();
+          }
+          observer.disconnect();
+          return frames;
+        });
+        assert.ok(samples.some(s => s.pages === 2));
+        if (width === 1360) assert.ok(samples.some(s => !s.pages));
+        for (const s of samples) {
+          assert.equal(s.gap, 0, JSON.stringify(s));
+          assert.equal(s.inset, 5, JSON.stringify(s));
+          if (s.pages) assert.equal(s.width % 48, 0, JSON.stringify(s));
+        }
+      }
       // Both folded offsets depend on window width. They must follow a resize
       // immediately without starting an unrelated panel animation.
-      const priorSize = page.viewportSize();
+      await page.setViewportSize(priorSize);
       await page.locator('.archive-toggle').click();
       await settleMotion(page.locator('.app-shell'));
       for (const size of [{width: 930, height: 750}, priorSize]) {

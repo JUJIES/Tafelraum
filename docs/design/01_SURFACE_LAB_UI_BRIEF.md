@@ -316,7 +316,7 @@ Der Radierer entfernt einzelne Annotationen, nicht das darunterliegende Bildmate
 
 Die Lehrerleiste reserviert 60 CSS-Pixel an der gesamten gewählten Kante zwischen Archiv und Unterrichtsassistent. Beim Ausblenden bleibt ein 48 Pixel breiter Streifen. Bei gemeinsamem Rand teilen sich die eingeklappten Leisten diesen Platz. Die Materialablage richtet sich nach der verbleibenden Arbeitsfläche. Verlauf und Notizen gehören zur Leiste.
 
-Bei wenig Platz scrollt die Werkzeugspur entlang der Kante. Beide Blätterpfeile bleiben bei Überlauf sichtbar, die jeweils nicht verfügbare Richtung ist deaktiviert. Die Ziele bleiben 48 × 48 CSS-Pixel groß. Griff und Kontextmenüs liegen außerhalb der scrollenden Spur.
+Bei wenig Platz scrollt die Werkzeugspur entlang der Kante. Oben und unten bleibt der erste sichtbare Platz direkt am Griff. Beide Blätterpfeile folgen dort gemeinsam hinter der Spur, damit beim Öffnen und Schließen der Seitenleisten keine Werkzeuge seitlich nachrücken. Beide Blätterpfeile bleiben bei Überlauf sichtbar, die jeweils nicht verfügbare Richtung ist deaktiviert. Die Ziele bleiben 48 × 48 CSS-Pixel groß. Griff und Kontextmenüs liegen außerhalb der scrollenden Spur.
 
 Der Stundentitel wird im lokalen Planungsslice über das bestehende Kontextmenü im Archiv inline umbenannt. Die Kopfzeile zeigt denselben aktiven Titel mittig und einzeilig als reine Anzeige; lange Titel werden dort gekürzt, ohne einen zweiten Bearbeitungsort zu erzeugen. Das separate Unterrichtsdatum bleibt links als knappe zeitliche Orientierung sichtbar, sofern es für die aktive Stunde vorhanden ist.
 
