@@ -1,3 +1,4 @@
+import "./configure-engine";
 import {measurePhase, sceneSize} from '../desktop-performance';
 import { isCalculatorWidget, CalculatorRuntime } from "../widgets/calculator/runtime.ts";
 import { canvasUIOptions } from "./canvas-ui-options";

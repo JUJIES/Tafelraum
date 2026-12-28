@@ -1,3 +1,4 @@
+import "../canvas/configure-engine";
 import type { CalculatorWidget, CalculatorAction } from '../widgets/calculator/runtime';
 import { canvasUIOptions } from "../canvas/canvas-ui-options";
 import type { JadeScene } from "./public-projection";
@@ -185,9 +186,13 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
       cancelAnimationFrame(motionFrame);
       const origins = canTransition ? translationOrigins(api.getSceneElements(), elements) : [];
       const moving = origins.some(Boolean);
+      // Capture the revision before scheduling transitions. Their later
+      // frames already see the new revision in rendered.current.
+      const previewId = incrementalIndex !== null && rendered.current.revision === content.revision
+        ? elements[incrementalIndex]?.id : undefined;
       const display = (next: ExcalidrawElement[]) => {
         const localInk=api.getSceneElements().filter(element=>roomPendingInkIdsRef.current.has(element.id));
-        api.updateScene({ elements: localInk.length
+        api.updateScene({ inkPreviewId: localInk.length ? undefined : previewId, elements: localInk.length
           ? [...next,...localInk.filter(element=>!next.some(candidate=>candidate.id===element.id))] : next,
           appState: { viewBackgroundColor: content.background }, captureUpdate: CaptureUpdateAction.NEVER });
       };

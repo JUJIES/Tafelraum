@@ -1,4 +1,3 @@
-import {excalidrawRendererPlugin} from "./excalidraw-renderer-plugin.ts";
 import { pdfJsWasmDirectory } from "./src/pdfjs-assets.ts";
 import {agentKitPlugin} from './agent-kit-plugin.mjs';
 import {localExcalidrawFonts} from "./excalidraw-fonts-plugin.ts";
@@ -89,7 +88,6 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       localExcalidrawFonts(),
-      excalidrawRendererPlugin(),
       agentKitPlugin(),
       canvasAgentPlugin(),
       teachingAgentPlugin(),

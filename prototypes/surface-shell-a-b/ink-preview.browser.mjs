@@ -1,0 +1,157 @@
+// Production bundle, disposable local archive, real teacher and Room windows.
+import assert from "node:assert/strict";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join, resolve} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+import {chromium, webkit} from "playwright";
+import {createDesktopServer, initializeEmptyArchive} from "./desktop-server.mjs";
+
+const background = Array.from({length: 500}, (_, i) => ({
+  id: "shape-" + i, type: "rectangle", x: 20 + i % 25 * 30, y: 12 + Math.floor(i / 25) * 20,
+  width: 23, height: 15, angle: 0, strokeColor: "#244477", backgroundColor: "#d0ebff",
+  fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100,
+  groupIds: [], frameId: null, roundness: null, seed: 3, version: 1, versionNonce: 7,
+  isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,
+}));
+
+function observePaint() {
+  const layer = "canvas.excalidraw__canvas:not(.interactive):not(.static)";
+  const ctx = CanvasRenderingContext2D.prototype;
+  const {drawImage, fillRect} = ctx;
+  let backdrop = 0, strokes = 0;
+  ctx.fillRect = function(...args) {
+    if (this.canvas.matches("canvas.static")) backdrop++;
+    return fillRect.apply(this, args);
+  };
+  ctx.drawImage = function(...args) {
+    if (this.canvas.isConnected && this.canvas.matches(layer)) strokes++;
+    return drawImage.apply(this, args);
+  };
+  window.paintCounts = () => ({backdrop, strokes});
+  const pixels = () => {
+    const base = document.querySelector("canvas.excalidraw__canvas.static");
+    const scratch = document.createElement("canvas");
+    scratch.width = base.width;
+    scratch.height = base.height;
+    const context = scratch.getContext("2d");
+    context.drawImage(base, 0, 0);
+    const ink = document.querySelector(layer);
+    if (ink) context.drawImage(ink, 0, 0);
+    return context.getImageData(0, 0, base.width, base.height).data;
+  };
+  const samples = new Map();
+  window.remember = name => samples.set(name, pixels()).size;
+  window.difference = name => {
+    const saved = samples.get(name);
+    const current = pixels();
+    if (saved.length !== current.length) throw Error("Canvas resized");
+    let maximum = 0, changed = 0;
+    for (let i = 0; i < saved.length; i++) {
+      const delta = Math.abs(saved[i] - current[i]);
+      if (delta) changed++;
+      maximum = Math.max(maximum, delta);
+    }
+    return {maximum, changed};
+  };
+}
+
+for (const engine of [chromium, webkit]) {
+  const root = await mkdtemp(join(tmpdir(), "tafelraum-ink-"));
+  const archiveRoot = join(root, "archive");
+  let server, browser;
+  try {
+    await initializeEmptyArchive(archiveRoot);
+    server = await createDesktopServer({archiveRoot, webRoot: resolve("dist")});
+    const origin = "http://127.0.0.1:" + server.address().port;
+    const url = origin + "/api/archive/lessons/lesson-start/board";
+    const board = () => fetch(url).then(response => response.json());
+    const response = await fetch(url, {method: "PUT", headers: {
+      "Content-Type": "application/json", "If-None-Match": "*",
+    }, body: JSON.stringify({schemaVersion: 1, elements: background,
+      viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}})});
+    assert.equal(response.status, 200);
+    browser = await engine.launch();
+    const context = await browser.newContext({viewport: {width: 1440, height: 868}});
+    context.setDefaultTimeout(10000);
+    await context.route(address => address.origin !== origin, route => route.abort());
+    await context.addInitScript(observePaint);
+    const errors = [];
+    context.on("weberror", event => errors.push(event.error().message));
+    const page = await context.newPage();
+    await page.goto(origin + "/?dev=1");
+    const button = name => page.getByRole("button", {name, exact: true});
+    const [room] = await Promise.all([
+      page.waitForEvent("popup"), page.locator("[data-ui=room-start]").click(),
+    ]);
+    await room.waitForLoadState("domcontentloaded");
+    const show = page.getByRole("button", {name: "Tafelfläche live zeigen"});
+    if (!await show.isVisible()) await page.locator(".live-host-trigger.has-session").click();
+    await show.click();
+    await room.locator(".live-view-canvas.is-ready canvas.static").waitFor();
+    const windows = [page, room];
+    const both = fn => Promise.all(windows.map(fn));
+    const layer = "canvas.excalidraw__canvas:not(.interactive):not(.static)";
+    const remember = name => both(p => p.evaluate(key => window.remember(key), name));
+    const differences = name => both(p => p.evaluate(key => window.difference(key), name));
+    const paints = () => both(p => p.evaluate(() => window.paintCounts()));
+    const ready = async state => {
+      await both(p => p.locator(layer).waitFor({state}));
+      await both(p => p.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+    };
+    for (const [tool, cancel] of [["Stift", true], ["Stift", false], ["Marker", false]]) {
+      await button(tool).click();
+      await ready("detached");
+      const box = await page.locator(".canvas-engine canvas.interactive").first().boundingBox();
+      const move = i => page.mouse.move(box.x + 80 + i * 12,
+        box.y + (tool === "Stift" ? 160 : 300) + Math.round(35 * Math.sin(i / 4)));
+      await remember();
+      await move(0);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) { await move(i); await delay(35); }
+      await ready("attached");
+      const before = await paints();
+      for (let i = 6; i <= 44; i++) { await move(i); await delay(16); }
+      await delay(120);
+      const after = await paints();
+      for (const [i, counts] of after.entries()) {
+        assert.equal(counts.backdrop, before[i].backdrop, "Background redrawn during stable preview");
+        assert.ok(counts.strokes > before[i].strokes, "Ink layer did not advance");
+      }
+      for (const delta of await differences()) assert.ok(delta.changed > 100, "Missing visible preview");
+      if (cancel) await page.keyboard.press("Escape");
+      else await remember();
+      await page.mouse.up();
+      await ready("detached");
+      const final = await differences();
+      for (const delta of final) {
+        // Compositing over a transparent surface may round a colour channel.
+        assert.ok(delta.maximum <= (cancel ? 0 : 2), JSON.stringify({tool, cancel, final}));
+      }
+      if (cancel) assert.equal((await board()).elements.length, background.length);
+      await remember(cancel ? "empty" : tool);
+      console.log(engine.name(), tool, {cancel, before, after, final});
+    }
+    for (let i = 0; i < 80 && (await board()).elements.length < background.length + 2; i++) await delay(50);
+    const saved = (await board()).elements;
+    assert.equal(saved.length, background.length + 2);
+    assert.deepEqual(saved.slice(-2).map(e => e.type), ["freedraw", "line"]);
+    assert.ok(saved.every(e => !("inkPreviewId" in e)));
+    for (const [action, target] of [
+      ["Rückgängig", "Stift"], ["Rückgängig", "empty"],
+      ["Wiederholen", "Stift"], ["Wiederholen", "Marker"],
+    ]) {
+      await button(action).click();
+      await both(p => p.waitForFunction(key => window.difference(key).changed === 0, target, {polling: 80}));
+    }
+    await ready("detached");
+    assert.deepEqual(errors, []);
+    console.log(engine.name(), "teacher and Room undo and redo match every committed pixel");
+  } finally {
+    await browser?.close();
+    server?.closeAllConnections();
+    server?.close();
+    await rm(root, {recursive: true, force: true});
+  }
+}

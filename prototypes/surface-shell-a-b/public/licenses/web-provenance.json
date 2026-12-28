@@ -7,6 +7,10 @@
     "complex-esm": "2.1.1-esm1",
     "decimal.js": "10.6.0"
   },
+  "excalidrawLocalFork": {
+    "commit": "e68f9211a0c32accce4afbc0ebfb168924f57435",
+    "tafelraumRevision": 2
+  },
   "excalidrawSource": {
     "repository": "excalidraw/excalidraw",
     "ref": "v0.18.1",

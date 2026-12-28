@@ -113,6 +113,7 @@ export function useInkInput(
     else elements[index] = current.element;
     api.updateScene({
       elements,
+      inkPreviewId: current.element.id,
       captureUpdate: CaptureUpdateAction.EVENTUALLY,
     });
   }, [api, onTransientElement]);
