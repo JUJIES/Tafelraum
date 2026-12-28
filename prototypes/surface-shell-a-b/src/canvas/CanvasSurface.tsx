@@ -231,6 +231,7 @@ type CanvasSurfaceProps = {
   lessonId: string;
   lessonSeed: LessonSeed;
   openingBoard?: OpeningScene;
+  onInitialLoadError?(failure: { lessonId: string; message: string }): void;
   onMaterialUsageChange(usage: CanvasMaterialUsage): void;
   onMaterialFocusChange?(usage: CanvasMaterialUsage): void;
   getFocusViewport?(): { left: number; top: number; width: number; height: number } | undefined;
@@ -317,7 +318,7 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
-export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
+export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, onInitialLoadError, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
@@ -713,10 +714,15 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           loaded?.();
           initialDataLoaded.current = true;
           return data;
+        }, (error: unknown) => {
+          if (rootRef.current) onInitialLoadError?.({
+            lessonId, message: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
         });
       return initialLoad;
     };
-  }, [lessonId, loadStoredStates, resolveRecovery]);
+  }, [lessonId, loadStoredStates, resolveRecovery, onInitialLoadError]);
 
   useEffect(() => subscribeInteractiveHtmlPrintCapabilities(() => {
     setInteractiveHtmlPrintCapabilityRevision((revision) => revision + 1);
@@ -780,6 +786,9 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   }, []);
 
   const handleChange: NonNullable<ExcalidrawProps["onChange"]> = useCallback((elements, appState, _files, hint) => {
+    // Excalidraw also clears isLoading and emits an empty scene on a failed
+    // initialData request. Never turn that fallback into an autosave or draft.
+    if (!initialDataLoaded.current) return;
     // All host edits, mutations and replacements take the normal path. Never
     // use this rendering shortcut to establish that a scene was saved.
     const reuse = hint === "camera" && sceneMedia.current?.elements === elements
@@ -1946,7 +1955,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const port = useMemo<CanvasPort | null>(() => {
     if (!api || !toolCommands || !initialScene) return null;
 
-    const readCurrentSnapshot = (state = api.getAppState()): StoredCanvasSnapshot => {
+    const readCurrentSnapshot = (): StoredCanvasSnapshot => {
+      const state = api.getAppState();
       const html = getStoredStates();
       return {
         schemaVersion: 1,
@@ -1962,13 +1972,12 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       if (committedAgentPort.current?.initialScene !== initialScene) {
         throw new Error(t("Die Lehreransicht hat die Stunde gewechselt."));
       }
+      if (!initialScene.ready) throw new Error(t("Canvas ist noch nicht geladen."));
     };
     const flushPersistence = async () => {
       requireMountedScene();
       if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
-      const state = api.getAppState();
-      if (state.isLoading) throw new Error(t("Canvas ist noch nicht geladen."));
-      const snapshot = readCurrentSnapshot(state);
+      const snapshot = readCurrentSnapshot();
       latestSnapshot.current = snapshot;
       const version = getSceneVersion(snapshot.elements);
       snapshotSceneVersion.current = version;
@@ -2014,7 +2023,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       },
       persistence:() => ({...fileCanvasSaveStatus(lessonId),pending:fileCanvasSaveStatus(lessonId).pending || persistenceTimer.current !== null}),
       active:() => agentActive.current && committedAgentPort.current === port,
-      busy:() => { const state=api.getAppState(); return Boolean(state.isLoading || hasActiveCanvasEdit(state)
+      busy:() => { const state=api.getAppState(); return Boolean(!initialDataLoaded.current || state.isLoading || hasActiveCanvasEdit(state)
         || state.selectionElement || inkPreviewId.current
         || proportionalTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
         || isImageRotating() || isProjectedMediaMoving() || getMovingAnnotationId()
@@ -2192,7 +2201,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       flushPersistence,
       cacheRecoveryDraft: async () => {
         requireMountedScene();
-        if (api.getAppState().isLoading || agent.inspect().busy) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
+        if (agent.inspect().busy) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
         if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
         const snapshot = readCurrentSnapshot();
         const signature = JSON.stringify(snapshot);

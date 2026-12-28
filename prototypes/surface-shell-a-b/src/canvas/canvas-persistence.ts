@@ -183,9 +183,17 @@ function putSnapshot(transaction: IDBTransaction, lessonId: string, encoded: str
 
 class LocalSnapshotChanged extends Error {}
 
-// Do not replace a draft saved while the archive GET or choice was pending.
-// A legacy row has no separate status until its first v4 write.
-async function checkOpening(transaction: IDBTransaction, lessonId: string, local: LocalSnapshotRecord | null) {
+// A stale read can lose a newer draft on the editor's next autosave even
+// when opening itself writes nothing. Recheck just the small status row.
+// For replacements use the write transaction so the check stays atomic.
+async function checkOpening(lessonId: string, local: LocalSnapshotRecord | null, transaction?: IDBTransaction) {
+  if (!transaction) {
+    // localRecord already tried opening IndexedDB. Keep archive-only mode
+    // when it was unavailable, but propagate a failed read of an open store.
+    if (!databasePromise) return;
+    transaction = (await databasePromise).transaction(statusStore);
+  }
+  // A legacy row has no separate status until its first v4 write.
   const status: SnapshotStatus | undefined = await requestResult(transaction.objectStore(statusStore).get(lessonId));
   if (status?.pending && (status.sequence !== local?.sequence || status.pending !== local.pending
     || status.baseRevision !== local.baseRevision)) {
@@ -195,7 +203,7 @@ async function checkOpening(transaction: IDBTransaction, lessonId: string, local
 
 function deleteSnapshot(lessonId: string, local?: LocalSnapshotRecord) {
   return writeSnapshot(async transaction => {
-    if (local) await checkOpening(transaction, lessonId, local);
+    if (local) await checkOpening(lessonId, local, transaction);
     transaction.objectStore(snapshotStore).delete(lessonId);
     transaction.objectStore(statusStore).delete(lessonId);
   });
@@ -245,11 +253,12 @@ export async function loadCanvasSnapshot(
       if (conflict && !resolveConflict) throw new Error("Ein ungespeicherter Entwurf und eine andere Archivfassung liegen vor. Bitte die Stunde öffnen und eine Fassung auswählen.");
       const choice = conflict ? await resolveConflict!() : "draft";
       if (choice === "draft") {
-        if (revision === undefined && local.baseRevision !== undefined) restoreFileCanvasRevision(lessonId, local.baseRevision);
-        if (conflict || local.preservePrevious) recoveryWrites.add(lessonId);
         // Stage cached image bytes before any recovered board can be committed.
         const ids = [...new Set(local.snapshot.elements.flatMap(referencedImageFileIds))];
         const files = await loadCanvasFiles(lessonId, ids);
+        await checkOpening(lessonId, local);
+        if (revision === undefined && local.baseRevision !== undefined) restoreFileCanvasRevision(lessonId, local.baseRevision);
+        if (conflict || local.preservePrevious) recoveryWrites.add(lessonId);
         stageFileCanvasFiles(lessonId, Object.values(files));
         return local.snapshot;
       }
@@ -262,9 +271,12 @@ export async function loadCanvasSnapshot(
   if (fileSnapshot) {
     // Removed materials can change the GET projection even at the same revision.
     if (local && !local.pending && local.baseRevision === revision
-        && matchesFile(local.snapshot, fileSnapshot.viewport)) return fileSnapshot;
+        && matchesFile(local.snapshot, fileSnapshot.viewport)) {
+      await checkOpening(lessonId, local);
+      return fileSnapshot;
+    }
     await writeSnapshot(async transaction => {
-      await checkOpening(transaction, lessonId, local);
+      await checkOpening(lessonId, local, transaction);
       putSnapshot(transaction, lessonId, encodeSnapshot(fileSnapshot), {
         baseRevision: revision, pending: false, sequence: crypto.randomUUID(),
       });
@@ -276,6 +288,7 @@ export async function loadCanvasSnapshot(
   }
   // An authoritative reset is different from an unreachable archive. A
   // confirmed cache must not resurrect a board which the archive removed.
+  await checkOpening(lessonId, local);
   if (revision === null) return null;
   return local?.snapshot ?? null;
 }

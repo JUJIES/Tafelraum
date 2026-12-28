@@ -27,6 +27,8 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {LessonMaterialPanel} from '/src/LessonMaterialPanel.tsx';
 import {CanvasRecoveryDialog} from '/src/canvas/CanvasRecoveryDialog.tsx';
+import {CanvasSurface} from '/src/canvas/CanvasSurface.tsx';
+import '@excalidraw/excalidraw/index.css';
 import * as persistence from '/src/canvas/canvas-persistence.ts';
 import * as archive from '/src/archive-file-persistence.ts';
 import '/src/styles.css';
@@ -45,6 +47,15 @@ window.mountLesson=lessonId=>flushSync(()=>root.render(React.createElement(Lesso
  onPickDevice:()=>{},style:{position:'fixed',top:20,right:20,bottom:20,width:360}
 })));
 window.mountRecovery=resolve=>flushSync(()=>root.render(React.createElement(CanvasRecoveryDialog,{resolve:choice=>{root.render(null);resolve(choice);}})));
+const noop=()=>{};
+window.mountCanvas=lessonId=>flushSync(()=>root.render(React.createElement(CanvasSurface,{
+ key:lessonId,lessonId,lessonSeed:{prompt:'',showTransportImage:false},theme:'light',materialShadows:false,
+ activeShape:'rectangle',activeTool:'hand',markerColor:'#ffff00',markerStrokeWidth:20,
+ penColor:'#000000',penStrokeWidth:2,shapeColor:'#000000',shapeFill:'empty',
+ onMaterialUsageChange:noop,onShapeColorChange:noop,onShapeFillChange:noop,onTemporaryPanChange:noop,onToolChange:noop,
+ onPortReady:port=>window.port=port,onLiveApiReady:api=>window.api=api
+})));
+window.unmountCanvas=()=>flushSync(()=>root.render(null));
 window.ready=true;
 </script></body></html>`;
 const server = await createServer({
@@ -77,6 +88,7 @@ let boardRevision = 0;
 const archiveRoute = async route => {
     const request = route.request(), url = new URL(request.url());
     const lesson = url.pathname.split('/')[4], resource = url.pathname.split('/').at(-1);
+    if (resource === 'material-removals') return reply(route,{removals:[]});
     if (resource === 'materials') {
       if (request.method() === 'DELETE' && holdRemoval) {held.set('remove', route);return;}
       if (request.method() === 'GET' && holdLoad === lesson) {held.set(lesson, route);return;}
@@ -506,15 +518,71 @@ try {
   }
   record('An unreadable local draft blocks archive adoption without replacing its bytes');
 
-  boards.set('opening',{snapshot:original,revision:'"opening"'});
-  await assert.rejects(page.evaluate(async snapshot=>{
-    const opening=window.persistence.beginSnapshotRead('opening');
-    await opening.local;
-    await window.persistence.cacheCanvasRecoveryDraft('opening',snapshot);
-    await window.persistence.loadCanvasSnapshot('opening',undefined,undefined,opening);
-  },draft),/zwischenzeitlich geändert/);
-  assert.deepEqual(JSON.parse((await readPair('opening'))[0]),draft);
-  record('A stale opening cannot replace a newer recovery draft');
+  for (const prior of ['empty','clean','pending','missing-board']) {
+    const id='opening-'+prior;
+    if (prior!=='missing-board') boards.set(id,{snapshot:original,revision:'"opening"'});
+    await assert.rejects(page.evaluate(async ({id,prior,draft,latest})=>{
+      if (prior!=='empty') await window.persistence.loadCanvasSnapshot(id);
+      if (prior==='pending') await window.persistence.cacheCanvasRecoveryDraft(id,draft);
+      const opening=window.persistence.beginSnapshotRead(id);
+      await opening.local;
+      await window.persistence.cacheCanvasRecoveryDraft(id,latest);
+      await window.persistence.loadCanvasSnapshot(id,undefined,undefined,opening);
+    },{id,prior,draft,latest}),/zwischenzeitlich geändert/,prior);
+    const [body,status]=await readPair(id);
+    assert.deepEqual(JSON.parse(body),latest);
+    assert.equal(status.pending,true);
+  }
+  record('A stale opening cannot replace or skip a newer draft, even with a clean replica or an absent board');
+
+  for (const choice of ['draft','archive']) {
+    const id='stale-choice-'+choice;
+    boards.set(id,{snapshot:original,revision:'"initial"'});
+    await page.evaluate(async ({id,draft})=>{
+      await window.persistence.loadCanvasSnapshot(id);
+      await window.persistence.cacheCanvasRecoveryDraft(id,draft);
+    },{id,draft});
+    boards.set(id,{snapshot:original,revision:'"external"'});
+    await assert.rejects(page.evaluate(({id,latest,choice})=>window.persistence.loadCanvasSnapshot(id,async()=>{
+      await window.persistence.cacheCanvasRecoveryDraft(id,latest);
+      return choice;
+    }),{id,latest,choice}),/zwischenzeitlich geändert/,choice);
+    assert.deepEqual(JSON.parse((await readPair(id))[0]),latest);
+    await page.evaluate(({id,latest})=>window.persistence.cacheCanvasRecoveryDraft(id,latest),{id,latest});
+    assert.equal((await readPair(id))[1].preservePrevious,false,'A stale choice must not arm a future recovery write');
+  }
+  record('A draft changed while the recovery choice was pending invalidates either choice');
+
+  // The editor catches a rejected initialData promise and emits a normal
+  // onChange for an empty scene. That scene must never become a save source.
+  const failedOpen='failed-open';
+  boards.set(failedOpen,{snapshot:original,revision:'"initial"'});
+  await page.evaluate(async ({id,draft})=>{
+    await window.persistence.loadCanvasSnapshot(id);
+    await window.persistence.cacheCanvasRecoveryDraft(id,draft);
+  },{id:failedOpen,draft});
+  boards.set(failedOpen,{snapshot:original,revision:'"external"'});
+  await page.evaluate(id=>window.mountCanvas(id),failedOpen);
+  await page.getByRole('heading',{name:'Welche Fassung öffnen?'}).waitFor();
+  await page.evaluate(({id,latest})=>window.persistence.cacheCanvasRecoveryDraft(id,latest),{id:failedOpen,latest});
+  const beforeFailure=await readPair(failedOpen);
+  await page.getByRole('button',{name:'Entwurf wiederherstellen',exact:true}).click();
+  await page.waitForFunction(()=>window.port && window.api && !window.api.getAppState().isLoading);
+  const failedScene=await page.evaluate(()=>({
+    error:window.api.getAppState().errorMessage,ready:window.port.initialScene.ready,
+    busy:window.port.inspectAgentCanvas().busy,pending:window.port.inspectAgentCanvas().persistence.pending,
+  }));
+  assert.match(failedScene.error,/zwischenzeitlich geändert/);
+  assert.equal(failedScene.ready,false);
+  assert.equal(failedScene.pending,false);
+  assert.equal(failedScene.busy,true);
+  await assert.rejects(page.evaluate(()=>window.port.flushPersistence()),/noch nicht geladen/);
+  await assert.rejects(page.evaluate(()=>window.port.cacheRecoveryDraft()),/noch nicht geladen/);
+  await page.evaluate(()=>window.unmountCanvas());
+  assert.deepEqual(await readPair(failedOpen),beforeFailure);
+  await page.evaluate(id=>window.archive.flushFileCanvasSnapshot(id),failedOpen);
+  assert.equal(writes.some(write=>write.lesson===failedOpen),false);
+  record('A failed initial load cannot autosave, flush or cache an empty scene, including on unmount');
 
   boards.set('rewind',{snapshot:original,revision:'"rewind"'});
   await page.evaluate(async ({original,draft})=>{

@@ -22,14 +22,19 @@ const archiveRoot=path.join(temporary,'archive');
 const output=path.join(repository,'output/app-hardening-regression');
 await mkdir(output,{recursive:true});
 await initializeEmptyArchive(archiveRoot);
+function installDesktopBridge() {
+  window.isTauri=true;window.handlers={};window.ack=[];
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
+  window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
+    transformCallback:fn=>fn,invoke:async(cmd,args)=>{
+      if(cmd==='plugin:event|listen'){window.handlers[args.event]=args.handler;return 1;}
+      if(cmd==='confirm_desktop_persistence')window.ack.push(args);
+    }};
+}
 const guardHtml=`<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {DesktopPersistenceGuard} from '/src/DesktopPersistenceGuard.tsx';import '/src/styles.css';
-window.isTauri=true;window.handlers={};window.ack=[];window.flushStarted=false;
-window.__TAURI_INTERNALS__={transformCallback:fn=>fn,invoke:async(cmd,args)=>{
- if(cmd==='plugin:event|listen'){window.handlers[args.event]=args.handler;return 1;}
- if(cmd==='confirm_desktop_persistence')window.ack.push(args);
-}};
+window.flushStarted=false;
 createRoot(document.getElementById('root')).render(React.createElement(React.Fragment,null,
  React.createElement('input',{'aria-label':'Draft'}),React.createElement(DesktopPersistenceGuard,{
  draftsSaved:()=>new Promise(resolve=>window.finishDrafts=()=>resolve(true)),
@@ -47,6 +52,57 @@ const server=await createServer({configFile:false,root:app,cacheDir:path.join(te
   });
   vite.middlewares.use(createArchiveMiddleware(archiveRoot));
  }}]});
+
+async function checkFailedOpening(page, origin) {
+  const archivePath=path.join(archiveRoot,'archive.json');
+  const archive=JSON.parse(await readFile(archivePath,'utf8'));
+  const [source]=archive.catalog.lessons;
+  source.title='Quelle';
+  const target={...source,id:'lesson-retry',title:'Leseprüfung'};
+  archive.catalog.lessons.push(target);
+  archive.catalog.lessonOrderBySeriesId['series-start'].push(target.id);
+  await writeFile(archivePath,JSON.stringify(archive));
+  await page.addInitScript(installDesktopBridge);
+  const boardUrl=origin+'/api/archive/lessons/'+target.id+'/board';
+  let fail=true;
+  const writes=[];
+  await page.route(boardUrl,route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method());
+    else if(fail)return route.fulfill({status:500,json:{error:'Simulated read failure'}});
+    return route.continue();
+  });
+  await page.goto(origin+'/?dev=1');
+  const toggle=page.locator('button[aria-controls="archive-navigation"]:not([inert])');
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  const open=lesson=>page.locator('.lesson-link').filter({hasText:lesson.title}).click();
+  const retry=page.getByRole('button',{name:'Erneut versuchen',exact:true});
+  await open(target);
+  await retry.waitFor();
+  assert.equal(await page.locator('.canvas-engine').count(),0);
+  const ack=await page.evaluate(async()=>{
+    await window.handlers['tafelraum-flush-before-exit']({payload:88});
+    window.handlers['tafelraum-exit-released']({});
+    return window.ack;
+  });
+  assert.deepEqual(ack,[{id:88,saved:true}]);
+  await open(source);
+  await page.getByRole('heading',{name:source.title,exact:true}).waitFor();
+  await open(target);
+  await retry.waitFor();
+  assert.deepEqual(writes,[],'A failed scene must never write an empty board');
+  fail=false;
+  const read=page.waitForResponse(response=>response.url()===boardUrl);
+  await retry.click();
+  await read;
+  await page.getByRole('button',{name:'Stift',exact:true}).click();
+  await page.mouse.move(650,470);await page.mouse.down();
+  await page.mouse.move(820,470,{steps:10});await page.mouse.up();
+  await open(source);
+  await page.getByRole('heading',{name:source.title,exact:true}).waitFor();
+  const saved=await page.request.get(boardUrl);
+  assert.ok(saved.ok());
+  assert.equal((await saved.json()).elements.filter(e=>e.type==='freedraw').length,1);
+}
 
 async function checkCatalogTitles(page, origin, engine) {
   const archivePath = path.join(archiveRoot, 'archive.json');
@@ -440,7 +496,7 @@ try{
   checks.push(name+': live board conflict, failed draft backup, explicit reload recovery and confirmed commit without losing the stroke');
 
 
-  const guard=await context.newPage();await guard.goto(origin+'/guard.html');
+  const guard=await context.newPage();await guard.addInitScript(installDesktopBridge);await guard.goto(origin+'/guard.html');
   await guard.waitForFunction(()=>window.handlers?.['tafelraum-flush-before-exit']);
   await guard.getByRole('textbox',{name:'Draft'}).fill('unsaved');
   await guard.evaluate(()=>{void window.handlers['tafelraum-flush-before-exit']({payload:17});});
@@ -547,6 +603,13 @@ try{
   await limited.close();
   await context.close();
   checks.push(name+': unavailable localStorage keeps teacher usable, late ACK preserves the pending catalog, read-only agent refresh and durable retry');
+  await rm(archiveRoot,{recursive:true,force:true});await initializeEmptyArchive(archiveRoot);
+  const failed=await browser.newPage({viewport:{width:1440,height:1000}});
+  await failed.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+  failed.on('pageerror',error=>errors.push({engine:name,error:error.message}));
+  await checkFailedOpening(failed,origin);
+  await failed.close();
+  checks.push(name+': failed initial load allows desktop exit, lesson switch and retry without an empty write');
   await rm(archiveRoot,{recursive:true,force:true});await initializeEmptyArchive(archiveRoot);
   const titleContext=await browser.newContext({viewport:{width:1440,height:1000}});
   await titleContext.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());

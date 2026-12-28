@@ -613,6 +613,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const chatLessonName = useMemo(() => chatLessonNames(lessonClasses), [lessonClasses]);
   const [openingBoard, setOpeningBoard] = useState<OpeningScene>();
   const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
+  const [failedOpening, setFailedOpening] = useState<{ lessonId: string; message: string }>();
+  const openingError = failedOpening?.lessonId === activeLesson.id ? failedOpening : null;
   const visibleLesson = useMemo(
     () => findVisibleLesson(activeLesson.id, lessonClasses),
     [activeLesson.id, lessonClasses],
@@ -1491,6 +1493,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     setActiveClassId(current => current === classIdAtStart ? lesson.classId : current);
     setMaterialImportError(null);
     switched?.();
+    setFailedOpening(undefined);
     setOpeningBoard(beginSceneRead(lesson.id));
     setActiveLesson(lesson);
     return true;
@@ -1512,7 +1515,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       if (pending && !await waitForMaterialPlacement(pending)) return false;
       const source = teachingStateRef.current;
       const scene = source.port?.initialScene;
-      if (!options.agentGuard && !scene?.ready) {
+      // Only a failed, unmounted editor has no source scene to wait for or save.
+      if (!options.agentGuard && !scene?.ready && !(openingError && !scene)) {
         const notReady = "Die Tafel ist noch nicht bereit. Bitte erneut versuchen oder die Ansicht neu laden.";
         if (!scene) { setMaterialImportError(notReady); return false; }
         setMaterialImportError(current => current === notReady ? null : current);
@@ -2002,15 +2006,15 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
       <div className="lesson-chat-teacher-shell" {...externalDrop.handlers} data-external-drag={externalDrop.destination} data-dock={toolbarVisible ? toolbar : undefined} data-folded-dock={!toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
       <DesktopPersistenceGuard draftsSaved={lessonChat.draftsSaved} flush={async () => {
-        if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
+        if ((!canvasPort && !openingError) || isImportingMaterial || canvasPort?.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
         }
-        if (canvasPort.getUnsavedInteractiveHtmlChanges().size > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
+        if (canvasPort?.getUnsavedInteractiveHtmlChanges().size && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
           throw new Error(t("Beenden abgebrochen."));
         }
         liveCanvas.room.stop();
         await flushNotes();
-        await canvasPort.flushPersistence();
+        await canvasPort?.flushPersistence();
         await flushArchiveWrites();
         if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
       }}/>
@@ -2127,7 +2131,20 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         }}
       >
         <div className="chat-material-drop-outline" ref={chatDrop.outline} hidden style={{left: 0, top: 0}} aria-hidden="true"/>
-        <div className="canvas-viewport">
+        {openingError ? (
+          <dialog open className="shortcut-help canvas-recovery-dialog" style={{inset: 0}} aria-labelledby="canvas-load-error">
+            <h2 id="canvas-load-error">{t("Die Tafel konnte nicht geöffnet werden.")}</h2>
+            <p role="alert">{t(openingError.message)}</p>
+            <div className="canvas-recovery-actions">
+              <button type="button" className="action-button" onClick={() => {
+                if (lessonSwitch.current) return;
+                setOpeningBoard(beginSceneRead(activeLesson.id));
+                setFailedOpening(undefined);
+                setMaterialImportError(null);
+              }}>{t("Erneut versuchen")}</button>
+            </div>
+          </dialog>
+        ) : <div className="canvas-viewport">
           <CanvasSurface
             key={activeLesson.id}
             activeShape={activeShape}
@@ -2136,6 +2153,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             lessonId={activeLesson.id}
             lessonSeed={activeLesson.seed}
             openingBoard={openingBoard}
+            onInitialLoadError={setFailedOpening}
             markerColor={markerColor.value}
             markerStrokeWidth={toolContext.markerStrokeWidth}
             materialShadows={true}
@@ -2169,7 +2187,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             theme={theme}
             onShapeFillChange={setShapeFill}
           />
-        </div>
+        </div>}
         {pendingCanvasLink && (
           <form
             className="canvas-link-label-editor"
