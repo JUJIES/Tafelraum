@@ -113,6 +113,7 @@ export class RoomCanvasHost {
   private sceneTracker = new SceneChangeTracker();
   private lastFiles: Map<string,{version?:number;dataURL:string}> | null = null;
   private inspectionTimer:ReturnType<typeof setTimeout>|undefined;
+  private cameraInspection=false;
   private lastInspectionAt:number|null=null;
   private inkPreviewId:string|null=null;
   private inkTimer:ReturnType<typeof setTimeout>|undefined;
@@ -297,10 +298,10 @@ export class RoomCanvasHost {
       this.update({target:waitingTarget,mediaId:null,mediaFullscreenId:null,ready:false,error:null});this.setPreview(null);
       if(this.state.active&&this.receiverReady)this.publishWaiting('lesson-switch');
     }
-    clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
+    this.cancelInspection();
     this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles=null;this.lastInspectionAt=null;
     if (api) {
-      this.unsubscribes=[api.onChange(()=>this.changed()),api.onScrollChange(()=>this.camera())];
+      this.unsubscribes=[api.onChange((_, __, ___, hint)=>this.changed(hint === "camera")),api.onScrollChange(()=>this.camera())];
       // The neutral frame clears the preceding lesson immediately. Confirm
       // waiting as the new lesson's output once its canvas is attached.
       if(this.state.target.kind==='waiting'&&this.neutralRevision===this.revision&&!this.pendingPreview)this.schedule(0);
@@ -623,7 +624,7 @@ export class RoomCanvasHost {
     this.reservation=null;
     this.htmlPlayback?.dispose();this.htmlPlayback=null;
     clearTimeout(this.startupTimer);this.startupTimer=undefined;
-    this.epoch++;clearTimeout(this.timer);this.timer=undefined;clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
+    this.epoch++;clearTimeout(this.timer);this.timer=undefined;this.cancelInspection();
     clearTimeout(this.inkTimer);this.inkTimer=undefined;this.inkPreviewId=null;this.inkWire=null;
     this.clearRoomActions();
     this.roomHistory.clear();this.roomHistoryState='';
@@ -816,7 +817,7 @@ export class RoomCanvasHost {
     if(!this.state.active){this.inkPreviewId=id;return;}
     const previous=this.inkPreviewId;
     clearTimeout(this.inkTimer);this.inkTimer=undefined;
-    clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
+    this.cancelInspection();
     if(id){this.inkPreviewId=id;this.scheduleInk(0);return;}
     this.flushInk();this.inkPreviewId=null;
     if(previous&&!this.api?.getSceneElements().some(element=>element.id===previous&&!element.isDeleted)
@@ -1010,12 +1011,31 @@ export class RoomCanvasHost {
     }else this.schedule(0);
   }
 
-  private changed() {
+  private cancelInspection() {
+    clearTimeout(this.inspectionTimer);
+    this.inspectionTimer=undefined;
+    this.cameraInspection=false;
+  }
+  private changed(cameraOnly=false) {
     if(!this.state.active||!this.api)return;
     if(this.inkPreviewId){this.scheduleInk();return;}
-    if(this.inspectionTimer!==undefined)return;
-    const elapsed=this.lastInspectionAt===null?33:Math.max(0,33-(Date.now()-this.lastInspectionAt));
-    this.inspectionTimer=setTimeout(()=>{this.inspectionTimer=undefined;this.lastInspectionAt=Date.now();this.inspectChanged();},elapsed);
+    // camera() sends the viewport immediately. Still sample exact points and
+    // file bytes periodically, including after the final pan. An edit always
+    // preempts a deferred check and a camera cannot delay a scheduled edit.
+    const defer=cameraOnly && this.lastFiles!==null && !hasActiveCanvasEdit(this.api.getAppState());
+    if(this.inspectionTimer!==undefined){
+      if(!this.cameraInspection||defer)return;
+      this.cancelInspection();
+    }
+    const interval=defer?200:33;
+    const elapsed=this.lastInspectionAt===null?0:Math.max(0,Date.now()-this.lastInspectionAt);
+    this.cameraInspection=defer;
+    this.inspectionTimer=setTimeout(()=>{
+      this.inspectionTimer=undefined;
+      this.cameraInspection=false;
+      this.lastInspectionAt=Date.now();
+      this.inspectChanged();
+    },Math.max(0,interval-elapsed));
   }
   private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[]) {
     const lastFiles=this.lastFiles;

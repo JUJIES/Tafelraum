@@ -337,3 +337,54 @@ for (const timing of ['retry', 'queued', 'in flight'] as const) {
     });
   }
 }
+
+test('Room forwards camera motion immediately, bounds source checks and gives real edits priority',async()=>{
+  const beforeWindow=Object.getOwnPropertyDescriptor(globalThis,'window'),beforeChannel=globalThis.BroadcastChannel;
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{open:()=>({closed:false,close:()=>{},focus:()=>{}})}});
+  globalThis.BroadcastChannel=Channel as any;
+  mock.timers.enable({apis:['setTimeout','setInterval','Date']});
+  const host=new RoomCanvasHost();
+  const elements=[{...video}];
+  let notify:(hint?:'camera')=>void=()=>{},scroll=()=>{};
+  let checks=0;
+  let active=false;
+  const api={
+    getSceneElements:()=>elements,getSceneElementsIncludingDeleted:()=>elements,
+    getFiles:()=>{checks++;return {};},
+    getAppState:()=>({viewBackgroundColor:'#fff',width:1000,height:800,isResizing:active}),
+    onChange:(cb:(...args:unknown[])=>void)=>{notify=hint=>cb(elements,{}, {},hint);return ()=>{};},
+    onScrollChange:(cb:()=>void)=>{scroll=cb;return ()=>{};},
+  };
+  const advance=async(ms:number)=>{mock.timers.tick(ms);await new Promise<void>(resolve=>setImmediate(resolve));};
+  try {
+    host.attach(api as any,'lesson-1');await host.start();host.setCanvas();
+    const channel=Channel.current,channelId=(host as any).channelId;
+    channel.receive({type:'ready',channel:channelId,width:1920,height:1080});
+    await advance(100);
+    const first=channel.sent.filter(message=>message.type==='frame').at(-1).scene;
+    channel.receive({type:'shown',channel:channelId,generation:first.generation,revision:first.revision});
+    notify();await advance(33);checks=0;
+    const cameras=()=>channel.sent.filter(message=>message.type==='camera').length;
+    const start=cameras();
+    for(let i=0;i<10;i++){scroll();notify('camera');await advance(10);}
+    assert.equal(cameras()-start,10);
+    assert.equal(checks,0);
+    await advance(100);
+    assert.equal(checks,1,'even the last pan is checked');
+    notify('camera');await advance(10);
+    elements[0].x+=20;
+    notify();notify('camera');await advance(23);
+    assert.equal(checks,2,'a real edit preempts the camera timer');
+    await advance(100);
+    const latest=channel.sent.filter(message=>message.type==='frame').at(-1).scene;
+    assert.ok(latest.revision>first.revision);
+    assert.equal(latest.elements[0].x,elements[0].x);
+    active=true;notify('camera');await advance(33);
+    assert.equal(checks,3,'active editing takes the full path');
+    active=false;notify('camera');host.attach(null,'next');await advance(250);
+    assert.equal(checks,3,'detaching the editor cancels pending checks');
+  } finally {
+    host.stop();mock.timers.reset();globalThis.BroadcastChannel=beforeChannel;
+    if(beforeWindow)Object.defineProperty(globalThis,'window',beforeWindow);else Reflect.deleteProperty(globalThis,'window');
+  }
+});

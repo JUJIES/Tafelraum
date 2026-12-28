@@ -80,8 +80,8 @@ type AnnotationGeometry = MaterialGeometry & {
   versionNonce?: number;
 };
 
-// One ephemeral index per scene inspection, shared by every HTML/app frame.
-// It carries native references only and is never persisted or reused next frame.
+// Shared by HTML/app frames for the current scene. The teacher may reuse
+// this lookup for a confirmed camera move. Never serialize it.
 export function createInteractiveHtmlAnnotationScene(elements: readonly AnnotationGeometry[]) {
   const liveElements = new Map(elements.filter(element => !element.isDeleted).map(element => [element.id, element]));
   const groups = new Map<string, AnnotationGeometry[]>();

@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Share teacher gestures and distinguish camera updates
+
+[Revision 8 of the local editor](../ENGINE_LAB.md) processes native and
+projected wheel input in one queue. The host still validates the sender,
+owns worksheet scrolling and positions overlays. Reuse the current media
+index only on an isolated camera commit. Room forwards the viewport
+immediately and checks unchanged content less often. Full scene checks,
+archive revisions, active ink and mixed commits keep their existing paths.
+
 ## 2026-12-28 · Isolate camera and ink optimisation in the fork lab
 
 Pair the final Room integration with a pinned [local fork](../ENGINE_LAB.md). Keep the engine in charge of raster lifetime and viewport tests. The host owns CSS shadow geometry, archives, undo boundaries and projection. No changes to the archive, release channels or editor lifetime.

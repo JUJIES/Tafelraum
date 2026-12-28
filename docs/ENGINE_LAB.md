@@ -14,6 +14,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 4, live updates (tafelraum/motion-28) | 6f3c11b32c8db5c02add19b30974508d141ff887 |
 | Revision 6, wheel (tafelraum/wheel-28) | bc890cf9aa773bc3f0157d4c902334d0ab2f596d |
 | Revision 7, embedded input (tafelraum/camera-28) | 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd |
+| Revision 8, camera hints (tafelraum/camera-28) | 1168d3d48bb440cb9494f5aa01a0fcc6448eaad0 |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -32,7 +33,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 00ed2cdc1d871ec20e3937dd6ae900a0138a96dd
+  test "$(git rev-parse HEAD)" = 1168d3d48bb440cb9494f5aa01a0fcc6448eaad0
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -127,3 +128,18 @@ Run the clip, HTML state, agent-switch and Room browser checks. Compare
 multiple wheel deltas per animation frame on the board and in an actual
 worksheet. Check that the viewport returns to its starting point and the
 saved scene contents are identical.
+
+## Camera-only commits
+
+Revision 8 supplies an optional fourth onChange argument, "camera", when
+scroll or zoom changed and no other edit, state change, file registration
+or scene notification occurred. The other three arguments stay intact.
+The final sharpening pass, edits, mixed commits and unknown cases use
+the ordinary path. Run tests/tafelraumCamera.test.tsx in the fork.
+
+The host can reuse the current scene's media membership and annotation
+lookup for such a move. It still projects positions and annotations and
+checks the live session, viewport and full persistence data. The Room host
+sends the viewport immediately. During continuous camera-only input it
+checks points and files every 200 ms instead of 33 ms. A normal edit
+preempts that timer. Ink completion keeps its existing immediate check.

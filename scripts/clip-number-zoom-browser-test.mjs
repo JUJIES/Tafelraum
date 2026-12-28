@@ -468,6 +468,35 @@ try {
       },{clientX:700,clientY:400}));
       const teacherHtml = page.frameLocator('.interactive-html-canvas-frame iframe').locator('main');
       await teacherHtml.waitFor();
+      // A real sandboxed worksheet sends separate postMessage tasks. No delta
+      // may disappear, and changing the board zoom must not scroll the page.
+      const savedView = await page.evaluate(() => {
+        const {scrollX,scrollY,zoom} = window.clipFixture.api.getAppState();
+        return {scrollX,scrollY,zoom};
+      });
+      await page.evaluate(() => window.clipFixture.api.updateScene({appState:{zoom:{value:1}}}));
+      await page.waitForFunction(() => window.clipFixture.api.getAppState().zoom.value===1);
+      const sendBurst = deltaY => teacherHtml.evaluate((main,deltaY)=>{
+        for (let n=0;n<3;n++) main.dispatchEvent(new WheelEvent('wheel',{
+          bubbles:true, cancelable:true, clientX:80, clientY:100, deltaY, ctrlKey:true,
+        }));
+      },deltaY);
+      const sheetScroll = await teacherHtml.evaluate(main=>main.ownerDocument.defaultView.scrollY);
+      await sendBurst(2);
+      await page.waitForFunction(()=>window.clipFixture.api.getAppState().zoom.value===.94);
+      await sendBurst(-2);
+      await page.waitForFunction(()=>{
+        const state=window.clipFixture.api.getAppState();
+        return state.zoom.value===1 && !state.shouldCacheIgnoreZoom;
+      });
+      assert.equal(await teacherHtml.evaluate(main=>main.ownerDocument.defaultView.scrollY),sheetScroll);
+      const settled = await page.evaluate(()=>{
+        const {scrollX,scrollY}=window.clipFixture.api.getAppState();
+        return {scrollX,scrollY};
+      });
+      assert.ok(Math.abs(settled.scrollX-savedView.scrollX)<.01 && Math.abs(settled.scrollY-savedView.scrollY)<.01);
+      await page.evaluate(view=>window.clipFixture.api.updateScene({appState:view}),savedView);
+      await page.waitForFunction(z=>window.clipFixture.api.getAppState().zoom.value===z,savedView.zoom.value);
       await page.evaluate(async () => {
         const {getInteractiveHtmlScroll} = await import('/src/canvas/interactive-html-live.ts');
         window.readTeacherHtmlOffset = () => {
