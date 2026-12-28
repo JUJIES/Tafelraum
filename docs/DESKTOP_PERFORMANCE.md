@@ -1601,3 +1601,20 @@ Keep this stress run separate from the idle release comparison.
 On the same M4 the follow-up pointerdown returned at 62.9 ms in Chromium
 and 21 ms in WebKit, measured from the first release. Both strokes were
 saved separately in each browser.
+
+## Marker locks during erasing
+
+The three long intervals above coincided with local draft writes.
+Changing the marker's temporary lock via newElementWith bumped the
+scene version. CanvasSurface scheduled a save 160 ms after the last
+change even though the erase had yet to commit. Keep the lock change
+transient in gateMarkerEraserHits. Preserve the existing persistence
+rules, including the save after a real deletion.
+
+With the same R16 fork and eraser trail in both builds, four M4 WKWebView
+runs per build on the 5,000-element fixture gave median worst intervals
+of 48 and 15.5 ms during erasing. Intervals above 25 ms fell from three
+to zero. Separately, median worst intervals in the first 320 ms after
+release were 47 and 50.5 ms. Measure this phase independently. Check
+the [marker revision throughout the sweep](../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards)
+before changing the eraser gate or scene comparison.

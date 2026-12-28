@@ -15,6 +15,14 @@ and a reversal reaches its original turn. Join adjacent midpoints on
 nearly straight runs. Save the finished native polygon as marker geometry
 version 5. Existing polygons require no migration. See [measurements](../DESKTOP_PERFORMANCE.md#marker-stroke-comparison).
 
+## 2026-12-28 · Keep temporary marker locks out of autosave
+
+Changing eraser eligibility on a marker ribbon is a transient projection.
+Copy the element with the temporary lock and retain its revision, nonce
+and timestamp. A new revision here schedules a draft of the entire board
+during the gesture. Preserve the existing save delay, original locks and
+the real deletion on release. See the [browser check](../../scripts/BROWSER_TESTS.md#static-edits-on-dense-boards).
+
 ## 2026-12-28 · Filter freehand hit candidates
 
 Reuse the [fork's scene bounds](../ENGINE_LAB.md#freehand-hit-testing)

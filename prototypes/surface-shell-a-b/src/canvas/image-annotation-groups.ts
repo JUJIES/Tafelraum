@@ -296,7 +296,9 @@ export function gateMarkerEraserHits(elements: readonly ExcalidrawElement[], poi
     const locked = !hit;
     if (element.locked === locked) return element;
     changed = true;
-    return newElementWith(element, { locked });
+    // Only the eraser's temporary hit mask changed. Keep the document
+    // revision so this cannot schedule a save while crossing a marker.
+    return { ...element, locked };
   });
   return { changed, elements: next };
 }

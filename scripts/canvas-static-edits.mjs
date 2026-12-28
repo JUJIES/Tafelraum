@@ -53,6 +53,14 @@ try {
       const ctx = canvas.getContext('2d');
       const original = ctx.drawImage;
       const batches = [];
+      const markerStates = [];
+      const sampleMarker = () => {
+        const marker = api.getSceneElements().find(e => e.customData?.role === 'marker-ribbon');
+        if (!marker) throw new Error('marker removed before eraser release');
+        const { id, version, versionNonce, updated, locked } = marker;
+        markerStates.push({ locked, revision: { id, version, versionNonce, updated } });
+      };
+      if (name === 'Radierer') sampleMarker();
       let draws = 0;
       const { offsetLeft, offsetTop } = api.getAppState();
       ctx.drawImage = function (...args) { draws++; return original.apply(this, args); };
@@ -70,6 +78,7 @@ try {
             buttons: up ? 0 : 1, pressure: up ? 0 : 0.5,
           }));
           await settle();
+          if (name === 'Radierer' && !up) sampleMarker();
           batches.push(draws);
           draws = 0;
         }
@@ -86,9 +95,9 @@ try {
       let max = 0;
       for (let i = 0; i < before.length; i++) max = Math.max(max, Math.abs(before[i] - after[i]));
       const elements = api.getSceneElements();
-      return { max, batches, count: elements.length, x: elements.find(e => e.id === 'rect-2099').x };
+      return { max, batches, markerStates, count: elements.length, x: elements.find(e => e.id === 'rect-2099').x };
     }, { name, x, y, dx, dy });
-    console.log(engine, name, result);
+    console.log(engine, name, { ...result, markerStates: result.markerStates.length });
     assert.ok(result.batches.some(n => n > 0 && n < count / 2), name);
     assert.ok(result.max <= 1, name + ' differs from a full paint');
     return result;
@@ -98,7 +107,16 @@ try {
   assert.ok(Math.abs(drag.x - 476) <= 1);
   assert.equal((await gesture('Stift', 360, 460, 120, 22)).count, count + 1);
   assert.equal((await gesture('Marker', 370, 478, 114, -8)).count, count + 2);
-  assert.equal((await gesture('Radierer', 410, 440, 0, 68)).count, count);
+  // Cross the full marker and move beyond its lower edge before release.
+  const erase = await gesture('Radierer', 410, 390, 0, 180);
+  assert.equal(erase.count, count);
+  // A transient unlock and relock must not create edits or arm autosave.
+  assert.equal(erase.markerStates[0].locked, true);
+  assert.ok(erase.markerStates.some(state => !state.locked));
+  assert.equal(erase.markerStates.at(-1).locked, true);
+  for (const state of erase.markerStates) {
+    assert.deepEqual(state.revision, erase.markerStates[0].revision);
+  }
   await page.evaluate(() => clipFixture.port.undo());
   await page.waitForFunction(n => clipFixture.api.getSceneElements().length === n + 2, count);
   await page.evaluate(() => clipFixture.port.redo());
