@@ -1,6 +1,6 @@
 // macOS-only isolated renderer experiment. No production archive or running app.
 import { spawn, execFileSync } from "node:child_process";
-import { summarize, summarizeLoad, verifySelective, verifyTeacherTrial } from "./summary.mjs";
+import { summarize, summarizeLoad, verifySelective, verifyTeacherTrial, verifyCanvasPaint } from "./summary.mjs";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -157,7 +157,14 @@ try {
     if (code !== 0) throw Error("Native load probe failed. See raw.log in " + output);
     const results = summarizeLoad(log, room, settle, clips);
     if (teacher) results.views = verifyTeacherTrial(log, Number(factor));
-    if (selective) results.selective = verifySelective(log, room, hostDensity);
+    if (selective) {
+      const { PNG } = require("pngjs");
+      results.selective = verifySelective(log, room, hostDensity);
+      for (const sample of results.selective) {
+        const file = path.join(output, `board-${sample.role}-${sample.mode}.png`);
+        verifyCanvasPaint(PNG.sync.read(await readFile(file)), sample);
+      }
+    }
     await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
     console.log(output, results);
   } else {

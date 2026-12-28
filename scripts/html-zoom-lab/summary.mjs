@@ -217,3 +217,18 @@ export function verifyTeacherTrial(log, teacherFactor) {
   }
   return views;
 }
+
+// Compare painted pixels with the unzoomed target. A zoomed descendant's
+// DOMRect can use different units in WebKit. The green swatch in sheet.html
+// spans (245, 110) to (335, 145) before the fixture scrolls down by 100.
+export function verifyCanvasPaint({ data, width }, { role, mode, rect: [x, y, w, h] }) {
+  for (const [u, v] of [[245, 10], [335, 10], [245, 45], [335, 45]]) {
+    for (const delta of [3, -3]) {
+      const px = Math.round(x + (u + (u === 245 ? delta : -delta)) * w / 360);
+      const py = Math.round(y + (v + (v === 10 ? delta : -delta)) * h / 320);
+      const i = 4 * (py * width + px);
+      const green = data[i + 1] - data[i] > 60 && data[i + 2] - data[i] > 40;
+      if (green !== (delta > 0)) throw Error(`Misaligned canvas paint in ${role} ${mode} at ${px},${py}`);
+    }
+  }
+}
