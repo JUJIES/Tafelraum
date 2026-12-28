@@ -19,16 +19,25 @@ func helpers() -> [pid_t: String] {
   return names
 }
 let baseline = helpers()
-let factor = Int(CommandLine.arguments[3])!
+let requestedFactor = Int(CommandLine.arguments[3])!
 let url = URL(string: CommandLine.arguments[1])!
 @MainActor final class Lab: NSObject, WKScriptMessageHandler {
   let store = WKWebsiteDataStore.nonPersistent()
   var windows = [NSWindow]()
   var cohort = [pid_t: String]()
   func open(_ target: URL) {
+    // The fixed-clip comparison varies only the external Room display.
+    let clips = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+      .contains { $0.name == "clips" && $0.value == "1" } == true
+    let factor = clips && windows.isEmpty ? 1 : requestedFactor
     let r = NSRect(x: 0, y: 0, width: 1160, height: 840)
     let w = NSWindow(contentRect: r, styleMask: .borderless, backing: .buffered, defer: false)
     let config = WKWebViewConfiguration()
+    if clips && !windows.isEmpty && factor == 2 {
+      config.userContentController.addUserScript(WKUserScript(
+        source: "window.__TAFELRAUM_ROOM_DENSITY__ = 2;",
+        injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
     config.websiteDataStore = store
     config.userContentController.add(self, name: "meter")
     config.userContentController.addUserScript(
@@ -142,7 +151,12 @@ let url = URL(string: CommandLine.arguments[1])!
     if s.hasPrefix("/room.html?"), windows.count == 1 {
       var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
       parts.queryItems = [URLQueryItem(name: "room", value: s)]
-      open(parts.url!)
+      if requestedFactor == 2 && URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+          .contains(where: { $0.name == "clips" && $0.value == "1" }) == true {
+        open(URL(string: s, relativeTo: url)!.absoluteURL)
+      } else {
+        open(parts.url!)
+      }
     }
     if s == "ready" {
       cohort = helpers().filter { baseline[$0.key] == nil }

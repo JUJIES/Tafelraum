@@ -3,7 +3,7 @@ import { useInteractiveHtmlInputGate } from "../canvas/useInteractiveHtmlInputGa
 import { MaterialAnnotationText } from "../canvas/MaterialAnnotationText";
 import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
-import {bindSentenceCheckFrame} from '../canvas/interactive-html-sentence-check';
+import {bindRoomWorksheet} from './room-surface';
 import {htmlPageProjection} from "../canvas/interactive-html-pages";
 import { lazy, memo, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -127,7 +127,7 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
     material.cover ?? null, material.width*zoom, material.height*zoom, titlebar.viewportHeight, surface.scale);
   useEffect(()=>{
     if(!playbackOutput||cover.fullyCovered||!iframe.current)return;
-    return bindSentenceCheckFrame(iframe.current,src);
+    return bindRoomWorksheet(iframe.current,src);
   },[playbackOutput,src,cover.fullyCovered]);
   return <div inert={cover.fullyCovered} aria-hidden={cover.fullyCovered || undefined}
     className={`live-interactive-material is-borderless-room${cover.fullyCovered?' is-fully-covered':''}`} style={style} data-room-material-id={material.roomLocalId}>

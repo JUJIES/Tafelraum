@@ -107,8 +107,8 @@ try {
   await expect.poll(timerSound).toBe(!before);
   await button(host, 'Hand').click();
   await room.locator('.timer-widget__start').click();
-  await button(host.locator('.timer-widget'),'Pause').click();
-  await button(room.locator('.timer-widget'),'Weiter').waitFor();
+  await button(host.locator('.timer-widget'),'Pausieren').click();
+  await button(room.locator('.timer-widget'),'Fortsetzen').waitFor();
   console.log('The preselected timer clip starts directly and both windows control one timer.');
 
   await button(host,'Inhalt ausblenden').click();

@@ -1,3 +1,4 @@
+import { isWebKitCanvas } from "./webkit";
 import { configureTafelraum } from "@excalidraw/excalidraw";
 import { openingInkPath } from "./opening-ink";
 import { loadOpeningImage } from "./opening-images";
@@ -9,4 +10,5 @@ configureTafelraum({
   loadImage: loadOpeningImage,
   remoteLasers: false,
   individualSelectionBorders: true,
+  smallRasterReadback: globalThis.location?.pathname === "/room.html" && isWebKitCanvas(),
 });

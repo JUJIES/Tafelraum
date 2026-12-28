@@ -98,7 +98,7 @@ export function summarize(log) {
 
 // Physical footprint is sampled across the host and its WebKit helpers.
 // CPU seconds per second are expressed as a percentage of one logical core.
-export function summarizeLoad(log, room, settle = false) {
+export function summarizeLoad(log, room, settle = false, clips = false) {
   const stops = room ? { teacher: [], room: [] } : { teacher: [] };
   const phases = {};
   let current;
@@ -136,7 +136,12 @@ export function summarizeLoad(log, room, settle = false) {
       ];
     }),
   );
-  if (settle) {
+  if (clips) {
+    if (results.motion.teacher.cameras || results.motion.teacher.snapshots)
+      throw Error("Teacher motion replaced the fixed clip");
+    delete stops.teacher;
+  }
+  if (settle || clips) {
     for (const [role, samples] of Object.entries(stops)) {
       if (samples.length !== 4 || samples.some((s) => !(s.ms > 0 && s.max > 0 && s.hash)))
         throw Error("Missing sharp pass for " + role);

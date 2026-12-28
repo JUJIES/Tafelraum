@@ -39,6 +39,10 @@ export function bindSentenceCheckFrame(iframe:HTMLIFrameElement,source:string){
   const instance=room?iframe.closest<HTMLElement>('[data-room-material-id]')?.dataset.roomMaterialId
     :iframe.closest<HTMLElement>('[data-canvas-element-id]')?.dataset.canvasElementId;
   if(!role||!endpoint||!instance||(room&&!uuid.test(channel)))return ()=>{};
+  // Room may render its worksheets in the same-origin logical viewport.
+  const owner=iframe.ownerDocument;
+  if(!owner.defaultView)return ()=>{};
+  const view=owner.defaultView;
   const initial=iframe.getAttribute('src');
   if(!initial||iframe.src!==new URL(source,location.origin).href)return ()=>{};
   let disposed=false, last=-Infinity;
@@ -61,7 +65,7 @@ export function bindSentenceCheckFrame(iframe:HTMLIFrameElement,source:string){
   const current=()=>!disposed&&iframe.isConnected&&iframe.getAttribute('src')===initial&&
     iframe.getAttribute('sandbox')==='allow-scripts'&&!iframe.closest('[inert],.is-fully-covered,[aria-hidden="true"]')&&
     !iframe.closest<HTMLElement>('.interactive-html-canvas-frame__visibility,.live-interactive-material__visibility')?.style.clipPath&&
-    iframe.getClientRects().length>0&&getComputedStyle(iframe).visibility==='visible';
+    iframe.getClientRects().length>0&&view.getComputedStyle(iframe).visibility==='visible';
   const isOpen=(id:string)=>invoke<boolean>('room_display_transition',{channel:id,action:'isOpen'});
   const send=(message:Message)=>emitTo(room?'main':'room-canvas',roomEvent,message);
   const cancel=()=>pending?.reply();
@@ -154,8 +158,8 @@ export function bindSentenceCheckFrame(iframe:HTMLIFrameElement,source:string){
       port.close();
     };
     const bounds=iframe.getBoundingClientRect();
-    if(bounds.right<=0||bounds.bottom<=0||bounds.left>=innerWidth||bounds.top>=innerHeight||
-       pending||!document.hasFocus()||document.activeElement!==iframe||!navigator.userActivation?.isActive){respond();return;}
+    if(bounds.right<=0||bounds.bottom<=0||bounds.left>=view.innerWidth||bounds.top>=view.innerHeight||
+       pending||!owner.hasFocus()||owner.activeElement!==iframe||!view.navigator.userActivation?.isActive){respond();return;}
     let body;
     try{body=JSON.stringify(event.data.request);}catch{respond();return;}
     if(!parseInput(body)){respond();return;}
@@ -192,15 +196,15 @@ export function bindSentenceCheckFrame(iframe:HTMLIFrameElement,source:string){
       if(m.action==='ready'&&m.probe)pending.ready(m.probe);
     }
   },{target:role}).catch(()=>undefined);
-  window.addEventListener('message',receive);
+  view.addEventListener('message',receive);
   iframe.addEventListener('load',cancel);
-  window.addEventListener('pagehide',cancel);
+  view.addEventListener('pagehide',cancel);
   return ()=>{
     disposed=true;
     cancel();
-    window.removeEventListener('message',receive);
+    view.removeEventListener('message',receive);
     iframe.removeEventListener('load',cancel);
-    window.removeEventListener('pagehide',cancel);
+    view.removeEventListener('pagehide',cancel);
     void listening.then(stop=>stop?.()).catch(()=>{});
   };
 }

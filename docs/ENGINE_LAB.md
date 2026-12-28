@@ -24,6 +24,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 14, covered zoom (tafelraum/zoom-28) | 0a2c6331b01bf3cc0fe68e0dbb6d5206ce26c656 |
 | Revision 15, selection (tafelraum/marquee-28) | bb880573f1d68020b85d73250539473303aa6ab4 |
 | Revision 16, zoom settling (tafelraum/marquee-28) | 46db44475efc02cc2972150ba35732ac8cb367e0 |
+| Revision 17, small Room rasters (tafelraum/marquee-28) | 38de1bbaa984d396cf84fda3d0fdd815d51fc8ad |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -42,7 +43,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 46db44475efc02cc2972150ba35732ac8cb367e0
+  test "$(git rev-parse HEAD)" = 38de1bbaa984d396cf84fda3d0fdd815d51fc8ad
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
@@ -79,7 +80,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host needs revision 14.
+and build their own tarball. This host needs revision 17.
 For the combined switch comparison, use host 25b3c0c1f9ee1435bb17cd46c9a62f594ec2a452
 and revision 11 as the control, each with its own locked local tarball.
 If a digest differs, inspect the package contents and tool versions before
@@ -273,6 +274,17 @@ follow the existing paths.
 Run the [camera checks](../scripts/BROWSER_TESTS.md#camera-stress-test).
 Read both the visible DOM geometry and the settled bitmap. A bitmap hash
 cannot detect a CSS transform or a displaced input surface.
+
+## Room clip changes
+
+Revision 17 opts the WebKit Room document into readback-friendly 2D
+contexts for private text, stroke and shape bitmaps up to 512 × 512
+backing pixels. Changing size class replaces the context. Within a class
+keep revision 16 reuse. The copy to the main canvas keeps the original
+zoom, dimensions and transform. Leave the teacher, preview, export and
+HTML frame buffers on their existing paths. Run the [fixed clip
+probe](../scripts/html-zoom-lab/README.md#fixed-room-clips) and compare
+the first overview with a repeat before changing this policy.
 
 ## Selection
 

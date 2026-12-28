@@ -13,7 +13,7 @@ import './workshop.css';
 import { attachMaterial } from './material';
 
 const sound = new TimerSound();
-const clock = new TimerRuntime({onPrepareSound: () => void sound.activate(), onAlarm: () => sound.play(), onTick: () => sound.tick()});
+const clock = new TimerRuntime({onPrepareSound: preview => void sound.activate(preview), onAlarm: () => sound.play(), onTick: () => sound.tick()});
 const id = 'study';
 clock.reconcile([{id, durationSeconds: 300, soundEnabled: true, tickEnabled: false}]);
 const styles = ['Precision','Liquid Jade','Ambient','Jade Precision'];

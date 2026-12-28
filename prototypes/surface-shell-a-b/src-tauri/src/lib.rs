@@ -496,11 +496,23 @@ async fn open_room_canvas(app: AppHandle, channel: String) -> Result<(), String>
         let position = monitor.position().to_logical::<f64>(monitor.scale_factor());
         builder = builder.position(position.x + 48.0, position.y + 48.0);
     }
+    #[cfg(target_os = "macos")]
+    let builder = builder.initialization_script(
+        "if (window === window.top && location.pathname === '/room.html') window.__TAFELRAUM_ROOM_DENSITY__ = 2;",
+    );
     let window = builder
         .build()
         .map_err(|error| format!("Room Canvas konnte nicht geöffnet werden: {error}"))?;
     #[cfg(target_os = "macos")]
-    room_fullscreen::install(&window)?;
+    {
+        // Match the fixed logical viewport in room-surface.ts for the lifetime
+        // of this window. Never change magnification during a pointer gesture.
+        if let Err(error) = window.set_zoom(2.0) {
+            let _ = window.destroy();
+            return Err(format!("Room Canvas Zoom: {error}"));
+        }
+        room_fullscreen::install(&window)?;
+    }
     if target_monitor.is_some() {
         // Placement is established before macOS creates the window's fullscreen Space.
         if let Err(error) = window.set_fullscreen(true) {

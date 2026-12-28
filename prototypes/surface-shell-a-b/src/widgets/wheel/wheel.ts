@@ -28,7 +28,7 @@ const width=touch+crest;
 const clear=Math.acos((pivot**2+rail**2-(arm+clearance)**2)/(2*pivot*rail));
 const slide=clear-crest;
 const release=bend(clear);
-const drag=1.05, stiffness=54;
+const drag=.95, stiffness=43;
 const work=stiffness*width*width/2;
 
 type Phase={start:number;end:number;position:(t:number)=>number};
@@ -42,13 +42,13 @@ export function roll(start:number,id:number,count:number,rebound:boolean,variati
   const coast=Math.min(.37,step-clear-touch-.006)*(.34+.6*variation);
   // A near miss clears the crest slowly. The spring returns part of its
   // stored energy on the far side instead of pulling through the stud.
-  const exit=.033+.19*variation**2;
+  const exit=.095+.115*variation;
   const compression=width*(.72+.26*variation);
   const reserve=rebound?drag*compression+stiffness*compression**2/2:work+drag*width+exit**2/2;
   let speed=Math.sqrt(2*(drag*(last-touch-start)+(hits-1)*work+reserve));
   const phases:Phase[]=[];
   const clicks:number[]=[];
-  let time=0, angle=start, decision=0;
+  let time=0, angle=start;
   function add(length:number,position:Phase['position']){
     phases.push({start:time,end:time+length,position});
     angle=position(length);time+=length;
@@ -69,7 +69,6 @@ export function roll(start:number,id:number,count:number,rebound:boolean,variati
     const x=(t:number)=>amplitude*Math.sin(w*t+phase)-drag/stiffness;
     if(!n&&rebound){
       add((Math.PI/2-phase)/w,t=>contact+x(t));
-      decision=time;
       const back=Math.min(step-width-.009,.19)*(.56+.36*variation);
       const returnSpeed=Math.sqrt(2*drag*back);
       const rate=returnSpeed/compression;
@@ -83,43 +82,19 @@ export function roll(start:number,id:number,count:number,rebound:boolean,variati
     if(n){
       free(slide);
     }else{
-      decision=time;
       const outgoing=Math.sqrt(2*drag*coast);
-      const glide=slide*.7, from=angle;
-      add(glide/exit,t=>from+exit*t);
-      const kick=2*(slide-glide)/(exit+outgoing);
-      add(kick,t=>from+glide+exit*t+(outgoing-exit)*t*t/(2*kick));
+      const from=angle, kick=2*slide/(exit+outgoing);
+      add(kick,t=>from+exit*t+(outgoing-exit)*t*t/(2*kick));
       speed=outgoing;
     }
     clicks.push(time);
     if(!n)free(coast);
   }
-  // Ease the motor into the first 110 ms of simulated motion.
+  // Ease into the launch, then let bearing drag and peg losses alone set
+  // the pace. The inverse clock keeps each click on the release frame.
   const delay=ramp/2;
-  // Stretch the approach to the last crest. Ease out of the slowdown
-  // as the spring gives way. The same clock drives the wheel and audio.
-  const approach=1.15, recover=.18;
-  const slow=2.85, coastRate=1.2;
-  const begin=decision-approach;
-  const peakTime=begin+approach*(1+slow)/2;
-  const clearTime=peakTime+recover*(slow+coastRate)/2;
-  const loading=(slow-1)/approach, unloading=(coastRate-slow)/recover;
-  function playback(t:number){
-    if(t<delay)return Math.sqrt(2*ramp*t);
-    if(t<begin)return t+delay;
-    if(t<decision)return t+delay+loading*(t-begin)**2/2;
-    const d=t-decision;
-    if(d<recover)return delay+peakTime+slow*d+unloading*d*d/2;
-    return delay+clearTime+coastRate*(d-recover);
-  }
-  function simulation(elapsed:number){
-    if(elapsed<ramp)return elapsed*elapsed/(2*ramp);
-    const t=elapsed-delay;
-    if(t<begin)return t;
-    if(t<peakTime)return begin+2*(t-begin)/(1+Math.sqrt(1+2*loading*(t-begin)));
-    if(t<clearTime)return decision+2*(t-peakTime)/(slow+Math.sqrt(slow*slow+2*unloading*(t-peakTime)));
-    return decision+recover+(t-clearTime)/coastRate;
-  }
+  const playback=(t:number)=>t<delay?Math.sqrt(2*ramp*t):t+delay;
+  const simulation=(elapsed:number)=>elapsed<ramp?elapsed*elapsed/(2*ramp):elapsed-delay;
   const duration=playback(time);
   const impacts=clicks.map(playback);
   function position(elapsed:number){
@@ -178,4 +153,11 @@ export class SpinClock {
     this.elapsed+=step;
     return step;
   }
+}
+
+// A full SVG arc needs two halves when only one ticket remains.
+export function sectorPath(a:number,b:number) {
+  const edge=(angle:number)=>[170*Math.sin(angle),-170*Math.cos(angle)];
+  if(b-a>=tau-1e-8)return 'M0 -170 A170 170 0 1 1 0 170 A170 170 0 1 1 0 -170 Z';
+  return 'M0 0 L'+edge(a)+' A170 170 0 '+(b-a>Math.PI?1:0)+' 1 '+edge(b)+' Z';
 }

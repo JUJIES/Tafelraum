@@ -41,6 +41,9 @@ if (settle && (!load || control === "html" || method !== "gesture"))
 if (selective && (side !== 3 || !load || settle || control === "drawing" || process.argv[2] !== "1"))
   throw Error("Use 1 3 --load --selective [--room]");
 const room = process.argv.includes("--room");
+const clips = process.argv.includes("--clips");
+if (clips && (!room || !load || settle || selective || side !== 3 || control === "html" || method !== "gesture"))
+  throw Error("Use 1|2 3 --load --room --clips [--drawing]");
 const factor = process.argv[2] ?? "3";
 if (load ? !["1", "2"].includes(factor) || ![2, 3].includes(side) : !["2", "3"].includes(factor))
   throw Error("Use 2 or 3, or 1|2 2|3 --load [--room]");
@@ -56,7 +59,7 @@ const output = path.resolve(
   cwd,
   "../../output/html-zoom-lab",
   load
-    ? `${hostDensity ? "host-" : selective ? "visible-" : ""}${settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
+    ? `${hostDensity ? "host-" : selective ? "visible-" : ""}${clips ? "clips-" : settle ? "settle-" : ""}${method}-${control}-load-${side}-${room ? "room" : "solo"}-${factor}x`
     : factor + (input ? "x-input" : framed ? "x-framed" : "x") + (steady ? "-steady" : ""),
 );
 await mkdir(output, { recursive: true });
@@ -133,7 +136,7 @@ try {
     "http://127.0.0.1:" +
     server.httpServer.address().port +
     (load
-      ? `/input-lab?selective=${Number(selective)}&density=${Number(hostDensity)}&settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
+      ? `/input-lab?clips=${Number(clips)}&selective=${Number(selective)}&density=${Number(hostDensity)}&settle=${Number(settle)}&method=${method}&control=${control}&side=${side}&live=${Number(room)}`
       : framed
         ? "/input-lab?" + new URLSearchParams({ gestures: String(input), steady: String(steady) })
         : "/src/live/clip.browser.html?lesson=lesson-start");
@@ -149,7 +152,7 @@ try {
   await writeFile(path.join(output, "raw.log"), log);
   if (load) {
     if (code !== 0) throw Error("Native load probe failed. See raw.log in " + output);
-    const results = summarizeLoad(log, room, settle);
+    const results = summarizeLoad(log, room, settle, clips);
     if (selective) results.selective = verifySelective(log, room, hostDensity);
     await writeFile(path.join(output, "summary.json"), JSON.stringify(results, null, 2));
     console.log(output, results);

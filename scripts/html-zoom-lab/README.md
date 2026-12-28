@@ -218,3 +218,22 @@ The probes only read the buffers in this mode. Check all nine frames
 400 ms after zoom, including the five outside the viewport, and again
 after returning to 100%. The host run captures the enlarged state only.
 Its 550 ms timing window covers steady rendering after the switch.
+
+### Fixed Room clips
+
+Run these separately on macOS with the same window and display arrangement.
+
+```sh
+node scripts/html-zoom-lab/run.mjs 2 3 --load --room --clips --drawing
+node scripts/html-zoom-lab/run.mjs 2 3 --load --room --clips
+```
+
+Here the first argument controls Room alone. Keep 2× for raster comparisons.
+The teacher retains normal page zoom. At 2× the probe uses the desktop Room surface and checks its logical viewport. Start on a detail clip, exercise the
+teacher camera, then switch to an overview and back twice. The second command
+adds nine animated HTML packages. Inspect `stops.room` in the corresponding
+`output/html-zoom-lab/clips-*/summary.json`. Compare the first and third
+entries. The longest callback gap includes any work after the first sharp
+draw. Neither metric measures the time a display takes to present pixels.
+The static canvas hashes must match on return to each clip within a run.
+Use window captures separately for HTML and antialiasing comparisons.

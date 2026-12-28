@@ -1588,3 +1588,38 @@ WebKit. Combining that buffer with a passive zoomed layer sharpened the digits.
 Measure pointer offsets on the unscaled outer target. Native form controls,
 unmarked SVG and legacy materials still depend on browser rasterization.
 The probe checks the settled result, without a frame-time guarantee.
+
+### Fixed Room clips on an external display
+
+Test the clip path separately from a free camera. Select a 360 × 260 detail
+using `room.showClip`, zoom the teacher canvas independently, then alternate
+with a 1140 × 1010 overview three times. Compare the first overview with
+the next overview at the same scale. In the native lab keep the teacher at
+its default page zoom and apply constant 2× only to Room, with the inverse
+outer transform and a 1160 × 840 logical viewport.
+
+On 2026-12-28 the first overview had a longest animation callback gap of
+48 ms with nine animated HTML packages, 625 ms with 1,125 native elements
+alone and 574 ms with both. These are individual runs, not display latency
+or performance thresholds. In a separate mixed trace the Room canvas made
+218 fillText and 870 stroke calls on the first overview, then 19 and 72 on
+the next overview. Check per-element raster regeneration before changing
+iframe lifetime. The eight offscreen packages kept their input values and
+recorded zero animation callbacks during the fixed detail sample. This
+says nothing about arbitrary scripts, timers or media. Clip changes
+reapply the teacher's saved scroll anchor.
+
+Starting Room directly on the detail produced 997 new canvas elements on
+the first overview and zero on the repeat. A lab-only trial requesting
+`willReadFrequently` on small detached Room contexts reduced the longest
+first-switch gap from 526 to 240 ms in one pair. This does not establish
+time to final paint. The [revision 17 probe](../scripts/html-zoom-lab/README.md#fixed-room-clips)
+then tested the engine option on private rasters up to 512 × 512 only.
+On the mixed scene, first-switch gaps were 493 ms on revision 16 and
+452 ms with the option disabled on revision 17. Three enabled trials
+measured 177–258 ms. Repeated switches showed no consistent improvement.
+The detail label retained a median 1.31 px edge transition. Across the
+overview, small strokes were slightly lighter and the median transition
+widened from 1.23 to 1.41 px. Keep separate window captures for this
+check. Static bitmap hashes should agree between repeated views within
+each run, not necessarily between different context settings.

@@ -1,4 +1,9 @@
 {
+  "0.2.10": [
+    "Bei einer Mehrfachauswahl bleibt jedes Objekt einzeln markiert. Du kannst alle gemeinsam verschieben.",
+    "Timer, Glücksrad und Taschenrechner bleiben beim Zoomen besser lesbar. Alarm und Ticken lassen sich getrennt schalten.",
+    "Auf dem Mac zeigt Room vergrößerte Ausschnitte mit höherer Auflösung. Der erste Wechsel zur Übersicht läuft auf dichten Tafeln flüssiger."
+  ],
   "0.2.9": [
     "Beim Blättern bereitet Tafelraum die Bilder benachbarter Stunden vor.",
     "Volle Tafeln brauchen beim Schreiben, Verschieben und Zoomen weniger Rechenarbeit. Schnelle Zoombewegungen werden zuverlässiger übernommen.",

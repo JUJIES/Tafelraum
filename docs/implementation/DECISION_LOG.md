@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2026-12-28 · Room clip rasters
+
+Use the [revision 17 element cache](../ENGINE_LAB.md#room-clip-changes)
+for small text and geometry rasters in WebKit Room. Keep the existing
+clip camera and immediate full-resolution pass. Measure cold switches
+separately from repeated ones. On macOS Desktop only, the outer Room
+window uses fixed 2× page zoom. The inverse iframe keeps the Room viewport
+in logical pixels. Fullscreen, board disconnect and the worksheet approval
+bridge remain owned by the native host. Keep teacher and browser zoom unchanged.
+
 ## 2026-12-28 · Interactive HTML at high zoom
 
 Room follows the camera without a separate transform transition. Position

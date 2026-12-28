@@ -1,8 +1,9 @@
 import { t, useUiLocale } from "../i18n";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTimerDialGesture } from './useTimerDialGesture';
 import { useTimerDisplay } from './useTimerDisplay';
 import { Bell, BellOff, Check, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import './widget-actions.css';
 import { timerDisplayTime, timerRemainingMs, type TimerAction, type TimerWidget } from './timer';
 import { parseTimerDuration, timerDialArc, timerDialFraction,
   timerDialLabels, timerDialPoint, timerDialStops, timerDurationLabel } from './timer-dial';
@@ -36,6 +37,7 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
   const remaining = timerRemainingMs(widget, now);
   const typedDuration = editing ? parseTimerDuration(text) : null;
   const selection = draft ?? typedDuration ?? widget.durationSeconds;
+  const startLabel = running ? t("Pausieren") : widget.status === 'paused' ? t("Fortsetzen") : t("Starten");
   const StartIcon = running ? Pause : Play;
   const fraction = timerDialFraction(selection);
   const { dial, surface, progress } = useTimerDisplay(widget, fraction, jade, scale);
@@ -71,12 +73,14 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
         </>}
       </svg>
       {(!running || jade) && !readOnly && timerDialStops.map((seconds, index) => {
-        const point = timerDialPoint(index / 10, 122);
+        const position = index / (timerDialStops.length - 1);
+        const point = timerDialPoint(position, 122);
+        const style = { left: point.x, top: point.y, '--stop-position': position } as CSSProperties;
         if (running) return <span key={seconds} aria-hidden="true" className="timer-widget__fading-stop"
-          style={{ left: point.x, top: point.y, opacity: `clamp(0, calc(var(--scale-ink, 0) * 1.6 - ${(10-index)*.055}), 1)` }}
+          style={style}
           data-active={selection === seconds}>{timerDialLabels[index]}</span>;
         return <button key={seconds} type="button" className="timer-widget__stop" data-duration={seconds}
-          style={{ left: point.x, top: point.y }} disabled={blocked}
+          style={style} disabled={blocked}
           aria-label={timerDurationLabel(seconds)} aria-pressed={selection === seconds}
           onClick={event => { if (event.detail === 0) commit(seconds); }}>
           <span>{timerDialLabels[index]}</span>
@@ -110,13 +114,13 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
         <small>{jade && running ? previousCaption.current : caption}</small>
       </button>}
     </div>
-    {!readOnly && <div className="timer-widget__actions">
+    {!readOnly && <div className="timer-widget__actions widget-actions">
       <button className="timer-widget__secondary" type="button" aria-label={t("Zurücksetzen")} title={t("Zurücksetzen")}
         disabled={actionsLocked} onClick={() => action({ type: 'reset' })}><RotateCcw aria-hidden="true"/></button>
       <button className="timer-widget__start" type="button" disabled={actionsLocked}
+        title={startLabel} aria-label={startLabel}
         onClick={() => action({ type: running ? 'pause' : 'start' })}>
-        <StartIcon size={16} fill="currentColor" aria-hidden="true"/>
-        {running ? 'Pause' : widget.status === 'paused' ? t("Weiter") : t("Starten")}
+        <StartIcon fill="currentColor" aria-hidden="true"/>
       </button>
       <button className="timer-widget__secondary" type="button" aria-label={alarmLabel}
         title={alarmLabel} aria-pressed={widget.soundEnabled}

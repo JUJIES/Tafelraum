@@ -8,17 +8,27 @@ Die Lehrkraft fügt über `Widgets` einen frei platzierbaren Countdown ein, stel
 
 ## Scope und Gestaltung
 
-- `Widgets` ist ein eigener Einstieg neben `Apps`; sein verankertes Popover enthält zunächst ausschließlich `Timer`. Offizielle Fluent-Icons in der Hauptleiste, Lucide für Widgetcontrols.
+- `Widgets` ist ein eigener Einstieg neben `Apps`; sein Popover bietet Timer, Glücksrad und Taschenrechner. Offizielle Fluent-Icons in der Hauptleiste, Lucide für Widgetcontrols.
 - Reduzierter Restzeitring mit großen stabilen Ziffern, einer Akzentfarbe und neutraler heller/dunkler Fläche. D-300 ersetzt den früheren sichtbaren Griff: freie Außenflächen und der ausgewählte Außenrahmen verschieben das Widget; native Auswahlgriffe skalieren es. Alle Details folgen derselben Canvastransformation.
-- Seit dem beauftragten Ring-Umbau (28.10.2026, Entwicklung) ersetzen direkte Ringbedienung und eine einzelne genaue Zeiteingabe das bisherige Minuten-/Sekundenformular. Die Ziffern öffnen die genaue Eingabe als Minuten:Sekunden. Der große Button bietet `Starten`, `Pause` oder `Weiter`. Die Glocke schaltet den Ablaufalarm, der Lautsprecher das leise Sekundenticken. Neue Timer beginnen mit Alarm und ohne Ticken. Bestehende Timer behalten ihre bisherige Alarmwahl. Zurücksetzen ändert keine Tonwahl. Dauer 1 Sekunde bis 24 Stunden als begrenzter technischer Eingabevertrag.
+- Seit dem beauftragten Ring-Umbau (28.10.2026, Entwicklung) ersetzen direkte Ringbedienung und eine einzelne genaue Zeiteingabe das bisherige Minuten-/Sekundenformular. Die Ziffern öffnen die genaue Eingabe als Minuten:Sekunden. Die untere Symbolreihe folgt seit dem 28.12.2026 dem [Widget-Standard](00_UI_UX_STYLEGUIDE.md#widget-footer-controls--2026-12-28). Sie bietet Zurücksetzen, Start/Pause, Alarm (Glocke) und Sekundenticken (Lautsprecher mit Schallwellen oder Kreuz). Tooltip und zugänglicher Name der Wiedergabetaste folgen dem Laufzustand. Neue Timer beginnen mit Alarm und ohne Ticken. Bestehende Timer behalten ihre bisherige Alarmwahl. Zurücksetzen ändert keine Tonwahl. Dauer 1 Sekunde bis 24 Stunden als begrenzter technischer Eingabevertrag.
 - Timer nehmen Maus-, Finger- und Stifteingabe unabhängig vom Canvaswerkzeug an. Keine Annotation, Formbeschriftung, Abdeckung oder Materialprovenienz. Löschen, Kopieren, Transformation und Undo verwenden den vorhandenen Canvaspfad.
 - Lehrer und Room bedienen eine gemeinsame autoritative Laufzeit. Room zeigt dieselbe Geometrie in Canvas/Ausschnittclips; ein Materialeinzelziel zeigt weiterhin ausschließlich sein Material. Start/Pause wechselt weder Room-Ziel noch Kamera. Keine automatische Anheftung, Remote-Auslieferung, Stoppuhr oder Zufallsauswahl.
 - Das Endsignal entsteht ausschließlich im Lehrerfenster, höchstens einmal je Lauf. Bei browserseitig gesperrtem Audio ist die notwendige Aktivierung am Lehrergerät sichtbar. Stundenwechsel, Reload und Wiederherstellen eines gelöschten Widgets starten mit eingestellter Dauer; kein später nachgeholter Gong.
 - Konfiguration im Room wartet in der vorhandenen Schreibqueue auf laufende Lehrergesten und verwendet den eigenen Room-Verlauf. Start/Pause/Reset bleiben flüchtig. Auf dem Lehrergerät sind Konfigurationscontrols während einer aktiven Schreib- oder Transformationsgeste nicht verfügbar. Reduzierte Systembewegung aktualisiert den Ring im Sekundentakt.
 
+## Sekundentakt · 28.12.2026
+
+Beim Einschalten am ruhenden Timer hört die Lehrkraft einen Probeschlag.
+Im Lauf bestimmt die bestehende Deadline den Takt. Der Alarm bleibt unabhängig.
+`TimerSound` dekodiert die beiden Schläge aus `clock-ticks.wav` einmal lokal
+und spielt sie abwechselnd. Quelle ist [Clock Ticking von jstarrcreative](https://freesound.org/people/jstarrcreative/sounds/622733/)
+([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Zwei kurze Ausschnitte
+wurden tiefer gestimmt, gefiltert, in der Lautstärke angeglichen und als gleich
+lange Hälften einer Mono-Datei gespeichert. Keine Audiodatei im Archiv oder Room.
+
 ## Exakter UI-Text
 
-`Widgets`, `Widgets auswählen`, `Timer`, `Timer einfügen`, `Timer verschieben`, `Dauer einstellen`, `Minuten`, `Sekunden`, `Übernehmen`, `Abbrechen`, `Starten`, `Pause`, `Weiter`, `Zurücksetzen`, `Alarm einschalten`, `Alarm ausschalten`, `Ticken einschalten`, `Ticken ausschalten`, `Zeit abgelaufen`, `Dauer: 1 Sekunde bis 24 Stunden.`, `Ton am Lehrergerät aktivieren`, `Der Timer wurde inzwischen geändert.`, `Bearbeitung der Fläche zuerst beenden.` Bestehende Room-Queuefehler bleiben erhalten.
+`Widgets`, `Widgets auswählen`, `Timer`, `Timer einfügen`, `Timer verschieben`, `Dauer einstellen`, `Minuten`, `Sekunden`, `Übernehmen`, `Abbrechen`, `Starten`, `Pausieren`, `Fortsetzen`, `Zurücksetzen`, `Alarm einschalten`, `Alarm ausschalten`, `Ticken einschalten`, `Ticken ausschalten`, `Zeit abgelaufen`, `Dauer: 1 Sekunde bis 24 Stunden.`, `Ton am Lehrergerät aktivieren`, `Der Timer wurde inzwischen geändert.`, `Bearbeitung der Fläche zuerst beenden.` Bestehende Room-Queuefehler bleiben erhalten.
 
 ## Architektur und Referenz
 
@@ -90,11 +100,11 @@ Abnahme: Browser mit synthetischer Stunde und Touchsimulation prüft direkte Bew
 
 Lehrer und Room verwenden das Jadegrün der aktiven Werkzeuge (`--success`) für Ringfortschritt, Regler, gewählte Zeitmarke und Bestätigung. Beim Bearbeiten kennzeichnet eine Linie unter den Ziffern den Fokus. Haken und X bleiben ohne dauerhafte Füllung mit je 48 × 48 px Trefferfläche bei Standardgröße. Bei ungültiger Eingabe erscheint der Hinweis unterhalb der Skala. Die passive Ansicht behält ihre eigene Akzentfarbe.
 
-Die Ziffern behalten beim Öffnen Position und Schriftgröße. Eine ganze Zahl steht für Minuten, `2:15` für zwei Minuten und 15 Sekunden. Gültige Eingaben zeigen die Dauer sofort lokal am Ring. Erst Haken oder Enter übernehmen sie über den bestehenden Dauerbefehl. X oder Escape verwerfen die Vorschau. Bei fehlerhafter Bestätigung wird der Wert zum Überschreiben markiert. Start, Pause und Weiter bleiben als separate Hauptaktion mit Symbol und Text erkennbar. Prüfung mit synthetischem Archiv in `scripts/timer-dial-browser-test.mjs`.
+Die Ziffern behalten beim Öffnen Position und Schriftgröße. Eine ganze Zahl steht für Minuten, `2:15` für zwei Minuten und 15 Sekunden. Gültige Eingaben zeigen die Dauer sofort lokal am Ring. Erst Haken oder Enter übernehmen sie über den bestehenden Dauerbefehl. X oder Escape verwerfen die Vorschau. Bei fehlerhafter Bestätigung wird der Wert zum Überschreiben markiert. Die Wiedergabetaste zeigt Play oder Pause und benennt die Aktion im Tooltip und für Screenreader. Prüfung mit synthetischem Archiv in `scripts/timer-dial-browser-test.mjs`.
 
 ## Jade Precision V2 · Balance · 26.12.2026
 
-Lehrer und Room nutzen das feste Balance-Profil. Der Glasring dreht sich beim Start in 860 ms um 135° auf zwölf Uhr. Die Marken blenden aus, die Ziffern bleiben aufrecht. Pause kehrt den Übergang um. In den letzten 30 Sekunden wechselt Jade zu Bernstein, in den letzten fünf Sekunden pulsiert der Ring. Bei null läuft eine Lichtwelle über das Zifferblatt. Die Designwerkstatt bleibt ein separater Prototyp. Keine Profilfelder im Archiv oder Room-Protokoll.
+Lehrer und Room nutzen das feste Balance-Profil. Der Glasring dreht sich beim Start in 860 ms um 135° auf zwölf Uhr. Die Skalenwerte blenden gegen den Uhrzeigersinn von 60 m bis 10 s aus. Bei Pause, Reset und Ablauf erscheinen sie im Uhrzeigersinn von 10 s bis 60 m. Beide Richtungen nutzen denselben Fortschritt `--centre` wie der Ring, sodass ein Wechsel mitten in der Bewegung die aktuelle Deckkraft erhält. Die Restzeit bleibt aufrecht. In den letzten 30 Sekunden wechselt Jade zu Bernstein, in den letzten fünf Sekunden pulsiert der Ring. Bei null läuft eine Lichtwelle über das Zifferblatt. Die Designwerkstatt bleibt ein separater Prototyp. Keine Profilfelder im Archiv oder Room-Protokoll.
 
 - `TimerFace.tsx` behält Eingabe und Gesten. `useTimerDisplay.ts` berechnet die Ringposition pro sichtbarem Animationsbild über `timerRemainingMs` aus der gemeinsamen Deadline. Die Ziffern brauchen nur beim Sekundenwechsel eine Aktualisierung. Keine zweite Uhr und keine Zwischenwerte aus dem SVG.
 - `timer-jade.ts` enthält die festen Materialwerte und teilt einen WebGL-2-Kontext pro Dokument. `timer-jade.frag` zeichnet den Ring. Der Timer zeichnet je nach Objektgröße, Tafelzoom und Pixeldichte mit 2 bis 4 Pixeln pro Entwurfseinheit (maximal 1200 × 1168). Das Glücksrad nutzt dieselben Auflösungsstufen mit seiner eigenen Ringgröße. Das letzte Bild bleibt je Widget erhalten. Außer Sicht und nach dem Abklingen in Ruhe stoppt die Animation. Reduzierte Bewegung überspringt Drehung und Effekte und zeigt den Fortschritt im Sekundentakt. Bei fehlendem WebGL oder Kontextverlust bleibt SVG verfügbar.

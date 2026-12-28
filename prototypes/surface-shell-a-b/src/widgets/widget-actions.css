@@ -1,0 +1,23 @@
+/* Contiguous hit areas stay put while the icons lift. */
+.widget-actions{display:flex;align-items:center;justify-content:center;color:var(--text-muted);-webkit-tap-highlight-color:transparent}
+.widget-actions button{position:relative;display:flex;align-items:center;justify-content:center;width:48px;height:48px;padding:0;border-radius:14px;color:inherit;background:transparent}
+.widget-actions svg{width:22px;height:22px;pointer-events:none}
+.widget-actions button[aria-pressed=true]{color:var(--success)}
+.widget-actions button:disabled{opacity:.42}
+.widget-actions button[aria-pressed=true]::after{
+  content:'';position:absolute;bottom:3px;width:5px;height:5px;border-radius:50%;background:currentColor
+}
+@media (hover:hover) and (pointer:fine){
+  .widget-actions button:enabled:hover:not([aria-pressed=true]){color:var(--text)}
+}
+@media (prefers-reduced-motion:no-preference){
+  .widget-actions button{transition:color .14s ease-out}
+  .widget-actions svg{transition:transform .19s cubic-bezier(.2,.8,.25,1.3)}
+  @media (hover:hover) and (pointer:fine){
+    .widget-actions button:enabled:is(:has(+ button:enabled:hover),button:enabled:hover + button) svg{
+      transform:translateY(-2px) scale(1.1)
+    }
+    .widget-actions button:enabled:hover svg{transform:translateY(-5px) scale(1.32)}
+  }
+  .widget-actions button:enabled:active svg{transform:scale(.92);transition-duration:.08s}
+}

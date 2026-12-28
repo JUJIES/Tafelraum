@@ -98,6 +98,17 @@ share a rail with independent targets. Keep the last previewed edge through
 the centre and restore the previous scroll position on cancellation. See
 `teacher-frame.css`, `archive-path.css`, `useToolbarDock.tsx` and `toolbar-motion.css`.
 
+## Widget footer controls · 2026-12-28
+
+Use `src/widgets/widget-actions.css` for bottom action rows in canvas widgets.
+Centre 22 px icons in adjacent 48 px targets without a bar or button fill.
+Provide a localized accessible name and tooltip for each action. Mark enabled
+toggles with jade ink and a dot. Keep keyboard focus visible. On desktop
+lift the hovered icon and its neighbours, leaving hit areas stationary.
+Touch uses press feedback only. Skip motion when reduced motion is enabled.
+Keep values, input labels, results and keypad legends readable. These rules
+apply only to widget footers.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area

@@ -3,10 +3,14 @@
   const wait = (t) => new Promise((r) => setTimeout(r, t));
   const next = () => new Promise((r) => requestAnimationFrame(r));
   const params = new URLSearchParams(location.search);
-  const roomURL = params.get("room");
+  const nativeRoom = location.pathname === "/room.html";
+  const roomURL = nativeRoom ? location.href : params.get("room");
+  if (nativeRoom) while (!document.querySelector("iframe")) await wait(20);
   const host = document.querySelector("iframe");
-  host.style.transform = "scale(" + 1 / factor + ")";
-  host.src = roomURL || "/src/live/clip.browser.html?lesson=lesson-start";
+  if (!nativeRoom) {
+    host.style.transform = "scale(" + 1 / factor + ")";
+    host.src = roomURL || "/src/live/clip.browser.html?lesson=lesson-start";
+  }
   const board = host.contentWindow;
   const channel = new BroadcastChannel("load-lab");
   const frames = () => [...board.document.querySelectorAll("iframe")];
@@ -44,7 +48,11 @@
         return send.call(this, data);
       };
     }
-    if (name === "idle") initial = geometry();
+    if (name === "idle") {
+      if (nativeRoom && (innerWidth !== 580 || board.innerWidth !== 1160 || board.innerHeight !== 840))
+        throw Error("Unexpected native Room viewport");
+      initial = geometry();
+    }
     if (name === "end" && JSON.stringify(initial) !== JSON.stringify(geometry())) {
       post("error geometry " + JSON.stringify({ initial, end: geometry(), room: !!roomURL }));
       return;
@@ -230,6 +238,9 @@
       };
       return;
     }
+    const clips = params.get("clips") === "1";
+    const detail = { id: "detail", number: 1, x: 60, y: -10, width: 360, height: 260 };
+    const overview = { id: "overview", number: 2, x: 40, y: -30, width: 1140, height: 1010 };
     const side = Number(params.get("side")),
       live = params.get("live") === "1";
     while (!board.clipFixture?.port || board.clipFixture.api.getAppState().isLoading) await wait(60);
@@ -293,14 +304,15 @@
         post(url);
         return { closed: false, focus() {}, close() {} };
       };
-      room.setCanvas();
+      if (clips) room.showClip(detail);
+      else room.setCanvas();
       await room.start();
       while (ack !== "loaded") {
         channel.postMessage({ count });
         await wait(100);
       }
     }
-    await wait(1200);
+    await wait(clips ? 3000 : 1200);
     if (
       innerWidth * factor !== 1160 ||
       api.getAppState().width !== 1160 ||
@@ -313,7 +325,7 @@
       phase(name);
       post("phase " + name);
       if (live) {
-        channel.postMessage({ name, settle: params.get("settle") === "1" });
+        channel.postMessage({ name, settle: clips || params.get("settle") === "1" });
         while (ack !== name) await wait(5);
       }
       if (name === "motion") {
@@ -342,6 +354,16 @@
         camera(0, true);
         await next();
       } else if (name !== "end") await wait(2000);
+    }
+    if (clips) {
+      // Only Room changes scale. Compare its cold and repeated sharp paints.
+      for (const clip of [overview, detail, overview, detail]) {
+        ack = "";
+        channel.postMessage({ stop: performance.timeOrigin + performance.now() });
+        room.showClip(clip);
+        while (ack !== "stop") await wait(5);
+        await wait(150);
+      }
     }
     if (params.get("settle") === "1") {
       observe();

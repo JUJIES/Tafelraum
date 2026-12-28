@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import {mod,roll,SpinClock,studCount,tau,rail,tip,peg,pivot,arm} from '../src/widgets/wheel/wheel.ts';
 
-for(let count=2;count<=32;count++){
+let trajectories=0;
+for(let count=1;count<=32;count++){
   let start=0;
   for(let id=0;id<count;id++)for(const back of [false,true])for(const amount of [0,.5,1]){
     const motion=roll(start,id,count,back,amount);
+    trajectories++;
     const step=tau/count;
     assert.equal(Math.round(mod(-motion.end)/step)%count,id);
     assert.ok(motion.duration>2&&motion.duration<8);
     assert.ok(Math.abs(motion.sample(motion.duration).angle-motion.end)<1e-6);
     const clicks=motion.impacts;
+    // No stretched pause while clearing the final stud or rolling back.
+    assert.ok(motion.duration-clicks.at(-1)<(back?1.4:.7));
     const gaps=clicks.slice(-5).map((t,i,a)=>i?t-a[i-1]:0);
     assert.ok(gaps.every((gap,i)=>!i||gap>gaps[i-1]));
     for(const t of clicks){
@@ -34,7 +38,7 @@ for(let count=2;count<=32;count++){
     start=mod(motion.end);
   }
 }
-console.log('All 3,162 trajectories passed');
+console.log('All '+trajectories+' trajectories passed');
 
 import {Fluid} from '../src/widgets/wheel/fluid.ts';
 for(const back of [false,true]){

@@ -11,8 +11,7 @@ import type { RoomCalculatorCommand, RoomWheelCommand, RoomTimerCommand, RoomTim
 import type { TimerAction, TimerWidget } from "../widgets/timer";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { mountRoomSurface, roomHost } from './room-surface';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { ColoredPencilIcon } from '../icons/ColoredPencilIcon';
 import { ToolInkOptions, markerColors, penColors, type ToolColorId } from '../ToolInkOptions';
@@ -85,8 +84,8 @@ function RoomView() {
   const fullscreenRef=useRef(false);fullscreenRef.current=fullscreen;
   const setRoomFullscreen=useCallback((active:boolean)=>{
     const operation=windowFullscreenQueue.current.catch(()=>{}).then(async()=>{
-      if(isTauri()){
-        const room=getCurrentWindow();await room.setFullscreen(active);
+      if(roomHost){
+        const room=roomHost;await room.setFullscreen(active);
         fullscreenRef.current=await room.isFullscreen();setFullscreen(fullscreenRef.current);
       }else{
         if(active&&!document.fullscreenElement)await document.documentElement.requestFullscreen();
@@ -524,14 +523,14 @@ function RoomView() {
       clearTimeout(transformTimeout.current);clearPendingInk();};
   },[showTeacherFocus,sendRoomFocus]);
   useEffect(()=>{
-    if(!isTauri())return;
-    const room=getCurrentWindow();let stop=()=>{};
+    if(!roomHost)return;
+    const room=roomHost;let stop=()=>{};
     void room.isFullscreen().then(setFullscreen);
     void room.onResized(()=>{void room.isFullscreen().then(setFullscreen);}).then(unlisten=>{stop=unlisten;});
     return()=>stop();
   },[]);
   useEffect(()=>{
-    if(isTauri())return;
+    if(roomHost)return;
     const update=()=>setFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange',update);
     return()=>document.removeEventListener('fullscreenchange',update);
@@ -542,10 +541,10 @@ function RoomView() {
       type:'media-fullscreen-exit',channel:channelId,generation:current.generation,id:player.id});
   },[]);
   useEffect(()=>{
-    if(!isTauri())return;
+    const room=roomHost;
+    if(!room)return;
     // Serialize enter/restore so a quick Escape cannot leave a stale window transition.
     windowFullscreenQueue.current=windowFullscreenQueue.current.then(async()=>{
-      const room=getCurrentWindow();
       if(mediaFullscreen){
         if(windowFullscreenBeforeVideo.current===null)windowFullscreenBeforeVideo.current=await room.isFullscreen();
         await room.setFullscreen(true);
@@ -725,4 +724,4 @@ function RoomView() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<RoomView/>);
+if (!mountRoomSurface()) createRoot(document.getElementById('root')!).render(<RoomView/>);
