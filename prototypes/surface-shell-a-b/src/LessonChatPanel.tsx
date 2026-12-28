@@ -1,6 +1,6 @@
 import {ChatMemory} from './ChatMemory';
 import {RenameActions} from './RenameActions';
-import {memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent, type RefObject} from 'react';
 import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {ChatConversationList} from './ChatConversationList';
 import {t, useUiLocale} from './i18n';
@@ -465,6 +465,46 @@ function turnPresentation(chat: LessonChat, stoppingKey: string | undefined) {
   return {request, requestId, requestKey, otherTurn, runningKey, stopping, progressTurn, exchanges, runningLabel};
 }
 
+// DOM observers and reference lookups can outlive a lesson. Keep their
+// callbacks outside the panel render scope, which also holds editor actions.
+type ScrollLayout = {height: number; viewport: number};
+
+function observeConversationEnd(node: HTMLElement, messages: Element,
+  scrollLayout: RefObject<ScrollLayout | null>, followEnd: RefObject<boolean>) {
+  const keepEndVisible = () => {
+    scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
+    if (followEnd.current) node.scrollTop = node.scrollHeight;
+  };
+  // WebKit can clamp scrollTop while replacing the pending tiles even
+  // when the final row has the same height. Re-pin before that scroll
+  // event can be mistaken for a manual scroll at the end of a turn.
+  keepEndVisible();
+  // Observe actual layout changes, including toolbar reflow and late previews.
+  // State polling alone must never move the conversation.
+  const observer = new ResizeObserver(keepEndVisible);
+  observer.observe(node);
+  observer.observe(messages);
+  return () => observer.disconnect();
+}
+
+function observeRequestStart(root: HTMLElement, start: HTMLElement, id: string,
+  setVisibleRequest: (id: string | undefined) => void) {
+  const bounds = root.getBoundingClientRect();
+  const target = start.getBoundingClientRect();
+  setVisibleRequest(target.top >= bounds.top && target.bottom <= bounds.bottom ? id : undefined);
+  const observer = new IntersectionObserver(([entry]) => {
+    setVisibleRequest(entry.intersectionRatio === 1 ? id : undefined);
+  }, {root, threshold: 1});
+  observer.observe(start);
+  return () => observer.disconnect();
+}
+
+function useReferenceLookup(conversationId?: string, connectionId?: string) {
+  const lookup = useRef<AbortController | null>(null);
+  useEffect(() => () => lookup.current?.abort(), [conversationId, connectionId]);
+  return lookup;
+}
+
 export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onFollow, onAgentRights, materialActions}: {
   canvasUsage?: LessonMaterialUsage;
   materialRevision?: number;
@@ -505,7 +545,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const toggle = useRef<HTMLButtonElement>(null);
   const scrollPositions = useRef(new Map<string, {top: number; anchor?: string; offset: number; end: boolean}>());
   const followEnd = useRef(true);
-  const scrollLayout = useRef<{height: number; viewport: number} | null>(null);
+  const scrollLayout = useRef<ScrollLayout | null>(null);
   const requestCard = useRef<HTMLDivElement>(null);
   const requestStart = useRef<HTMLSpanElement>(null);
   const [visibleRequest, setVisibleRequest] = useState<string>();
@@ -619,20 +659,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     const messages = node?.querySelector('.lesson-chat-messages');
     // Only live conversations have a pinned end. A practice example starts at its question.
     if (!conversationId || !showConversation || request || !node || !messages) return;
-    const keepEndVisible = () => {
-      scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
-      if (followEnd.current) node.scrollTop = node.scrollHeight;
-    };
-    // WebKit can clamp scrollTop while replacing the pending tiles even
-    // when the final row has the same height. Re-pin before that scroll
-    // event can be mistaken for a manual scroll at the end of a turn.
-    keepEndVisible();
-    // Observe actual layout changes, including toolbar reflow and late previews.
-    // State polling alone must never move the conversation.
-    const observer = new ResizeObserver(keepEndVisible);
-    observer.observe(node);
-    observer.observe(messages);
-    return () => observer.disconnect();
+    return observeConversationEnd(node, messages, scrollLayout, followEnd);
   }, [showConversation, conversationId, workspace, request?.id, active?.id]);
   useLayoutEffect(() => {
     const root = scroll.current;
@@ -641,15 +668,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       setVisibleRequest(undefined);
       return;
     }
-    const id = request.id;
-    const bounds = root.getBoundingClientRect();
-    const target = start.getBoundingClientRect();
-    setVisibleRequest(target.top >= bounds.top && target.bottom <= bounds.bottom ? id : undefined);
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisibleRequest(entry.intersectionRatio === 1 ? id : undefined);
-    }, {root, threshold: 1});
-    observer.observe(start);
-    return () => observer.disconnect();
+    return observeRequestStart(root, start, request.id, setVisibleRequest);
   }, [showConversation, request?.id]);
 
   function focusRequest() {
@@ -726,8 +745,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     catch (reason) { fail(reason); throw reason; }
   }
 
-  const lookup = useRef<AbortController | null>(null);
-  useEffect(() => () => lookup.current?.abort(), [conversationId, chat.connectionId]);
+  const lookup = useReferenceLookup(conversationId, chat.connectionId);
 
   async function openReference(reference: ChatReference) {
     lookup.current?.abort();
