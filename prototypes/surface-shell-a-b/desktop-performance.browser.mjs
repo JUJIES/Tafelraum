@@ -6,6 +6,35 @@ import {join} from 'node:path';
 import {chromium, webkit} from 'playwright';
 import {createDesktopServer, initializeEmptyArchive} from './desktop-server.mjs';
 
+// Exercise the actual production editor before diagnostics start their own
+// frame sampling. Count scheduling only, leaving all callbacks untouched.
+async function checkIdleCanvas(page) {
+  const box = await page.locator('.canvas-engine canvas.excalidraw__canvas.interactive').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down('y');
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 20);
+  const laser = page.locator('.canvas-engine .live-laser-overlay');
+  await laser.waitFor({state: 'visible'});
+  await page.keyboard.up('y');
+  await laser.waitFor({state: 'hidden'});
+  const frames = await page.evaluate(async () => {
+    const schedule = window.requestAnimationFrame;
+    let count = 0;
+    window.requestAnimationFrame = callback => {
+      count++;
+      return schedule(callback);
+    };
+    try {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      if (document.hidden) throw new Error('Idle probe requires a visible editor');
+      return count;
+    } finally {
+      window.requestAnimationFrame = schedule;
+    }
+  });
+  assert.ok(frames < 6, 'The idle board kept requesting frames: ' + frames);
+}
+
 for (const [engine, large] of [[webkit, false], [webkit, true], [chromium, false]]) {
   const root = await mkdtemp(join(tmpdir(), 'performance-fixture-'));
   const archiveRoot = join(root, 'archive');
@@ -33,6 +62,7 @@ for (const [engine, large] of [[webkit, false], [webkit, true], [chromium, false
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
     await page.goto(origin + '/?dev=1');
+    if (!large) await checkIdleCanvas(page);
     const open = async () => {
       await page.locator('[data-ui="settings-toggle"]').click();
       await page.locator('[aria-controls="performance-controls"]').click();

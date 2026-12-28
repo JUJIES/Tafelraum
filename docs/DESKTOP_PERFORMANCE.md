@@ -355,7 +355,7 @@ repeated paints without additional paths. The ordinary timing fixture
 retains its original three waveforms and avoids this instrumentation.
 `worstP95` is the 95th percentile of each action's longest frame gap.
 
-`excalidraw-ink-plugin.ts` targets the production module of Excalidraw
+`excalidraw-renderer-plugin.ts` targets the production module of Excalidraw
 0.18.1. Development with Vite's dev server uses the ordinary renderer.
 The package on disk stays intact. A different chunk or digest bypasses
 the adapter. When upgrading, inspect the restored points array identity,
