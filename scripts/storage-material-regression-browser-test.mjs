@@ -381,6 +381,49 @@ try {
   assert.deepEqual(await readPair('upgrade'),[null,null]);
   record('v3 pending recovery survives lazy conversion and reload, confirmation touches status alone and clear removes both');
 
+  // Mutate the caller's nested objects while IndexedDB is still pending.
+  // The queued PUT must use exactly the string committed for that sequence.
+  const sent=await page.evaluate(async snapshot=>{
+    const id='prepared';
+    await window.persistence.loadCanvasSnapshot(id);
+    const put=IDBObjectStore.prototype.put,fetch=window.fetch,stringify=JSON.stringify;
+    const observed={encodings:0};
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name==='canvas-snapshots' && args[1]===id)observed.local=args[0];
+      return put.apply(this,args);
+    };
+    window.fetch=function(path,init){
+      if(init?.method==='PUT' && String(path).endsWith('/prepared/board'))observed.remote=init.body;
+      return fetch.call(this,path,init);
+    };
+    JSON.stringify=function(value,...args){
+      if(value?.elements===snapshot.elements)observed.encodings++;
+      return stringify.call(this,value,...args);
+    };
+    try {
+      const saving=window.persistence.saveCanvasSnapshot(id,snapshot);
+      snapshot.elements[0].x=468;
+      snapshot.clips[0].x=12;
+      snapshot.interactiveHtmlStates.demo.state.answer='edited';
+      snapshot.viewport.zoom.value=2;
+      await saving;
+      await window.archive.flushFileCanvasSnapshot(id);
+    } finally {
+      IDBObjectStore.prototype.put=put;
+      window.fetch=fetch;
+      JSON.stringify=stringify;
+    }
+    await window.persistence.saveCanvasSnapshot(id,snapshot);
+    await window.archive.flushFileCanvasSnapshot(id);
+    return observed;
+  },richer);
+  assert.equal(sent.encodings,1);
+  assert.equal(sent.local,sent.remote);
+  assert.deepEqual(JSON.parse(sent.remote),richer);
+  assert.deepEqual(await readPair('prepared').then(([body])=>JSON.parse(body)),boards.get('prepared').snapshot);
+  assert.equal(boards.get('prepared').snapshot.elements[0].x,468);
+  record('One encoding per draft reaches both stores even during edits, and the next save captures those edits');
+
   boards.set('atomic',{snapshot:original,revision:'"before"'});
   await page.evaluate(async snapshot=>{
     await window.persistence.loadCanvasSnapshot('atomic');

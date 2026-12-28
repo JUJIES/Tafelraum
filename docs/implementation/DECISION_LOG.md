@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-28 · Use one board encoding for draft, PUT and retry
+
+A second drag could mutate the elements of a waiting save, so the first
+PUT included an intermediate position absent from its local draft. Capture
+the full [prepared scene](../ARCHITECTURE.md#data-and-command-flow) on
+acceptance. Keep the text until replacement or confirmation instead of
+serializing mutable editor objects at dispatch. Preserve the existing
+archive format, IndexedDB version, timers and conflict handling.
+
 ## 2026-12-28 · Confirm local drafts without cloning the board
 
 Use the [paired IndexedDB stores](../ARCHITECTURE.md#data-and-command-flow)

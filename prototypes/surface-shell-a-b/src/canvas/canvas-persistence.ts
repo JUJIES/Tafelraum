@@ -10,7 +10,8 @@ import {
   loadFileCanvasSnapshotWithEncoding,
   beginBoardRead,
   fileCanvasSaveStatus,
-  queueFileCanvasSnapshot,
+  prepareCanvasScene,
+  queuePreparedCanvasScene,
   queueConfirmedView,
   encodeSnapshot,
   saveFileCanvasFiles,
@@ -279,9 +280,8 @@ export async function loadCanvasSnapshot(
   return local?.snapshot ?? null;
 }
 
-async function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, sequence: string, initial = false) {
+async function cachePendingSnapshot(lessonId: string, encoded: string, sequence: string, initial = false) {
   let unchanged = false;
-  const encoded = encodeSnapshot(snapshot);
   await writeSnapshot(async transaction => {
     let current: SnapshotStatus | undefined = await requestResult(transaction.objectStore(statusStore).get(lessonId));
     const preservePrevious = recoveryWrites.has(lessonId);
@@ -325,11 +325,20 @@ export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanva
 
 async function saveScene(lessonId: string, snapshot: StoredCanvasSnapshot, initial: boolean) {
   const sequence = crypto.randomUUID();
+  let scene: ReturnType<typeof prepareCanvasScene>;
+  try {
+    scene = prepareCanvasScene(snapshot);
+  } catch (error) {
+    // Serialization is shared by both destinations. No fallback can
+    // persist a board which could not be encoded.
+    reportCanvasSaveFailure(lessonId, error);
+    throw error;
+  }
   let cached = true;
   try {
-    if (await cachePendingSnapshot(lessonId, snapshot, sequence, initial)) return;
+    if (await cachePendingSnapshot(lessonId, scene.bytes, sequence, initial)) return;
   } catch { cached = false; }
-  queueFileCanvasSnapshot(lessonId, snapshot, {
+  queuePreparedCanvasScene(lessonId, scene, {
     preservePrevious: recoveryWrites.has(lessonId),
     confirmed: async (revision, previous) => {
       recoveryWrites.delete(lessonId);
@@ -348,9 +357,9 @@ async function saveScene(lessonId: string, snapshot: StoredCanvasSnapshot, initi
 // Reload recovery is allowed only after the current scene has a durable draft.
 // Do not queue another stale archive write or acknowledge the failed commit.
 export async function cacheCanvasRecoveryDraft(lessonId: string, snapshot: StoredCanvasSnapshot) {
-  await cachePendingSnapshot(lessonId, {
+  await cachePendingSnapshot(lessonId, encodeSnapshot({
     ...snapshot, elements: withoutTemporaryEraserState(snapshot.elements),
-  }, crypto.randomUUID());
+  }), crypto.randomUUID());
 }
 
 export async function clearCanvasSnapshot(lessonId: string) {

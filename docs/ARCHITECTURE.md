@@ -162,6 +162,17 @@ These are starting points. Add a case for the changed behaviour.
   a newer draft's matching base. Both touch status alone. If caching fails,
   wait for the archive and leave the previous draft's base untouched.
   See [rollback guidance](DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+- **Bind each board write to its accepted document.** After removing temporary
+  eraser state, `canvas-persistence.ts` calls `prepareCanvasScene` before
+  awaiting IndexedDB. Its JSON goes to both the local transaction and the
+  queued PUT. Capture versions and camera at the same time. Mutations during
+  another gesture must never change those bytes or a retry. The archive
+  queue waits for assets, then reads the revision for the request. A later
+  edit needs a new save. Explicit flush still captures live editor state.
+  Retain only the newest waiting entry per lesson and allow started writes
+  to settle. Reuse the confirmed comparison data after success. A pending
+  camera update holds a detached viewport alone. Test with
+  `src/archive-file-persistence.test.ts` and `test:storage-material-browser`.
 - **View changes do not revise drawings.** The active editor owns live
   coordinates. After the input debounce, `archive-file-persistence.ts`
   checks persisted scene values against one confirmed content string.
