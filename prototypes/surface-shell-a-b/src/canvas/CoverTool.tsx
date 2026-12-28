@@ -7,6 +7,7 @@ import { t, useUiLocale } from "../i18n";
 import { snapCover } from "./cover-snap";
 import {
   memo,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -489,28 +490,28 @@ export function CoverTool({
     if (preview.current) preview.current.hidden = true;
     focus(null);
   }
-  useLayoutEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (!active || (e.target instanceof HTMLElement && e.target.closest("input,textarea,[contenteditable=true]"))) return;
-      if (e.key === "Escape") {
-        cancel();
-        done();
-        pick(null);
-        return;
-      }
-      if (!gesture.current && ["Delete", "Backspace"].includes(e.key) && !armed) {
-        const hover = root.current?.querySelector<HTMLElement>("[data-cover-id]:hover")?.dataset.coverId;
-        const el = current ?? (!selected.length && hover ? byId().get(hover) : null);
-        if (el?.customData?.freeFrame) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          toggle(el, true);
-        }
+  const handleCoverKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!active || (e.target instanceof HTMLElement && e.target.closest("input,textarea,[contenteditable=true]"))) return;
+    if (e.key === "Escape") {
+      cancel();
+      done();
+      pick(null);
+      return;
+    }
+    if (!gesture.current && ["Delete", "Backspace"].includes(e.key) && !armed) {
+      const hover = root.current?.querySelector<HTMLElement>("[data-cover-id]:hover")?.dataset.coverId;
+      const el = current ?? (!selected.length && hover ? byId().get(hover) : null);
+      if (el?.customData?.freeFrame) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toggle(el, true);
       }
     }
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
   });
+  useLayoutEffect(() => {
+    window.addEventListener("keydown", handleCoverKey, true);
+    return () => window.removeEventListener("keydown", handleCoverKey, true);
+  }, []);
   return (
     <div
       ref={root}

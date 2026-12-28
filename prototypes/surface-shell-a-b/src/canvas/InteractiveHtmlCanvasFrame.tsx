@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { interactiveHtmlControlsPosition } from "./interactive-html-frame-geometry";
 import { Lock } from "lucide-react";
 import {htmlPageProjection, type HtmlPageOrientation} from "./interactive-html-pages";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ExternalLink, LoaderCircle, TriangleAlert } from "lucide-react";
 import { registerInteractiveHtmlFrame, interactiveHtmlFrameLoaded, subscribeHtmlPlaybackMode, teacherHtmlPlaybackUrl,htmlPlaybackRestoring,htmlPlaybackFailed } from "./interactive-html-live";
 import { NativePenPath } from "./NativePenPath";
@@ -250,50 +250,52 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     return () => window.clearTimeout(timeout);
   }, [frame.embeddedApp, frame.sourceUrl, appAllowed]);
 
-  useEffect(() => {
-    const receiveBridgeMessage = (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow) return;
-      if (frame.embeddedApp) {
-        if (event.origin !== new URL(frame.sourceUrl).origin) return;
-        if(event.data?.type==='tafelraum:app-view'){receiveAppMirror(frame.elementId,event.data);return;}
-        if (event.data?.type === "tafelraum:app-ready" && event.data?.appId === frame.embeddedApp.id) {
-          setAppLoadState("ready");
-          appMirrorFrameReady(frame.elementId);
-          syncPanMode();
-          return;
-        }
-      }
-      const zoomMessage = parseInteractiveHtmlZoomMessage(event.data);
-      const wheelPanMessage = parseInteractiveHtmlWheelPanMessage(event.data);
-      const panMessage = parseInteractiveHtmlPanMessage(event.data);
-      const materialMoveMessage = parseInteractiveHtmlMaterialMoveMessage(event.data);
-      const scrollMessage = parseInteractiveHtmlScrollMessage(event.data);
-      if (scrollMessage && !frame.embeddedApp) {
-        const nextOffset = { x: scrollMessage.scrollX, y: scrollMessage.scrollY };
-        setScrollOffset(nextOffset);
-        onScrollChange(frame.elementId, nextOffset);
+  // Pan and zoom change the geometry on every frame. Read the latest
+  // committed transform without re-subscribing each embedded document.
+  const receiveBridgeMessage = useEffectEvent((event: MessageEvent) => {
+    if (event.source !== iframeRef.current?.contentWindow) return;
+    if (frame.embeddedApp) {
+      if (event.origin !== new URL(frame.sourceUrl).origin) return;
+      if(event.data?.type==='tafelraum:app-view'){receiveAppMirror(frame.elementId,event.data);return;}
+      if (event.data?.type === "tafelraum:app-ready" && event.data?.appId === frame.embeddedApp.id) {
+        setAppLoadState("ready");
+        appMirrorFrameReady(frame.elementId);
+        syncPanMode();
         return;
       }
-      const message = zoomMessage ?? wheelPanMessage ?? panMessage ?? materialMoveMessage;
-      if (!message) return;
-      const localX = message.clientX * geometry.contentScale;
-      const localY = geometry.titlebarHeight + message.clientY * geometry.contentScale;
-      const offsetX = localX - geometry.width / 2;
-      const offsetY = localY - geometry.height / 2;
-      const cosine = Math.cos(geometry.angle);
-      const sine = Math.sin(geometry.angle);
-      const viewportPoint = {
-        x: geometry.centerX + offsetX * cosine - offsetY * sine,
-        y: geometry.centerY + offsetX * sine + offsetY * cosine,
-      };
-      if (materialMoveMessage) onMaterialMove(frame.elementId, materialMoveMessage, viewportPoint);
-      else if (zoomMessage) onZoomWheel(zoomMessage, viewportPoint);
-      else if (wheelPanMessage) onPanWheel(wheelPanMessage, viewportPoint);
-      else if (panMessage) onBackgroundPan(frame.elementId, panMessage, viewportPoint);
+    }
+    const zoomMessage = parseInteractiveHtmlZoomMessage(event.data);
+    const wheelPanMessage = parseInteractiveHtmlWheelPanMessage(event.data);
+    const panMessage = parseInteractiveHtmlPanMessage(event.data);
+    const materialMoveMessage = parseInteractiveHtmlMaterialMoveMessage(event.data);
+    const scrollMessage = parseInteractiveHtmlScrollMessage(event.data);
+    if (scrollMessage && !frame.embeddedApp) {
+      const nextOffset = { x: scrollMessage.scrollX, y: scrollMessage.scrollY };
+      setScrollOffset(nextOffset);
+      onScrollChange(frame.elementId, nextOffset);
+      return;
+    }
+    const message = zoomMessage ?? wheelPanMessage ?? panMessage ?? materialMoveMessage;
+    if (!message) return;
+    const localX = message.clientX * geometry.contentScale;
+    const localY = geometry.titlebarHeight + message.clientY * geometry.contentScale;
+    const offsetX = localX - geometry.width / 2;
+    const offsetY = localY - geometry.height / 2;
+    const cosine = Math.cos(geometry.angle);
+    const sine = Math.sin(geometry.angle);
+    const viewportPoint = {
+      x: geometry.centerX + offsetX * cosine - offsetY * sine,
+      y: geometry.centerY + offsetX * sine + offsetY * cosine,
     };
+    if (materialMoveMessage) onMaterialMove(frame.elementId, materialMoveMessage, viewportPoint);
+    else if (zoomMessage) onZoomWheel(zoomMessage, viewportPoint);
+    else if (wheelPanMessage) onPanWheel(wheelPanMessage, viewportPoint);
+    else if (panMessage) onBackgroundPan(frame.elementId, panMessage, viewportPoint);
+  });
+  useEffect(() => {
     window.addEventListener("message", receiveBridgeMessage);
     return () => window.removeEventListener("message", receiveBridgeMessage);
-  }, [frame.contentZoom, frame.elementId, frame.embeddedApp, frame.sourceUrl, geometry, onBackgroundPan, onMaterialMove, onPanWheel, onScrollChange, onZoomWheel, syncPanMode]);
+  }, []);
 
   const controlsLayer = iframeRef.current?.closest(".interactive-html-canvas-layer");
   return (
