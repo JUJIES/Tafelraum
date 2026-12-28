@@ -141,8 +141,6 @@ export function CalculatorFace({ widget, onAction }: { widget: CalculatorWidget;
     b.dataset.start = String(performance.now());
     b.style.setProperty('--x', x * 100 + '%');
     b.style.setProperty('--y', y * 100 + '%');
-    b.style.setProperty('--rx', (0.5 - y) * 10 + 'deg');
-    b.style.setProperty('--ry', (x - 0.5) * 10 + 'deg');
     b.classList.add('down');
     if (widget.sound) clickSound(false);
   };
