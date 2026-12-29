@@ -36,6 +36,7 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 23, eraser sampling (tafelraum/gesamt-28) | 0374e9ae8e2cd1eaa1d133b787eed357fef5c157 |
 | Revision 24, eraser release (tafelraum/gesamt-28) | cf8c64d51b1bcffa860f72eb9d937c1e9d0f53a7 |
 | Revision 25, selection contrast (tafelraum/gesamt-28) | e2a2d3285b0a9bb0eaa6ed442e46d7a62fc7ea33 |
+| Revision 26, local font sources (tafelraum/offline-fonts) | 771faaf65227f6f2ba5cfe441d8a26927f17400c |
 
 The companion repository has its own TAFELRAUM.md. The package is private.
 Its original version identifies the upstream base. The notice manifest also
@@ -54,7 +55,7 @@ node scripts/check-distribution.mjs public
 app="$PWD/prototypes/surface-shell-a-b"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = e2a2d3285b0a9bb0eaa6ed442e46d7a62fc7ea33
+  test "$(git rev-parse HEAD)" = 771faaf65227f6f2ba5cfe441d8a26927f17400c
   test -z "$(git status --porcelain)"
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck

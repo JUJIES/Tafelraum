@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-29 · Offline practice services
+
+Practice uses the local archive and scripted chat only. Do not register live
+agent hosts or poll mobile capture. Advertise the personal assistant only with
+a native approval bridge. Explicit Excalidraw font roots are authoritative
+in fork revision 26. Keep the existing CSP and release channel selection.
+See [practice isolation](../../prototypes/surface-shell-a-b/pilot/PRACTICE.md).
+
 ## 2026-12-29 · Native HTML and SVG by default
 
 Supersedes the mandatory shared v1 viewport below. Use plain DOM and SVG

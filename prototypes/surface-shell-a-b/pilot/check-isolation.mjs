@@ -33,9 +33,19 @@ async function check(engine, previewUrl, teacherTitle) {
     const page = await newPracticePage(browser, { viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(11000);
     const errors = [];
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', event => {
+        if (event.effectiveDirective === 'font-src') throw Error('Blocked font: ' + event.blockedURI);
+      });
+    });
     page.on('request', request => {
-      const path = new URL(request.url()).pathname;
-      if (path.startsWith('/_agent-experiment/') || path.startsWith('/__chat_material/')) errors.push(path);
+      const {pathname, origin} = new URL(request.url());
+      const desktopTeacher = process.argv.includes('--desktop') && request.frame() === page.mainFrame()
+        && origin === new URL(previewUrl).origin;
+      // This synthetic desktop has no native approval pipe.
+      if (desktopTeacher && pathname !== '/_agent-experiment/access') return;
+      if (/^\/(?:_agent-experiment|__chat_material|api\/(?:mobile-capture|canvas-agent|teaching-agent))\//.test(pathname))
+        errors.push(pathname);
     });
     page.on('pageerror', (e) => errors.push(e.message));
     const newWindows = [];

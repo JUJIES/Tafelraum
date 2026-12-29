@@ -22,15 +22,24 @@ async function verify(engine, url) {
       });
     };
     const checkSelection = async root => {
-      const icon = root.locator('.toolbar [data-tool="hand"][aria-pressed="true"] > .fluent-toolbar-icon');
-      await icon.waitFor();
-      const { color, edge } = await icon.evaluate(el => {
-        const mark = getComputedStyle(el.parentElement, '::after');
-        return { color: getComputedStyle(el).color, edge: [mark.width, mark.height, mark.backgroundColor] };
+      const hand = root.locator('.toolbar [data-tool="hand"][aria-pressed="true"]');
+      await hand.locator('svg.primary-art').waitFor();
+      await root.locator('.toolbar .tool-indicator').waitFor();
+      const style = await hand.evaluate(button => {
+        const marker = button.closest('.toolbar').querySelector('.tool-indicator');
+        const rect = marker.getBoundingClientRect();
+        const target = button.getBoundingClientRect();
+        return {
+          color: getComputedStyle(button.querySelector('svg.primary-art')).color,
+          edge: getComputedStyle(marker).backgroundColor,
+          size: [rect.width, rect.height],
+          offset: Math.abs(rect.left + rect.width / 2 - target.left - target.width / 2),
+        };
       });
-      assert.equal(color, dark ? 'rgb(101, 198, 159)' : 'rgb(45, 139, 103)');
-      assert.deepEqual(edge.slice(0, 2), ['20px', '3px']);
-      assert.notEqual(edge[2], 'rgba(0, 0, 0, 0)');
+      assert.equal(style.color, dark ? 'rgb(101, 198, 159)' : 'rgb(45, 139, 103)');
+      assert.deepEqual(style.size, [22, 3]);
+      assert.notEqual(style.edge, 'rgba(0, 0, 0, 0)');
+      assert.ok(style.offset < 1);
     };
     const cap = page.locator('[data-ui="lessons"]');
     const reference = await paint(cap);

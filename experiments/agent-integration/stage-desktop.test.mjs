@@ -82,6 +82,10 @@ test('Mac teacher chat and personal diagnostics are independent of updater avail
   }
   const {createPersonalLessonChat} = await import(join(dir, 'experiments/agent-integration/personal-preview.mjs'));
   const preview = await createPersonalLessonChat(join(dir, 'archive'), () => 'http://127.0.0.1:49317');
+  assert.equal(preview.entryMarker, '');
+  const native = await createPersonalLessonChat(join(dir, 'archive'), () => 'http://127.0.0.1:49317', {confirm: async () => false});
+  assert.match(native.entryMarker, /name="tafelraum-lesson-chat" content="personal"/);
+  await native.close();
   const state = new URL('http://127.0.0.1:49317/_agent-experiment/state');
   assert.equal(preview.matches(state), true);
   let status;

@@ -642,7 +642,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
   const agentTarget = agentStatus && findVisibleLesson(agentStatus.lessonId, lessonClasses);
-  const currentCanvasSession = useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
+  const hostServicesEnabled = lessonChatMode !== "practice";
+  const currentCanvasSession = useCanvasAgent(hostServicesEnabled ? canvasPort : null, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
   useEffect(() => {
     if (canvasPort && liveApi && onPracticeCanvas) return onPracticeCanvas(activeLesson.id, canvasPort, liveApi);
@@ -696,7 +697,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [compactDock, setCompactDock] = useState(false);
   const [toolbarOverflow, setToolbarOverflow] = useState<ToolbarOverflowState>({ backward: false, forward: false });
   const [materialRefreshRevision, setMaterialRefreshRevision] = useState(0);
-  const mobileCapture = useMobileCapture();
+  const mobileCapture = useMobileCapture(hostServicesEnabled);
   const [mobileCaptureOpen, setMobileCaptureOpen] = useState(false);
   useEffect(() => {
     if (mobileCapture.state.revision > 0 && mobileCapture.state.lastReceivedLessonId === activeLesson.id) {
@@ -1530,7 +1531,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   // Read current app state after every asynchronous step; another user action wins.
   const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
   teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial};
-  useTeachingAgent(archiveClassDefinitions !== null, async (command, expiresAt) => {
+  useTeachingAgent(hostServicesEnabled && archiveClassDefinitions !== null, async (command, expiresAt) => {
     const readyCanvas = (port: CanvasPort | null) => port?.initialScene.ready ? port.inspectAgentCanvas() : undefined;
     const context = () => {
       const state = teachingStateRef.current;

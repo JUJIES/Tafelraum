@@ -73,7 +73,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval, cap
       res.end();
     },
     sourcesRemoved: (ids, path) => chat?.sourcesRemoved(ids, path),
-    entryMarker: '<meta name="tafelraum-lesson-chat" content="personal">',
+    entryMarker: approval ? '<meta name="tafelraum-lesson-chat" content="personal">' : '',
     matches: url => url.pathname.startsWith(lessonChatPrefix),
     async handle(req, res, url) {
       const json = (status, data) => {

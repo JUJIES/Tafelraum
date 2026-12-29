@@ -7,13 +7,14 @@ import './mobile-capture.css';
 type CaptureStatus={configured:boolean;revision:number;lastReceivedLessonId:string|null;session:null|{
   lessonId:string;title:string;expiresAt:number;inviteUrl:string;connected:boolean;savedCount:number;error:string|null;
 }};
-export function useMobileCapture() {
+export function useMobileCapture(enabled: boolean) {
   const [state,setState]=useState<CaptureStatus>({configured:false,revision:0,lastReceivedLessonId:null,session:null});
   const [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
   const commandRevision=useRef(0);
   const commandPending=useRef(false);
   const receiving=state.session!==null;
   useEffect(()=>{
+    if (!enabled) return;
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async()=>{
       const basis=commandRevision.current;
@@ -26,9 +27,9 @@ export function useMobileCapture() {
       } catch {if(!controller.signal.aborted)timer=setTimeout(poll,3000);}
     };
     void poll();return()=>{controller.abort();clearTimeout(timer);};
-  },[receiving]);
+  },[enabled,receiving]);
   const change=useCallback(async(lessonId:string|null)=>{
-    if(commandPending.current)return false;
+    if(!enabled || commandPending.current)return false;
     commandPending.current=true;
     commandRevision.current++;
     setBusy(true);setError(null);
@@ -43,7 +44,7 @@ export function useMobileCapture() {
       return true;
     }catch(cause){setError(cause instanceof Error?cause.message:"Empfang nicht verfügbar.");return false;}
     finally{commandRevision.current++;commandPending.current=false;setBusy(false);}
-  },[]);
+  },[enabled]);
   return {state,busy,error,change};
 }
 export function MobileCaptureControls({capture,open,onClose,lessonId,lessonTitle}:{
