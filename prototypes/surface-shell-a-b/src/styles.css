@@ -4234,43 +4234,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   pointer-events: none;
 }
 
-.dock-preview {
-  position: absolute;
-  z-index: 25;
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 15%, transparent);
-  pointer-events: none;
-}
-
-.dock-preview[data-side="top"] {
-  top: 8px;
-  right: 28px;
-  left: 28px;
-  height: 4px;
-}
-
-.dock-preview[data-side="right"] {
-  top: 24px;
-  right: 8px;
-  bottom: 24px;
-  width: 4px;
-}
-
-.dock-preview[data-side="bottom"] {
-  right: 28px;
-  bottom: 8px;
-  left: 28px;
-  height: 4px;
-}
-
-.dock-preview[data-side="left"] {
-  top: 24px;
-  bottom: 24px;
-  left: 8px;
-  width: 4px;
-}
-
 .tool-group,
 .action-group,
 .canvas-history-actions {

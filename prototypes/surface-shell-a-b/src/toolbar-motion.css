@@ -168,14 +168,20 @@
 :root:is([data-toolbar="left"],[data-toolbar="right"]) .drag-handle svg,
 .toolbar[data-preview="left"] + .dock-hint svg, .toolbar[data-preview="right"] + .dock-hint svg { transform: rotate(90deg); }
 
-.app-shell .workspace .dock-preview {
+/* The gradient points to the candidate edge. Hand off to the arriving
+   tools instead of carrying a bright rule across the moving canvas. */
+.dock-preview {
+  position: absolute;
   inset: 0;
-  width: auto;
-  height: auto;
-  border-radius: 0;
-  box-shadow: none;
+  z-index: 25;
+  pointer-events: none;
   background: linear-gradient(to var(--fade),
-    var(--highlight) 2px, color-mix(in srgb, var(--highlight) 20%, transparent) 2px, transparent 26px);
+    color-mix(in srgb, var(--highlight) 32%, transparent), transparent 26px);
+}
+.dock-preview[data-arrived] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .dock-preview { transition: opacity var(--control-hover); }
+  @starting-style { .dock-preview { opacity: 0; } }
 }
 .dock-preview[data-side="left"] { --fade: right; }
 .dock-preview[data-side="right"] { --fade: left; }
@@ -219,6 +225,7 @@
 .toolbar .tool-group {
   position: relative;
 }
+.dock-departure > .departing-indicator,
 .tool-indicator {
   position: absolute;
   pointer-events: none;

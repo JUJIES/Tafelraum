@@ -52,6 +52,17 @@ function leaveEdge(dock: HTMLElement, side: ToolbarPosition) {
     paint.append(copy);
     layer.append(paint);
   }
+  // The marker is a sibling of the tools. Freeze its painted bounds before
+  // the live marker changes axis, including during a selection animation.
+  const marker = dock.querySelector(".tool-indicator")?.getBoundingClientRect();
+  if (marker?.width && marker.left >= strip.left && marker.right <= strip.right &&
+      marker.top >= strip.top && marker.bottom <= strip.bottom) {
+    const paint = document.createElement("span");
+    paint.className = "departing-indicator";
+    Object.assign(paint.style, { left: marker.left - box.left + "px", top: marker.top - box.top + "px",
+      width: marker.width + "px", height: marker.height + "px" });
+    layer.append(paint);
+  }
   dock.after(layer);
   const exit = layer.animate([{opacity: getComputedStyle(dock).opacity}, {opacity: 0, transform: "var(--depart)"}],
     {duration: 185, easing: "cubic-bezier(.32,.08,.2,1)", fill: "forwards"});

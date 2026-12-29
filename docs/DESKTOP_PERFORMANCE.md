@@ -791,6 +791,12 @@ and rail lettering still follow layout and can arrive later.
 
 ### Moving the teacher toolbar between edges
 
+While dragging, show a soft gradient only at a candidate edge. Fade it
+as soon as the live toolbar occupies that edge, even if the grip remains
+held. A solid line tracks the moving workspace and can flash at release.
+Keep the visible active tool marker with the departing icons at its
+original size and orientation. Only the live toolbar accepts input.
+
 On a change of edge, `useToolbarDock` prepares the full teacher bitmap
 during the departure measurement. The workspace still interpolates the
 logical insets. In `canvas-viewport.css` the viewport translates to clip

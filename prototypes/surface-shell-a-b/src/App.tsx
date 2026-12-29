@@ -2351,7 +2351,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             {t(materialImportError)}
           </div>
         )}
-        {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
+        {pendingDock && <div key={pendingDock} className="dock-preview" data-side={pendingDock}
+          data-arrived={pendingDock === toolbar ? "" : undefined} aria-hidden="true"/>}
       </section>
 
       <nav

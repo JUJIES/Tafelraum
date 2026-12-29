@@ -726,8 +726,16 @@ try {
           const board = document.querySelector('.workspace');
           const clip = board.querySelector('.canvas-viewport');
           const engine = clip.querySelector('.canvas-engine');
+          const marker = document.querySelector('.toolbar .tool-indicator').getBoundingClientRect();
+          const strip = document.querySelector('.toolbar-items').getBoundingClientRect();
           grip.dispatchEvent(new KeyboardEvent('keydown', {key: 'Arrow' + key, bubbles: true, cancelable: true}));
           await new Promise(requestAnimationFrame);
+          const copy = document.querySelector('.dock-departure .departing-indicator');
+          const painted = marker.width > 0 && marker.left >= strip.left && marker.right <= strip.right &&
+            marker.top >= strip.top && marker.bottom <= strip.bottom;
+          if (painted !== !!copy) throw Error('Lost or off-page departure marker ' + key);
+          if (copy && (copy.offsetWidth !== Math.round(marker.width) || copy.offsetHeight !== Math.round(marker.height)))
+            throw Error('Departure marker changed axis ' + key);
           const layout = board.getAnimations().filter(a => a.transitionProperty?.startsWith('--dock-'));
           const layers = [clip, engine].flatMap(node => node.getAnimations()).filter(a => a.transitionProperty === 'translate');
           if (!layout.length || !layers.length) throw Error('Missing dock motion ' + key);
@@ -857,7 +865,11 @@ try {
       await page.waitForFunction(() => document.documentElement.dataset.toolbar === 'left');
       assert.equal(await page.evaluate(() => localStorage.getItem('surface-lab-toolbar')), 'bottom');
       await page.mouse.move(bounds.x + bounds.width/2, bounds.y + bounds.height/2);
-      assert.equal(await page.locator('.dock-preview').getAttribute('data-side'), 'left');
+      const dockPreview = page.locator('.dock-preview');
+      assert.equal(await dockPreview.getAttribute('data-side'), 'left');
+      await settleMotion(dockPreview);
+      assert.equal(await dockPreview.evaluate(el => getComputedStyle(el).opacity), '0',
+        'The target glow should disappear before the grip is released');
       await page.mouse.up();
       await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
       await settleDock();
