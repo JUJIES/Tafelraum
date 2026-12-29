@@ -1,6 +1,7 @@
+import { isWebKitCanvas } from "./webkit";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-// Only a material that announced its redraw bridge gets an observer or messages.
+// Only materials with their own redraw bridge need a visibility observer.
 // Keep the viewport, input coordinates and Room state independent of local zoom.
 export function useInteractiveHtmlDensity(
   frame: RefObject<HTMLIFrameElement | null>, source: string | null, scale: number, covered: boolean,
@@ -10,6 +11,13 @@ export function useInteractiveHtmlDensity(
     const element = frame.current;
     if (!element || source === null) return;
     let visible = false, enlarged = false, current = 1;
+    // WebKit can flatten an entire zoomed iframe when any field scrolls.
+    // Send only threshold crossings, including for older, unmarked packages.
+    const macScroll = isWebKitCanvas() && /Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints;
+    const syncScroll = () => element.contentWindow?.postMessage({
+      type: "tafelraum:interactive-scroll-mode", enlarged,
+    }, "*");
+    if (macScroll) element.addEventListener("load", syncScroll);
     let timer: number | undefined;
     let observer: IntersectionObserver | undefined;
     function send(density: number) {
@@ -39,12 +47,15 @@ export function useInteractiveHtmlDensity(
       schedule();
     }
     update.current = (factor, hidden) => {
+      const wasEnlarged = enlarged;
       enlarged = !hidden && factor > 1;
+      if (macScroll && wasEnlarged !== enlarged) syncScroll();
       if (observer) schedule();
     };
     window.addEventListener("message", ready);
     return () => {
       window.clearTimeout(timer);
+      element.removeEventListener("load", syncScroll);
       observer?.disconnect();
       window.removeEventListener("message", ready);
       document.removeEventListener("visibilitychange", schedule);

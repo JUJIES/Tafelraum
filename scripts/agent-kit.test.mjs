@@ -77,10 +77,13 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   for(const cli of ['tafelraum-unterricht.mjs','tafelraum-canvas-agent.mjs','check-interactive-material.mjs']){
    assert.match((await run(process.execPath,[path.join(root,'scripts',cli),'--help'],{cwd:temp})).stdout,/Tafelraum/);
   }
-  const chart = await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,chartStarter),'--require-density','--require-print'],{cwd:temp});
-  assert.equal(JSON.parse(chart.stdout).displayDensity, 'v1');
-  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-worksheet'),'--require-density','--require-print'],{cwd:temp});
-  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive'),'--require-density'],{cwd:temp});
+  for (const [dir, print] of [[chartStarter, true], ['docs/agent-examples/starter-worksheet', true], ['docs/agent-examples/starter-interactive', false]]) {
+   const packagePath = path.join(root,dir);
+   const checked = await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',packagePath,...(print ? ['--require-print'] : [])],{cwd:temp});
+   assert.equal(JSON.parse(checked.stdout).displayDensity, undefined, dir);
+   const html = await readFile(path.join(packagePath,'index.html'),'utf8');
+   assert.doesNotMatch(html, /data-tafelraum-(paint|surface|density)|tafelraumDisplay|<canvas\b/, dir);
+  }
   await assert.rejects(run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive'),'--require-print'],{cwd:temp}));
   // Validate the actual shipped references, not the developer's plugin/cache.
   const references=JSON.parse(await readFile(path.join(root,'docs/agent-references/files.json'),'utf8'));

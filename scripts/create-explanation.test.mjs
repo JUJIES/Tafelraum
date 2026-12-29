@@ -35,6 +35,8 @@ test('both examples are editable, offline HTML built by the shipped CLI alone',a
   assert.equal(checked.title,'Ein eigener Titel');
   const manifest=JSON.parse(await readFile(path.join(target,'manifest.json'),'utf8'));
   assert.equal(manifest.live,undefined);
+  assert.equal(manifest.displayDensity,undefined);
+  assert.doesNotMatch(await readFile(path.join(target,'index.html'),'utf8'), /data-tafelraum-(surface|paint)/);
   assert.equal(manifest.playback.protocol,'room-v1');
   assert.deepEqual(await readFile(path.join(target,'lesson.js')),await readFile(input));
   await assert.rejects(cli('create-explanation',input,target,'Doppelt'),/EEXIST/);

@@ -79,27 +79,20 @@ the blank printout. Separate solutions inherit mode, orientation, task reference
 and corresponding layout. Preserve legacy instances and styles until deliberate
 migration on a compatible app. The sample CSS is optional.
 
-## Required display contract for new HTML
+## Native HTML first
 
-Choose the material format freely. Once creating HTML, follow the
-[display contract and snippets](display-density.md). Declare `displayDensity`
-in the manifest. For **every new digital embed**, use `v1` with a single
-`<div data-tafelraum-surface>` directly under body around the entire UI.
-Start from the [interactive starter](../../../docs/agent-examples/starter-interactive/index.html).
-This includes controls, text and scene content. The host owns scaling. Use px or percentages inside the surface. Viewport and container units can break Mac zoom.
-The film generator supplies the same container. For new A4 sheets with a labelled passive SVG diagram or
-canvas, require `v1`. Adapt the [chart starter](../../../docs/agent-examples/starter-chart/index.html)
-including the screen rules and height tracking for the whole page.
-This applies equally to single sheets offered as interactive HTML and to
-print pairs. Preserve the A4 page marker. Check the actual zoom transition.
-Keep wrapping prose and controls in normal flow. Reserve `native` for flowing worksheets without a separate paint layer and existing packages. Use the host bridge for v1. Check zoom and input in teacher and
-Room views for v1 and report any untested behaviour. Existing packages
-can still be read, imported or maintained without retrofitting this field.
+Use ordinary HTML, accessible controls and SVG for diagrams. Keep A4 page
+markers for worksheets. The app handles board zoom and scrolling. Leave
+out display flags, scaling wrappers, inverse transforms and height tracking
+for native content. Never disable scrolling to improve sharpness.
 
-For new worksheets and solutions, follow the worksheet zoom acceptance
-check in the display contract. A changed line break, displaced input or
-lost answer blocks zoom acceptance. If a target is unavailable, report
-it as unverified. Do not claim a full zoom pass from package validation.
+Only a real bitmap canvas needs the [redraw contract](display-density.md#canvas).
+Keep its logical size, input targets and state independent of resolution.
+For examples see the [activity](../../../docs/agent-examples/starter-interactive/index.html)
+and [SVG worksheet](../../../docs/agent-examples/starter-chart/index.html).
+Check [worksheet zoom](display-density.md#worksheet-zoom-acceptance) for
+both roles. Check scrolling, interaction and state in teacher and Room.
+Report untested targets. Preserve existing working packages when revising.
 
 ## Optional checks in the lesson assistant
 
@@ -117,16 +110,14 @@ available controls. Use a custom check if the tools leave a question open.
 
 The current package must pass the technical check. Both a printable worksheet
 and its separate solution require the print gate. A confirmed result applies
-only to the same bytes, checker version and mode. For every new HTML package
-require a successful density check before handoff. In the lesson assistant,
-verify that the package browser reports `material.displayDensity` matching
-the chosen mode. A missing field is no proof. For standalone checks:
+only to the same bytes, checker version and mode. For standalone checks:
 
 ```sh
-node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-density --require-print
+node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
 ```
 
-Digital tools or explicitly digital-only worksheets omit only `--require-print`.
+Omit `--require-print` for digital-only materials. For a canvas, also use
+`--require-density` and check its actual redraw in the package browser.
 Review the affected digital states and rendered print pages of both roles for
 new or print-relevant changes. Scope visual and interaction checks to the
 concrete material. The [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)

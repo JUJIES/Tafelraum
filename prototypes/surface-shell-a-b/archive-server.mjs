@@ -788,54 +788,97 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   };
   const contentOwnsPointer=target=>target instanceof Element&&Boolean(target.closest(interactiveSelector));
   const scrollRoot=()=>document.querySelector("body > div[data-tafelraum-surface]")||document.scrollingElement;
+  // At high zoom a native WebKit scroll layer can rasterize even sibling
+  // text. Keep DOM scroll positions and the previous gutter, and use the same
+  // scroll chain as Room. Normal zoom restores the browser's own controls.
+  const managed=new Set();
+  const fractions=new WeakMap();
+  const setScrollMode=enabled=>{
+    if(!enabled){
+      for(const node of managed){
+        fractions.delete(node);
+        node.removeAttribute("data-tafelraum-scroll");
+        node.style.removeProperty("--tafelraum-gutter-padding");
+      }
+      managed.clear();
+      return;
+    }
+    const root=scrollRoot();
+    const candidates=[root,...document.querySelectorAll("textarea")];
+    const plan=[];
+    for(const node of candidates){
+      if(!node||managed.has(node))continue;
+      const style=getComputedStyle(node);
+      if(!/^(auto|scroll|overlay|visible)$/.test(style.overflowY))continue;
+      const gutter=node===document.scrollingElement?innerWidth-node.clientWidth:
+        node.offsetWidth-node.clientWidth-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
+      if(gutter>1&&style.boxSizing!=="border-box"&&node!==document.scrollingElement)continue;
+      plan.push([node,gutter>1?parseFloat(style.paddingRight)+gutter:0]);
+    }
+    for(const [node,padding] of plan){
+      managed.add(node);
+      node.setAttribute("data-tafelraum-scroll",padding?"gutter":"plain");
+      if(padding)node.style.setProperty("--tafelraum-gutter-padding",padding+"px");
+    }
+  };
+  const scrollableAxis=(node,root,axis)=>{
+    if(node===root||managed.has(node))return true;
+    const style=getComputedStyle(node);
+    return /^(auto|scroll|overlay)$/.test(axis==="x"?style.overflowX:style.overflowY);
+  };
   const canScrollToward=(target,deltaX,deltaY)=>{
     const vertical=Math.abs(deltaY)>=Math.abs(deltaX);
     const delta=vertical?deltaY:deltaX;
-    if(delta===0)return false;
+    if(delta===0)return null;
     const root=scrollRoot();
     for(let node=target instanceof Element?target:null;node;node=node.parentElement){
-      const style=getComputedStyle(node);
-      const overflow=vertical?style.overflowY:style.overflowX;
       const viewport=vertical?node.clientHeight:node.clientWidth;
       const extent=vertical?node.scrollHeight:node.scrollWidth;
       const position=vertical?node.scrollTop:node.scrollLeft;
-      const scrollable=(node===root||/^(auto|scroll|overlay)$/.test(overflow))&&extent>viewport+1;
-      if(scrollable&&(delta<0?position>0.5:position<extent-viewport-0.5))return true;
+      if(extent>viewport+1&&scrollableAxis(node,root,vertical?"y":"x")
+        &&(delta<0?position>0.5:position<extent-viewport-0.5))return node;
     }
-    return false;
+    return null;
   };
-  const roomPan=(x,y,deltaX,deltaY)=>{
-    const target=document.elementFromPoint(x,y);
+  const scrollMaterial=(target,deltaX,deltaY)=>{
     const root=scrollRoot();
     let changed=false;
     for(const axis of ["x","y"]){
       let remainder=axis==="x"?deltaX:deltaY;
-      for(let node=target instanceof Element?target:null;node&&Math.abs(remainder)>.1;node=node.parentElement){
-        const style=getComputedStyle(node);
-        const overflow=axis==="x"?style.overflowX:style.overflowY;
-        if(node!==root&&!/^(auto|scroll|overlay)$/.test(overflow))continue;
+      if(!remainder)continue;
+      for(let node=target instanceof Element?target:null;node;node=node.parentElement){
+        if(!scrollableAxis(node,root,axis))continue;
         const extent=axis==="x"?node.scrollWidth:node.scrollHeight;
         const viewport=axis==="x"?node.clientWidth:node.clientHeight;
         if(extent<=viewport+1)continue;
         const before=axis==="x"?node.scrollLeft:node.scrollTop;
+        // Preserve precise wheel deltas on WebKit builds that round scrollTop.
+        const offsets=fractions.get(node)||{};
+        const previous=offsets[axis];
+        if(previous?.position===before)remainder+=previous.error;
         const after=Math.max(0,Math.min(extent-viewport,before+remainder));
         if(axis==="x")node.scrollLeft=after;else node.scrollTop=after;
-        if(after!==before){
+        const position=axis==="x"?node.scrollLeft:node.scrollTop;
+        offsets[axis]={position,error:Math.abs(after-position)<1?after-position:0};
+        fractions.set(node,offsets);
+        if(position!==before){
           changed=true;
-          if(node!==root&&roomInnerScroll.size<64){
+          if(roomInputEnabled&&node!==root&&roomInnerScroll.size<64){
             const path=roomScrollPath(node);
             if(path)roomInnerScroll.set(path.join("."),{path,x:node.scrollLeft,y:node.scrollTop});
           }
         }
         remainder-=after-before;
+        if(!roomInputEnabled||Math.abs(remainder)<=.1)break;
       }
     }
     postRootScroll();
-    if(changed){
+    if(changed&&roomInputEnabled){
       window.parent.postMessage({type:"tafelraum:interactive-room-user-scroll"},"*");
       window.parent.postMessage({type:"tafelraum:interactive-room-scroll-state",entries:[...roomInnerScroll.values()]},"*");
     }
   };
+  const roomPan=(x,y,dx,dy)=>scrollMaterial(document.elementFromPoint(x,y),dx,dy);
   const postRootScroll=()=>{
     const root=scrollRoot();
     const x=Math.max(0,root?.scrollLeft||0),y=Math.max(0,root?.scrollTop||0);
@@ -887,6 +930,10 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   };
   window.addEventListener("message",event=>{
     if(event.source!==window.parent)return;
+    if(event.data?.type==="tafelraum:interactive-scroll-mode"){
+      setScrollMode(event.data.enlarged===true);
+      return;
+    }
     if(event.data?.type==="tafelraum:interactive-room-input"){
       roomInputEnabled=true;backgroundPanEnabled=false;materialMoveEnabled=false;finishPan("cancel");
       document.documentElement.dataset.tafelraumRoomInput="true";
@@ -979,18 +1026,34 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   window.addEventListener("pointerup",event=>{if(roomDrag?.id===event.pointerId)roomDrag=null;},{capture:true});
   window.addEventListener("pointercancel",event=>{if(roomDrag?.id===event.pointerId)roomDrag=null;},{capture:true});
   window.addEventListener("touchstart",event=>{
-    if(!roomInputEnabled||event.touches.length!==1||contentOwnsPointer(event.target))return;
+    roomTouch=null;
+    if(event.defaultPrevented||event.touches.length!==1||(!roomInputEnabled&&!managed.size))return;
+    if(contentOwnsPointer(event.target)&&!managed.has(event.target))return;
     const touch=event.touches[0];roomTouch={id:touch.identifier,x:touch.clientX,y:touch.clientY};
   },{capture:true,passive:true});
   window.addEventListener("touchmove",event=>{
-    if(!roomInputEnabled||!roomTouch||event.touches.length!==1)return;
+    if(!roomTouch||event.touches.length!==1)return;
     const touch=event.touches[0];if(touch.identifier!==roomTouch.id)return;
     const deltaX=roomTouch.x-touch.clientX,deltaY=roomTouch.y-touch.clientY;
     roomTouch={id:touch.identifier,x:touch.clientX,y:touch.clientY};
-    event.preventDefault();roomPan(touch.clientX,touch.clientY,deltaX,deltaY);
+    const owner=roomInputEnabled?event.target:canScrollToward(event.target,deltaX,deltaY);
+    if(!roomInputEnabled&&!managed.has(owner))return;
+    event.preventDefault();scrollMaterial(owner,deltaX,deltaY);
   },{capture:true,passive:false});
   window.addEventListener("touchend",()=>{roomTouch=null;},{capture:true});
   window.addEventListener("touchcancel",()=>{roomTouch=null;},{capture:true});
+  // Hidden native bars also remove WebKit's default page key handling.
+  window.addEventListener("keydown",event=>{
+    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+    if(event.target!==document.body&&event.target!==document.documentElement)return;
+    const root=scrollRoot();
+    if(!managed.has(root)||event.target.isContentEditable)return;
+    const page=root.clientHeight*.9;
+    const dy={ArrowDown:40,ArrowUp:-40,PageDown:page,PageUp:-page," ":page,Home:-root.scrollHeight,End:root.scrollHeight}[event.key];
+    if(typeof dy!=="number"||!canScrollToward(root,0,dy))return;
+    event.preventDefault();
+    scrollMaterial(root,0,dy);
+  });
   window.addEventListener("scroll",postRootScroll,{capture:true,passive:true});
   window.addEventListener("wheel",event=>{
     if(roomInputEnabled&&!event.ctrlKey&&!event.metaKey){
@@ -1004,16 +1067,25 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
       window.parent.postMessage({type:"tafelraum:interactive-zoom",clientX:event.clientX,clientY:event.clientY,deltaMode:event.deltaMode,deltaX:event.deltaX,deltaY:event.deltaY},"*");
       return;
     }
-    if(canScrollToward(event.target,event.deltaX,event.deltaY))return;
+    const owner=canScrollToward(event.target,event.deltaX,event.deltaY);
+    if(owner){
+      if(managed.has(owner)){
+        event.preventDefault();
+        const factor=event.deltaMode===1?16:event.deltaMode===2?window.innerHeight:1;
+        scrollMaterial(owner,event.deltaX*factor,event.deltaY*factor);
+      }
+      return;
+    }
     event.preventDefault();
     window.parent.postMessage({type:"tafelraum:interactive-wheel-pan",clientX:event.clientX,clientY:event.clientY,deltaMode:event.deltaMode,deltaX:event.deltaX,deltaY:event.deltaY,shiftKey:event.shiftKey},"*");
   },{capture:true,passive:false});
   postRootScroll();
 })()</script>`;
 
-// Use browser scrollbars: WebKit chrome stays inside the clipped iframe;
-// standardized colors/width provide the fallback without a second scroll engine.
+// Native bars by default. Keep the same text width when the Mac host takes over.
 const interactiveMaterialScrollbarStyle = `<style data-tafelraum-scrollbars>@media screen {
+  [data-tafelraum-scroll] { overflow:hidden !important; }
+  [data-tafelraum-scroll="gutter"] { padding-right:var(--tafelraum-gutter-padding) !important; }
   @layer tafelraum-material-base { :root { color-scheme: light; } }
   @supports not selector(::-webkit-scrollbar) {
     :root, * { scrollbar-color: #92999f Canvas; scrollbar-width: thin; }

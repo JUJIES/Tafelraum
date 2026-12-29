@@ -18,7 +18,7 @@ const { default: react } = await import(
 );
 const temporary = await mkdtemp(path.join(tmpdir(), "tafelraum-full-sheet-"));
 const archive = path.join(temporary, "archive");
-const starter = path.join(cwd, "../../docs/agent-examples/starter-chart");
+const starter = path.join(cwd, "fixtures/starter-chart");
 let server;
 try {
   await initializeEmptyArchive(archive);

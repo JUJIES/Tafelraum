@@ -8,11 +8,8 @@ that fits the learning goal and make the result visible on the canvas.
 Use a starter package as a technical reference. If you reuse code, work in a
 separate directory with a new package ID.
 
-- [Temperature chart](starter-chart/index.html) is the preferred starting point
-  for new sheets with bounded passive details. It uses v1 for the unit, SVG
-  axes and canvas line. The complete SVG supplies the path for screen and print.
-  The semantic table makes each value accessible.
-  Its screen-only full-page rules keep the A4 layout stable across zoom.
+- [Temperature chart](starter-chart/index.html) uses native SVG for the line,
+  axes and labels on screen and in print. The table exposes the values.
   Verify wrapping and field geometry after replacing the content.
   Two labelled answers travel through Room and leave blank space in print.
   Update the path, table, scale and labels together when changing the data.
@@ -33,9 +30,9 @@ covers the worksheet format and print acceptance in the actual target dialog.
 Run the package checks from the checkout or agent kit root:
 
 ```sh
-node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-worksheet --require-density --require-print
-node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-chart --require-density --require-print
-node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-interactive --require-density
+node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-worksheet --require-print
+node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-chart --require-print
+node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-interactive
 ```
 
 For design ideas, see [digital activities](../agent-references/README.md#digitale-aktivitäten),

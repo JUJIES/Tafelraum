@@ -5,33 +5,32 @@
 **Stand:** 9. September 2026
 **Status:** lokaler Paketslice und synchronisierter Live-Zustand umgesetzt; iPad-/Touchprüfung offen
 
+## Scrollen bei vergrößerter Darstellung
+
+Oberhalb der logischen Originalgröße meldet `useInteractiveHtmlDensity`
+in der Lehrer- und Raumansicht auf Desktop-WebKit am Mac den Scrollmodus
+auch an ältere lokale HTML-Pakete. Die eingebettete Brücke führt Rad- und
+Touchbewegungen am Dokument oder an Textfeldern über die DOM-Scrollposition
+aus. Die native Scrollleiste ist dann ausgeblendet. Der bisherige Platz
+bleibt für den Umbruch reserviert. Bei Normalgröße gilt wieder das
+Browserverhalten. Fremde Apps und Touchgeräte behalten ihren eigenen Weg.
+Die Darstellung verändert weder Archivdateien noch Druckvorlagen.
+
+Bei der Abnahme das tatsächliche Mac-Fenster nach Zoom und Wiederherstellen
+prüfen. Ein internes WebKit-Abbild kann scharf sein, während das Fenster
+Treppchen zeigt. Der Browsertest `interactive-html-density.browser.mjs`
+prüft synthetische Eingaben und ersetzt keine Gestenprüfung am Gerät.
+
 ## Anzeigedichte
 
-Die Formatwahl bleibt offen. Bei neu erstelltem HTML ist die Prüfung mit
-`--require-density` verpflichtend, bei druckbaren Arbeitsblättern zusätzlich
-`--require-print`. Der integrierte Paketbrowser gibt die geprüfte Angabe als
-`material.displayDensity` zurück. Ohne diese Angabe fehlt der Nachweis für
-neues HTML. Alte Pakete bleiben ohne Deklaration lesbar und importierbar.
+Neue Arbeitsblätter und digitale Materialien verwenden reguläres HTML und
+SVG. Das gilt auch für das [Temperaturdiagramm](../agent-examples/starter-chart/index.html).
+Sie benötigen weder eine Dichteangabe noch eine zusätzliche Skalierung der
+Seite. Die optionale Angabe `native` bleibt gültig. Bestehende Pakete mit
+`data-tafelraum-surface` behalten ihren Darstellungsweg. Druckbare Materialien
+benötigen weiterhin die Druckprüfung. Der optionale Schalter `--require-density`
+prüft ausdrücklich deklarierte Pakete und dient insbesondere dem Canvas-Test.
 
-- Neue digitale HTML-Embeds verwenden unabhängig vom Inhalt `"displayDensity":"v1"`
-  und genau ein `<div data-tafelraum-surface>` direkt im Body um die gesamte
-  sichtbare Oberfläche einschließlich Bedienung. Der Host hält die logischen
-  Maße des Frames über `--tafelraum-width` und `--tafelraum-height` stabil,
-  skaliert nur einmal und verwendet die Fläche als Scrollwurzel. Im Inneren
-  Pixel, Prozent oder diese Variablen verwenden. Viewport- und Containermaße
-  können im Mac-Webview beim Zoom umspringen. Canvas-Puffer bleiben separat
-  nachzuzeichnen. Das [digitale Beispiel](../agent-examples/starter-interactive/index.html)
-  und der Filmgenerator nutzen denselben Vertrag. Die Freigabe neuer digitaler
-  Chatangebote prüft die Fläche. Bestehende Archivpakete bleiben lesbar.
-- Für neue HTML-Blätter mit abgegrenzten passiven Beschriftungen, SVG-Grafiken
-  oder Messanzeigen bevorzugt `"displayDensity":"v1"` verwenden. Bei A4-Seiten mit beschriftetem passivem SVG-Diagramm oder Canvas ist der Ganzblattwechsel Pflicht. Das
-  [Temperaturdiagramm](../agent-examples/starter-chart/index.html) kombiniert
-  diese Ebenen mit einer zugänglichen Datentabelle und zwei Antwortfeldern.
-  Der neue A4-Starter zeichnet bei höherer Dichte auch die Seite in
-  unveränderter logischer Größe. Der Plot wird nur einmal skaliert.
-  Steuerelemente und Fließtext bleiben außerhalb der passiven Ebene.
-  Vor Übernahme Zeilenumbrüche, Trefferflächen und vergrößerte Felder prüfen.
-- `"displayDensity":"native"` für fließende Arbeitsblätter ohne separate Zeichenebene und für Bestandsmaterial.
 - `"displayDensity":"v1"` für eigene Zeichenebenen. Die App liefert nur für
   diesen Einstieg die Bildschirmregeln für `data-tafelraum-paint` und die
   Anzeigehilfe mit. Canvas benötigt einen passiven Wrapper und
@@ -205,7 +204,7 @@ Der Ablauf lautet daher:
 
 ```sh
 node scripts/check-interactive-material.mjs \
-  --source-dir <paketordner> --require-density --require-print
+  --source-dir <paketordner> --require-print
 ```
 
 4. Nur auf ausdrücklichen Wunsch additiv in die Zielstunde einspielen:
@@ -294,7 +293,7 @@ Die statische Eingangsprüfung sucht die Room-Schnittstelle in den Skripten des 
 Für jedes neue oder geänderte Arbeitsblatt zuerst die verpflichtende Druckfähigkeitsprüfung ausführen; digitale Tools und ausdrücklich rein digitale Arbeitsblätter prüfen denselben Vertrag ohne `--require-print`:
 
 ```sh
-node scripts/check-interactive-material.mjs --source-dir <paketordner> --require-density --require-print
+node scripts/check-interactive-material.mjs --source-dir <paketordner> --require-print
 ```
 
 Nur bei App-Entwicklung im Checkout zusätzlich im App-Ordner `npm test` und `npm run build` (einschließlich Typprüfung). Im ausgelieferten Agentenpaket sind diese Entwicklerprüfungen weder enthalten noch für eine Materialerstellung nötig.

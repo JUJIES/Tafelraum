@@ -487,20 +487,20 @@ test('checks canvas containment and the real redraw function', darwin, async t =
   assert.equal((await inspect()).material.displayDensity, 'v1');
 });
 
-test('authoring checks actual whole-page zoom without changing ordinary preview', darwin, async t => {
+test('native A4 charts need no wrapper and existing v1 pages keep their geometry check', darwin, async t => {
   const plot = '<svg width="100" height="40"><text y="20">Zeit</text></svg>';
   const sheet = body => '<main data-tafelraum-page>' + body + '<textarea>Antwort</textarea></main>';
   const {workspace, directory, source} = await fixture(t, sheet(plot));
   const inspect = verifyZoom => inspectMaterial({workspace, directory, verifyZoom, actions:[{type:'read'}]});
   await inspect(false);
-  await assert.rejects(inspect(true), /Zoomprüfung.*v1/);
+  await inspect(true);
   const path = join(source, 'manifest.json');
   const manifest = JSON.parse(await readFile(path));
   await writeFile(path, JSON.stringify({...manifest, displayDensity:'v1'}));
   const marked = sheet('<div data-tafelraum-paint>' + plot + '</div>');
   const write = html => writeFile(join(source, entry), '<!doctype html><meta charset="utf-8">' + html);
-  await write(marked);
-  await assert.rejects(inspect(true), /Zoomprüfung.*A4/);
+  await write('<style>[data-tafelraum-paint]{width:100px;height:40px}</style>' + marked);
+  await assert.rejects(inspect(true), /Zoomprüfung.*Geometrie/);
   const css = '<style>main{width:480px}svg,textarea{display:block}textarea{width:250px;height:60px}:root[data-tafelraum-density="2"] main{zoom:2;transform:scale(.5);transform-origin:0 0}' +
     ':root[data-tafelraum-density="2"] main [data-tafelraum-paint]{zoom:1;transform:none}</style>';
   await write(css + marked);
@@ -509,16 +509,18 @@ test('authoring checks actual whole-page zoom without changing ordinary preview'
   await assert.rejects(inspect(true), /Zoomprüfung.*Geometrie/);
 });
 
-test('the shipped A4 starter redraws its canvas and keeps editable fields through a density round trip', darwin, async t => {
+test('the shipped A4 starter passes the worksheet gate', darwin, async t => {
   const {workspace} = await fixture(t);
   await cp('docs/agent-examples/starter-chart', join(workspace, 'starter-chart'), {recursive:true});
   await inspectMaterial({workspace, directory:'starter-chart', verifyZoom:true, actions:[{type:'read'}]});
 });
 
-test('fresh digital embeds share a viewport and keep passive canvas buffers independent of controls', darwin, async t => {
+test('fresh digital HTML needs no density declaration and legacy viewports still check canvas buffers', darwin, async t => {
   const {workspace, directory, source} = await fixture(t);
-  const check = () => inspectMaterial({workspace, directory, verifyZoom:'new', actions:[{type:'read'}]});
-  await assert.rejects(check(), /Zoomprüfung.*data-tafelraum-surface/);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:true, actions:[{type:'read'}]});
+  await check();
+  await writeFile(join(source, entry), '<!doctype html><canvas></canvas>');
+  await assert.rejects(check(), /Zoomprüfung.*v1/);
   const path = join(source, 'manifest.json');
   await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
   const html = `<!doctype html><style>button,input{box-sizing:border-box;width:120px;height:40px;vertical-align:top}</style><div data-tafelraum-surface><div data-tafelraum-paint style="width:160px;height:80px">
@@ -535,15 +537,17 @@ test('fresh digital embeds share a viewport and keep passive canvas buffers inde
   await assert.rejects(check(), /innerhalb/);
 });
 
-test('the digital starter fits the shared zoom viewport', darwin, async t => {
+test('the digital starter passes the digital offer gate', darwin, async t => {
   const {workspace} = await fixture(t);
   await cp('docs/agent-examples/starter-interactive', join(workspace,'starter-interactive'), {recursive:true});
-  await inspectMaterial({workspace,directory:'starter-interactive',verifyZoom:'new',actions:[{type:'read'}]});
+  await inspectMaterial({workspace,directory:'starter-interactive',verifyZoom:true,actions:[{type:'read'}]});
 });
 
-test('Mac viewport sizing is checked before a new activity is offered', darwin, async t => {
+test('Mac viewport sizing restrictions apply only to opt-in surfaces', darwin, async t => {
   const {workspace, directory, source} = await fixture(t);
-  const check = () => inspectMaterial({workspace, directory, verifyZoom:'new', actions:[{type:'read'}]});
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:true, actions:[{type:'read'}]});
+  await writeFile(join(source, entry), '<!doctype html><main style="padding-top:4vh">Quiz</main>');
+  await check();
   const path = join(source, 'manifest.json');
   await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
   const html = '<!doctype html><style>body{--tafelraum-height:100dvh}main{padding-top:4vh}</style>' +
@@ -552,4 +556,31 @@ test('Mac viewport sizing is checked before a new activity is offered', darwin, 
   await assert.rejects(check(), /Mac-Zoom/);
   await writeFile(join(source, entry), html.replace('4vh', 'calc(.04 * var(--tafelraum-height))'));
   await check();
+});
+
+test('only the canvas needs a passive layer, including on an A4 sheet with native SVG', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:true, actions:[{type:'read'}]});
+  const path = join(source, 'manifest.json');
+  await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
+  const html = `<!doctype html><main data-tafelraum-page>
+    <svg width="100" height="40"><text y="20">Zeit</text></svg>
+    <div style="width:160px;height:80px;position:relative">
+      <div data-tafelraum-paint style="position:absolute;width:160px;height:80px">
+        <canvas style="width:160px;height:80px"></canvas></div></div>
+    <input value="72"></main><script>
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+    window.tafelraumDisplay={redraw(d){
+      const c=document.querySelector('canvas');
+      c.width=160*d; c.height=80*d;
+      c.getContext('2d').fillRect(0,0,80*d,40*d);
+    }};
+    window.tafelraumDisplay.redraw(1);
+    </script>`;
+  await writeFile(join(source, entry), html);
+  await check();
+  await writeFile(join(source, entry), html.replace("c.getContext", "if(d===1)c.getContext"));
+  await assert.rejects(check(), /Canvas ist .* leer/);
+  await writeFile(join(source, entry), html.replace('c.width=160*d;', "if(d===2)document.querySelector('input').value='';c.width=160*d;"));
+  await assert.rejects(check(), /Eingaben/);
 });

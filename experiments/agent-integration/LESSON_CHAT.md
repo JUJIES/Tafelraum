@@ -311,14 +311,14 @@ separate root hint. Leave skill bodies and examples on disk until selected.
 
 Keep HTML density rules in the existing interactive HTML skill. No
 turn-level prompt, extra skill registration or required skill-read sequence.
-New digital offers require a single interactive viewport. Its controls
-stay interactive. Isolated paint layers remain passive and inherit density
-only once. The existing display bridge measures the logical iframe on resize.
-Reject viewport-dependent sizing inside zoomed surfaces that breaks Mac layout.
-For marked A4 pages with passive labelled inline SVG or canvas, check the
-rendered package during print staging, interactive offer and direct package
-import. The isolated browser exercises the host CSS at 2× and back, checks
-layout and existing control values, and rejects a missing whole-page change.
+Native HTML and SVG work without a display declaration or wrapper, including
+labelled A4 charts. Reserve the v1 bridge for canvas buffers and previously
+declared layers. Controls remain outside passive layers. Existing full
+viewports retain their Mac sizing checks. During print staging and digital
+handoff the browser exercises v1 at 2× and back. It checks logical layout,
+control values, buffer sizes and a small sample for loss of visible pixels
+where the sandbox permits readback. A direct package import also inspects
+scripted entries so a canvas created at load time receives the same checks.
 A failed check must reach the author even when the preview image is optional.
 This does not certify the physical display, print or Room. Test fresh offers on
 the actual board with typed answers. Opening existing lessons stays unchanged.

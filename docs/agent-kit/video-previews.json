@@ -2,31 +2,31 @@
   "renderer": "3541196bc39f208cf6a32118b49b299f8011d397074763ee04b2b697774b4c8e",
   "images": {
     "docs/agent-video/previews/tauchgang.png": {
-      "input": "73a9654ffef82d1b2969485ecefd4dd24d3072a79f7fbec41aeb2f487af01e35",
+      "input": "d983c18b1bb69318657435c3bec382aeea03b805bb9c4d7f539339f5afdfd1e5",
       "output": "a36a44a1f08581c2af6b321f3b4fd62e27d39a6f52bcc919488700acca31d129"
     },
     "docs/agent-video/previews/diagramm.png": {
-      "input": "79bf77566da5662975932df50763834d2ef099b44396cfe3f856d75439540127",
+      "input": "24e7c149b1eb4505629df489d5e15fe7219501e07234df50f716459b5ebff51d",
       "output": "5fd6df1f9c16f85738f1f2ba494b051c1707327bee472007d4cb7f022ae69337"
     },
     "docs/agent-video/previews/wetter.png": {
-      "input": "8c4b7bc28483d2cd55d1bf55097cb59957f5b27e91885749cae9795e45a60734",
+      "input": "a68af1a311775ef8ba986b711fe4056264754806431dcfb38e70e184da996405",
       "output": "4671829fbcc2938a0f342135341f9c7b151947aa950e50ee40cc59c2c84c8f23"
     },
     "docs/agent-video/previews/lauf.png": {
-      "input": "e31ae6a6b3160312452325ccfb33e1dff83f8ed9e7e3b7b9372aa44d1078dc05",
+      "input": "ed7402ad440f95cf8018bac756e7e559871a0909073513f51b4e6fe394fb6ff7",
       "output": "c9d251a44efe6af65f09e8f3f92cc76eb7cebfea037a5b7b11bbba4f297413f9"
     },
     "docs/agent-video/previews/flaeche.png": {
-      "input": "eb7a81db6ff887b5fefdbd89d855efff2706d24cf11ced0ea399197a7b57ae3b",
+      "input": "9b1e12d0b8204d1348c27309684eb4da18e629c5d9c7ff05ab7062d1be9959a2",
       "output": "cad394f4000f19fe22b85750ee3114b11a650b233b14003c6b6b9f82b8789d87"
     },
     "docs/agent-video/previews/satz.png": {
-      "input": "7e2fe2c1ccabab520c221e370161c6f4bc4111dcc119baf20243ceba496c9c61",
+      "input": "b1a97844e1b896e1b96749ba2ffb5f5cf6ac3e65c1eb4dd47f6372590a5960b0",
       "output": "655310d3899b23ba2a6a99e000a01a48882d5b63ee9e796907c63443128e3229"
     },
     "docs/agent-video/previews/faehre.png": {
-      "input": "53065484bf4c42994f29543a190ec59f14043a3f08445130841fe178f31752a9",
+      "input": "6ce5936410cb6cd2f4015de59eb90cdad2ab1492b2b41ed2a6f306ac07edbf18",
       "output": "05c36b52466eed5b6deded0d874d6f85baf7019f0a33ca4a28dad27ebef41903"
     }
   }

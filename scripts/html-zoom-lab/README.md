@@ -278,7 +278,10 @@ It does not wrap the full Tauri app or change any saved preferences.
 
 Run `node scripts/html-zoom-lab/whole-sheet.mjs` from the repository root and
 open the printed loopback URL. Stop with Ctrl+C to discard the temporary
-archive. Uses the real teacher CanvasSurface fixture and one chart starter.
+archive. This exercises the real teacher CanvasSurface with a frozen
+[v1 chart fixture](fixtures/starter-chart/index.html) for compatibility checks.
+The [new native chart](../../docs/agent-examples/starter-chart/index.html)
+uses a single SVG for screen and print and needs no density transition.
 Compare “Nur Diagramm” and “Ganzes Blatt” above 100% board zoom. Use Hand
 to pan, Auswahl to enter text. Check that the input survives mode changes.
 The lab uses the existing visibility and density signal, applies double zoom

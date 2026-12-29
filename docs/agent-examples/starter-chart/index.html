@@ -13,13 +13,7 @@
   p { margin: 10px 0 }
   figure { margin: 22px 0 }
   figcaption { margin-bottom: 10px; font-weight: 650 }
-  .plot { position: relative; width: 680px; height: 260px; overflow: clip; margin: auto }
-  [data-tafelraum-paint] {
-    position: absolute; top: 0; left: 0; width: 680px; height: 260px;
-    pointer-events: none; font: 16px/22px system-ui, sans-serif;
-  }
-  svg, canvas { position: absolute; inset: 0; width: 680px; height: 260px }
-  .unit { position: absolute; top: 0; left: 8px; font-weight: 650 }
+  svg { display: block; width: 680px; height: 260px; margin: auto; font-size: 16px }
   table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums }
   th, td { padding: 6px; border-bottom: 1px solid #96afb6; text-align: center }
   th[scope=row] { text-align: left }
@@ -27,32 +21,13 @@
   textarea, .paper { width: 100%; border: 1px solid #69818b; border-radius: 6px }
   textarea { display: block; color: inherit; background: white; font: inherit; padding: 10px; resize: vertical }
   .paper { display: none }
-  @media screen {
-    main { width:794px; min-height:1123px; padding:38px 49px }
-    h1 { line-height:38px }
-    .drawn #series { display: none }
-    body, textarea { font-family: Arial, sans-serif; font-optical-sizing: none }
-    table { height: 76px }
-    /* Keep the scroll extent in logical units, including resized answers. */
-    :root[data-tafelraum-density="2"] .sheetBounds {
-      width: 794px; height: var(--sheet-height, 1123px); overflow: clip;
-    }
-    :root[data-tafelraum-density="2"] main {
-      zoom: 2; transform-origin: 0 0; transform: scale(.5);
-    }
-    :root[data-tafelraum-density="2"] main [data-tafelraum-paint] {
-      zoom: 1; transform: none;
-    }
-  }
   @page { size: A4 portrait; margin: 10mm 13mm }
   @media print {
     main { width: 184mm; min-height: 0; padding: 0 }
     textarea { display: none }
-    canvas { display: none }
     .paper { display: block; height: 44mm }
   }
 </style>
-<div class="sheetBounds">
 <main data-tafelraum-page>
   <header>
     <b>WETTER · MESSWERTE VERGLEICHEN</b>
@@ -61,26 +36,25 @@
   </header>
   <figure>
     <figcaption>Lufttemperatur auf dem Schulhof</figcaption>
-    <!-- The print host strips scripts. Keep the SVG complete and the values in an accessible table. -->
-    <div class="plot" aria-hidden="true">
-      <div data-tafelraum-paint>
-        <span class="unit">Temperatur in °C</span>
-        <svg viewBox="0 0 680 260" fill="#172f40">
-          <path stroke="#a8bdc4" fill="none" d="M56 36H648 M56 80H648 M56 124H648 M56 168H648 M56 212H648"/>
-          <g text-anchor="end">
-            <text x="44" y="42">26</text><text x="44" y="86">22</text><text x="44" y="130">18</text>
-            <text x="44" y="174">14</text><text x="44" y="218">10</text>
-          </g>
-          <g text-anchor="middle">
-            <text x="56" y="244">8 Uhr</text><text x="204" y="244">10 Uhr</text><text x="352" y="244">12 Uhr</text>
-            <text x="500" y="244">14 Uhr</text><text x="648" y="244">16 Uhr</text>
-          </g>
-          <polyline id="series" fill="none" stroke="#08786d" stroke-width="3"
-            points="56,190 204,157 352,91 500,58 648,80"/>
-        </svg>
-        <canvas width="680" height="260"></canvas>
-      </div>
-    </div>
+    <svg aria-hidden="true" viewBox="0 0 680 260" fill="#172f40">
+      <text x="8" y="18" font-weight="650">Temperatur in °C</text>
+      <defs>
+        <marker id="sample" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
+          <circle cx="5" cy="5" r="5" fill="#08786d"/>
+        </marker>
+      </defs>
+      <path stroke="#a8bdc4" fill="none" d="M56 36H648 M56 80H648 M56 124H648 M56 168H648 M56 212H648"/>
+      <g text-anchor="end">
+        <text x="44" y="42">26</text><text x="44" y="86">22</text><text x="44" y="130">18</text>
+        <text x="44" y="174">14</text><text x="44" y="218">10</text>
+      </g>
+      <g text-anchor="middle">
+        <text x="56" y="244">8 Uhr</text><text x="204" y="244">10 Uhr</text><text x="352" y="244">12 Uhr</text>
+        <text x="500" y="244">14 Uhr</text><text x="648" y="244">16 Uhr</text>
+      </g>
+      <polyline marker-start="url(#sample)" marker-mid="url(#sample)" marker-end="url(#sample)" fill="none" stroke="#08786d" stroke-width="3"
+        points="56,190 204,157 352,91 500,58 648,80"/>
+    </svg>
     <table aria-label="Messwerte auf dem Schulhof">
       <thead><tr><th scope="row">Uhrzeit</th><th>8 Uhr</th><th>10 Uhr</th><th>12 Uhr</th><th>14 Uhr</th><th>16 Uhr</th></tr></thead>
       <tbody><tr><th scope="row">Temperatur in °C</th><td>12</td><td>15</td><td>21</td><td>24</td><td>22</td></tr></tbody>
@@ -93,38 +67,7 @@
   <textarea id="reason" rows="6" maxlength="800"></textarea>
   <div class="paper" aria-hidden="true"></div>
 </main>
-</div>
 <script>
-  const sheet = document.querySelector("main");
-  function syncHeight() {
-    sheet.parentElement.style.setProperty("--sheet-height", sheet.offsetHeight + "px");
-  }
-  new ResizeObserver(syncHeight).observe(sheet);
-
-  // Redraw the same path with sample markers for the interactive view.
-  const points = Array.from(document.querySelector("#series").points, point => [point.x, point.y]);
-  const canvas = document.querySelector("canvas");
-  function redraw(density) {
-    syncHeight();
-    canvas.width = 680 * density;
-    canvas.height = 260 * density;
-    const ctx = canvas.getContext("2d");
-    ctx.scale(density, density);
-    ctx.strokeStyle = ctx.fillStyle = "#08786d";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (const [x, y] of points) ctx.lineTo(x, y);
-    ctx.stroke();
-    for (const [x, y] of points) {
-      ctx.beginPath();
-      ctx.arc(x, y, 5, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-  }
-  window.tafelraumDisplay = { redraw };
-  redraw(1);
-  canvas.parentElement.classList.add("drawn");
-
   const fields = [...document.querySelectorAll("textarea")];
   window.tafelraumLive = {
     getState() { return Object.fromEntries(fields.map(field => [field.id, field.value])); },

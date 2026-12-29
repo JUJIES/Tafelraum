@@ -1,0 +1,13 @@
+{
+  "format": "tafelraum-interactive-html",
+  "schemaVersion": 1,
+  "displayDensity": "v1",
+  "id": "starter-chart",
+  "title": "Wann wird es am schnellsten wärmer?",
+  "entry": "index.html",
+  "defaultViewport": { "width": 794, "height": 1123 },
+  "print": {
+    "entry": "index.html", "page": "A4", "orientation": "portrait",
+    "mode": "template", "layout": "shared-pages"
+  }
+}

@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2026-12-29 · Native HTML and SVG by default
+
+Supersedes the mandatory shared v1 viewport below. Use plain DOM and SVG
+for new digital materials, charts and films. Only bitmap canvases need
+a redraw contract. Preserve opt-in v1 packages, print validation and player
+controls. The local frame bridge owns zoomed Mac WebKit scrolling in teacher
+and Room, including existing packages. Keep this out of generated lessons.
+Check actual window captures because internal WebKit snapshots may look sharp
+while composited text is pixelated.
+
 ## 2026-12-29 · Shared interactive viewport
 
 New digital HTML offers and generated film players share one v1 surface.

@@ -512,19 +512,29 @@ function validateViewport(viewport) {
   }
 }
 
-// The same host signal drives interactive viewports, isolated paint and A4 pages.
-// Only newly offered digital activities require a full viewport. Existing
-// packages can still be opened or re-used without a format migration.
-export async function verifyMaterialZoom(frame, manifest, requireSurface = false) {
-  const problem = await frame.evaluate(async ({mode, style, requireSurface}) => {
-    const pages = Array.from(document.querySelectorAll('[data-tafelraum-page]'));
-    const controls = 'button,a[href],input,textarea,select,[contenteditable],[data-tafelraum-interactive]';
+// Native HTML and SVG need no density bridge. Keep the v1 check for raster
+// content and existing opt-in layers. Preview checks structure without redrawing.
+export async function verifyMaterialZoom(frame, manifest, {exercise = true} = {}) {
+  const problem = await frame.evaluate(async ({mode, style, exercise}) => {
+    const layers = [...document.querySelectorAll('[data-tafelraum-paint]')];
+    const canvases = [...document.querySelectorAll('canvas')];
     const surface = document.querySelector('[data-tafelraum-surface]');
-    if (surface && (!surface.matches('body > div') || document.querySelectorAll('[data-tafelraum-surface]').length !== 1 ||
-        pages.length || mode !== 'v1'))
-      return 'Ein einzelnes div mit data-tafelraum-surface direkt unter body und displayDensity v1 verwenden. A4-Seiten separat skalieren.';
-    if (!surface && !pages.length && requireSurface)
-      return 'Neue digitale Embeds benötigen displayDensity v1 und ein div mit data-tafelraum-surface direkt unter body um den gesamten sichtbaren Inhalt einschließlich Bedienelementen.';
+    if (mode !== 'v1') {
+      if (canvases.length || layers.length || surface) return 'Canvas und Zeichenebenen benötigen displayDensity v1.';
+      return;
+    }
+    const pages = Array.from(document.querySelectorAll('[data-tafelraum-page]'));
+    if (!layers.length && !surface) return 'Gemeinsame Fläche oder passive Zeichenebene fehlt.';
+    if (canvases.length && typeof window.tafelraumDisplay?.redraw !== 'function')
+      return 'window.tafelraumDisplay.redraw fehlt.';
+    if (canvases.some(el => !el.parentElement?.closest('[data-tafelraum-paint]')))
+      return 'Canvas benötigt eine eigene passive Zeichenebene.';
+    const controls = 'html,body,button,a[href],input,textarea,select,[contenteditable],[data-tafelraum-interactive]';
+    if (layers.some(el => el.matches(controls + ',canvas') || el.querySelector(controls + ',[data-tafelraum-paint]')))
+      return 'Zeichenebenen müssen passiv und getrennt bleiben.';
+    if (surface && (!surface.matches('body > div') || document.querySelectorAll('[data-tafelraum-surface]').length !== 1 || pages.length))
+      return 'Ein einzelnes div mit data-tafelraum-surface direkt unter body verwenden. Für A4-Seiten nur die Zeichenebene markieren.';
+    if (!exercise) return;
     if (surface && [...document.body.children].some(el => el !== surface && el.getClientRects().length && el.offsetWidth && el.offsetHeight))
       return 'Alle sichtbaren Elemente müssen innerhalb der gemeinsamen Fläche liegen.';
     if (surface) {
@@ -543,23 +553,15 @@ export async function verifyMaterialZoom(frame, manifest, requireSurface = false
       }) || [surface, ...surface.querySelectorAll('[style]')].some(el => relative.test(el.style.cssText)))
         return 'Mac-Zoom verändert Viewport- und Containermaße innerhalb der Fläche. Verwende px, Prozent oder var(--tafelraum-width) und var(--tafelraum-height) wie in display-density.md.';
     }
-    const charts = Array.from(document.querySelectorAll('svg,canvas')).filter(el =>
-      el.getClientRects().length && (el.matches('canvas') || el.querySelector('text')) &&
-      !el.closest(controls) && !el.querySelector(controls));
-    const plots = charts.filter(el => el.closest('[data-tafelraum-page]'));
-    if (!plots.length && !surface && mode !== 'v1') return;
-    if (mode !== 'v1' || plots.some(el => !el.closest('[data-tafelraum-paint]')))
-      return 'Diagrammblatt benötigt displayDensity v1 und eine passive data-tafelraum-paint-Ebene um das Diagramm.';
     await document.fonts.ready;
     const css = document.createElement('style');
     css.textContent = style;
     document.head.append(css);
     const root = document.documentElement;
     const previous = root.dataset.tafelraumDensity;
-    const layers = [...document.querySelectorAll('[data-tafelraum-paint]')];
     const fields = [...document.querySelectorAll('input,textarea,select,button')];
-    const targets = surface ? [surface, ...layers] : plots.length ? plots : layers;
-    const measured = [...new Set([...pages, ...targets, ...fields])];
+    const targets = surface ? [surface, ...layers] : layers;
+    const measured = [...new Set([...pages, ...targets, ...canvases, ...fields])];
     const geometry = () => measured.flatMap(el => {
       const {x,y,width,height} = el.getBoundingClientRect();
       return [x,y,width,height];
@@ -582,8 +584,23 @@ export async function verifyMaterialZoom(frame, manifest, requireSurface = false
     const state = () => JSON.stringify(fields.map(f => [f.value, f.checked]));
     const before = [...geometry(),...lines()], initial = state();
     const extent = surface && [surface.scrollWidth, surface.scrollHeight];
-    const canvases = [...document.querySelectorAll('canvas')];
-    const buffers = canvases.map(el => [el.width,el.height]);
+    // Resizing alone erases the bitmap. Check for loss of existing ink with
+    // a small downsample. An empty drawing pad may legitimately start blank.
+    const hasInk = el => {
+      if (!el.width || !el.height) return false;
+      const sample = document.createElement('canvas');
+      sample.width = sample.height = 64;
+      const ctx = sample.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(el, 0, 0, 64, 64);
+      try {
+        return ctx.getImageData(0,0,64,64).data.some((value, i) => i % 4 === 3 && value);
+      } catch (error) {
+        if (error.name === 'SecurityError') return null; // Opaque sandbox image.
+        throw error;
+      }
+    };
+    const buffers = canvases.map(el => ({width: el.width, height: el.height, ink: hasInk(el)}));
     try {
       for (const density of [2,1]) {
         root.dataset.tafelraumDensity = String(density);
@@ -594,16 +611,15 @@ export async function verifyMaterialZoom(frame, manifest, requireSurface = false
           let zoom = 1;
           for (let node = el; node; node = node.parentElement) {
             zoom *= Number(getComputedStyle(node).zoom);
-            if (node.hasAttribute('data-tafelraum-page')) {
-              if (Number(getComputedStyle(node).zoom) !== density) return true;
-              break;
-            }
+            if (node.hasAttribute('data-tafelraum-page')) break;
           }
           return zoom !== density;
-        })) return plots.length ? 'Die A4-Seite muss bei 2× einmal hochauflösen und bei 1× zurückschalten. Keine doppelte Skalierung.'
-          : 'Die Fläche muss genau einmal hochauflösen und bei 1× zurückschalten.';
-        if (canvases.some((el,i) => el.width !== buffers[i][0]*density || el.height !== buffers[i][1]*density))
+        })) return 'Die Zeichenebene muss genau einmal hochauflösen und bei 1× zurückschalten.';
+        if (canvases.some((el,i) => !el.isConnected || !el.width || !el.height ||
+            el.width !== buffers[i].width*density || el.height !== buffers[i].height*density))
           return 'Canvas-Puffer folgt der Anzeigedichte nicht.';
+        if (canvases.some((el,i) => buffers[i].ink && hasInk(el) === false))
+          return 'Canvas ist nach dem Dichtewechsel leer. Den Inhalt nach dem Ändern der Puffergröße neu zeichnen.';
         if (surface && (Math.abs(surface.scrollWidth - extent[0]) > 1 || Math.abs(surface.scrollHeight - extent[1]) > 1))
           return 'Beim Dichtewechsel verändert sich der Scrollbereich der Fläche.';
         const after = [...geometry(),...lines()];
@@ -617,7 +633,7 @@ export async function verifyMaterialZoom(frame, manifest, requireSurface = false
       else root.dataset.tafelraumDensity = previous;
       css.remove();
     }
-  }, {mode:manifest.displayDensity, style:interactiveDensityStyle, requireSurface});
+  }, {mode:manifest.displayDensity, style:interactiveDensityStyle, exercise});
   if (problem) throw Error('Zoomprüfung: ' + problem + ' Siehe display-density.md im HTML-Skill und das passende Starter-Beispiel. Überarbeite das Paket vor der Übergabe.');
 }
 
@@ -675,27 +691,7 @@ export async function inspectMaterial({verifyZoom = false, workspace, directory,
       const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame()
         && candidate.url().startsWith(origin + prefix));
       if (!frame) throw Error('Der geprüfte Materialeinstieg konnte nicht geladen werden.');
-      if (manifest.displayDensity) {
-        const problem = await frame.evaluate(mode => {
-          const paint = document.querySelectorAll("[data-tafelraum-paint]");
-          const canvas = document.querySelector("canvas");
-          if (mode === "native" && (canvas || paint.length)) return "Canvas oder Zeichenebene benötigt v1.";
-          if (mode === "v1" && !paint.length && !document.querySelector('body > div[data-tafelraum-surface]')) return "Gemeinsame Fläche oder passive Zeichenebene fehlt.";
-          if (canvas && typeof window.tafelraumDisplay?.redraw !== "function")
-            return "window.tafelraumDisplay.redraw fehlt.";
-          for (const surface of document.querySelectorAll("canvas")) {
-            if (!surface.parentElement?.closest("[data-tafelraum-paint]"))
-              return "Canvas benötigt eine eigene passive Zeichenebene.";
-          }
-          const controls = "html,body,button,a[href],input,textarea,select,[contenteditable],[data-tafelraum-interactive]";
-          for (const layer of paint) {
-            if (layer.matches(controls + ",canvas") || layer.querySelector(controls + ",[data-tafelraum-paint]"))
-              return "Zeichenebenen müssen passiv und getrennt bleiben.";
-          }
-        }, manifest.displayDensity);
-        if (problem) throw Error("displayDensity: " + problem);
-      }
-      if (verifyZoom) await verifyMaterialZoom(frame, manifest, verifyZoom === 'new');
+      if (verifyZoom || manifest.displayDensity) await verifyMaterialZoom(frame, manifest, {exercise: verifyZoom});
       const report = {viewport: size};
       report.results = await runActions({page, frame, actions, workspace, signal: active,
         inspection: {report, missing, sceneCheckFrom, multiple: Boolean(viewports)}});

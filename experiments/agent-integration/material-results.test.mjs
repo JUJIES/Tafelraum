@@ -1060,7 +1060,7 @@ test('two teacher windows adopt a chat PDF from the initiating view only', {time
   assert.deepEqual(await readFile(join(archive, inventory.basis.archivePath, ref.path)), await readFile(pdf));
 });
 
-test('a passive worksheet chart cannot be offered as a native-only interactive package', {skip:process.platform !== 'darwin'}, async t => {
+test('the offer accepts unmarked native SVG and requires density for a raster chart', {skip:process.platform !== 'darwin'}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-chart-')));
   t.after(() => rm(root, {recursive:true, force:true}));
   const archive = join(root, 'archive');
@@ -1071,9 +1071,13 @@ test('a passive worksheet chart cannot be offered as a native-only interactive p
   const results = await createMaterialResults({archive, checkArchive: async () => {},
     getKit: () => ({root: resolve('.'), nodeBinary: process.execPath})});
   await writeFile(join(folder, 'manifest.json'), JSON.stringify({format:'tafelraum-interactive-html',
-    schemaVersion:1, title:'Messung', id:'chart', entry:'index.html', displayDensity:'native'}));
-  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Messung</title><main data-tafelraum-page>' +
-    '<svg width="200" height="100"><text y="20">Zeit</text></svg><textarea></textarea></main>');
-  await assert.rejects(results.offer(randomUUID(), {kind:'interactive', title:'Messung',
-    files:[{root:workspace, path:'chart', packageFolder:true}]}, new AbortController().signal), /Zoomprüfung.*v1/);
+    schemaVersion:1, title:'Messung', id:'chart', entry:'index.html'}));
+  const offer = () => results.offer(randomUUID(), {kind:'interactive', title:'Messung',
+    files:[{root:workspace, path:'chart', packageFolder:true}]}, new AbortController().signal);
+  const sheet = plot => writeFile(join(folder, 'index.html'), '<!doctype html><title>Messung</title><main data-tafelraum-page>' +
+    plot + '<textarea></textarea></main>');
+  await sheet('<svg width="200" height="100"><text y="20">Zeit</text></svg>');
+  assert.equal((await offer()).kind, 'interactive');
+  await sheet('<canvas></canvas>');
+  await assert.rejects(offer(), /Zoomprüfung.*v1/);
 });

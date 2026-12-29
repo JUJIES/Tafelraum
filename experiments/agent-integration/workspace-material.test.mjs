@@ -337,3 +337,16 @@ copy['copy'](source, 'lesson.pdf', destination, 'export', 'file', copy['Budget']
   ]), /Quelldatei wurde vor der Kopie geändert/);
   assert.deepEqual(await readdir(workspace), []);
 });
+
+test('direct import checks a dynamically created canvas before installation', {skip: process.platform !== 'darwin'}, async t => {
+  const {workspace} = await fixture(t);
+  const directory = 'dynamic';
+  const location = await makePackage(workspace, directory);
+  await writeFile(join(location, 'index.html'), `<!doctype html><body><script>
+    document.body.append(document.createElement('canvas'));
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+  </script>`);
+  const lessons = {kit, async context() { return {ready:true, id: lesson}; },
+    async installDigitalPackage() { assert.fail('Unexpected installation'); }};
+  await assert.rejects(importPackage({workspace, directory, lessons, lesson}), /Zoomprüfung.*v1/);
+});

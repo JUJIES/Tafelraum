@@ -111,7 +111,7 @@ export async function createExplanation(input, target, title, voice, images = []
   if (/^language bites\b/i.test(title.trim()) && scenes[0].series !== 'language-bites')
     throw Error('Language Bites benötigt series: "language-bites" in der ersten Szene.');
   const manifest = {
-    format:'tafelraum-interactive-html', schemaVersion:1, displayDensity:'v1', id, title, entry:'index.html',
+    format:'tafelraum-interactive-html', schemaVersion:1, id, title, entry:'index.html',
     defaultViewport:{width:1280,height:900},
     playback:{protocol:'room-v1',initialState:{version:1,position:0}}
   };

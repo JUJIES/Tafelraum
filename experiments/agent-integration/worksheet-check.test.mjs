@@ -51,6 +51,15 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     return {path, assets, browser, printScript, root, nodeBinary: process.execPath, role: 'worksheet'};
   }
 
+  await t.test('accepts native SVG on a printed page with editable fields and rejects an unmarked canvas', async () => {
+    const native = await fixture('native-chart', section(task + '<svg width="100" height="60"><text y="20">Zeit</text></svg>'));
+    const proof = await checkWorksheet(native);
+    assert.equal(proof.actualPages, 1);
+    assert.ok(proof.exercised);
+    const raster = await fixture('raster-chart', section(task + '<canvas width="100" height="60"></canvas>'));
+    await assert.rejects(checkWorksheet(raster), /Zoomprüfung.*v1/);
+  });
+
   await t.test('measures styled screen pages when CSS arrives after DOMContentLoaded', async () => {
     const {path} = await fixture('late-screen-css', section(task) + section(continuation));
     const context = await browser.newContext({viewport: {width: 794, height: 1123}});
