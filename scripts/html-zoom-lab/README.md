@@ -273,3 +273,25 @@ zoom. Inspect board-shotbase.png and board-shotmag.png in 2x-input-steady.
 Both input blocks use the frame. The load trial additionally tests the
 direct 1× baseline. The prototype uses CanvasSurface and a temporary archive.
 It does not wrap the full Tauri app or change any saved preferences.
+
+### Whole-sheet preview (development only)
+
+Run `node scripts/html-zoom-lab/whole-sheet.mjs` from the repository root and
+open the printed loopback URL. Stop with Ctrl+C to discard the temporary
+archive. Uses the real teacher CanvasSurface fixture and one chart starter.
+Compare “Nur Diagramm” and “Ganzes Blatt” above 100% board zoom. Use Hand
+to pan, Auswahl to enter text. Check that the input survives mode changes.
+The lab uses the existing visibility and density signal, applies double zoom
+with inverse scaling to the fixed A4 page and cancels nested plot scaling.
+The table has a fixed minimum height to avoid a WebKit rounding shift.
+This only tests the fixed starter layout. It does not validate variable
+page heights, other packages, multiple sheets or the installed app.
+Optical font sizing is disabled on screen to preserve line breaks across the density switch in WebKit.
+
+Run `node scripts/html-zoom-lab/whole-sheet-check.mjs` to launch a separate
+temporary archive with nine copies of the chart. The WebKit and Chromium
+check compares word positions by line, field boxes and the count of
+high-resolution diagrams after settling at 50%, 100%, 110% and 200%.
+The demo uses Arial because system-ui still moved a word between lines
+in Chromium on the test Mac. This is a fixture choice, not a font policy.
+These checks do not measure motion performance or cover other templates.

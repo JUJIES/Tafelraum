@@ -27,7 +27,23 @@
   textarea, .paper { width: 100%; border: 1px solid #69818b; border-radius: 6px }
   textarea { display: block; color: inherit; background: white; font: inherit; padding: 10px; resize: vertical }
   .paper { display: none }
-  @media screen { .drawn #series { display: none } }
+  @media screen {
+    main { width:794px; min-height:1123px; padding:38px 49px }
+    h1 { line-height:38px }
+    .drawn #series { display: none }
+    body, textarea { font-family: Arial, sans-serif; font-optical-sizing: none }
+    table { height: 76px }
+    /* Keep the scroll extent in logical units, including resized answers. */
+    :root[data-tafelraum-density="2"] .sheetBounds {
+      width: 794px; height: var(--sheet-height, 1123px); overflow: clip;
+    }
+    :root[data-tafelraum-density="2"] main {
+      zoom: 2; transform-origin: 0 0; transform: scale(.5);
+    }
+    :root[data-tafelraum-density="2"] main [data-tafelraum-paint] {
+      zoom: 1; transform: none;
+    }
+  }
   @page { size: A4 portrait; margin: 10mm 13mm }
   @media print {
     main { width: 184mm; min-height: 0; padding: 0 }
@@ -36,6 +52,7 @@
     .paper { display: block; height: 44mm }
   }
 </style>
+<div class="sheetBounds">
 <main data-tafelraum-page>
   <header>
     <b>WETTER · MESSWERTE VERGLEICHEN</b>
@@ -76,11 +93,19 @@
   <textarea id="reason" rows="6" maxlength="800"></textarea>
   <div class="paper" aria-hidden="true"></div>
 </main>
+</div>
 <script>
+  const sheet = document.querySelector("main");
+  function syncHeight() {
+    sheet.parentElement.style.setProperty("--sheet-height", Math.ceil(sheet.getBoundingClientRect().height) + "px");
+  }
+  new ResizeObserver(syncHeight).observe(sheet);
+
   // Redraw the same path with sample markers for the interactive view.
   const points = Array.from(document.querySelector("#series").points, point => [point.x, point.y]);
   const canvas = document.querySelector("canvas");
   function redraw(density) {
+    syncHeight();
     canvas.width = 680 * density;
     canvas.height = 260 * density;
     const ctx = canvas.getContext("2d");

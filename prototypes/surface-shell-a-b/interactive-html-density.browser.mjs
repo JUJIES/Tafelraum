@@ -99,6 +99,15 @@ async function verify(browser, room, incoming) {
       assert.deepEqual(await inside.locator("canvas").evaluate(c => [c.width, c.height]), [680*density, 260*density]);
     }
     await check(2);
+    // A user-expanded answer must extend the logical scroll area even at 2×.
+    const reason = inside.locator("#reason");
+    await reason.evaluate(field => field.style.height = "600px");
+    await reason.evaluate(async field => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (field.getBoundingClientRect().bottom > document.body.scrollHeight + 1)
+        throw Error("Expanded answer is clipped at high density");
+    });
+    await reason.evaluate(field => field.style.removeProperty("height"));
     const value = room ? "10 bis 12 Uhr" : "10 Uhr";
     await interval.fill(value);
     await waitForAnswer(value);

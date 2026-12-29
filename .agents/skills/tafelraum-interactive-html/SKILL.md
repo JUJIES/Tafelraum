@@ -85,10 +85,16 @@ Choose the material format freely. Once creating HTML, follow the
 [display contract and snippets](display-density.md). Declare `displayDensity`
 in the manifest. For new sheets prefer `v1` for bounded passive text and
 SVG details and use it for canvas. See the [chart starter](../../../docs/agent-examples/starter-chart/index.html).
+For fixed A4 charts use the full-page screen rules and zoom checks in that starter.
 Keep wrapping prose and controls in normal flow. Choose `native` when no
 separate paint layer is appropriate. Use the host bridge for v1. Check zoom and input in teacher and
 Room views for v1 and report any untested behaviour. Existing packages
 can still be read, imported or maintained without retrofitting this field.
+
+For new worksheets and solutions, follow the worksheet zoom acceptance
+check in the display contract. A changed line break, displaced input or
+lost answer blocks zoom acceptance. If a target is unavailable, report
+it as unverified. Do not claim a full zoom pass from package validation.
 
 ## Optional checks in the lesson assistant
 

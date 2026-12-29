@@ -12,6 +12,8 @@ separate directory with a new package ID.
   for new sheets with bounded passive details. It uses v1 for the unit, SVG
   axes and canvas line. The complete SVG supplies the path for screen and print.
   The semantic table makes each value accessible.
+  Its screen-only full-page rules keep the A4 layout stable across zoom.
+  Verify wrapping and field geometry after replacing the content.
   Two labelled answers travel through Room and leave blank space in print.
   Update the path, table, scale and labels together when changing the data.
 - [Worksheet](starter-worksheet/manifest.json) shows ordinary form fields and a

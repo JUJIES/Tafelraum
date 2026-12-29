@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-29 · Full-page zoom for new fixed A4 charts
+
+Use the existing v1 signal for the chart starter. Scale once and preserve
+logical size including resized answers. Verify line breaks, field geometry
+and input across density changes. Keep legacy packages, ordinary forms
+and print unchanged. See the [zoom lab](../../scripts/html-zoom-lab/README.md).
+
 ## 2026-12-29 · Passive detail in newly authored HTML
 
 Prefer the existing v1 display bridge for bounded passive text and SVG.

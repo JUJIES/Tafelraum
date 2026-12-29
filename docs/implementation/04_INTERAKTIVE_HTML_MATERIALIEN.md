@@ -17,7 +17,10 @@ neues HTML. Alte Pakete bleiben ohne Deklaration lesbar und importierbar.
   oder Messanzeigen bevorzugt `"displayDensity":"v1"` verwenden. Das
   [Temperaturdiagramm](../agent-examples/starter-chart/index.html) kombiniert
   diese Ebenen mit einer zugänglichen Datentabelle und zwei Antwortfeldern.
-  Steuerelemente, Feldbeschriftungen und umbrechender Text bleiben außerhalb.
+  Der neue A4-Starter zeichnet bei höherer Dichte auch die Seite in
+  unveränderter logischer Größe. Der Plot wird nur einmal skaliert.
+  Steuerelemente und Fließtext bleiben außerhalb der passiven Ebene.
+  Vor Übernahme Zeilenumbrüche, Trefferflächen und vergrößerte Felder prüfen.
 - `"displayDensity":"native"` für gewöhnliche Formulare, Fließtext und
   interaktive SVGs ohne separate Zeichenebene.
 - `"displayDensity":"v1"` für eigene Zeichenebenen. Die App liefert nur für

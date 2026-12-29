@@ -15,8 +15,14 @@ in normal flow outside paint layers. Choose `"displayDensity":"native"`
 when the content depends on reflow, automatic sizing or interactive SVG
 and has no separate paint layer. Retain accessible text and reading order.
 Keep the logical page and all hit targets unchanged.
-Do not zoom the document, iframe, paper, interactive elements or pointer
-coordinates. Never send local resolution through Room state.
+Keep the document viewport, iframe and pointer coordinates unchanged.
+For new fixed A4 chart sheets, use the complete chart starter including
+its screen-only page scaling, inverse transform and height tracking.
+Do not scale the passive plot twice. Keep fields outside passive layers.
+Choose stable font metrics at both densities and test actual wrapping.
+The starter uses Arial with optical sizing off and integral screen geometry.
+Check expanded textareas too. Dynamic layouts should keep selective
+detail until the full-page checks below pass. Never send local resolution through Room state.
 
 ## Canvas
 
@@ -81,3 +87,20 @@ after entering a test answer. Screen density styles must stay out of print. Veri
 visible detail, scroll, values, click and drag coordinates. For canvas,
 verify the buffer doubles, then returns to its initial size. The static
 checker cannot establish redraw quality or detect every dynamic element.
+
+## Worksheet zoom acceptance
+
+For each new worksheet and solution, keep page geometry independent of
+board zoom. Check the same material at 100%, above 100%, back below 100%
+and again at the original scale (suggested range 50–200%). Compare at
+the same logical page width after fonts and rendering have settled.
+Verify line breaks, page count, table and field positions, scrolling and
+hit targets. Type into a field before zooming and verify the value and
+click position afterwards. Include the longest prompt and a page boundary
+where applicable. Exercise teacher and Room separately when available.
+Record missing target checks explicitly. A manifest check or a static
+print preview alone cannot establish zoom stability.
+
+If text reflows, check optical font sizing and table rounding before
+changing layout. Never clip overflowing content to pass. Retain the A4
+print checks. Do not force full-page rendering on legacy or unverified layouts.
