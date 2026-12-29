@@ -71,7 +71,11 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
     }
     if (outcome === 'read-error') {
       hold.resolve();
-      await notReady.waitFor();
+      // A rejected initial read unmounts the editor. Only a slow read uses notReady.
+      const failure = page.getByRole('dialog', {name:'Die Tafel konnte nicht geöffnet werden.'});
+      await failure.getByRole('alert').filter({hasText:'Prüfarchiv vorübergehend nicht lesbar'}).waitFor();
+      await failure.getByRole('button', {name:'Erneut versuchen', exact:true}).waitFor();
+      assert.equal(await page.locator('.canvas-engine').count(), 0);
       await waiting.waitFor({state:'detached'});
       assert.equal(await saveError.count(), 0);
       assert.ok(requests.every(([url, method]) => url === sourceBoard && method === 'GET'));
