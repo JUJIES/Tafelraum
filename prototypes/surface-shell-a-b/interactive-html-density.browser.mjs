@@ -50,11 +50,13 @@ const server = await createServer({
           window.densityReady = false;
           window.visibilityLog = [];
           const watch = new IntersectionObserver(entries => {
-            for (const e of entries) window.visibilityLog.push([e.boundingClientRect.left, e.intersectionRatio, e.isIntersecting, document.visibilityState]);
+            for (const e of entries) window.visibilityLog.push([e.boundingClientRect.left, e.intersectionRatio, e.isIntersecting, e.rootBounds?.height, e.intersectionRect.height]);
           }, { threshold: Number.EPSILON });
           window.addEventListener("message", event => {
-            if (event.data?.type === "tafelraum:density-ready" && event.source === document.querySelector("iframe")?.contentWindow)
-              { window.densityReady = true; watch.observe(document.querySelector("iframe")); }
+            if (event.data?.type === "tafelraum:density-ready" && event.source === document.querySelector("iframe")?.contentWindow) {
+              window.densityReady = true;
+              watch.observe(document.querySelector("iframe"));
+            }
           });
           const root = createRoot(document.getElementById("root"));
           window.place = props => root.render(createElement(Material, props));
@@ -67,7 +69,9 @@ const server = await createServer({
         if (!["/room.html", "/teacher", "/sheet", "/legacy-sheet"].includes(path)) return next();
         response.setHeader("Content-Type", "text/html");
         response.end(path === "/sheet" ? native.sheet : path === "/legacy-sheet" ? legacy.sheet :
-          '<!doctype html><body style="margin:0;overflow:hidden"><div id="root"></div><script type="module" src="/density-fixture.js"></script>');
+          // Match the full-size clipping area in src/styles.css. The absolute iframe contributes no flow height.
+          '<!doctype html><style>html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}#root{position:relative}</style>' +
+          '<body><div id="root"></div><script type="module" src="/density-fixture.js"></script>');
       });
     },
   }],
@@ -117,6 +121,7 @@ async function verify(browser, isLegacy, room, incoming) {
         const rect = document.querySelector("iframe").getBoundingClientRect();
         return rect.left === left && Math.abs(rect.width - scale * 794) < 1;
       }, {left, scale});
+      assert.equal(await frame.evaluate(el => document.elementFromPoint(110, 60) === el), left === 100);
       if (!isLegacy && browser.browserType().name() === "webkit") {
         const mac = await page.evaluate(() => /Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints);
         if (mac) await inside.locator("html[data-tafelraum-scroll]").waitFor({
