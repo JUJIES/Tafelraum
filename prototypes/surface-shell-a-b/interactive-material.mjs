@@ -221,7 +221,7 @@ async function entryScripts(packageRoot, entry, inventory, displayDensity) {
   // when an unfinished example contains many more apparent opening tags.
   // Consume ordinary opening tags too: quoted attributes can contain script examples.
   const elements = /<!--[\s\S]*?(?:-->|$)|<(\/?[a-z][^\s/><]*)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^'"><])*)>/gi;
-  let canvas = false, paint = false;
+  let canvas = false, paint = false, surface = false;
   let templateDepth = 0, element;
   while ((element = elements.exec(html))) {
     const tag = element[1]?.toLowerCase();
@@ -230,13 +230,18 @@ async function entryScripts(packageRoot, entry, inventory, displayDensity) {
     if (!tag || tag.startsWith("/")) continue;
     if (tag === "canvas") canvas = true;
     const rawText = ["script", "textarea", "style", "title", "noscript"].includes(tag);
-    if (!rawText && (!displayDensity || !element[2].toLowerCase().includes("data-tafelraum-paint"))) continue;
+    if (!rawText && (!displayDensity || !/data-tafelraum-(?:paint|surface)/i.test(element[2]))) continue;
     const attributes = element[2];
     const attrs = new Map();
     for (const [, key, double, single, bare] of attributes.matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/g)) {
       if (!attrs.has(key.toLowerCase())) attrs.set(key.toLowerCase(), double ?? single ?? bare ?? "");
     }
     if (!rawText) {
+      if (!templateDepth && attrs.has("data-tafelraum-surface")) {
+        if (surface || tag !== "div" || attrs.has("data-tafelraum-paint"))
+          throw new Error("data-tafelraum-surface benötigt genau einen eigenen div-Container.");
+        surface = true;
+      }
       if (!templateDepth && attrs.has("data-tafelraum-paint")) {
         if (["html", "body", "canvas", "button", "input", "select", "a"].includes(tag) ||
           attrs.has("data-tafelraum-interactive") || attrs.has("contenteditable")) {
@@ -262,7 +267,7 @@ async function entryScripts(packageRoot, entry, inventory, displayDensity) {
   for (const [file, module] of pending) {
     sources.push(scriptSource(await readFile(path.join(packageRoot, file), "utf8"), module, enqueueFrom(file)));
   }
-  return { sources, paint, canvas };
+  return { sources, paint, canvas, surface };
 }
 
 export async function validateRoomStateContract(packageRoot) {
@@ -274,18 +279,18 @@ export async function validateRoomStateContract(packageRoot) {
 }
 
 async function checkRoomScripts(packageRoot, manifest, files) {
-  const { sources, paint, canvas } = await entryScripts(packageRoot, manifest.entry, files, manifest.displayDensity);
+  const { sources, paint, canvas, surface } = await entryScripts(packageRoot, manifest.entry, files, manifest.displayDensity);
   // Assignments and implementations may live in different linked scripts.
   const has = pattern => sources.some(source => pattern.test(source));
   if (manifest.displayDensity) {
     const raster = canvas || has(/\.\s*getContext\s*\(|\bOffscreenCanvas\b/);
     const redraw = has(/\bwindow\s*\.\s*tafelraumDisplay\s*=(?!=)/) && has(/\bredraw\s*[:(]/);
-    if (manifest.displayDensity === "native" && (raster || paint || redraw)) {
+    if (manifest.displayDensity === "native" && (raster || paint || surface || redraw)) {
       throw new Error("Canvas und Zeichenebenen benötigen displayDensity v1.");
     }
     if (raster && !redraw) throw new Error("Canvas benötigt window.tafelraumDisplay mit redraw(density).");
-    if (manifest.displayDensity === "v1" && !paint) {
-      throw new Error("displayDensity v1 benötigt eine passive Ebene mit data-tafelraum-paint.");
+    if (manifest.displayDensity === "v1" && !paint && !surface) {
+      throw new Error("displayDensity v1 benötigt data-tafelraum-surface oder data-tafelraum-paint.");
     }
   }
   if (manifest.playback && (!has(/\bwindow\s*\.\s*tafelraumPlayback\s*=(?!=)/)

@@ -209,7 +209,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         if (file.packageFolder && kind === 'interactive') {
           const folder = join(directory, name);
           const {files: inventory, defaultViewport: viewport, verifyZoom: required} = await checkDigitalPackage(getKit(), folder, signal);
-          verifyZoom = required;
+          verifyZoom = request.revisionOf ? required : 'new';
           defaultViewport = viewport;
           hasAudio = await packageHasAudio(folder, inventory, signal);
         }

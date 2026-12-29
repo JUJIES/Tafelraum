@@ -124,11 +124,51 @@ async function verify(browser, room, incoming) {
   } finally { await page.close(); }
 }
 
+// A digital surface owns the same scroll position reported to annotations
+// and Room. Exercise actual parent messages without modifying the worksheet.
+async function verifyViewport(browser) {
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  try {
+    page.setDefaultTimeout(5000);
+    const html = renderInteractiveMaterialHtml({}, `<!doctype html><body>
+      <div data-tafelraum-surface><main style="height:900px;padding:20px">
+        <button style="height:48px;width:144px" onclick="this.textContent='OK'">Start</button>
+      </main></div></body>`, manifest, manifest.entry, new URL("http://localhost/index.html"));
+    await page.setContent('<iframe sandbox="allow-scripts" width="640" height="420"></iframe>');
+    await page.evaluate(source => {
+      window.addEventListener("message", e => {
+        if (e.data.type === "tafelraum:interactive-scroll") window.reported = e.data.scrollY;
+      });
+      document.querySelector("iframe").srcdoc = source;
+    }, html.toString());
+    const frame = page.frameLocator("iframe");
+    const viewport = frame.locator("[data-tafelraum-surface]");
+    await viewport.waitFor();
+    const send = data => page.evaluate(message =>
+      document.querySelector("iframe").contentWindow.postMessage(message, "*"), data);
+    const resize = async density => {
+      await send({type:"tafelraum:display-density", density});
+      await frame.locator(`html[data-tafelraum-density="${density}"]`).waitFor();
+      assert.deepEqual(await viewport.evaluate(el => [el.offsetWidth, el.offsetHeight,
+        Number(getComputedStyle(el).zoom)]), [640,420,density]);
+    };
+    await resize(2);
+    await frame.getByRole("button").click();
+    await send({type:"tafelraum:interactive-room-scroll", scrollX:0, scrollY:120});
+    await page.waitForFunction(() => window.reported === 120);
+    await resize(1);
+    assert.equal(await viewport.evaluate(el => el.scrollTop), 120);
+    assert.equal(await frame.getByRole("button").textContent(), "OK");
+    console.log(browser.browserType().name(), "digital surface click and Room scroll passed");
+  } finally { await page.close(); }
+}
+
 try {
   await server.listen();
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
+      await verifyViewport(browser);
       const teacher = await verify(browser, false);
       const room = await verify(browser, true, teacher);
       await verify(browser, false, room);

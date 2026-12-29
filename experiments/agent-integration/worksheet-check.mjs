@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {materialCheckModule, printHostModule} from './host-layout.mjs';
-import {launchIsolated, serveSnapshotAsset, verifyWorksheetZoom} from './material-browser.mjs';
+import {launchIsolated, serveSnapshotAsset, verifyMaterialZoom} from './material-browser.mjs';
 
 const {checkPrintedPdf} = await import(materialCheckModule);
 const {printHost} = await import(printHostModule);
@@ -439,7 +439,7 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
     active.throwIfAborted();
     context.setDefaultTimeout(operationTimeout);
     const {page, errors} = await openScreen(context, path, manifest);
-    await verifyWorksheetZoom(page, manifest);
+    await verifyMaterialZoom(page, manifest);
     const screen = await survey(page, false);
     verifySections(screen, 'Bildschirm', plannedPages);
     for (const [index, section] of screen.sections.entries()) {

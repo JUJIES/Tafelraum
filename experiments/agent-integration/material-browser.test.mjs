@@ -514,3 +514,42 @@ test('the shipped A4 starter redraws its canvas and keeps editable fields throug
   await cp('docs/agent-examples/starter-chart', join(workspace, 'starter-chart'), {recursive:true});
   await inspectMaterial({workspace, directory:'starter-chart', verifyZoom:true, actions:[{type:'read'}]});
 });
+
+test('fresh digital embeds share a viewport and keep passive canvas buffers independent of controls', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:'new', actions:[{type:'read'}]});
+  await assert.rejects(check(), /Zoomprüfung.*data-tafelraum-surface/);
+  const path = join(source, 'manifest.json');
+  await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
+  const html = `<!doctype html><style>button,input{box-sizing:border-box;width:120px;height:40px;vertical-align:top}</style><div data-tafelraum-surface><div data-tafelraum-paint style="width:160px;height:80px">
+    <canvas width="160" height="80" style="width:160px;height:80px"></canvas></div>
+    <input value="72"><button>Start</button></div><script>
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+    window.tafelraumDisplay={redraw(d){const c=document.querySelector('canvas');c.width=160*d;c.height=80*d}};
+    </script>`;
+  await writeFile(join(source, entry), html);
+  await check();
+  await writeFile(join(source, entry), html.replace('160*d', '160'));
+  await assert.rejects(check(), /Canvas-Puffer/);
+  await writeFile(join(source, entry), html + '<button>Outside</button>');
+  await assert.rejects(check(), /innerhalb/);
+});
+
+test('the digital starter fits the shared zoom viewport', darwin, async t => {
+  const {workspace} = await fixture(t);
+  await cp('docs/agent-examples/starter-interactive', join(workspace,'starter-interactive'), {recursive:true});
+  await inspectMaterial({workspace,directory:'starter-interactive',verifyZoom:'new',actions:[{type:'read'}]});
+});
+
+test('Mac viewport sizing is checked before a new activity is offered', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:'new', actions:[{type:'read'}]});
+  const path = join(source, 'manifest.json');
+  await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
+  const html = '<!doctype html><style>body{--tafelraum-height:100dvh}main{padding-top:4vh}</style>' +
+    '<div data-tafelraum-surface><main>Quiz</main></div>';
+  await writeFile(join(source, entry), html);
+  await assert.rejects(check(), /Mac-Zoom/);
+  await writeFile(join(source, entry), html.replace('4vh', 'calc(.04 * var(--tafelraum-height))'));
+  await check();
+});

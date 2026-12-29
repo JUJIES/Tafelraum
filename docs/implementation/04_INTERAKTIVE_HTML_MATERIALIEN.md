@@ -13,16 +13,25 @@ Die Formatwahl bleibt offen. Bei neu erstelltem HTML ist die Prüfung mit
 `material.displayDensity` zurück. Ohne diese Angabe fehlt der Nachweis für
 neues HTML. Alte Pakete bleiben ohne Deklaration lesbar und importierbar.
 
+- Neue digitale HTML-Embeds verwenden unabhängig vom Inhalt `"displayDensity":"v1"`
+  und genau ein `<div data-tafelraum-surface>` direkt im Body um die gesamte
+  sichtbare Oberfläche einschließlich Bedienung. Der Host hält die logischen
+  Maße des Frames über `--tafelraum-width` und `--tafelraum-height` stabil,
+  skaliert nur einmal und verwendet die Fläche als Scrollwurzel. Im Inneren
+  Pixel, Prozent oder diese Variablen verwenden. Viewport- und Containermaße
+  können im Mac-Webview beim Zoom umspringen. Canvas-Puffer bleiben separat
+  nachzuzeichnen. Das [digitale Beispiel](../agent-examples/starter-interactive/index.html)
+  und der Filmgenerator nutzen denselben Vertrag. Die Freigabe neuer digitaler
+  Chatangebote prüft die Fläche. Bestehende Archivpakete bleiben lesbar.
 - Für neue HTML-Blätter mit abgegrenzten passiven Beschriftungen, SVG-Grafiken
-  oder Messanzeigen bevorzugt `"displayDensity":"v1"` verwenden. Das
+  oder Messanzeigen bevorzugt `"displayDensity":"v1"` verwenden. Bei A4-Seiten mit beschriftetem passivem SVG-Diagramm oder Canvas ist der Ganzblattwechsel Pflicht. Das
   [Temperaturdiagramm](../agent-examples/starter-chart/index.html) kombiniert
   diese Ebenen mit einer zugänglichen Datentabelle und zwei Antwortfeldern.
   Der neue A4-Starter zeichnet bei höherer Dichte auch die Seite in
   unveränderter logischer Größe. Der Plot wird nur einmal skaliert.
   Steuerelemente und Fließtext bleiben außerhalb der passiven Ebene.
   Vor Übernahme Zeilenumbrüche, Trefferflächen und vergrößerte Felder prüfen.
-- `"displayDensity":"native"` für gewöhnliche Formulare, Fließtext und
-  interaktive SVGs ohne separate Zeichenebene.
+- `"displayDensity":"native"` für fließende Arbeitsblätter ohne separate Zeichenebene und für Bestandsmaterial.
 - `"displayDensity":"v1"` für eigene Zeichenebenen. Die App liefert nur für
   diesen Einstieg die Bildschirmregeln für `data-tafelraum-paint` und die
   Anzeigehilfe mit. Canvas benötigt einen passiven Wrapper und

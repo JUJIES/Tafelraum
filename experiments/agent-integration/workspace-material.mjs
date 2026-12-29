@@ -233,10 +233,10 @@ export async function checkDigitalPackage(kit, packageDirectory, signal) {
   const checked = JSON.parse(stdout);
   if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
   if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
-  // Only route potential worksheet charts to the browser. The rendered DOM
+  // Route declared surfaces and marked worksheets to the browser. The rendered DOM
   // decides whether a visible passive diagram is present.
   const entry = await readFile(join(packageDirectory, checked.entry), {encoding:'utf8', signal});
-  const verifyZoom = /data-tafelraum-page/i.test(entry) && /<(?:svg|canvas)\b/i.test(entry);
+  const verifyZoom = checked.displayDensity === 'v1' || /data-tafelraum-(?:surface|page)/i.test(entry);
   return {id: checked.id, files: checked.files, defaultViewport: checked.defaultViewport, verifyZoom};
 }
 

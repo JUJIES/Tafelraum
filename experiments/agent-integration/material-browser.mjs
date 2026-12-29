@@ -512,19 +512,42 @@ function validateViewport(viewport) {
   }
 }
 
-// Only the authoring path invokes this probe. Stored material remains readable.
-// A visible, labelled chart on an A4 sheet needs the whole page, not just
-// a scaled plot. Interactive SVG controls and decorative icons are separate.
-export async function verifyWorksheetZoom(frame, manifest) {
-  const problem = await frame.evaluate(async ({mode, style}) => {
+// The same host signal drives interactive viewports, isolated paint and A4 pages.
+// Only newly offered digital activities require a full viewport. Existing
+// packages can still be opened or re-used without a format migration.
+export async function verifyMaterialZoom(frame, manifest, requireSurface = false) {
+  const problem = await frame.evaluate(async ({mode, style, requireSurface}) => {
     const pages = Array.from(document.querySelectorAll('[data-tafelraum-page]'));
     const controls = 'button,a[href],input,textarea,select,[contenteditable],[data-tafelraum-interactive]';
-    if (!pages.length) return;
+    const surface = document.querySelector('[data-tafelraum-surface]');
+    if (surface && (!surface.matches('body > div') || document.querySelectorAll('[data-tafelraum-surface]').length !== 1 ||
+        pages.length || mode !== 'v1'))
+      return 'Ein einzelnes div mit data-tafelraum-surface direkt unter body und displayDensity v1 verwenden. A4-Seiten separat skalieren.';
+    if (!surface && !pages.length && requireSurface)
+      return 'Neue digitale Embeds benötigen displayDensity v1 und ein div mit data-tafelraum-surface direkt unter body um den gesamten sichtbaren Inhalt einschließlich Bedienelementen.';
+    if (surface && [...document.body.children].some(el => el !== surface && el.getClientRects().length && el.offsetWidth && el.offsetHeight))
+      return 'Alle sichtbaren Elemente müssen innerhalb der gemeinsamen Fläche liegen.';
+    if (surface) {
+      // A Chromium-only geometry probe misses WKWebView resolving viewport
+      // units at half size inside a zoomed subtree. Check author rules before
+      // injecting host CSS. Media query conditions and unscaled body are safe.
+      const relative = /(?:\d|\.)(?:(?:s|l|d)?v|cq)(?:w|h|i|b|min|max)\b/i;
+      const unsafe = rules => [...rules].some(rule => {
+        if (rule.cssRules?.length && unsafe(rule.cssRules)) return true;
+        if (!rule.selectorText || !relative.test(rule.style?.cssText)) return false;
+        try { return surface.matches(rule.selectorText) || !!surface.querySelector(rule.selectorText); }
+        catch { return false; }
+      });
+      if ([...document.styleSheets].some(sheet => {
+        try { return unsafe(sheet.cssRules); } catch { return false; }
+      }) || [surface, ...surface.querySelectorAll('[style]')].some(el => relative.test(el.style.cssText)))
+        return 'Mac-Zoom verändert Viewport- und Containermaße innerhalb der Fläche. Verwende px, Prozent oder var(--tafelraum-width) und var(--tafelraum-height) wie in display-density.md.';
+    }
     const charts = Array.from(document.querySelectorAll('svg,canvas')).filter(el =>
       el.getClientRects().length && (el.matches('canvas') || el.querySelector('text')) &&
       !el.closest(controls) && !el.querySelector(controls));
     const plots = charts.filter(el => el.closest('[data-tafelraum-page]'));
-    if (!plots.length) return;
+    if (!plots.length && !surface && mode !== 'v1') return;
     if (mode !== 'v1' || plots.some(el => !el.closest('[data-tafelraum-paint]')))
       return 'Diagrammblatt benötigt displayDensity v1 und eine passive data-tafelraum-paint-Ebene um das Diagramm.';
     await document.fonts.ready;
@@ -533,8 +556,10 @@ export async function verifyWorksheetZoom(frame, manifest) {
     document.head.append(css);
     const root = document.documentElement;
     const previous = root.dataset.tafelraumDensity;
-    const fields = pages.flatMap(p => [...p.querySelectorAll('input,textarea,select,button')]);
-    const measured = [...pages, ...plots, ...fields];
+    const layers = [...document.querySelectorAll('[data-tafelraum-paint]')];
+    const fields = [...document.querySelectorAll('input,textarea,select,button')];
+    const targets = surface ? [surface, ...layers] : plots.length ? plots : layers;
+    const measured = [...new Set([...pages, ...targets, ...fields])];
     const geometry = () => measured.flatMap(el => {
       const {x,y,width,height} = el.getBoundingClientRect();
       return [x,y,width,height];
@@ -556,14 +581,16 @@ export async function verifyWorksheetZoom(frame, manifest) {
     };
     const state = () => JSON.stringify(fields.map(f => [f.value, f.checked]));
     const before = [...geometry(),...lines()], initial = state();
-    const canvases = plots.filter(el => el.matches('canvas'));
+    const extent = surface && [surface.scrollWidth, surface.scrollHeight];
+    const canvases = [...document.querySelectorAll('canvas')];
     const buffers = canvases.map(el => [el.width,el.height]);
     try {
       for (const density of [2,1]) {
         root.dataset.tafelraumDensity = String(density);
         window.tafelraumDisplay?.redraw(density);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        if (plots.some(el => {
+        if (targets.some(el => {
+          if (!el.isConnected) return true;
           let zoom = 1;
           for (let node = el; node; node = node.parentElement) {
             zoom *= Number(getComputedStyle(node).zoom);
@@ -573,9 +600,12 @@ export async function verifyWorksheetZoom(frame, manifest) {
             }
           }
           return zoom !== density;
-        })) return 'Die A4-Seite muss bei 2× einmal hochauflösen und bei 1× zurückschalten. Keine doppelte Skalierung.';
+        })) return plots.length ? 'Die A4-Seite muss bei 2× einmal hochauflösen und bei 1× zurückschalten. Keine doppelte Skalierung.'
+          : 'Die Fläche muss genau einmal hochauflösen und bei 1× zurückschalten.';
         if (canvases.some((el,i) => el.width !== buffers[i][0]*density || el.height !== buffers[i][1]*density))
           return 'Canvas-Puffer folgt der Anzeigedichte nicht.';
+        if (surface && (Math.abs(surface.scrollWidth - extent[0]) > 1 || Math.abs(surface.scrollHeight - extent[1]) > 1))
+          return 'Beim Dichtewechsel verändert sich der Scrollbereich der Fläche.';
         const after = [...geometry(),...lines()];
         if (before.length !== after.length || after.some((n,i) => Math.abs(n-before[i]) > 0.5) || initial !== state())
           return 'Beim Dichtewechsel ändern sich Umbrüche, Geometrie oder Eingaben.';
@@ -587,8 +617,8 @@ export async function verifyWorksheetZoom(frame, manifest) {
       else root.dataset.tafelraumDensity = previous;
       css.remove();
     }
-  }, {mode:manifest.displayDensity, style:interactiveDensityStyle});
-  if (problem) throw Error('Zoomprüfung: ' + problem + ' Siehe docs/agent-examples/starter-chart/index.html und display-density.md im HTML-Skill. Überarbeite das Paket vor der Übergabe.');
+  }, {mode:manifest.displayDensity, style:interactiveDensityStyle, requireSurface});
+  if (problem) throw Error('Zoomprüfung: ' + problem + ' Siehe display-density.md im HTML-Skill und das passende Starter-Beispiel. Überarbeite das Paket vor der Übergabe.');
 }
 
 export async function inspectMaterial({verifyZoom = false, workspace, directory, actions, signal, kit, viewport, viewports, sceneCheckFrom}) {
@@ -650,7 +680,7 @@ export async function inspectMaterial({verifyZoom = false, workspace, directory,
           const paint = document.querySelectorAll("[data-tafelraum-paint]");
           const canvas = document.querySelector("canvas");
           if (mode === "native" && (canvas || paint.length)) return "Canvas oder Zeichenebene benötigt v1.";
-          if (mode === "v1" && !paint.length) return "Passive Zeichenebene fehlt.";
+          if (mode === "v1" && !paint.length && !document.querySelector('body > div[data-tafelraum-surface]')) return "Gemeinsame Fläche oder passive Zeichenebene fehlt.";
           if (canvas && typeof window.tafelraumDisplay?.redraw !== "function")
             return "window.tafelraumDisplay.redraw fehlt.";
           for (const surface of document.querySelectorAll("canvas")) {
@@ -665,7 +695,7 @@ export async function inspectMaterial({verifyZoom = false, workspace, directory,
         }, manifest.displayDensity);
         if (problem) throw Error("displayDensity: " + problem);
       }
-      if (verifyZoom) await verifyWorksheetZoom(frame, manifest);
+      if (verifyZoom) await verifyMaterialZoom(frame, manifest, verifyZoom === 'new');
       const report = {viewport: size};
       report.results = await runActions({page, frame, actions, workspace, signal: active,
         inspection: {report, missing, sceneCheckFrom, multiple: Boolean(viewports)}});

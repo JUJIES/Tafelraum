@@ -787,11 +787,12 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     return current===document.documentElement?path.reverse():null;
   };
   const contentOwnsPointer=target=>target instanceof Element&&Boolean(target.closest(interactiveSelector));
+  const scrollRoot=()=>document.querySelector("body > div[data-tafelraum-surface]")||document.scrollingElement;
   const canScrollToward=(target,deltaX,deltaY)=>{
     const vertical=Math.abs(deltaY)>=Math.abs(deltaX);
     const delta=vertical?deltaY:deltaX;
     if(delta===0)return false;
-    const root=document.scrollingElement;
+    const root=scrollRoot();
     for(let node=target instanceof Element?target:null;node;node=node.parentElement){
       const style=getComputedStyle(node);
       const overflow=vertical?style.overflowY:style.overflowX;
@@ -805,7 +806,7 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   };
   const roomPan=(x,y,deltaX,deltaY)=>{
     const target=document.elementFromPoint(x,y);
-    const root=document.scrollingElement;
+    const root=scrollRoot();
     let changed=false;
     for(const axis of ["x","y"]){
       let remainder=axis==="x"?deltaX:deltaY;
@@ -836,7 +837,7 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     }
   };
   const postRootScroll=()=>{
-    const root=document.scrollingElement;
+    const root=scrollRoot();
     const x=Math.max(0,root?.scrollLeft||0),y=Math.max(0,root?.scrollTop||0);
     if(x===lastRootScroll.x&&y===lastRootScroll.y)return;
     lastRootScroll={x,y};
@@ -894,7 +895,7 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     if(event.data?.type==="tafelraum:interactive-room-scroll"){
       const x=event.data.scrollX,y=event.data.scrollY;
       if([x,y].every(value=>typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1000000)){
-        const root=document.scrollingElement;if(root){root.scrollLeft=x;root.scrollTop=y;}
+        const root=scrollRoot();if(root){root.scrollLeft=x;root.scrollTop=y;}
       }
       return;
     }
@@ -1023,8 +1024,20 @@ const interactiveMaterialScrollbarStyle = `<style data-tafelraum-scrollbars>@med
   ::-webkit-scrollbar-thumb:hover { background-color: #737d85; }
 }</style>`;
 
-export const interactiveDensityStyle = `:root[data-tafelraum-density="2"] [data-tafelraum-paint] {
+// Full viewport and isolated detail share one density signal. Keep scrolling
+// inside the logical viewport so the transformed backing size cannot leak out.
+export const interactiveDensityStyle = `
+    body:has(> [data-tafelraum-surface]) { margin: 0; width: 100vw; height: 100dvh; overflow: clip; }
+    body > [data-tafelraum-surface] {
+      box-sizing: border-box; width: var(--tafelraum-width, 100vw);
+      height: var(--tafelraum-height, 100dvh); overflow: auto;
+    }
+    :root[data-tafelraum-density="2"] body > [data-tafelraum-surface],
+    :root[data-tafelraum-density="2"] [data-tafelraum-paint] {
       zoom: 2; transform-origin: 0 0; transform: scale(.5);
+    }
+    :root[data-tafelraum-density="2"] [data-tafelraum-surface] [data-tafelraum-paint] {
+      zoom: 1; transform: none;
     }`;
 
 function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackLocal = false, sentenceCheck = false, density = false) {

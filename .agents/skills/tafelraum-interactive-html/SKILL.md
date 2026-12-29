@@ -83,13 +83,16 @@ migration on a compatible app. The sample CSS is optional.
 
 Choose the material format freely. Once creating HTML, follow the
 [display contract and snippets](display-density.md). Declare `displayDensity`
-in the manifest. For new A4 sheets with a labelled passive SVG diagram or
+in the manifest. For **every new digital embed**, use `v1` with a single
+`<div data-tafelraum-surface>` directly under body around the entire UI.
+Start from the [interactive starter](../../../docs/agent-examples/starter-interactive/index.html).
+This includes controls, text and scene content. The host owns scaling. Use px or percentages inside the surface. Viewport and container units can break Mac zoom.
+The film generator supplies the same container. For new A4 sheets with a labelled passive SVG diagram or
 canvas, require `v1`. Adapt the [chart starter](../../../docs/agent-examples/starter-chart/index.html)
 including the screen rules and height tracking for the whole page.
 This applies equally to single sheets offered as interactive HTML and to
 print pairs. Preserve the A4 page marker. Check the actual zoom transition.
-Keep wrapping prose and controls in normal flow. Choose `native` when no
-separate paint layer is appropriate. Use the host bridge for v1. Check zoom and input in teacher and
+Keep wrapping prose and controls in normal flow. Reserve `native` for flowing worksheets without a separate paint layer and existing packages. Use the host bridge for v1. Check zoom and input in teacher and
 Room views for v1 and report any untested behaviour. Existing packages
 can still be read, imported or maintained without retrofitting this field.
 

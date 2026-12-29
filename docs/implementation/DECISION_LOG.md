@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-29 · Shared interactive viewport
+
+New digital HTML offers and generated film players share one v1 surface.
+The host supplies logical viewport lengths, local zoom and scroll reporting.
+Keep paginated print, old materials and third-party frames on their existing
+contracts. Local audio and video controls share the existing surface scale.
+Media sources and playback state stay independent of zoom.
+
 ## 2026-12-29 · Validate chart worksheet zoom at handoff
 
 The HTML skill owns the authoring contract. Check marked A4 diagram pages

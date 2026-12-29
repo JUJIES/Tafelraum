@@ -113,8 +113,8 @@ test('interactive offers detect a nested MP4 soundtrack and preserve silent and 
     files: [{root: workspace, path: 'intro', packageFolder: true}]}, signal);
   const signal = new AbortController().signal;
   await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html',
-    schemaVersion: 1, title: 'Intro', id: 'intro', entry: 'index.html'}));
-  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><video controls src="assets/a.mp4"></video>');
+    schemaVersion: 1, title: 'Intro', id: 'intro', entry: 'index.html', displayDensity:'v1'}));
+  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><div data-tafelraum-surface><video controls src="assets/a.mp4"></video></div>');
   await cp(video, join(assets, 'a.mp4'));
   const silent = await offer(signal);
   assert.ok(projectMaterialResult(silent, true).defaultViewport.width > 0);
@@ -132,7 +132,7 @@ test('interactive offers detect a nested MP4 soundtrack and preserve silent and 
   await writeFile(join(workspace, 'track.wav'), wav);
   execFileSync(join(mediaRuntime, 'ffmpeg'), ['-v', 'error', '-i', 'intro/assets/a.mp4', '-i', 'track.wav',
     '-c:v', 'copy', '-c:a', 'aac', 'intro/assets/b.mp4'], {cwd: workspace});
-  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><video controls src="assets/b.mp4"></video>');
+  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><div data-tafelraum-surface><video controls src="assets/b.mp4"></video></div>');
   const narrated = await offer(signal);
   assert.equal(projectMaterialResult(narrated, true).hasAudio, true);
   assert.equal(projectMaterialResult(narrated, false).hasAudio, undefined);
@@ -350,8 +350,8 @@ async function generatePrivateOffers(t) {
             const folder = join(scratch, 'messkarte');
             await mkdir(folder);
             await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html',
-              schemaVersion: 1, title: 'Messkarte', id: 'messkarte', entry: 'index.html'}));
-            await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Messkarte</title><p>29 Grad.</p><button>Start</button><script src="run.js"></script></html>');
+              schemaVersion: 1, title: 'Messkarte', id: 'messkarte', entry: 'index.html', displayDensity:'v1'}));
+            await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Messkarte</title><div data-tafelraum-surface><p>29 Grad.</p><button>Start</button></div><script src="run.js"></script></html>');
             await writeFile(join(folder, 'run.js'), `const button = document.querySelector("button");
               window.tafelraumLive = {getState() {return {label: button.textContent}}, applyState(state) {button.textContent = state.label}};
               button.onclick = () => button.textContent = "Fertig";`);

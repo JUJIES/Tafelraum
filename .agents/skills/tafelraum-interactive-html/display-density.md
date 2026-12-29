@@ -1,5 +1,40 @@
 # Display density for newly authored HTML
 
+## Shared digital viewport
+
+Every new digital embed uses `"displayDensity":"v1"` with one viewport.
+Apply the same contract to any activity, independent of subject or type.
+The [interactive starter](../../../docs/agent-examples/starter-interactive/index.html)
+shows the structure. The explanation generator supplies it automatically.
+
+```html
+<body>
+  <div data-tafelraum-surface>
+    <main>…</main>
+    <button>Start</button>
+  </div>
+</body>
+```
+
+Keep body unpadded. Put the complete visible UI inside the div, with
+layout and spacing on its children. The host gives it a scrollable logical
+viewport and handles zoom after movement. Never scale the surface again.
+Use pixels or percentages for sizes inside the viewport. Never use viewport or
+container units (vw, vh, dvh, cqw, etc.) there. Mac WebKit can resolve them
+at half or double size under zoom. For viewport-relative lengths use
+`calc(.04 * var(--tafelraum-height))` or `var(--tafelraum-width)`, with
+fallbacks on the unscaled body for standalone preview:
+`body { --tafelraum-width:100vw; --tafelraum-height:100dvh; }`.
+Set logical sizes for inputs and buttons. Browser default widths can change
+with density. Use stable font metrics. Check WebKit geometry and avoid
+container units that count ancestor zoom twice.
+Do not reset input, timers, media, animation or focus on a density change.
+Keep controls outside passive paint layers. A canvas still needs its own
+passive wrapper and redraw from the current model. The host compensates
+nested paint automatically. Test hit targets and state at 1×, 2× and back.
+
+## Paginated worksheets
+
 For a new HTML sheet, identify details learners need to read at board zoom.
 Use `"displayDensity":"v1"` for fixed A4 chart pages with labelled passive
 SVG or canvas, including single HTML offers. Keep the chart inside a

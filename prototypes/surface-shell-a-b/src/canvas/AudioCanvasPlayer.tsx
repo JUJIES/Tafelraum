@@ -12,6 +12,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { getAudioPlayerViewportScale } from "./audio-embed";
+import { surfaceScale } from "./surface-scale";
 
 export type AudioCanvasPlayerFrame = {
   angle: number;
@@ -122,7 +123,7 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
     transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
     width: frame.width,
   } as CSSProperties;
-  const surfaceStyle = { transform: `scale(${scale})` } as CSSProperties;
+  const { zoom, transformScale } = surfaceScale(scale);
 
   return (
     <div
@@ -132,7 +133,7 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
     >
       <div
         className="audio-canvas-player__surface"
-        style={surfaceStyle}
+        style={{ zoom, transform: `scale(${transformScale})` }}
         onContextMenu={(event) => {
           if (isAudioControlTarget(event.target)) return;
           onContextMenu(event, frame.elementId);

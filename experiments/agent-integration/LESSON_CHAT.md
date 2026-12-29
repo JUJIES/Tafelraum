@@ -309,8 +309,12 @@ mentioning a skill. Verify the resulting action and any necessary specialist
 reference separately from skill reads. Only minimal test kits without skills need a
 separate root hint. Leave skill bodies and examples on disk until selected.
 
-Keep worksheet density rules in the existing interactive HTML skill. No
+Keep HTML density rules in the existing interactive HTML skill. No
 turn-level prompt, extra skill registration or required skill-read sequence.
+New digital offers require a single interactive viewport. Its controls
+stay interactive. Isolated paint layers remain passive and inherit density
+only once. The existing display bridge measures the logical iframe on resize.
+Reject viewport-dependent sizing inside zoomed surfaces that breaks Mac layout.
 For marked A4 pages with passive labelled inline SVG or canvas, check the
 rendered package during print staging, interactive offer and direct package
 import. The isolated browser exercises the host CSS at 2× and back, checks

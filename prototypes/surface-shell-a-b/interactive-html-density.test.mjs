@@ -53,7 +53,7 @@ test("redraw only on a changed, valid density from the parent", () => {
   const parent = { postMessage: message => calls.push(message.type) };
   const window = { parent, addEventListener: (type, fn) => events[type] = fn,
     tafelraumDisplay: { redraw: d => calls.push(d) } };
-  vm.runInNewContext(`(${installInteractiveHtmlDensityBridge.toString()})()`, { window, document: {documentElement: {dataset}} });
+  vm.runInNewContext(`(${installInteractiveHtmlDensityBridge.toString()})()`, { window, document: {documentElement: {dataset}, querySelector: () => null} });
   events.load();
   const send = (density, source = parent) => events.message({source, data: {type: "tafelraum:display-density", density}});
   send(2, {}); send(3); send("2"); send(1);

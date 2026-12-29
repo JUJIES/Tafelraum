@@ -459,6 +459,17 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
 
 // Serialized into the opted-in entry only. No transport through tafelraumLive.
 export function installInteractiveHtmlDensityBridge() {
+  // Native WKWebView resolves viewport units inside a CSS-zoomed subtree
+  // against the reduced viewport. Read the unscaled iframe once per resize.
+  const surface = document.querySelector("body > div[data-tafelraum-surface]");
+  if (surface) {
+    const resize = () => {
+      surface.style.setProperty("--tafelraum-width", window.innerWidth + "px");
+      surface.style.setProperty("--tafelraum-height", window.innerHeight + "px");
+    };
+    resize();
+    window.addEventListener("resize", resize);
+  }
   let current = 1;
   window.addEventListener("message", event => {
     if (event.source !== window.parent || event.data?.type !== "tafelraum:display-density") return;

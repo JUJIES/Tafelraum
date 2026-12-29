@@ -103,6 +103,10 @@ try {
   }, {kind,id});
   await host.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&theme=dark');
   await host.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
+  const zoomPlayer = (value, x = 500, y = 330) => host.evaluate(({value,x,y}) => {
+    const { api } = window.clipFixture;
+    api.updateScene({appState:{zoom:{value},scrollX:500/value-x,scrollY:330/value-y}});
+  }, {value,x,y});
   await button(host,'Testaudio').click();
   const audio = host.locator('.audio-canvas-player');
   await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio')?.readyState >= 1);
@@ -121,15 +125,36 @@ try {
   });
   assert.equal(await audio.locator('audio').evaluate(a=>a.playbackRate),Number(await rate.inputValue()));
   record('Audio player speed matches the selected rate after changing sources');
+  await button(audio,'Wiedergabe einstellen').click();
+  const audioSurface = audio.locator('.audio-canvas-player__surface');
+  const media = audio.locator('audio');
+  await media.evaluate(el => {el.muted=true;});
+  await button(audio,'Abspielen').click();
+  await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio').currentTime > 0);
+  const started = await media.evaluate(el => el.currentTime);
+  // The fixture uses a compact 250px audio frame with a 460px design grid.
+  for (const [value,width] of [[3,750],[0.8,200],[2,500]]) {
+    await zoomPlayer(value,135,414);
+    await host.waitForFunction(w=>document.querySelector('.audio-canvas-player').offsetWidth===w,width);
+    assert.ok(Math.abs((await audioSurface.boundingBox()).width-width)<1);
+    const transform = await audioSurface.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).a);
+    assert.ok(Math.abs(transform-Math.min(width/460,1))<.001);
+    assert.ok(await media.evaluate(el=>!el.paused && el.playbackRate===.75));
+  }
+  await host.waitForFunction(t=>document.querySelector('.audio-canvas-player audio').currentTime > t,started);
+  await button(audio,'Pausieren').click();
+  await audio.getByRole('slider',{name:'Wiedergabeposition'}).click();
+  await host.waitForFunction(()=>{
+    const player=document.querySelector('.audio-canvas-player audio');
+    return player.paused && !player.seeking && Math.abs(player.currentTime-player.duration/2)<1;
+  });
+  await zoomPlayer(1);
+  record('Audio zoom retains playback, control hits and layout resolution above design size');
   await button(host,'Testinhalt').click();
   await button(host,'Testvideo').click();
   const local = host.locator('.local-video-canvas-player');
   await host.waitForFunction(() => document.querySelector('.local-video-canvas-player video')?.readyState >= 1);
   const surface = local.locator('.local-video-canvas-player__surface');
-  const zoomPlayer = value => host.evaluate(value => {
-    const { api } = window.clipFixture;
-    api.updateScene({appState:{zoom:{value},scrollX:500/value-500,scrollY:330/value-330}});
-  }, value);
   await zoomPlayer(1.5);
   await host.waitForFunction(() => document.querySelector('.local-video-canvas-player').offsetWidth === 960);
   assert.equal((await surface.boundingBox()).width, 960);

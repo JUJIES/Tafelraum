@@ -2,31 +2,31 @@
   "renderer": "3541196bc39f208cf6a32118b49b299f8011d397074763ee04b2b697774b4c8e",
   "images": {
     "docs/agent-video/previews/tauchgang.png": {
-      "input": "037ec0472c9762ca78d95ee1d4fc3418e08fefca8073f5d37be09db44ed4c0bf",
+      "input": "73a9654ffef82d1b2969485ecefd4dd24d3072a79f7fbec41aeb2f487af01e35",
       "output": "a36a44a1f08581c2af6b321f3b4fd62e27d39a6f52bcc919488700acca31d129"
     },
     "docs/agent-video/previews/diagramm.png": {
-      "input": "6c68044f16a7b39b4caa115ce540d588cba55dd63459cdd1c34c8cc4cc29ea5d",
+      "input": "79bf77566da5662975932df50763834d2ef099b44396cfe3f856d75439540127",
       "output": "5fd6df1f9c16f85738f1f2ba494b051c1707327bee472007d4cb7f022ae69337"
     },
     "docs/agent-video/previews/wetter.png": {
-      "input": "591a83e2f3192a9d73d1128b81ae34c41e3491512e4a7458e5f377ddb8de631c",
+      "input": "8c4b7bc28483d2cd55d1bf55097cb59957f5b27e91885749cae9795e45a60734",
       "output": "4671829fbcc2938a0f342135341f9c7b151947aa950e50ee40cc59c2c84c8f23"
     },
     "docs/agent-video/previews/lauf.png": {
-      "input": "3fd133374f5e298a674657a7561d16ffa3d84a351ca983715ea971e5e31a8bcb",
+      "input": "e31ae6a6b3160312452325ccfb33e1dff83f8ed9e7e3b7b9372aa44d1078dc05",
       "output": "c9d251a44efe6af65f09e8f3f92cc76eb7cebfea037a5b7b11bbba4f297413f9"
     },
     "docs/agent-video/previews/flaeche.png": {
-      "input": "997d4d74c7b151851bec91b7ad56ac2b84a2edc1ab69cde27cc5b4d5aa4d917b",
+      "input": "eb7a81db6ff887b5fefdbd89d855efff2706d24cf11ced0ea399197a7b57ae3b",
       "output": "cad394f4000f19fe22b85750ee3114b11a650b233b14003c6b6b9f82b8789d87"
     },
     "docs/agent-video/previews/satz.png": {
-      "input": "d07c5b28aa7beb0ed4eea4471d792caa8f0ecef3c0f410c463586782b388e9dc",
+      "input": "7e2fe2c1ccabab520c221e370161c6f4bc4111dcc119baf20243ceba496c9c61",
       "output": "655310d3899b23ba2a6a99e000a01a48882d5b63ee9e796907c63443128e3229"
     },
     "docs/agent-video/previews/faehre.png": {
-      "input": "ff602b0d3414d01966b0f2421d4bab6b542d824097c0775864f1afa9a1c49fb8",
+      "input": "53065484bf4c42994f29543a190ec59f14043a3f08445130841fe178f31752a9",
       "output": "05c36b52466eed5b6deded0d874d6f85baf7019f0a33ca4a28dad27ebef41903"
     }
   }
