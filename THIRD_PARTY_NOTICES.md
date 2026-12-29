@@ -5,7 +5,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | Package | Recorded version | Package licence | Use |
 | --- | --- | --- | --- |
 | [@cortex-js/compute-engine](https://github.com/cortex-js/compute-engine) | 0.27.0 | MIT | App, dependencies, offline scientific calculator |
-| [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, [Tafelraum fork R27](docs/ENGINE_LAB.md) |
+| [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, dependencies, [Tafelraum fork R27](docs/ENGINE_LAB.md) |
 | [@fluentui/svg-icons](https://github.com/microsoft/fluentui-system-icons) | 1.1.348 | MIT | App, dependencies |
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.13.0 | Apache-2.0 OR MIT | App, dependencies |
 | [lucide-react](https://github.com/lucide-icons/lucide) | 1.96.0 | ISC | App, dependencies |
