@@ -2422,6 +2422,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           if (!applied) setCanvasActionError("Das Glücksrad wurde inzwischen geändert.");
           return applied;
         }} onMoveStart={startProjectedMediaMove}
+        shownMaterialId={clipControls?.shownMaterialId}
         onShow={materialControls?.active?materialControls.showWidget:undefined}
         onContextMenu={handleProjectedMediaContextMenu} onAction={(id, action, revision) => {
           if (changesTimerConfig(action) && timerRuntime.isConfigurationBusy()) {
@@ -2548,7 +2549,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
             focused={elementFocusFrames.some(frame => frame.elementId === interactiveHtmlQuickActions.elementId)}
             onClick={() => toggleMaterialFocus(interactiveHtmlQuickActions.elementId)}/>
           {materialControls?.active && (
-            <ShowMaterialButton position={interactiveHtmlQuickActions.focus} showing={materialControls.activeId === interactiveHtmlQuickActions.elementId}
+            <ShowMaterialButton position={interactiveHtmlQuickActions.focus} showing={clipControls?.shownMaterialId === interactiveHtmlQuickActions.elementId}
               onClick={() => materialControls.show(interactiveHtmlQuickActions.elementId)}/>
           )}
         </div>
@@ -2612,7 +2613,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
             focused={elementFocusFrames.some(frame => frame.elementId === videoQuickActions.videoId)}
             onClick={() => toggleMaterialFocus(videoQuickActions.videoId)}/>
           {videoQuickActions.kind === "app" && materialControls?.active && (
-            <ShowMaterialButton position={videoQuickActions.focus} showing={materialControls.activeId === videoQuickActions.videoId}
+            <ShowMaterialButton position={videoQuickActions.focus} showing={clipControls?.shownMaterialId === videoQuickActions.videoId}
               onClick={() => materialControls.show(videoQuickActions.videoId)}/>
           )}
         </div>
@@ -2654,7 +2655,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           </QuickActionButton>
           {cropMenu}
           {materialControls?.active && (
-            <ShowMaterialButton position={imageQuickActions.focus} showing={materialControls.activeId === imageQuickActions.imageId}
+            <ShowMaterialButton position={imageQuickActions.focus} showing={clipControls?.shownMaterialId === imageQuickActions.imageId}
               onClick={() => materialControls.show(imageQuickActions.imageId)}/>
           )}
         </div>

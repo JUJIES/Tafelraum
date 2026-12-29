@@ -60,6 +60,9 @@ try {
   await clip.click();
   assert.equal(await clip.getAttribute('aria-pressed'),'true');
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.active),false);
+  const liveFrame = host.locator('.clip-frame.is-active');
+  const timerShow = button(host, 'Timer zeigen');
+  await expect(liveFrame).toHaveCount(0);
   const opened = host.waitForEvent('popup');
   await button(host,'Raumansicht starten').click();
   const room = await opened;
@@ -67,6 +70,9 @@ try {
     const {ready,target} = window.clipFixture.room.state;
     return ready && target.kind === 'material' && target.number === 3;
   });
+  await expect(liveFrame.locator('.clip-number')).toHaveText('3');
+  await expect(timerShow).toHaveAttribute('aria-pressed','true');
+  await expect(room.locator('.clip-frame, .timer-widget__show')).toHaveCount(0);
   // Exercise the actual Room tool grip. The bottom-centred toolbar overlaps the fitted timer.
   await button(room,'Werkzeugleiste einblenden').click();
   const grip = room.locator('.room-tools__drag');
@@ -114,10 +120,19 @@ try {
 
   await button(host,'Inhalt ausblenden').click();
   await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await expect(liveFrame).toHaveCount(0);
+  await expect(timerShow).toHaveAttribute('aria-pressed','false');
+  // Direct presentation reuses the saved outline without selecting its cue.
+  await timerShow.click();
+  await expect(liveFrame.locator('.clip-number')).toHaveText('3');
+  await expect(host.locator('.clip-material-outline')).toHaveCount(1);
+  assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.cueId), undefined);
+  await button(host,'Inhalt ausblenden').click();
   await button(host,/^Room Canvas,/).click();
   await button(host,'Tafelfläche live zeigen').click();
   await host.waitForFunction(() => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind === 'canvas');
   await button(host,'Raumvorschau').click();
+  await expect(liveFrame).toHaveCount(0);
   const preview = host.locator('.student-preview.is-room');
   await preview.locator('.timer-widget').waitFor();
   const pointer = '.live-laser-overlay';
@@ -192,6 +207,9 @@ try {
   await showMaterial.press('Space');
   const showing = button(actions, 'Material wird gezeigt');
   await expect(showing).toBeDisabled();
+  await expect(showing).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect(liveFrame.locator('.clip-material-outline')).toHaveCount(1);
+  await expect(liveFrame.locator('.clip-number')).toHaveCount(0);
   await expect(showing).toHaveAttribute('aria-pressed','true');
   await expect(showing).toHaveAttribute('title','Material wird gezeigt');
   await host.waitForFunction(()=>window.clipFixture.room.state.ready &&

@@ -12,7 +12,6 @@
   cursor: pointer;
   right: -50px;
   top: 0;
-  background: var(--toolbar, #fff);
   border: 0;
 }
 .calculator-case {

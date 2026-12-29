@@ -87,6 +87,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
       activeId: target.kind === 'clip' ? target.clip.id : target.kind === 'material' ? target.cueId ?? null : null,
       pending: active && !ready,
       shown: active && ready,
+      shownMaterialId: active && ready && target.kind === 'material' ? target.id : null,
       shortcut: clipShortcut, addSelected: addSelectedClip,
     },
     ready: Boolean(api),

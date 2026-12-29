@@ -157,13 +157,20 @@ try {
     assert.ok(Math.abs(face.y + face.height / 2 - (box.y + box.height / 2)) < 3);
   };
   await checkCase(projected);
-  await calc.getByTitle('Taschenrechner zeigen').click();
+  const show = calc.getByTitle('Taschenrechner zeigen');
+  await expect(show).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await show.click();
   await host.waitForFunction(
     () => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind === 'material',
   );
   await host.waitForFunction(() => window.clipFixture.room.getPreviewSnapshot()?.roomCalculators?.length === 1);
   assert.equal(await host.evaluate(() => window.clipFixture.room.getPreviewSnapshot().scene.elements.length), 0,
     'The material frame must draw the calculator only in the widget layer');
+  await expect(show).toHaveAttribute('aria-pressed', 'true');
+  const outline = host.locator('.clip-frame.is-active .clip-material-outline');
+  await expect(outline).toHaveCSS('border-width', '3px');
+  await expect(outline).toHaveCSS('border-radius', '4px');
+  await expect(host.locator('.clip-number')).toHaveCount(0);
   await tap(calc, 'sin', '3', '0', ')', '=');
   await check('0,5');
   await tap(projected, '=');
