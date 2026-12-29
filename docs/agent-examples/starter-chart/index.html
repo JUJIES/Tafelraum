@@ -97,7 +97,7 @@
 <script>
   const sheet = document.querySelector("main");
   function syncHeight() {
-    sheet.parentElement.style.setProperty("--sheet-height", Math.ceil(sheet.getBoundingClientRect().height) + "px");
+    sheet.parentElement.style.setProperty("--sheet-height", sheet.offsetHeight + "px");
   }
   new ResizeObserver(syncHeight).observe(sheet);
 

@@ -295,3 +295,10 @@ high-resolution diagrams after settling at 50%, 100%, 110% and 200%.
 The demo uses Arial because system-ui still moved a word between lines
 in Chromium on the test Mac. This is a fixture choice, not a font policy.
 These checks do not measure motion performance or cover other templates.
+
+Native Mac regression: at double density a 1123 px logical page reported
+561.5 px transformed height. Use offsetHeight for the outer layout and
+verify that hit targets remain inside it. Also check inherited line heights.
+In one model-authored chart a 26 px line became 13 px. A unitless line height
+kept all three field positions stable. Test native WebKit separately from
+Playwright WebKit, which did not reproduce the clipping.

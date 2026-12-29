@@ -19,6 +19,9 @@ Keep the document viewport, iframe and pointer coordinates unchanged.
 For new fixed A4 chart sheets, use the complete chart starter including
 its screen-only page scaling, inverse transform and height tracking.
 Do not scale the passive plot twice. Keep fields outside passive layers.
+Use `offsetHeight` for logical height. Transformed bounds can be halved in Mac WebKit.
+Prefer unitless line heights on the scaled page. Inherited pixel line heights
+can shrink in native WebKit. Compare actual field positions before and after zoom.
 Choose stable font metrics at both densities and test actual wrapping.
 The starter uses Arial with optical sizing off and integral screen geometry.
 Check expanded textareas too. Dynamic layouts should keep selective
