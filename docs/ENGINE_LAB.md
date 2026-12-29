@@ -1,7 +1,13 @@
-# Local Excalidraw fork experiment
+# Excalidraw editor dependency
 
-This branch is for synthetic browser checks. It requires the companion Git
-repository. It does not change any shared checkout, desktop bundle or archive.
+A normal checkout installs the [R27 package](../third-party/excalidraw/r27.tgz)
+through the app's npm lockfile. No adjacent repository or GitHub token is required.
+The package retains the upstream version and MIT notice. Its private npm flag
+prevents accidental publishing. The fork revision is checked against the
+[web inventory](../prototypes/surface-shell-a-b/public/licenses/web-provenance.json).
+The [source manifest](../third-party/source-distribution.json) pins both the
+package and the [reviewable changes](../third-party/excalidraw/r27.patch).
+Keep the historical ignored engine-lab tarball out of new builds.
 
 | Source | Commit |
 | --- | --- |
@@ -37,42 +43,43 @@ repository. It does not change any shared checkout, desktop bundle or archive.
 | Revision 24, eraser release (tafelraum/gesamt-28) | cf8c64d51b1bcffa860f72eb9d937c1e9d0f53a7 |
 | Revision 25, selection contrast (tafelraum/gesamt-28) | e2a2d3285b0a9bb0eaa6ed442e46d7a62fc7ea33 |
 | Revision 26, local font sources (tafelraum/offline-fonts) | 771faaf65227f6f2ba5cfe441d8a26927f17400c |
+| Revision 27, standalone editor configuration | 5abd26b55371d134001b60b99c64c09dcd28aeac |
 
-The companion repository has its own TAFELRAUM.md. The package is private.
-Its original version identifies the upstream base. The notice manifest also
-records the fork commit. npm pins the local tarball by SHA-512. Keep the
-31 MB build artifact outside Git. A new clone needs the fork source to build.
+## Review or rebuild the fork
 
-## Reproduce
-
-Use adjacent excalidraw and Tafelraum-public-dev directories. Tested with
-Node 22.18.0, npm 10.8.2 and Yarn Classic 1.22.22 on macOS. Run from the
-Tafelraum root with the companion repository already on the listed commit.
+Only maintainers changing the editor need this step. Start at the Tafelraum
+root with a clean checkout of upstream Excalidraw at the specified revision
+in a disposable adjacent directory. The patch includes the fork tests and
+TAFELRAUM.md. Run tests before building to avoid loading two editors.
+Reference environment is macOS with Node 22.18.0, npm 10.9.3 and Yarn Classic
+1.22.22. Compare the source tree independently of packaging differences.
 
 ```sh
 set -e
 node scripts/check-distribution.mjs public
-app="$PWD/prototypes/surface-shell-a-b"
+patch="$PWD/third-party/excalidraw/r27.patch"
 (
   cd ../excalidraw
-  test "$(git rev-parse HEAD)" = 771faaf65227f6f2ba5cfe441d8a26927f17400c
+  test "$(git rev-parse HEAD)" = a2ec2889babf7d2295469c6d90ebe77fae57df84
   test -z "$(git status --porcelain)"
+  git apply --index "$patch"
+  test "$(git write-tree)" = a19f567aea8b17b6daa70599696f5c126b5ed6b6
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
   yarn vitest run --minWorkers=1 --maxWorkers=1 packages/excalidraw
   yarn build:package
   cmp LICENSE packages/excalidraw/LICENSE
   cd packages/excalidraw
-  npm pack --ignore-scripts --pack-destination "$app/engine-lab"
+  npm pack --ignore-scripts
 )
-cd "$app"
-mv engine-lab/excalidraw-excalidraw-0.18.1.tgz engine-lab/excalidraw.tgz
-node --input-type=module -e '
-  import { readFileSync } from "node:fs";
-  import { createHash } from "node:crypto";
-  import assert from "node:assert/strict";
-  const pkg = JSON.parse(readFileSync("package-lock.json")).packages["node_modules/@excalidraw/excalidraw"];
-  assert.equal("sha512-" + createHash("sha512").update(readFileSync("engine-lab/excalidraw.tgz")).digest("base64"), pkg.integrity);'
+```
+
+For upgrades, review the package contents and licences, update the patch,
+tarball, web inventory, source manifest and npm lock together. Avoid embedding
+the hosted app environment. Verify the app against the committed package.
+
+```sh
+cd prototypes/surface-shell-a-b
 npm ci
 npm run build
 node --test src/canvas/opening-ink.test.ts src/canvas/opening-images.test.ts src/canvas/neighbor-images.test.ts

@@ -128,6 +128,8 @@ npm ci
 npm start
 ```
 
+The [Excalidraw fork](docs/ENGINE_LAB.md) is included in this repository. Keep the whole checkout when installing dependencies.
+
 Open the local address printed in the terminal. Tafelraum creates an empty lesson archive on first launch. If the interface opens in German, choose **Einstellungen → Sprache → English**. For a first lesson, drop a picture onto the board and write a question next to it.
 
 `npm start` builds the current source for browser use, then serves it with the local archive APIs. It does not create a desktop installer. After editing code, stop and start again to rebuild. For development with automatic reload, use `npm run dev`; both commands use the same lesson archive.

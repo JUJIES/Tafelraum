@@ -7,6 +7,7 @@ This repository contains the public teacher canvas, lesson archive, Room Canvas,
 | Material | Where to check it |
 | --- | --- |
 | Fluent icon geometry | The [icon notice](prototypes/surface-shell-a-b/src/icons/NOTICE.md) preserves the MIT copyright and licence. |
+| Excalidraw editor | The [pinned npm package and source patch](third-party/excalidraw/) retain upstream terms. See the [rebuild procedure](docs/ENGINE_LAB.md). |
 | Web dependencies and fonts | Notices under `prototypes/surface-shell-a-b/public/licenses/` accompany the code and font inventories. The web build obtains Excalidraw fonts from the pinned npm dependency. |
 | Liberation fonts | The source archive, original licence and exception, Debian patch and descriptor belong together. Keep their original terms when redistributing them. |
 | PDF.js and WASM | Nine original licence texts have version and hash records. The source distribution supplies notices. The web build performs additional checks on the assets it ships. |

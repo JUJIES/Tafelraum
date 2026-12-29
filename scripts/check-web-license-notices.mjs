@@ -29,6 +29,8 @@ export async function checkWebLicenseNotices(appRoot,{built=null}={}) {
  assert.equal(manifest.schemaVersion,1,'Unknown web notice manifest');
  for(const name of ['@excalidraw/excalidraw','@fluentui/svg-icons']) {
   const pkg=JSON.parse(await readFile(path.join(appRoot,'node_modules',name,'package.json'),'utf8'));
+  if(name==='@excalidraw/excalidraw' && manifest.excalidrawLocalFork)
+   assert.equal(pkg.tafelraumRevision,manifest.excalidrawLocalFork.tafelraumRevision,'Wrong Excalidraw fork revision');
   assert.equal(manifest.packages[name],pkg.version,`${name} changed: review and refresh notice evidence`);
  }
  const listed=manifest.files.map(row=>safeRelative(row.file));
