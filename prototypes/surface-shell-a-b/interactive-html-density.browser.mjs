@@ -47,6 +47,11 @@ const server = await createServer({
         }
         if (location.pathname === "/room.html") window.__TAFELRAUM_ROOM_DENSITY__ = 2;
         if (!mountRoomSurface()) {
+          window.densityReady = false;
+          window.addEventListener("message", event => {
+            if (event.data?.type === "tafelraum:density-ready" && event.source === document.querySelector("iframe")?.contentWindow)
+              window.densityReady = true;
+          });
           const root = createRoot(document.getElementById("root"));
           window.place = props => root.render(createElement(Material, props));
           window.place({ left: innerWidth, scale: 2 });
@@ -73,6 +78,9 @@ async function verify(browser, isLegacy, room, incoming) {
     const frame = host.locator("iframe");
     const ink = frame.contentFrame().locator("figure svg");
     await ink.waitFor({ state: "attached" });
+    // The bridge posts readiness on load, after the SVG enters the DOM.
+    const owner = await (await frame.elementHandle()).ownerFrame();
+    if (isLegacy) await owner.waitForFunction(() => window.densityReady);
     // The initial edge must be observed before the first pan.
     const left = await frame.evaluate(async element => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -96,7 +104,6 @@ async function verify(browser, isLegacy, room, incoming) {
       if (state) element.contentWindow.postMessage({ type: "tafelraum:interactive-apply", state }, "*");
     }, incoming);
     const interval = inside.locator("#interval");
-    const owner = await (await frame.elementHandle()).ownerFrame();
     const waitForAnswer = value => owner.waitForFunction(expected => window.answer?.interval === expected, value);
     if (incoming) await waitForAnswer(incoming.interval);
     assert.equal(await interval.inputValue(), incoming?.interval ?? "");

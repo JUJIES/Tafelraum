@@ -43,6 +43,8 @@ jobs:
         working-directory: prototypes/surface-shell-a-b
         run: npm exec -- playwright install --with-deps chromium
       - name: Test app, Room, archive and platform contracts
+        env:
+          TAFELRAUM_REFERENCE_BROWSER: chrome
         run: npm --prefix prototypes/surface-shell-a-b test
       - name: Test the mobile capture relay
         if: &full-ci github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref_type == 'tag'

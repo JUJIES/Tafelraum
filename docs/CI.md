@@ -7,7 +7,10 @@
 
 The Node suite also uses Chromium for offline reference materials and preview
 generation. All three source jobs install the locked Playwright browser before
-`npm test`.
+`npm test`. The offline state-transfer test additionally requires a working
+Chromium sandbox. Ubuntu uses the runner's installed Chrome for this test
+(`TAFELRAUM_REFERENCE_BROWSER=chrome`) because AppArmor blocks the downloaded
+headless shell from creating user namespaces. Keep the sandbox enabled.
 
 The browser groups take their commands from the app's `test:browser` npm
 script. Add each core check there once. Run `node scripts/check-browser-plan.mjs`

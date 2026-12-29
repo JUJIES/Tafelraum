@@ -135,9 +135,18 @@ try{
     await grip.press(key);
     await page.waitForFunction(edge=>document.documentElement.dataset.toolbar===edge,side);
     await settleMotion(page.locator('.toolbar'));
+    // The workspace and toolbar animate separately on a change of edge.
+    await page.locator('.workspace[data-docking]').waitFor({state:'detached'});
     await pen.click();
     const palette=page.getByRole('dialog',{name:'Adjust Pen',exact:true});
-    await palette.waitFor({timeout:3000});
+    await palette.waitFor({timeout:3000}).catch(async error => {
+      console.error(name, side, await pen.evaluate(button => ({
+        pressed: button.getAttribute('aria-pressed'), expanded: button.getAttribute('aria-expanded'),
+        scroll: [button.closest('.toolbar-items').scrollLeft, button.closest('.toolbar-items').scrollTop],
+        dialogs: [...document.querySelectorAll('[role=dialog],dialog[open]')].map(el => el.getAttribute('aria-label')),
+      })));
+      throw error;
+    });
     const missed=await palette.locator('button').evaluateAll(buttons=>buttons.filter(button=>{
       const {x,y,width,height}=button.getBoundingClientRect();
       return width<48 || height<48 || !button.contains(document.elementFromPoint(x+width/2,y+height/2));

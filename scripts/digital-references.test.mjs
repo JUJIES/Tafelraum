@@ -11,7 +11,9 @@ const events = page => page.evaluate(() => window.changes);
 
 test('digital references support retry, two-way state transfer, reopen and reset offline', async t => {
   const files = await read('files.json');
-  const browser = await chromium.launch({chromiumSandbox:true});
+  // Ubuntu's AppArmor policy permits the system Chrome sandbox.
+  const channel = process.env.TAFELRAUM_REFERENCE_BROWSER === 'chrome' ? 'chrome' : undefined;
+  const browser = await chromium.launch({chromiumSandbox:true, channel});
   t.after(() => browser.close());
   for (const [id, actions, success] of [
     ['digital-pairs', 'words0 meanings1 meanings0 words1 meanings1 words2 meanings2 words3 meanings3', /Alle Paare stimmen/],
