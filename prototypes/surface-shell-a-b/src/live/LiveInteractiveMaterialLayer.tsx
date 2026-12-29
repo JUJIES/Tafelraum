@@ -111,7 +111,8 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
   // a new object identity. Reapplying it can pause/restart an HTML player.
   const stateContent=useMemo(()=>JSON.stringify(material.state),[material.state]);
   useEffect(sync,[material.stateRevision,stateContent,receiptVersion]);
-  const style = {left:(material.x+state.scrollX)*zoom,top:(material.y+state.scrollY)*zoom,width:material.width*zoom,height:material.height*zoom,
+  const left = (material.x + state.scrollX) * zoom, top = (material.y + state.scrollY) * zoom;
+  const style = {left,top,width:material.width*zoom,height:material.height*zoom,
     "--room-html-titlebar-height": `${getInteractiveHtmlTitlebarProjection(material.height*zoom,zoom,material.roomContentOnly?0:interactiveHtmlTitlebarHeight).viewportHeight}px`,
     "--room-html-radius": `${interactiveHtmlCornerRadius*zoom}px`,
     transform:`rotate(${material.angle}rad)`} as CSSProperties;
@@ -133,7 +134,7 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
     }
     onReadyChange?.(material.instanceId, false);
   }, [material.instanceId, documentKey, onReadyChange]);
-  useInteractiveHtmlDensity(iframe, material.roomAppChannel ? null : src, surface.scale, cover.fullyCovered);
+  useInteractiveHtmlDensity(iframe, material.roomAppChannel ? null : src, surface.scale, cover.fullyCovered, left, top);
   const syncInput = useInteractiveHtmlInputGate(iframe, roomEnabled, true,
     material.cover ?? null, material.width*zoom, material.height*zoom, titlebar.viewportHeight, surface.scale);
   useEffect(()=>{

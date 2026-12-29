@@ -40,7 +40,7 @@ const server = await createServer({
         const src = new URLSearchParams(location.search).has("legacy") ? "/legacy-sheet" : "/sheet";
         function Material({ left, scale, covered }) {
           const ref = useRef(null);
-          useInteractiveHtmlDensity(ref, src, scale, covered);
+          useInteractiveHtmlDensity(ref, src, scale, covered, left, 50);
           return createElement("iframe", { ref, src, sandbox: "allow-scripts",
             style: { position: "absolute", left, top: 50, border: 0, ...${JSON.stringify(native.manifest.defaultViewport)},
               transformOrigin: "0 0", transform: "scale(" + scale + ")" } });

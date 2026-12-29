@@ -187,7 +187,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
   );
   const cover = getInteractiveHtmlCoverProjection(frame.width, frame.height, frame.coverRect);
   const inputBlocked = cover.fullyCovered || (!frame.embeddedApp && htmlPlaybackRestoring(frame.elementId));
-  useInteractiveHtmlDensity(iframeRef, frame.embeddedApp ? null : sourceUrl, content.scale, cover.fullyCovered);
+  useInteractiveHtmlDensity(iframeRef, frame.embeddedApp ? null : sourceUrl, content.scale, cover.fullyCovered, frame.centerX, frame.centerY);
   const syncInput = useInteractiveHtmlInputGate(iframeRef, !inputBlocked, !frame.embeddedApp,
     frame.coverRect, frame.width, frame.height, titlebar.viewportHeight, content.scale);
   const frameStyle = {

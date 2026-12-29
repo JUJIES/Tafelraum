@@ -2666,5 +2666,7 @@ migration.
 Keep format selection and layout open. Require an explicit display contract
 for new HTML in the authoring skill. Teacher and Room independently request
 2× only for visible, enlarged v1 entries. Preserve the logical viewport,
-input and shared state. Leave undeclared packages on the original path.
+input and shared state. WebKit rechecks the intersection once panning or
+zooming stops because it can miss the transition from edge contact to visible
+area. Leave undeclared packages on the original path.
 See [HTML materials](04_INTERAKTIVE_HTML_MATERIALIEN.md#anzeigedichte).
