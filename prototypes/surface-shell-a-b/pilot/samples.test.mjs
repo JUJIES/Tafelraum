@@ -32,7 +32,7 @@ test('desktop stages the same sample dependencies, server modules and assets as 
   await add('broken', '{"requires":"invalid"}');
   await add('missing', '{"requires":["unknown"]}');
 
-  await stagePractice(target, source);
+  await stagePractice(target, {source});
   const staged = await import(pathToFileURL(join(target, 'samples.mjs')));
   const samples = await staged.discoverSamples();
   const summary = (entries) => entries.map(({ directory, ...info }) => info);

@@ -4,7 +4,9 @@ From the shell project run `node pilot/start.mjs` with the project Node runtime 
 
 ## Reference and scope
 
-The standard preview and personal desktop list **Willkommen im Tafelraum** only.
+Use `npm run test:public-welcome` to test a fresh Public stage. After building, `node pilot/check-welcome.mjs --desktop --public` checks chapter entries. Append `--full` for continuous playback.
+
+The standard preview, Public desktop and personal desktop list **Willkommen im Tafelraum** only.
 It runs against the real UI. UI-only edits require a fresh app build and live
 checks, not a video export. Reuse unchanged recordings. The opening and closing
 clips omit invitations to the withdrawn placement exercise.

@@ -44,11 +44,10 @@ for (const relative of files) {
 await copyFile(path.join(repository, 'shared/mobile-capture/protocol.mjs'),
   path.join(server, 'mobile-capture-protocol.mjs'));
 
-// Keep unaccepted lessons out of published channels. The same renderer and
-// server run in a personal build and in the isolated desktop acceptance build.
-if (delivery.channel === 'qa-lesson-chat' || delivery.updatesEnabled === false) {
+// Public ships the reviewed welcome lesson. Authoring samples stay local.
+if (delivery.channel === 'public' || delivery.channel === 'qa-lesson-chat' || delivery.updatesEnabled === false) {
   const {stagePractice} = await import('../prototypes/surface-shell-a-b/pilot/samples.mjs');
-  await stagePractice(path.join(server, 'pilot'));
+  await stagePractice(path.join(server, 'pilot'), {welcomeOnly: delivery.channel === 'public'});
 }
 
 const personalLessonChat = delivery.channel === 'colleagues' && process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR;

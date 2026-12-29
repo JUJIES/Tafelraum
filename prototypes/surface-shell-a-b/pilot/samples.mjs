@@ -38,7 +38,7 @@ export async function discoverSamples(root = join(pilot, 'tutorials')) {
   return samples.sort((a, b) => a.id.localeCompare(b.id, 'en'));
 }
 
-export async function stagePractice(target, source = pilot) {
+export async function stagePractice(target, {source = pilot, welcomeOnly = false} = {}) {
   const root = join(target, 'tutorials');
   await mkdir(root, { recursive: true });
   for (const file of [
@@ -49,9 +49,14 @@ export async function stagePractice(target, source = pilot) {
   ]) {
     await copyFile(join(source, file), join(target, file));
   }
-  for (const { id, directory, requires, hasSeed, error } of await discoverSamples(
-    join(source, 'tutorials'),
-  )) {
+  const samples = await discoverSamples(join(source, 'tutorials'));
+  if (welcomeOnly) {
+    const welcome = samples.find(sample => sample.id === 'welcome');
+    if (!welcome?.hasSeed || welcome.error || welcome.requires.length !== 1 || welcome.requires[0] !== 'welcome')
+      throw Error('Public needs the self-contained welcome sample');
+  }
+  for (const { id, directory, requires, hasSeed, error } of samples) {
+    if (welcomeOnly && id !== 'welcome') continue;
     const dest = join(root, id);
     await mkdir(dest);
     const descriptor = join(dest, 'sample.json');

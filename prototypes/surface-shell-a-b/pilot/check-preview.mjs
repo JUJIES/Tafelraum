@@ -30,6 +30,23 @@ export async function waitForReplacement(page, previous) {
   }, previous);
 }
 
+// Exercise the real Public selection, outside the source module tree.
+async function stagePublic(root) {
+  const { execFileSync } = await import('node:child_process');
+  const { readFile, readdir } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { default: assert } = await import('node:assert/strict');
+  const resources = join(root, 'resources');
+  const config = await readFile(new URL('../src-tauri/tauri.public-release.conf.json', import.meta.url), 'utf8');
+  const stage = fileURLToPath(new URL('../../../scripts/stage-desktop-common.mjs', import.meta.url));
+  execFileSync(process.execPath, [stage, resources], { env: { ...process.env, TAURI_CONFIG: config } });
+  const server = join(resources, 'server');
+  assert.equal(JSON.parse(await readFile(join(server, 'desktop-release.json'), 'utf8')).channel, 'public');
+  assert.deepEqual(await readdir(join(server, 'pilot', 'tutorials')), ['welcome']);
+  return { entry: pathToFileURL(join(server, 'desktop-server.mjs')), webRoot: join(resources, 'web') };
+}
+
 // --desktop exercises the actual desktop HTTP entry with an empty teacher
 // archive. Never accept a caller-supplied archive, user profile or server URL.
 export async function withTeacher(engine, check) {
@@ -38,14 +55,14 @@ export async function withTeacher(engine, check) {
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
-  const { createDesktopServer } = await import('../desktop-server.mjs');
   const root = await mkdtemp(join(tmpdir(), 'lesson-desktop-test-'));
   let server;
   try {
-    server = await createDesktopServer({
-      archiveRoot: join(root, 'teacher'),
-      webRoot: fileURLToPath(new URL('../dist/', import.meta.url)),
-    });
+    const { entry, webRoot } = process.argv.includes('--public')
+      ? await stagePublic(root)
+      : { entry: new URL('../desktop-server.mjs', import.meta.url), webRoot: fileURLToPath(new URL('../dist/', import.meta.url)) };
+    const { createDesktopServer } = await import(entry.href);
+    server = await createDesktopServer({ archiveRoot: join(root, 'teacher'), webRoot });
     await check(engine, 'http://127.0.0.1:' + server.address().port + '/', 'Erster Unterricht');
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));

@@ -11,6 +11,10 @@ Verify each staged kit against its exact build source with
 Record its material revision and confirm that each packaged server accepts its
 own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
 
+## Desktop introduction
+
+Public Mac and Windows stage the welcome sample only. Verify the graduation cap, playback and return to the original board on both final packages. The simulated chat needs no teacher runtime. Manual builds and published Colleagues packages keep their existing selection.
+
 ## Mac teacher chat
 
 QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.

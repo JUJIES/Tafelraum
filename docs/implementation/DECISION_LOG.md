@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-29 · Public introduction and reproducible editor installation
+
+Public Mac and Windows include the isolated welcome lesson. Stage only its sample and retain the existing desktop capability boundaries. The previous offline-practice decision still applies to the exercise.
+
+The source now includes the [R27 editor dependency and patch](../ENGINE_LAB.md). This adds about 31 MB but keeps a fresh npm install independent of local build outputs and private repositories. The editor build excludes the upstream hosted application configuration.
+
 ## 2026-12-29 · Offline practice services
 
 Practice uses the local archive and scripted chat only. Do not register live

@@ -27,6 +27,7 @@ Chromium. It exercises sentence approval, native settings invocation and sandbox
 document changes in Chromium and WebKit. It uses a simulated native bridge, a
 synthetic credential on the private pipe and a stub provider. The Node suite
 continues to cover the provider and approval contracts.
+The startup group stages the Public welcome tutorial and checks isolation, chapter changes and return to the teacher in Chromium and WebKit.
 The startup group uses its clean build to start the staged desktop server on
 loopback and check both HTML entries. It compares PDF decoder bytes in the
 staged app, development server and production preview against the installed package.
