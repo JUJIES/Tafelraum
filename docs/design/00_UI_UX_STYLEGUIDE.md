@@ -117,6 +117,11 @@ converts a bare `2` to `2px`. On macOS 26.2, WKWebView scales pixel lengths and
 SVG stroke attributes twice under CSS zoom. Check the monitor arrow and muted
 controls at 2.2× and 6× in the built app. Playwright WebKit can miss this issue.
 
+Apply the same viewBox rule to zoomed audio and video players. Preserve
+1.9 units for video buttons and audio actions, 2 for the remaining icons.
+At high zoom, check that the seek arrows still surround an open space and
+the three slider lines remain distinct in Safari.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area

@@ -2435,10 +2435,20 @@ button {
   outline-offset: -2px;
 }
 
+/* Keep Lucide strokes in 24-unit viewBox proportions under WebKit CSS zoom.
+   Number and px widths are magnified twice on the Mac. */
+:is(.audio-canvas-player, .local-video-canvas-player) .lucide {
+  stroke-width: calc(2 / 24 * 100%);
+}
+
+.local-video-canvas-player button .lucide,
+.audio-canvas-player__actions .lucide {
+  stroke-width: calc(1.9 / 24 * 100%);
+}
+
 .local-video-canvas-player button svg {
   width: 19px;
   height: 19px;
-  stroke-width: 1.9;
 }
 
 .local-video-canvas-player button > span {
@@ -2761,7 +2771,6 @@ button {
 .audio-canvas-player__actions svg {
   width: 23px;
   height: 23px;
-  stroke-width: 1.9;
 }
 
 .audio-canvas-player__actions button > span {

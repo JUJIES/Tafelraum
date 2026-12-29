@@ -103,6 +103,17 @@ try {
   }, {kind,id});
   await host.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&theme=dark');
   await host.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
+  const checkIconStrokes = async player => {
+    const icons = await player.locator('svg.lucide').evaluateAll(nodes => nodes.map(icon => ({
+      stroke:getComputedStyle(icon).strokeWidth,
+      action:!!icon.closest('.audio-canvas-player__actions, .local-video-canvas-player button'),
+    })));
+    assert.ok(icons.filter(icon => icon.action).length >= 3);
+    for (const {stroke, action} of icons) {
+      assert.ok(stroke.endsWith('%') && Math.abs(parseFloat(stroke) - 100*(action ? 1.9 : 2)/24) < .001,
+        'Player icon must retain the Lucide viewBox stroke at every zoom, got ' + stroke);
+    }
+  };
   const zoomPlayer = (value, x = 500, y = 330) => host.evaluate(({value,x,y}) => {
     const { api } = window.clipFixture;
     api.updateScene({appState:{zoom:{value},scrollX:500/value-x,scrollY:330/value-y}});
@@ -137,6 +148,7 @@ try {
     await zoomPlayer(value,135,414);
     await host.waitForFunction(w=>document.querySelector('.audio-canvas-player').offsetWidth===w,width);
     assert.ok(Math.abs((await audioSurface.boundingBox()).width-width)<1);
+    await checkIconStrokes(audio);
     const transform = await audioSurface.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).a);
     assert.ok(Math.abs(transform-Math.min(width/460,1))<.001);
     assert.ok(await media.evaluate(el=>!el.paused && el.playbackRate===.75));
@@ -159,6 +171,7 @@ try {
   await host.waitForFunction(() => document.querySelector('.local-video-canvas-player').offsetWidth === 960);
   assert.equal((await surface.boundingBox()).width, 960);
   assert.equal(await surface.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a), 1);
+  await checkIconStrokes(local);
   await button(local,'Vollbild').click();
   await host.waitForFunction(() => document.fullscreenElement);
   assert.equal(await surface.evaluate(el => Number(getComputedStyle(el).zoom)), 1);
