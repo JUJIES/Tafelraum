@@ -48,14 +48,9 @@ const server = await createServer({
         if (location.pathname === "/room.html") window.__TAFELRAUM_ROOM_DENSITY__ = 2;
         if (!mountRoomSurface()) {
           window.densityReady = false;
-          window.visibilityLog = [];
-          const watch = new IntersectionObserver(entries => {
-            for (const e of entries) window.visibilityLog.push([e.boundingClientRect.left, e.intersectionRatio, e.isIntersecting, e.rootBounds?.height, e.intersectionRect.height]);
-          }, { threshold: Number.EPSILON });
           window.addEventListener("message", event => {
             if (event.data?.type === "tafelraum:density-ready" && event.source === document.querySelector("iframe")?.contentWindow) {
               window.densityReady = true;
-              watch.observe(document.querySelector("iframe"));
             }
           });
           const root = createRoot(document.getElementById("root"));
@@ -131,7 +126,7 @@ async function verify(browser, isLegacy, room, incoming) {
       if (isLegacy) {
         await inside.locator('html[data-tafelraum-density="' + density + '"]').waitFor({ state: "attached", timeout: 3000 }).catch(async error => {
           console.error("Expected density", density, await owner.evaluate(() => ({
-            visibility: document.visibilityState, observations: window.visibilityLog,
+            visibility: document.visibilityState,
             rect: document.querySelector("iframe").getBoundingClientRect().toJSON(),
           })), "actual", await inside.locator("html").getAttribute("data-tafelraum-density"));
           throw error;

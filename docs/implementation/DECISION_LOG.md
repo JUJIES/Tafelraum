@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-29 · Toolbar focus and scrolling
+
+Anchor pen and marker options at the scroll position measured on click.
+A deferred focus scroll at that position keeps the options open. Moving the
+strip away from that position dismisses them.
+
 ## 2026-12-29 · Public introduction and reproducible editor installation
 
 Public Mac and Windows include the isolated welcome lesson. Stage only its sample and retain the existing desktop capability boundaries. The previous offline-practice decision still applies to the exercise.

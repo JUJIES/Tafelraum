@@ -634,6 +634,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [penStrokeSizeId, setPenStrokeSizeId] = useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [markerStrokeSizeId, setMarkerStrokeSizeId] = useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [openColorTool, setOpenColorTool] = useState<InkTool | null>(null);
+  const paletteScroll = useRef<{ left: number; top: number } | null>(null);
   const [toolColorAnchor, setToolColorAnchor] = useState<ToolColorAnchor | null>(null);
   const [canvasPort, setCanvasPort] = useState<CanvasPort | null>(null);
   useEffect(() => {
@@ -879,7 +880,11 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     observer.observe(dock);
     const handleScroll = () => {
       laser.setOptions(false);
-      setOpenColorTool(null);
+      // WebKit can deliver a focus scroll after the click that opened the palette.
+      const offset = paletteScroll.current;
+      if (!offset || offset.left !== node.scrollLeft || offset.top !== node.scrollTop) {
+        setOpenColorTool(null);
+      }
       setInsertMenu(null);
       updateToolbarOverflow(true);
     };
@@ -1167,6 +1172,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           y: triggerBounds.top - toolbarBounds.top + triggerBounds.height / 2,
         });
       }
+      const strip = toolbarItemsRef.current;
+      paletteScroll.current = strip && { left: strip.scrollLeft, top: strip.scrollTop };
       setOpenColorTool(tool);
     } else {
       setOpenColorTool(null);

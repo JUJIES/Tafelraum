@@ -34,13 +34,14 @@ export function useInteractiveHtmlDensity(
       if (event.data?.type !== "tafelraum:density-ready" || event.source !== element?.contentWindow) return;
       current = 1;
       if (!observer) {
-        // Edge contact counts as intersecting even with zero area. A positive
-        // threshold also reports the first and last visible pixels on a pan.
+        // A touching edge has zero area. Use a small positive fraction that
+        // remains distinct from zero in WebKit when panning onto the page.
+        const minRatio = 1e-6;
         observer = new IntersectionObserver(entries => {
           const entry = entries[entries.length - 1];
-          visible = entry.isIntersecting && entry.intersectionRatio > 0;
+          visible = entry.isIntersecting && entry.intersectionRatio >= minRatio;
           schedule();
-        }, { threshold: Number.EPSILON });
+        }, { threshold: minRatio });
         observer.observe(element);
         document.addEventListener("visibilitychange", schedule);
       }

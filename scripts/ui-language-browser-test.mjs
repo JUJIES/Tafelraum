@@ -131,13 +131,6 @@ try{
   await dragAcross();
   await page.mouse.up();
   await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='right');
-  await pen.evaluate(button => {
-    const strip = button.closest('.toolbar-items');
-    window.dockEvents = [];
-    for (const event of ['scroll','click','pointerdown','focusin']) {
-      strip.addEventListener(event, e => window.dockEvents.push([event, e.target.dataset.tool, strip.scrollLeft, strip.scrollTop, button.getAttribute('aria-expanded'), Math.round(performance.now())]), true);
-    }
-  });
   for (const [side,key] of Object.entries(dockKeys)) {
     await grip.press(key);
     await page.waitForFunction(edge=>document.documentElement.dataset.toolbar===edge,side);
@@ -148,18 +141,27 @@ try{
     const palette=page.getByRole('dialog',{name:'Adjust Pen',exact:true});
     await palette.waitFor({timeout:3000}).catch(async error => {
       console.error(name, side, await pen.evaluate(button => ({
-        events: window.dockEvents.slice(-12), pressed: button.getAttribute('aria-pressed'), expanded: button.getAttribute('aria-expanded'),
+        pressed: button.getAttribute('aria-pressed'), expanded: button.getAttribute('aria-expanded'),
         scroll: [button.closest('.toolbar-items').scrollLeft, button.closest('.toolbar-items').scrollTop],
         dialogs: [...document.querySelectorAll('[role=dialog],dialog[open]')].map(el => el.getAttribute('aria-label')),
       })));
       throw error;
     });
+    // A delayed scroll notification for the already captured position must keep the palette open.
+    await pen.evaluate(button => button.closest('.toolbar-items').dispatchEvent(new Event('scroll')));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await palette.isVisible(), true);
     const missed=await palette.locator('button').evaluateAll(buttons=>buttons.filter(button=>{
       const {x,y,width,height}=button.getBoundingClientRect();
       return width<48 || height<48 || !button.contains(document.elementFromPoint(x+width/2,y+height/2));
     }).map(button=>button.getAttribute('aria-label')));
     assert.deepEqual(missed,[],name+' '+side+' pen palette');
-    await page.keyboard.press('Escape');
+    if (side === 'left') {
+      await pen.evaluate(button => {
+        const strip = button.closest('.toolbar-items');
+        strip.scrollTo({top: strip.scrollTop ? 0 : strip.scrollHeight, behavior:'instant'});
+      });
+    } else await page.keyboard.press('Escape');
     await palette.waitFor({state:'hidden'});
   }
   await page.mouse.move(400,300);
