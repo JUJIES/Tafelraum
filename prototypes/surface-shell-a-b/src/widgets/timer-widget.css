@@ -78,7 +78,7 @@
 .timer-widget.is-readonly{pointer-events:none}
 .timer-widget.is-readonly .timer-widget__dial{transform:translateY(31px) scale(1.25);transform-origin:center}
 
-.timer-widget__show{position:absolute;z-index:2;right:0;top:0;width:48px;height:48px;display:grid;place-items:center;background:transparent;color:var(--text-muted)!important;border-radius:12px}
+.timer-widget__show{position:absolute;z-index:2;right:0;top:0;width:48px;height:48px;display:grid;place-items:center;background:transparent;border-radius:12px}
 .timer-widget__show svg{width:24px;height:24px}
 .live-view .timer-widget.is-readonly{--text:var(--live-text);--text-muted:var(--live-muted);--toolbar:var(--live-chrome);--accent:var(--live-accent);--line:color-mix(in srgb,var(--live-muted) 25%,transparent)}
 

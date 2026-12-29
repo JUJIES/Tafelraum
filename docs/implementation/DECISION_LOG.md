@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-29 · Confirmed material in Room
+
+Derive the teacher's live outline and monitor glow from the active, ready
+Room material ID in `useLiveCanvas`. A cue ID identifies a numbered selection
+and can be absent or preselected. Reuse the matching material frame or draw
+a temporary unnumbered outline in `ClipLayer`. Widgets use their full
+rectangle. Keep the indication out of the scene, history and projection.
+
 ## 2026-12-29 · Widget placement at fractional zoom
 
 Centre widgets in layout before rotation and scaling. A percentage translation

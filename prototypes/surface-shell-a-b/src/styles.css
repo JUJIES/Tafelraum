@@ -3518,6 +3518,21 @@ dialog.html-replacement-dialog {
   background: var(--danger);
 }
 
+/* Teacher presentation controls keep their full hit area around the monitor. */
+.image-quick-action.image-focus-button[aria-pressed] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+button.timer-widget__show { color: var(--text-muted); }
+button:is(.image-focus-button, .timer-widget__show)[aria-pressed="true"] svg {
+  color: var(--highlight-ink);
+  filter: drop-shadow(0 0 4px var(--highlight-light));
+}
+button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-visible, :active) svg {
+  color: var(--highlight-ink);
+  stroke-width: 2.5;
+}
 .image-focus-button[aria-pressed="true"]:disabled {
   cursor: default;
   opacity: 1;

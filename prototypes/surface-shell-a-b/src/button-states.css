@@ -19,7 +19,7 @@ button:focus-visible {
     .archive-trash-item > button, .lesson-material-header-actions button,
     .lesson-material-device, .lesson-material-rename, .lesson-material-insert,
     .lesson-material-link-form button, .lesson-material-name-form button,
-    .canvas-zoom-button, .canvas-zoom-value, .image-quick-action:not([aria-pressed="true"], :active),
+    .canvas-zoom-button, .canvas-zoom-value, .image-quick-action:not(.image-focus-button, [aria-pressed="true"], :active),
     .text-formatting-font-button, .context-formatting-button,
     .image-crop-mode-menu button, .live-host-trigger, .live-host-icon,
     .live-target-clear, .live-host-copy, .live-host-error button,

@@ -13,6 +13,7 @@ export type ClipControls = {
   creating: boolean; finish(): void; created(): void; show(clip: PresentationClip, scrollAnchor?: ClipScrollAnchor): void; removed(clip: PresentationClip): void; replaced(clip: PresentationClip): void;
   move(clip: ClipFrame, scrollAnchor?: ClipScrollAnchor): void;
   activeClip: Omit<ClipFrame, "number"> | null; activeScrollAnchor?: ClipScrollAnchor | null; activeId: string | null; pending: boolean; shown: boolean;
+  shownMaterialId: string | null;
   shortcut: RefObject<((number: number) => boolean) | null>;
   addSelected: RefObject<((number?: number) => boolean) | null>;
 };
@@ -91,6 +92,8 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
       refresh();
       if (hint === "camera") return;
       const materialIds = new Set(latest.current.clips.map(clip => isMaterialClip(clip) ? clip.elementId : areaClipElementId(clip)));
+      const {shownMaterialId} = latest.current.controls;
+      if (shownMaterialId) materialIds.add(shownMaterialId);
       materialIds.delete(undefined);
       if (!materialIds.size) return;
       const geometry = api.getSceneElements().filter(element => materialIds.has(element.id))
@@ -209,7 +212,11 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
   const elements = api.getSceneElements();
   const hovered = controls.creating && !draft && hoverId && clips.length < 99
     ? elements.find(el => el.id === hoverId && canBeMaterialClipElement(el)) : undefined;
-  const preview = hovered && !clips.some(clip => isMaterialClip(clip) && clip.elementId === hovered.id) ? hovered : undefined;
+  // Direct presentation has no cue. Reuse a saved outline when one exists.
+  const {shownMaterialId} = controls;
+  const direct = shownMaterialId && !clips.some(clip => isMaterialClip(clip) && clip.elementId === shownMaterialId)
+    ? elements.find(element => element.id === shownMaterialId && canBeMaterialClipElement(element)) : undefined;
+  const preview = hovered && hovered !== direct && !clips.some(clip => isMaterialClip(clip) && clip.elementId === hovered.id) ? hovered : undefined;
   const outlineStyle = (material: typeof elements[number], origin?: {x:number; y:number}) => ({
     ...placed(material),
     ...(origin && {
@@ -273,6 +280,9 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
         ...next,x:current.output.x+next.x-b.x,y:current.output.y+next.y-b.y,
       },current.scrollAnchor);
     }} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event,true)}>
+    {direct && <div className="clip-frame is-material is-active" aria-hidden="true" style={placed(direct)}>
+      <div className="clip-material-outline" style={outlineStyle(direct,direct)}/>
+    </div>}
     {preview && <div className="clip-material-outline is-preview" aria-hidden="true" style={outlineStyle(preview)}/>}
     {visible.map(clip => {
       const material = isMaterialClip(clip)
@@ -304,17 +314,17 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
           Object.assign(position,{clipPath:`inset(${[topInset,rightInset,bottomInset,leftInset].map(n => n*camera.zoom.value+'px').join(' ')})`});
       }
       const selected = controls.activeId === clip.id;
-      const live = selected && controls.shown;
+      const live = material ? material.id === shownMaterialId : selected && controls.shown;
       return <div key={clip.id} className={`clip-frame ${isMaterialClip(clip) ? 'is-material' : ''} ${live ? 'is-active' : selected ? 'is-selected' : ''}`}
       style={position as CSSProperties}>
-      {material && <div className={`clip-material-outline${material === hovered && !selected ? ' is-preview' : ''}`}
+      {material && <div className={`clip-material-outline${material === hovered && !selected && !live ? ' is-preview' : ''}`}
         aria-hidden="true" style={outlineStyle(material,geometry)}/>}
       <div className="clip-frame-status" onContextMenu={event => {
         event.preventDefault(); event.stopPropagation();
         clearPress();
         openMenu(clip,event.clientX,event.clientY);
       }}>
-        <button className={`clip-number ${live ? 'is-live' : ''}`} aria-label={t(isMaterialClip(clip) ? "Materialclip {0} zeigen" : "Clip {0} zeigen", clip.number)} aria-description={live ? 'Live' : undefined} aria-pressed={selected}
+        <button className={`clip-number ${live ? 'is-live' : ''}`} aria-label={t(isMaterialClip(clip) ? "Materialclip {0} zeigen" : "Clip {0} zeigen", clip.number)} aria-description={live ? 'Live' : undefined} aria-pressed={selected || live}
           title={audioClip ? t("Audio spielt ohne Materialansicht") : t("Clip {0} zeigen{1}", clip.number, clip.number < 10 ? ` (${clip.number})` : '')}
           aria-disabled={!canShow}
           onPointerDown={event => {

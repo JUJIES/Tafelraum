@@ -32,6 +32,7 @@ type Props = {
   widgets?: readonly TimerWidget[];
   disabled?: boolean;
   readOnly?: boolean;
+  shownMaterialId?: string | null;
   onShow?(id:string, title:string):void;
   onAction?(id: string, action: TimerAction, revision: number): void;
   onMoveStart?(event: ReactPointerEvent<HTMLElement>, id: string): void;
@@ -40,7 +41,7 @@ type Props = {
 };
 
 /** Both windows derive every pixel from native scene geometry, never a second stored frame. */
-export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntime, calculators = [], onCalculatorAction, widgets = [], wheels = [], onWheelAction, onAction, onMoveStart, onTransform, onContextMenu, disabled = false, readOnly = false, onShow }: Props) {
+export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntime, calculators = [], onCalculatorAction, widgets = [], wheels = [], onWheelAction, onAction, onMoveStart, onTransform, onContextMenu, disabled = false, readOnly = false, shownMaterialId, onShow }: Props) {
   useUiLocale();
   const states = useSyncExternalStore(runtime?.subscribe ?? noSubscribe, runtime?.getSnapshot ?? emptySnapshot);
   const calculatorStates = useSyncExternalStore(calculatorRuntime?.subscribe ?? noSubscribe, calculatorRuntime?.getSnapshot ?? noWidgets);
@@ -141,7 +142,7 @@ export function CanvasWidgetLayer({ api, runtime, wheelRuntime, calculatorRuntim
           {['n','e','s','w'].flatMap(edge => ['before','after'].map(half => <span key={`${edge}-${half}`}
             className={`timer-widget__move-edge at-${edge} is-${half}`} onPointerDown={startMove}/>))}
         </div>}
-        {!readOnly&&onShow&&<button type="button" className="timer-widget__show" aria-label={show} title={show}
+        {!readOnly&&onShow&&<button type="button" className="timer-widget__show" aria-pressed={shownMaterialId === widget.id} aria-label={show} title={show}
           disabled={disabled} onClick={()=>onShow(widget.id, title)}><MonitorUp aria-hidden="true"/></button>}
         {calculator ? <CalculatorFace widget={widget} onAction={disabled || readOnly ? undefined : calculatorRuntime
           ? (item,key) => { void calculatorRuntime.apply(item.id,key,item.revision); } : onCalculatorAction}/> :
