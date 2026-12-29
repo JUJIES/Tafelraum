@@ -1023,6 +1023,10 @@ const interactiveMaterialScrollbarStyle = `<style data-tafelraum-scrollbars>@med
   ::-webkit-scrollbar-thumb:hover { background-color: #737d85; }
 }</style>`;
 
+export const interactiveDensityStyle = `:root[data-tafelraum-density="2"] [data-tafelraum-paint] {
+      zoom: 2; transform-origin: 0 0; transform: scale(.5);
+    }`;
+
 function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackLocal = false, sentenceCheck = false, density = false) {
   // Apply scrollbar chrome before the first paint; package colors remain its own.
   // Packages may omit an explicit head; insert before body content in that case.
@@ -1031,10 +1035,7 @@ function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackL
   const styleOffset = insertionPoint >= 0 ? insertionPoint : doctypeEnd;
   html = `${html.slice(0, styleOffset)}${interactiveMaterialScrollbarStyle}${html.slice(styleOffset)}`;
   const display = density ? `<style media="screen">
-    :root[data-tafelraum-density="2"] [data-tafelraum-paint] {
-      zoom: 2; transform-origin: 0 0; transform: scale(.5);
-    }
-  </style><script data-tafelraum-bridge>(${installInteractiveHtmlDensityBridge.toString()})()</script>` : "";
+${interactiveDensityStyle}</style><script data-tafelraum-bridge>(${installInteractiveHtmlDensityBridge.toString()})()</script>` : "";
   const bridge = interactiveMaterialBridge + display
     + `<script data-tafelraum-bridge>(${installInteractiveHtmlStateBridge.toString()})()</script>`
     + (playbackOutput || playbackLocal ? playbackOutputScript(playbackLocal) : '')

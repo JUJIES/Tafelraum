@@ -308,6 +308,17 @@ implicit discovery with natural requests and unrelated controls, without
 mentioning a skill. Verify the resulting action and any necessary specialist
 reference separately from skill reads. Only minimal test kits without skills need a
 separate root hint. Leave skill bodies and examples on disk until selected.
+
+Keep worksheet density rules in the existing interactive HTML skill. No
+turn-level prompt, extra skill registration or required skill-read sequence.
+For marked A4 pages with passive labelled inline SVG or canvas, check the
+rendered package during print staging, interactive offer and direct package
+import. The isolated browser exercises the host CSS at 2× and back, checks
+layout and existing control values, and rejects a missing whole-page change.
+A failed check must reach the author even when the preview image is optional.
+This does not certify the physical display, print or Room. Test fresh offers on
+the actual board with typed answers. Opening existing lessons stays unchanged.
+A scratch link after a failed offer is not a delivered result.
 `search_kit` and `read_kit` remain reference
 tools. Search reports file sizes and the supported reader. Full reads take
 up to six Markdown, HTML, CSS or JSON files totalling 70,000 bytes. Use

@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-29 · Validate chart worksheet zoom at handoff
+
+The HTML skill owns the authoring contract. Check marked A4 diagram pages
+in the existing browser and print workflows, including single digital offers.
+A manifest flag alone cannot prove that the page redraws. Keep ordinary
+forms, interactive SVG controls and archived playback on their existing paths.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-29 · Full-page zoom for new fixed A4 charts
 
 Use the existing v1 signal for the chart starter. Scale once and preserve

@@ -186,6 +186,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     const {directory, verify} = await folder(conversationId, id, true);
     try {
       const files = [];
+      let verifyZoom = false;
       let hasAudio = false;
       let defaultViewport;
       let orientation;
@@ -207,7 +208,8 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         }
         if (file.packageFolder && kind === 'interactive') {
           const folder = join(directory, name);
-          const {files: inventory, defaultViewport: viewport} = await checkDigitalPackage(getKit(), folder, signal);
+          const {files: inventory, defaultViewport: viewport, verifyZoom: required} = await checkDigitalPackage(getKit(), folder, signal);
+          verifyZoom = required;
           defaultViewport = viewport;
           hasAudio = await packageHasAudio(folder, inventory, signal);
         }
@@ -217,7 +219,10 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       let preview;
       if (kind === 'interactive') {
         const {results} = await inspectMaterial({workspace: directory, directory: files[0].name,
-          actions: [{type: 'screenshot'}], signal}).catch(() => ({results: []}));
+          actions: [{type: 'screenshot'}], signal, verifyZoom}).catch(error => {
+          if (verifyZoom) throw error;
+          return {results: []};
+        });
         const screenshot = results.find(item => item.type === 'screenshot');
         if (screenshot) preview = await copy({sourceRoot: directory, sourcePath: screenshot.path, destinationRoot: '',
           packageFolder: false, signal});

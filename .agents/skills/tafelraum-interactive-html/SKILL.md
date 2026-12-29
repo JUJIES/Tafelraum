@@ -83,9 +83,11 @@ migration on a compatible app. The sample CSS is optional.
 
 Choose the material format freely. Once creating HTML, follow the
 [display contract and snippets](display-density.md). Declare `displayDensity`
-in the manifest. For new sheets prefer `v1` for bounded passive text and
-SVG details and use it for canvas. See the [chart starter](../../../docs/agent-examples/starter-chart/index.html).
-For fixed A4 charts use the full-page screen rules and zoom checks in that starter.
+in the manifest. For new A4 sheets with a labelled passive SVG diagram or
+canvas, require `v1`. Adapt the [chart starter](../../../docs/agent-examples/starter-chart/index.html)
+including the screen rules and height tracking for the whole page.
+This applies equally to single sheets offered as interactive HTML and to
+print pairs. Preserve the A4 page marker. Check the actual zoom transition.
 Keep wrapping prose and controls in normal flow. Choose `native` when no
 separate paint layer is appropriate. Use the host bridge for v1. Check zoom and input in teacher and
 Room views for v1 and report any untested behaviour. Existing packages

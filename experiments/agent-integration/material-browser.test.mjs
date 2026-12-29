@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {cp, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -485,4 +485,32 @@ test('checks canvas containment and the real redraw function', darwin, async t =
   await assert.rejects(inspect, /passive Zeichenebene/);
   await render(layer, 'd=>document.querySelector("canvas").width=300*d');
   assert.equal((await inspect()).material.displayDensity, 'v1');
+});
+
+test('authoring checks actual whole-page zoom without changing ordinary preview', darwin, async t => {
+  const plot = '<svg width="100" height="40"><text y="20">Zeit</text></svg>';
+  const sheet = body => '<main data-tafelraum-page>' + body + '<textarea>Antwort</textarea></main>';
+  const {workspace, directory, source} = await fixture(t, sheet(plot));
+  const inspect = verifyZoom => inspectMaterial({workspace, directory, verifyZoom, actions:[{type:'read'}]});
+  await inspect(false);
+  await assert.rejects(inspect(true), /Zoomprüfung.*v1/);
+  const path = join(source, 'manifest.json');
+  const manifest = JSON.parse(await readFile(path));
+  await writeFile(path, JSON.stringify({...manifest, displayDensity:'v1'}));
+  const marked = sheet('<div data-tafelraum-paint>' + plot + '</div>');
+  const write = html => writeFile(join(source, entry), '<!doctype html><meta charset="utf-8">' + html);
+  await write(marked);
+  await assert.rejects(inspect(true), /Zoomprüfung.*A4/);
+  const css = '<style>main{width:480px}svg,textarea{display:block}textarea{width:250px;height:60px}:root[data-tafelraum-density="2"] main{zoom:2;transform:scale(.5);transform-origin:0 0}' +
+    ':root[data-tafelraum-density="2"] main [data-tafelraum-paint]{zoom:1;transform:none}</style>';
+  await write(css + marked);
+  await inspect(true);
+  await write(css + '<style>html[data-tafelraum-density="2"] textarea{display:none}</style>' + marked);
+  await assert.rejects(inspect(true), /Zoomprüfung.*Geometrie/);
+});
+
+test('the shipped A4 starter redraws its canvas and keeps editable fields through a density round trip', darwin, async t => {
+  const {workspace} = await fixture(t);
+  await cp('docs/agent-examples/starter-chart', join(workspace, 'starter-chart'), {recursive:true});
+  await inspectMaterial({workspace, directory:'starter-chart', verifyZoom:true, actions:[{type:'read'}]});
 });

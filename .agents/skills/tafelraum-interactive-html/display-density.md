@@ -1,8 +1,11 @@
 # Display density for newly authored HTML
 
 For a new HTML sheet, identify details learners need to read at board zoom.
-Prefer `"displayDensity":"v1"` for self-contained, passive diagram labels,
-SVG paths and fixed-size readouts. Canvas requires v1 and redraw from source.
+Use `"displayDensity":"v1"` for fixed A4 chart pages with labelled passive
+SVG or canvas, including single HTML offers. Keep the chart inside a
+fixed logical plot with a passive `data-tafelraum-paint` wrapper.
+Reuse the full-page screen CSS and height tracking from the starter even
+for SVG-only plots. Keep `data-tafelraum-page` on the scaled page itself. Canvas requires v1 and redraw from source.
 The [chart starter](../../../docs/agent-examples/starter-chart/index.html)
 draws a time series from the printable SVG path. A table exposes the values.
 The print host removes scripts, so keep a static equivalent of canvas content

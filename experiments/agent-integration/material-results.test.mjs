@@ -1059,3 +1059,21 @@ test('two teacher windows adopt a chat PDF from the initiating view only', {time
   assert.equal(inventory.materials.filter(m => m.path === ref.path).length, 1);
   assert.deepEqual(await readFile(join(archive, inventory.basis.archivePath, ref.path)), await readFile(pdf));
 });
+
+test('a passive worksheet chart cannot be offered as a native-only interactive package', {skip:process.platform !== 'darwin'}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-chart-')));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const folder = join(workspace, 'chart');
+  await Promise.all([mkdir(archive), mkdir(folder, {recursive:true})]);
+  await openLessonFiles(archive, workspace);
+  const results = await createMaterialResults({archive, checkArchive: async () => {},
+    getKit: () => ({root: resolve('.'), nodeBinary: process.execPath})});
+  await writeFile(join(folder, 'manifest.json'), JSON.stringify({format:'tafelraum-interactive-html',
+    schemaVersion:1, title:'Messung', id:'chart', entry:'index.html', displayDensity:'native'}));
+  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Messung</title><main data-tafelraum-page>' +
+    '<svg width="200" height="100"><text y="20">Zeit</text></svg><textarea></textarea></main>');
+  await assert.rejects(results.offer(randomUUID(), {kind:'interactive', title:'Messung',
+    files:[{root:workspace, path:'chart', packageFolder:true}]}, new AbortController().signal), /Zoomprüfung.*v1/);
+});
