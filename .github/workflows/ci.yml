@@ -39,6 +39,9 @@ jobs:
         run: npm --prefix prototypes/surface-shell-a-b run build
       - name: Check presentation types
         run: npm --prefix prototypes/surface-shell-a-b run typecheck:live
+      - name: Install Chromium for reference and preview tests
+        working-directory: prototypes/surface-shell-a-b
+        run: npm exec -- playwright install --with-deps chromium
       - name: Test app, Room, archive and platform contracts
         run: npm --prefix prototypes/surface-shell-a-b test
       - name: Test the mobile capture relay
@@ -165,8 +168,6 @@ jobs:
         run: npm --prefix prototypes/surface-shell-a-b run typecheck
       - name: Check presentation types
         run: npm --prefix prototypes/surface-shell-a-b run typecheck:live
-      - name: Test app, Room, archive and platform contracts
-        run: npm --prefix prototypes/surface-shell-a-b test
       - name: Install Chromium on Windows
         if: runner.os == 'Windows'
         working-directory: prototypes/surface-shell-a-b
@@ -178,6 +179,8 @@ jobs:
         run: |
           npm run test:browser:install
           npm run test:browser:check
+      - name: Test app, Room, archive and platform contracts
+        run: npm --prefix prototypes/surface-shell-a-b test
       - name: Test source startup, saving and restart
         run: npm --prefix prototypes/surface-shell-a-b run test:source-browser
       - name: Test Canvas formatting and Room input on macOS

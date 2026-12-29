@@ -5,6 +5,10 @@
 | Push to a development branch | Public profile and version guards, production web build with app type checks, presentation type checks and the complete Node test suite on Ubuntu. |
 | Pull request, push to `main`, tag push, or manual CI run | The source checks plus the mobile capture relay tests, npm and Cargo dependency audits, four Ubuntu browser groups and the macOS and Windows source checks. |
 
+The Node suite also uses Chromium for offline reference materials and preview
+generation. All three source jobs install the locked Playwright browser before
+`npm test`.
+
 The browser groups take their commands from the app's `test:browser` npm
 script. Add each core check there once. Run `node scripts/check-browser-plan.mjs`
 at the root to preview the same plan and detect duplicates. If a

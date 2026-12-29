@@ -23,6 +23,9 @@ and run the relevant check in `prototypes/surface-shell-a-b/`. Check links for
 docs, rendered states for UI, and save/reload with synthetic data for persistence.
 For concurrent edits also test delayed replies. See [browser setup and coverage](scripts/BROWSER_TESTS.md).
 
+The Node suite renders reference materials and previews in Chromium. After
+`npm ci`, run `npm exec -- playwright install chromium` from the app directory.
+On Linux use `npm exec -- playwright install --with-deps chromium`.
 Before submitting application changes run `npm test` and `npm run build`.
 The build includes the app typecheck. Use `npm run typecheck` for faster iteration
 and `npm run typecheck:live` for presentation types. [CI](docs/CI.md) retains
