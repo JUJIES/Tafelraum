@@ -36,7 +36,7 @@ try {
   });
   await server.listen();
   const env = { ...process.env, LIVE_CANVAS_HOST_PORT: String(server.httpServer.address().port) };
-  for (const test of ['timer-dial', 'wheel-widget']) {
+  for (const test of ['selection-edges', 'timer-dial', 'wheel-widget']) {
     const script = fileURLToPath(new URL(`./${test}-browser-test.mjs`, import.meta.url));
     const { stdout } = await promisify(execFile)(process.execPath, [script, join(root, 'node_modules/playwright/index.mjs')], { env });
     process.stdout.write(stdout);

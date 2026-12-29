@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-29 · Selection edges at fractional display scales
+
+Keep R25 pixel alignment in the renderer. The teacher interactive canvas
+uses automatic image filtering because nearest-neighbour scaling can drop
+a whole row or column after painting. The scene bitmap keeps its existing
+filter. Run `node scripts/widget-browser-test.mjs` to check the timer source
+pixels and the composited wheel outline in WebKit and Chromium.
+
 ## 2026-12-29 · Native HTML and SVG by default
 
 Supersedes the mandatory shared v1 viewport below. Use plain DOM and SVG

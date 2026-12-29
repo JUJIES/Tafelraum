@@ -2047,6 +2047,12 @@ button {
   display: none;
 }
 
+/* Nearest-neighbour sampling can skip entire one-pixel selection edges
+   when the display scales the overlay. Keep the scene bitmap independent. */
+.canvas-engine .excalidraw canvas.interactive {
+  image-rendering: auto;
+}
+
 /* Keep native editing, embedded controls and temporary tools independent. */
 .canvas-engine[data-cursor-tool] canvas.excalidraw__canvas.interactive {
   cursor: var(--tool-press, var(--tool-ready)) !important;
