@@ -1,6 +1,17 @@
 // Run as part of canvas-formatting-browser-test.mjs against the real teacher surface.
 import assert from 'node:assert/strict';
 
+export async function dragCanvas(page, x, y, dx, dy, steps = 4) {
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  // Give the engine a frame for each sample, including the final marquee.
+  for (let step = 1; step <= steps; step++) {
+    await page.mouse.move(x + dx * step / steps, y + dy * step / steps);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await page.mouse.up();
+}
+
 export async function checkCanvasControlTargets(page, { expect, applyHistory }) {
   await checkSelectedTextFormatting(page, expect, applyHistory);
   await checkMixedShapeSelection(page, expect);
@@ -87,10 +98,7 @@ async function checkMixedShapeSelection(page, expect) {
   const root = await page.locator('.canvas-engine').boundingBox();
   await page.mouse.click(root.x + 940, root.y + 710);
   await expect(toolbar).toHaveCount(0);
-  await page.mouse.move(root.x + 45, root.y + 80);
-  await page.mouse.down();
-  await page.mouse.move(root.x + 890, root.y + 665, { steps: 10 });
-  await page.mouse.up();
+  await dragCanvas(page, root.x + 45, root.y + 80, 845, 585, 10);
   const positions = () => page.evaluate(() => {
     const { api } = window.clipFixture;
     return api.getSceneElements().filter(e => api.getAppState().selectedElementIds[e.id]).map(e => [e.id, e.x, e.y]);
@@ -98,10 +106,7 @@ async function checkMixedShapeSelection(page, expect) {
   const selected = await positions();
   assert.equal(selected.length, 3, 'Marquee includes the annotated shape and the other object');
   await expect(toolbar).toHaveCount(0);
-  await page.mouse.move(root.x + 158, root.y + 169);
-  await page.mouse.down();
-  await page.mouse.move(root.x + 218, root.y + 202, { steps: 8 });
-  await page.mouse.up();
+  await dragCanvas(page, root.x + 158, root.y + 169, 60, 33, 8);
   assert.deepEqual(await positions(), selected.map(([id,x,y]) => [id, x + 60, y + 33]),
     'Dragging the text moves every selected object');
   await expect(toolbar).toHaveCount(0);

@@ -1,6 +1,6 @@
 // Exercise the teacher's formatting palettes with the real CanvasSurface and a temporary lesson.
 import assert from 'node:assert/strict';
-import { checkCanvasControlTargets } from './canvas-formatting-controls.mjs';
+import { checkCanvasControlTargets, dragCanvas } from './canvas-formatting-controls.mjs';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -1768,16 +1768,6 @@ async function checkArrangementMove(page) {
   await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
   await page.getByRole('button', {name:'Auswahl', exact:true}).click();
   const positions = () => page.evaluate(() => window.clipFixture.api.getSceneElements().map(e => [e.id,e.x,e.y]));
-  const drag = async (x,y,dx,dy) => {
-    await page.mouse.move(x,y);
-    await page.mouse.down();
-    // Give the engine a frame for each sample, including the final marquee.
-    for (let step = 1; step <= 4; step++) {
-      await page.mouse.move(x + dx * step / 4, y + dy * step / 4);
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-    }
-    await page.mouse.up();
-  };
   const initial = await positions();
   const selectedIds = () => page.evaluate(() => Object.keys(window.clipFixture.api.getAppState().selectedElementIds));
   const handles = page.locator('.text-box-selection');
@@ -1794,7 +1784,7 @@ async function checkArrangementMove(page) {
   await page.mouse.up();
   await expect(handles).toHaveCount(0);
   // Empty space inside the former shared box must start another marquee.
-  await drag(650, 680, 900, 200);
+  await dragCanvas(page, 650, 680, 900, 200);
   await expect.poll(selectedIds).toHaveLength(1);
   await expect(handles).toHaveCount(1);
   assert.deepEqual(await positions(), initial);
@@ -1805,10 +1795,10 @@ async function checkArrangementMove(page) {
   ]) {
     const top = textsOnly ? 650 : 120;
     await page.mouse.click(1700,900);
-    await drag(110,top,1510,900-top);
+    await dragCanvas(page, 110,top,1510,900-top);
     const selected = await page.evaluate(() => Object.keys(window.clipFixture.api.getAppState().selectedElementIds));
     assert.equal(selected.length, textsOnly ? 2 : 5, label);
-    await drag(x,y,40,20);
+    await dragCanvas(page, x,y,40,20);
     const expected = initial.map(([id,x,y]) => textsOnly && y<610 ? [id,x,y] : [id,x+40,y+20]);
     assert.deepEqual(await positions(),expected,label);
     await applyHistory(page,'undo');
