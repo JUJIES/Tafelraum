@@ -131,6 +131,13 @@ try{
   await dragAcross();
   await page.mouse.up();
   await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='right');
+  await pen.evaluate(button => {
+    const strip = button.closest('.toolbar-items');
+    window.dockEvents = [];
+    for (const event of ['scroll','click','pointerdown','focusin']) {
+      strip.addEventListener(event, e => window.dockEvents.push([event, e.target.dataset.tool, strip.scrollLeft, strip.scrollTop, button.getAttribute('aria-expanded'), Math.round(performance.now())]), true);
+    }
+  });
   for (const [side,key] of Object.entries(dockKeys)) {
     await grip.press(key);
     await page.waitForFunction(edge=>document.documentElement.dataset.toolbar===edge,side);
@@ -141,7 +148,7 @@ try{
     const palette=page.getByRole('dialog',{name:'Adjust Pen',exact:true});
     await palette.waitFor({timeout:3000}).catch(async error => {
       console.error(name, side, await pen.evaluate(button => ({
-        pressed: button.getAttribute('aria-pressed'), expanded: button.getAttribute('aria-expanded'),
+        events: window.dockEvents.slice(-12), pressed: button.getAttribute('aria-pressed'), expanded: button.getAttribute('aria-expanded'),
         scroll: [button.closest('.toolbar-items').scrollLeft, button.closest('.toolbar-items').scrollTop],
         dialogs: [...document.querySelectorAll('[role=dialog],dialog[open]')].map(el => el.getAttribute('aria-label')),
       })));
