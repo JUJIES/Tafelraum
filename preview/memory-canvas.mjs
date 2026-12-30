@@ -1,8 +1,12 @@
 // Preview build only. Scenes and drawings are isolated to this document and reset on reload.
 const boards = new Map();
 const images = new Map();
+// Only the two packaged lessons have server-backed boards. Browser starter
+// scenes and edits created in the tab must stay in memory.
+const packaged = fetch('/api/archive').then(r=>r.json()).then(data=>new Set(data.catalog.lessons.map(l=>l.id)));
 export function beginSnapshotRead(id) {
-  const pending=fetch('/api/archive/lessons/'+encodeURIComponent(id)+'/board');
+  const pending=packaged.then(ids=>ids.has(id)&&!boards.has(id)
+    ? fetch('/api/archive/lessons/'+encodeURIComponent(id)+'/board') : null);
   void pending.catch(()=>{});
   return pending;
 }
@@ -10,7 +14,8 @@ export async function loadCanvasSnapshot(id,resolveRecovery,beforeAdoption,pendi
   await beforeAdoption;
   if (!boards.has(id)) {
     const response = await (pending ?? beginSnapshotRead(id));
-    if (!response.ok) return null;
+    if (!response) return null;
+    if (!response.ok) throw Error('Preview board unavailable');
     const board=await response.json();
     if(id==='lesson-water'){
       const area=document.querySelector('.workspace')?.getBoundingClientRect();

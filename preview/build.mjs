@@ -45,7 +45,6 @@ try {
       return ctx.path==='/index.html' ? html.replace('<div id="root">','<aside id="preview-bar"></aside><div id="root">') : html;
     }}
   }]});
-  await copyFile(path.join(here,'bootstrap.js'),path.join(out,'preview-bootstrap.js'));
   await copyFile(path.join(here,'preview.css'),path.join(out,'preview.css'));
   await copyFile(path.join(here,'guide.html'),path.join(out,'guide.html'));
   await copyFile(path.join(here,'kondensation.html'),path.join(out,'kondensation.html'));
@@ -71,5 +70,10 @@ try {
       : {type,body:await res.text()};
     if(routes[p].body?.includes(temp))throw Error('Local path in fixture');
   }
+  // Ship the same catalogue with the synchronous bootstrap. A browser may
+  // otherwise try its built-in starter while waiting for the first network read.
+  const bootstrap=await readFile(path.join(here,'bootstrap.js'),'utf8');
+  await writeFile(path.join(out,'preview-bootstrap.js'),
+    bootstrap.replace('/* static catalogue */ null',()=>routes['/api/archive'].body));
   await writeFile(path.join(root,'output/public-preview/routes.json'),JSON.stringify(routes));
 }finally{if(server)await new Promise(done=>server.close(done));await rm(temp,{recursive:true,force:true})}

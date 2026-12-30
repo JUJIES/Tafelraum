@@ -7,6 +7,7 @@
   document.documentElement.lang = language;
   const entries = new Map([
     ['tafelraum-ui-language-v1',language],
+    ['surface-lab-archive-linked-v1','1'],
     ['tafelraum-active-class',volcanoes ? 'class-start' : 'class-8b'],
     ['surface-lab-active-lesson',volcanoes ? 'volcanoes' : 'lesson-water'],
   ]);
@@ -25,15 +26,14 @@
 // Other non-read requests never leave the browser, including attempted uploads.
 {
   const read=window.fetch.bind(window);
-  let catalog;
+  let catalog=/* static catalogue */ null;
   window.fetch=async (input,options)=>{
     const address=new URL(typeof input==='string'|| input instanceof URL ? input : input.url,location.href);
     const method=(options?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
     if(address.origin!==location.origin && !['blob:','data:'].includes(address.protocol))return Response.error();
     if(address.pathname==='/api/archive'){
       if(method==='PUT'){
-        const original=await (await read('/api/archive')).json();
-        catalog={...original,catalog:JSON.parse(options.body).catalog};
+        catalog={...catalog,catalog:JSON.parse(options.body).catalog};
         return Response.json(catalog);
       }
       if(method==='GET'&&catalog)return Response.json(catalog);
