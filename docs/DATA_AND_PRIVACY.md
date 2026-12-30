@@ -4,7 +4,7 @@ This guide describes the public edition. The demo, a source checkout and an
 installed app have different storage locations. A local archive does not mean
 every optional service or assistant works offline.
 
-In the personal Mac build, the microphone button invokes macOS Dictation.
+In Mac builds with the assistant, the microphone button invokes macOS Dictation.
 Audio processing depends on your system settings. Tafelraum receives the
 text as an editable draft and does not upload audio or send the draft
 automatically. The material window position belongs to the local app profile
@@ -24,7 +24,7 @@ sent to an external service. Treat the reports as private.
 | Online demo | Temporary example state in the current tab; reload resets it | Do not use it as your lesson archive. |
 | Browser app from source | `local-data/public-lessons/` at the repository root, shared by `npm start` and `npm run dev` | Copy the complete archive before deleting the checkout. |
 | Official Public Mac app | `~/Library/Application Support/app.jujies.tafelraum.public/unterrichtsarchiv/` | Back up this folder separately from the application. |
-| Official Public Windows app | `%APPDATA%\app.jujies.tafelraum.public\unterrichtsarchiv\` | Use **Open local data folder** to confirm the actual Explorer-visible location; back up separately from the program. |
+| Historical Public Windows app | `%APPDATA%\app.jujies.tafelraum.public\unterrichtsarchiv\` | Use **Open local data folder** to confirm the actual Explorer-visible location; back up separately from the program. |
 
 In the desktop app, **Open local data folder** opens the containing app-data
 folder; `unterrichtsarchiv` is the lesson archive inside it. Self-built apps may
@@ -83,7 +83,7 @@ Review the text for private details before agreeing.
 Search results return to the same assistant. Source titles and URLs are
 stored in the local conversation. Opening a source contacts its website.
 
-The personal Mac preview can also open a separate visible browser.
+The Mac assistant can also open a separate visible browser.
 Site names and direct addresses configured in the app can appear in the
 assistant context. Review the destination before approving. The website
 and its external services receive normal browser requests. Page text, form
@@ -182,7 +182,7 @@ history and saved as private material results. Local image operations run
 offline. Previews and metadata requested by the assistant can return to
 the connected model. Use only material cleared for that use.
 
-For individual approval, the personal Mac assistant sends image prompts and optional approved
+For individual approval, the Mac assistant sends image prompts and optional approved
 reference images through the connected ChatGPT account in a separate
 temporary Codex thread. When the image tool is available, the lesson
 workspace can read three bundled imagegen guidance files in the Codex
@@ -216,7 +216,7 @@ It excludes raw error messages and stack traces. Media tool argument
 text and raw provider responses are excluded from tool diagnostics.
 Questions and answers can still contain the same words.
 
-The optional [Mac lesson chat experiment](../experiments/agent-integration/LESSON_CHAT.md)
+The optional [Mac lesson chat](../experiments/agent-integration/LESSON_CHAT.md)
 keeps conversations, unfinished drafts including attachment bytes, selection
 and operation receipts under `_private/lesson-agent/conversations/`. Complete
 backups also retain the original lesson histories and saved context in sibling
@@ -260,7 +260,10 @@ same writable temporary folder. A fresh task omits the conversation history
 but does not isolate files. Delegation can increase ChatGPT usage. Only the
 writing thread can request Tafelraum tools and teacher approvals.
 
-The personal Mac assistant uses Codex sign-in and the macOS Keychain.
+The optional Mac assistant uses your own ChatGPT account through Codex sign-in
+and the macOS Keychain. Public keeps its login, website credentials and browser
+cache separate from Colleagues. Connecting does not grant Room access to chat.
+Local lesson history belongs to the archive and remains there after logout.
 Closing the app keeps the login. A private profile outside the archive
 stores a random identifier and a digest of the verified user and workspace.
 On restart the host checks that same identity before reconnecting. Temporary
@@ -268,7 +271,7 @@ Codex files are cleaned up separately. Credentials stay outside archive
 backups. Permissions and protected offers from the previous login system
 do not transfer automatically.
 
-The brain button in the personal Mac assistant offers **Aus meiner Arbeit
+The brain button in the Mac assistant offers **Aus meiner Arbeit
 lernen**. It starts off. Opting in retains native conversations, tool results
 and derived memories in the private Tafelraum login profile outside the
 archive. This is separate from the personal Codex app. ChatGPT can process

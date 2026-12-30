@@ -151,7 +151,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   let capture;
   const documentImage = createDocumentImageProcessor({ configPath: documentImageConfigPath, spawnWorker: documentImageSpawnWorker });
   const lessonChatModule = new URL('../experiments/agent-integration/personal-preview.mjs', import.meta.url);
-  // Only the two teacher Mac builds stage this service.
+  // Only teacher Mac builds stage this service.
   const lessonChat = await exists(lessonChatModule)
     ? await (await import(lessonChatModule)).createPersonalLessonChat(path.resolve(archiveRoot),
       () => `http://127.0.0.1:${server.address().port}`, nativeSession?.approval, nativeSession ? canvasAgent.capture : undefined)

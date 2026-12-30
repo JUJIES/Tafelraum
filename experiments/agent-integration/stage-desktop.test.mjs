@@ -98,7 +98,64 @@ test('Mac teacher chat and personal diagnostics are independent of updater avail
   assert.equal(shipped.teacherMac, true);
   assert.equal(shipped.diagnosticRelease, undefined);
   assert.equal(shipped.helperPython, join(await realpath(dir), 'experiments/agent-integration/runtime/python/bin/python3.12'));
-  for (const patch of [{channel:'public'}, {port:49318}, {identifier:'other'}, {profile:'qa'}]) {
+  const publicMac = {channel:'public', port:49318, identifier:'app.jujies.tafelraum.public'};
+  if (process.platform === 'darwin' && process.arch === 'arm64') {
+    const official = await load(publicMac);
+    assert.equal(official.teacherMac, true);
+    assert.equal(official.diagnosticRelease, undefined);
+    assert.equal(official.helperPython, shipped.helperPython);
+    assert.match(process.env.PLAYWRIGHT_BROWSERS_PATH, /app\.jujies\.tafelraum\.public\/playwright$/);
+  } else await assert.rejects(load(publicMac), /Desktop-Ziel/);
+  for (const patch of [{...publicMac, updatesEnabled:false}, {...publicMac, channel:'manual'},
+    {...publicMac, port:49317}, {...publicMac, identifier:delivery.identifier}, {channel:'public'}, {port:49318}, {identifier:'other'}, {profile:'qa'}]) {
     await assert.rejects(load(patch), /Desktop-Ziel/);
   }
+});
+
+test('Public Mac requires a fresh native approval on its own teacher origin', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const {mkdir, writeFile} = await import('node:fs/promises');
+  const {Readable} = await import('node:stream');
+  const dir = await mkdtemp(join(tmpdir(), 'public-teacher-chat-'));
+  const previous = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+    else process.env.PLAYWRIGHT_BROWSERS_PATH = previous;
+    await rm(dir, {recursive:true, force:true});
+  });
+  const scripts = join(dir, 'experiments/agent-integration');
+  await mkdir(join(dir, 'server'));
+  await mkdir(scripts, {recursive:true});
+  await stageChatScripts(scripts, true);
+  await writeFile(join(dir, 'server/desktop-release.json'), JSON.stringify({
+    profile:'public', channel:'public', identifier:'app.jujies.tafelraum.public', port:49318,
+  }));
+  const {createPersonalLessonChat} = await import(join(scripts, 'personal-preview.mjs'));
+  const origin = 'http://127.0.0.1:49318';
+  let approved = false;
+  const host = await createPersonalLessonChat(join(dir, 'archive'), () => origin, {
+    confirm: async (_, __, ___, protocol) => approved && protocol === 'lesson-chat-v1',
+  });
+  const request = async (action, access, from = origin) => {
+    const url = new URL('/_agent-experiment/' + action, origin);
+    const req = Readable.from([Buffer.from(JSON.stringify({id:'synthetic'}))]);
+    req.method = action === 'state' ? 'GET' : 'POST';
+    req.headers = {host:url.host, origin:from, 'content-type':'application/json',
+      'x-tafelraum-agent':'1', 'x-tafelraum-lesson-chat':access};
+    const result = {};
+    await host.handle(req, {writeHead(code) { result.code = code; }, end(data) { result.body = JSON.parse(data); }}, url);
+    return result;
+  };
+  assert.equal((await request('access')).code, 403);
+  approved = true;
+  assert.equal((await request('access', undefined, 'http://127.0.0.1:49317')).code, 403);
+  const first = (await request('access')).body.access;
+  assert.equal((await request('state', first)).body.status.phase, 'disabled');
+  const second = (await request('access')).body.access;
+  assert.equal((await request('state', first)).code, 403);
+  assert.equal((await request('enable', second, 'null')).code, 403);
+  assert.equal((await request('enable', second)).code, 200);
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'lesson-chat-preview.json'))), {enabled:true});
+  await host.close();
 });

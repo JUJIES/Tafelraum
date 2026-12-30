@@ -468,7 +468,8 @@ mod tests {
                 let release = DesktopRelease { channel, port, updates_enabled };
                 assert_eq!(lane(&release), expected);
                 for protocol in ["media-v1", "lesson-chat-v1", "search-v1", "image-v1"] {
-                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true));
+                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true)
+                        || (expected == Some(false) && updates_enabled && cfg!(all(target_os = "macos", target_arch = "aarch64"))));
                 }
                 for protocol in ["tafelraum-v1", "video-lab-v1"] {
                     assert_eq!(allows_protocol(&release, Some(protocol)), expected.is_some());

@@ -50,11 +50,14 @@ if (delivery.channel === 'public' || delivery.channel === 'qa-lesson-chat' || de
   await stagePractice(path.join(server, 'pilot'), {welcomeOnly: delivery.channel === 'public'});
 }
 
-const personalLessonChat = delivery.channel === 'colleagues' && process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR;
-if (delivery.channel === 'colleagues' && delivery.updatesEnabled !== false && !personalLessonChat) {
-  throw Error('Colleagues require a pinned lesson chat runtime');
+const publicMac = delivery.channel === 'public' && process.platform === 'darwin';
+const teacherMac = publicMac || delivery.channel === 'colleagues';
+const runtimeDir = teacherMac && process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR;
+const bundledHelper = teacherMac && delivery.updatesEnabled !== false;
+if (bundledHelper && (!runtimeDir || process.arch !== 'arm64')) {
+  throw Error('Official Mac builds require an ARM64 lesson chat runtime');
 }
-if (delivery.channel === 'qa-lesson-chat' || personalLessonChat) {
+if (delivery.channel === 'qa-lesson-chat' || runtimeDir) {
   const {stageLessonChatDesktop} = await import('../experiments/agent-integration/stage-desktop.mjs');
-  await stageLessonChatDesktop(resources, personalLessonChat ? {runtimeDir: personalLessonChat, colleagues: delivery.updatesEnabled !== false} : undefined);
+  await stageLessonChatDesktop(resources, runtimeDir ? {runtimeDir, bundledHelper} : undefined);
 }
