@@ -101,7 +101,10 @@ body:where(.practice):has(.pil.lesson[data-tutorial='welcome'][data-beat='openin
 }
 
 /* The camera reserves the caption area. Fade any adjacent board objects that
-   would still peek into that space when following the current material. */
+   into the current canvas colour, keeping the board uniform under the controls. */
+body:where(.practice):has(.pil[data-tutorial='welcome']) .workspace {
+  background: var(--canvas);
+}
 body:where(.practice):has(.pil[data-tutorial='welcome']):has(.lesson-controls p) .workspace .canvas-engine {
   mask-image: linear-gradient(transparent 114px, black 150px);
 }

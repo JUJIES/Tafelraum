@@ -53,13 +53,12 @@ async function verify(engine, previewUrl, teacherTitle) {
     colorScheme: engine === webkit ? 'dark' : 'light',
   });
   const errors = [];
-  let initialBar;
   async function checkBar() {
     const bar = page.frameLocator('.lesson-dialog iframe').locator('.lesson-controls-bar');
     const box = await bar.boundingBox();
-    initialBar ??= box;
-    assert.ok(Math.abs(box.x - initialBar.x) < 1 && Math.abs(box.width - initialBar.width) < 1,
-      'Playback controls must stay in place across chapters and panels');
+    const canvas = await page.frameLocator('.lesson-dialog iframe').locator('[data-ui="workspace"]').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - canvas.x - canvas.width / 2) < 1,
+      'Playback controls must stay centred on the visible board');
     return box;
   }
   // The short archive beats can pass between two locator polls. Sample
@@ -477,6 +476,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         for (const beat of Object.keys(timing[cue])) {
           await frame.locator('.pil.' + cue + '[data-beat="' + beat + '"]').waitFor();
           await page.waitForTimeout(540);
+          if (cue === 'recap' && (beat === 'archive' || beat === 'canvas')) await checkBar();
           if (cue === 'formats' && beat === 'image') {
             await frame.locator('.guide-spot').evaluate(spot => {
               const sample = () => {
