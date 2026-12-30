@@ -13,6 +13,8 @@ JUJIES maintains Tafelraum. Contact: mail@jujies.app.
 
 The [public asset manifest](prototypes/surface-shell-a-b/public/licenses/tafelraum/provenance.json) records hashes for the core project assets. The build checks the files against that manifest. The maintainer’s ImageGen statement records provenance and does not establish exclusive rights to generated output. Original generation sessions for the project icons are unavailable.
 
-The README screenshots show the bundled sample lessons in the teacher and Room windows, captured by the [preview browser check](preview/check.mjs). The optional NASA video streams from its original [YouTube publication](https://www.youtube.com/watch?v=hyf5JF_VxwM) after activation. No video bytes or third-party thumbnails are bundled.
+The [README wordmark](docs/media/tafelraum.png) comes from the Tafelraum logo animation. The [English](docs/media/welcome-en.jpg) and [German](docs/media/welcome-de.jpg) video previews combine a teacher view from the [welcome video](https://youtu.be/Ly3m2V8xdV0) with the opening slide of the synthetic condensation lesson. The [German transcript](docs/welcome.de.md) follows the narration and chapter times of that video.
+
+The [preview browser check](preview/check.mjs) captures the teacher and Room windows for sample lessons. The optional NASA video streams from its original [YouTube publication](https://www.youtube.com/watch?v=hyf5JF_VxwM) after activation. No video bytes or third-party thumbnails are bundled.
 
 The [project licence](LICENSE) applies to the project’s own assets where rights exist. Fluent and Lucide controls, fonts and other third-party components keep their [original notices and terms](THIRD_PARTY_NOTICES.md).
