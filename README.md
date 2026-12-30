@@ -8,7 +8,14 @@ Tafelraum 1.0 for Mac saves lessons locally and includes the optional teaching a
 
 **With your own ChatGPT account**, Tafelraum for Mac can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
 
-**[Try the lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Watch the video](https://youtu.be/WEj4NcAyuJ8) · [Download for Mac](#download-tafelraum) · [For developers](#under-the-hood)
+---
+
+<p align="center">
+  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><strong>🧪&nbsp;Try&nbsp;the&nbsp;lesson</strong></a>&emsp;
+  <a href="https://youtu.be/WEj4NcAyuJ8"><strong>▶️&nbsp;Watch&nbsp;the&nbsp;video</strong></a>&emsp;
+  <a href="#download-tafelraum"><strong>⬇️&nbsp;Download&nbsp;for&nbsp;Mac</strong></a>&emsp;
+  <a href="#under-the-hood"><strong>🛠️&nbsp;For&nbsp;developers</strong></a>
+</p>
 
 [![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/WEj4NcAyuJ8)
 

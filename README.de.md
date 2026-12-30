@@ -8,7 +8,14 @@ Tafelraum 1.0 für Mac speichert deine Stunden lokal und enthält den optionalen
 
 **Mit deinem eigenen ChatGPT-Konto** kannst du in der Mac-App Arbeitsblätter, Lösungen und Präsentationen direkt in der Stunde erstellen. Die Anmeldung läuft über Codex. Du brauchst dafür weder ein separates Codex-Fenster noch einen API-Schlüssel. Die Limits deines Kontos gelten auch für die Bildgenerierung, sofern verfügbar.
 
-**[Stunde ausprobieren](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Video ansehen](https://youtu.be/WEj4NcAyuJ8) · [Für Mac laden](#tafelraum-für-mac) · [Für Entwickler](#wie-tafelraum-funktioniert)
+---
+
+<p align="center">
+  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><strong>🧪&nbsp;Stunde&nbsp;ausprobieren</strong></a>&emsp;
+  <a href="https://youtu.be/WEj4NcAyuJ8"><strong>▶️&nbsp;Video&nbsp;ansehen</strong></a>&emsp;
+  <a href="#tafelraum-für-mac"><strong>⬇️&nbsp;Für&nbsp;Mac&nbsp;laden</strong></a>&emsp;
+  <a href="#wie-tafelraum-funktioniert"><strong>🛠️&nbsp;Für&nbsp;Entwickler</strong></a>
+</p>
 
 [![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/WEj4NcAyuJ8)
 
