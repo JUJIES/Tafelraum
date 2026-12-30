@@ -1,6 +1,6 @@
 # ![Tafelraum](docs/media/tafelraum.png)
 
-Deutsch · [English](README.md)
+🇩🇪 Deutsch · [🇬🇧 English](README.md)
 
 **Du hast die ganze Stunde im Blick. Die Klasse sieht die nächste Frage.**
 

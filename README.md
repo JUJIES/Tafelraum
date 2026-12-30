@@ -1,6 +1,6 @@
 # ![Tafelraum](docs/media/tafelraum.png)
 
-[Deutsch](README.de.md) · English
+[🇩🇪 Deutsch](README.de.md) · 🇬🇧 English
 
 **Keep the whole lesson in front of you. Show the class one question at a time.**
 
