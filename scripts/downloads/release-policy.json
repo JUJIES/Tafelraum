@@ -9,7 +9,7 @@
       "versionedManifest": "https://updates.jujies.app/tafelraum/releases/{version}/download.json",
       "updater": true,
       "instructions": "German colleague/MDM guide; targeted quarantine command",
-      "sourceRule": "New MDM packages bind a clean shared-source Git commit to the existing signed colleagues channel. The manual ZIP and updater must carry the same approved app. Historical personal-profile manifests remain readable."
+      "sourceRule": "Legacy installations only. Keep the existing Beelink manifest and archives intact. Never send these clients a Public bundle in place."
     },
     "public": {
       "profile": "public",
@@ -18,7 +18,7 @@
       "latestManifest": "https://updates.jujies.app/tafelraum-public/latest.json",
       "versionedManifest": "https://updates.jujies.app/tafelraum-public/releases/{version}/download.json",
       "updater": true,
-      "instructions": "English public-edition installation guide",
+      "instructions": "English guide with German school migration notes",
       "sourceRule": "New Public releases target macOS Apple Silicon only. The app package must come from a clean, published public Git commit. Its GitHub release and Beelink manual-download pointer belong to that same release.",
       "updaterManifest": "https://github.com/JUJIES/Tafelraum/releases/latest/download/latest-mac.json",
       "binaryHosting": "GitHub Releases"
@@ -31,5 +31,10 @@
     "Public latest.json is the signed Public release manifest, never the colleagues updater configuration.",
     "Keep older versioned files available; never replace different bytes under an existing version.",
     "Record a release as complete only after verifying every required public link and its source/profile/version."
-  ]
+  ],
+  "newMacPackages": {
+    "public": "public",
+    "colleagues": "public",
+    "mdm": "public"
+  }
 }

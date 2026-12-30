@@ -5,7 +5,7 @@ import {copyFile, mkdir, mkdtemp, writeFile, rm, readFile} from 'node:fs/promise
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {downloadIdentity, packageDownload} from './package-desktop-download.mjs';
+import {downloadIdentity, packageDownload, macPackageChannel} from './package-desktop-download.mjs';
 import {readDesktopRelease} from './desktop-release-config.mjs';
 import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
 import {verifyDownload} from './verify-desktop-download.mjs';
@@ -59,7 +59,16 @@ async function downloadFixture(root,identity,fields={},asset='window.appRegistry
  return d;
 }
 
-test('MDM and Public downloads use distinct names with the same shared source profile',()=>{
+test('new school and individual deployments all resolve to one Public download',async()=>{
+ const expected=downloadIdentity('public','public',version,sourceCommit);
+ for(const audience of ['mdm','colleagues','public']){
+  const channel=await macPackageChannel(audience);
+  assert.deepEqual(downloadIdentity(channel,'public',version,sourceCommit),expected);
+ }
+ await assert.rejects(macPackageChannel('personal'),/Unknown/);
+});
+
+test('historical MDM and Public downloads retain distinct names',()=>{
  assert.equal(downloadIdentity('mdm','public',version,sourceCommit).filename,'Tafelraum-MDM-0.1.92-macOS-arm64.zip');
  assert.equal(downloadIdentity('public','public',version,sourceCommit).filename,'Tafelraum-Public-0.1.92-macOS-arm64.zip');
  for(const channel of ['mdm','public']){

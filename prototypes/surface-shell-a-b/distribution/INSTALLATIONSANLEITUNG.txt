@@ -2,8 +2,17 @@ TAFELRAUM — PUBLIC EDITION
 macOS · Apple Silicon
 
 This app is built from the public source commit named on its download page.
-Official Public Mac packages use their own signed GitHub update channel.
-They never install the maintainer / school-MDM edition.
+Schools and individuals use the same Mac package and signed GitHub updates.
+The former school app has a separate archive. Keep it until migration is verified.
+
+SCHULE UND MDM
+
+Für neue Installationen gilt dasselbe Paket wie für Public. Bei verwalteten
+Geräten zuerst die Schul-IT einbeziehen. Die bisherige Tafelraum.app behalten.
+Tafelraum Public.app verwendet ein eigenes Archiv. Vor dem Umstieg beide
+Archive sichern und die Übernahme getrennt prüfen. Die Anmeldung und die
+Freigabe der Eingabeüberwachung können erneut erforderlich sein. Private
+Schlüssel oder selbstsignierte Zertifikate müssen nicht importiert werden.
 
 INSTALL
 
@@ -14,7 +23,7 @@ INSTALL
 
 FIRST OPEN ON MACOS
 
-The current build is ad-hoc signed and is not Apple-notarized. After trying to
+The official Mac build is self-signed and is not Apple-notarized. After trying to
 open it, System Settings → Privacy & Security may offer Open Anyway. Only approve
 an app you trust. A managed Mac may require administrator approval.
 Apple's instructions: https://support.apple.com/en-us/102445

@@ -41,10 +41,10 @@ Build the ZIP and signed updater from the same clean public commit and version.
 Compare their app bundles and confirm the teacher host is disabled on first use.
 Test account replacement, logout and denied Room access with synthetic profiles.
 
-Colleagues use the common product source and keep their separate Mac delivery,
-archive identity and signing channel. Record the frozen commit and publication
-receipt for each channel. Matching version numbers alone cannot establish
-source equality.
+New school deployments use the same verified Public ZIP, Mac signing identity
+and GitHub updater. Keep the legacy school feed and archives intact. Check
+managed-device policy, Room input after updates and the separate migration
+of existing school installations before rollout.
 
 ## Corresponding updates
 

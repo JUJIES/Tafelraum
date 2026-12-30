@@ -1,4 +1,3 @@
-// Shared manual-download packaging for colleagues and public source releases.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
@@ -9,6 +8,15 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readDesktopRelease} from './desktop-release-config.mjs';
 import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
+
+// One current Mac ZIP. Keep the historical identity available for existing downloads.
+export async function macPackageChannel(audience) {
+ const policy=JSON.parse(await readFile(new URL('./downloads/release-policy.json',import.meta.url),'utf8'));
+ assert.ok(Object.hasOwn(policy.newMacPackages,audience),'Unknown Mac audience');
+ const channel=policy.newMacPackages[audience];
+ assert.equal(channel,'public','New Mac deployments require the shared Public ZIP');
+ return channel;
+}
 
 const macDelivery = Object.freeze({
  mdm: {updateChannel:'colleagues', bundleName:'Tafelraum.app', config:'tauri.colleagues-release.conf.json'},
@@ -92,8 +100,9 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
  finally{await rm(stage,{recursive:true,force:true});}
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const [bundle,output,version,sourceCommit,instructions,channel]=process.argv.slice(2);
- assert.ok(bundle&&output&&version&&sourceCommit,'BUNDLE OUTPUT VERSION SOURCE_COMMIT [GUIDE [public|mdm]]');
+ const [bundle,output,version,sourceCommit,instructions,audience='public']=process.argv.slice(2);
+ const channel=await macPackageChannel(audience);
+ assert.ok(bundle&&output&&version&&sourceCommit,'BUNDLE OUTPUT VERSION SOURCE_COMMIT [GUIDE [public|mdm|colleagues]]');
  const root=fileURLToPath(new URL('../',import.meta.url));
  console.log(JSON.stringify(await packageDownload(root,{bundle,output,version,sourceCommit,instructions,channel}),null,2));
 }

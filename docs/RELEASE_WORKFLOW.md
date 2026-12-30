@@ -1,8 +1,8 @@
 # Tafelraum release and download workflow
 
-This release contract reflects the shared source workflow as of 2026-12-05. Publishing requires explicit authorization.
-An explicit colleagues-update or public-release request includes all corresponding
-downloads below. A local build/install never advances a public pointer.
+New Mac packages for individuals, colleagues and school deployment use one
+Public release. Publishing, installation and data migration each require
+explicit authorization. Never advance the legacy school feed for a new build.
 
 For Public Mac releases follow [the release matrix](RELEASE_MATRIX.md).
 The shared GitHub endpoint was retired on 2026-12-30. Users of earlier Public
@@ -10,19 +10,19 @@ Mac versions through 0.1.98 must install the first new Mac build manually.
 Keep the [compatibility response](implementation/65_DESKTOP_RELEASE_CHANNELS.md#release-integrity)
 in every future GitHub release.
 
-## Shared source and separate delivery channels
+## One Mac package and legacy installations
 
 | Channel | Source | Distribution |
 | --- | --- | --- |
-| Colleagues / MDM | Clean shared product commit bound to the locally tested signed bundle | Automatic updater AND manual ZIP on Beelink |
+| Existing school installations | Historical signed school bundle | Preserve Beelink feed and downloads |
 | Public | Clean, published commit of the same product source | Git source/tag + GitHub app/update files AND stable Beelink download page/metadata |
 
-MDM uses the school-specific German guide and existing Beelink updater.
+New school deployments use the same Public ZIP and its German school notes.
 Official Public packages use an English guide and the GitHub updater. Default
 source builds use manual updates. Platform support and update identities are
 listed in [channel contract 65](implementation/65_DESKTOP_RELEASE_CHANNELS.md).
-Mac ZIPs include the app and guide. Public targets Apple Silicon with ad-hoc
-signing and no Apple notarization. Windows remains available in source.
+Mac ZIPs include the app and guide. Public targets Apple Silicon with a pinned self-signed
+identity and no Apple notarization. Windows remains available in source.
 
 Stable entry points are the [Colleagues download page](https://updates.jujies.app/tafelraum/download/),
 the [Public download page](https://updates.jujies.app/tafelraum-public/download/)
@@ -37,26 +37,18 @@ files and verifies the extracted ZIP. download.json binds version, edition,
 filename, ZIP hash/size, guide hash and the source commit for new shared-source packages.
 The Public validator requires exactly the signed Mac target.
 
-## Colleagues release
+## School deployment
 
-1. Freeze a clean commit of the common product source. Build and sign the
-   Mac app using `src-tauri/tauri.colleagues-release.conf.json` in the app
-   directory. Use the maintainer release tools to produce the MDM ZIP and
-   `download.json` bound to that commit.
-2. Install and verify that exact signed bundle locally. Keep the installation
-   receipt and rollback copy required by WORKING_STATES and desktop protocol09.
-3. On an authorized Colleagues update, use the maintainer's Colleagues publisher.
-   It requires the updater archive/signature, latest.json, MDM ZIP, download.json
-   and guide. It extracts both packages and compares their signed bundle identity
-   with the verified local installation. Missing or mismatched files block publication.
-4. The Beelink publisher validates hashes and profile/version, installs immutable
-   versioned files, then advances latest.json. The download page follows that
-   SAME updater manifest, so no separate manual-download latest can drift.
-5. Verify the Colleagues updater archive and signature, plus the downloadable MDM ZIP.
-   A release is incomplete until both checks pass and the receipt is recorded.
+Use the approved Public ZIP unchanged, with the same SHA-256, GitHub updater
+and app identity. Check school policy and test the download on a managed Mac.
+Test two successive builds with the same certificate and identifier. After one
+initial grant, verify Room pen and touch without another Input Monitoring
+prompt, with the mouse still at the desk. Keep evidence of the result.
 
-Record the installed app and the published Colleagues package independently.
-A personal build with external additions is outside both release inputs.
+Existing Tafelraum.app installations share an identifier with personal builds.
+Keep their apps and data intact. A channel switch needs a separately approved
+migration, including a test with an existing Public archive. Never infer the
+owner from the old identifier. The personal build remains independent.
 
 ## Public Git release
 

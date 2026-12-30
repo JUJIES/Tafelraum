@@ -25,7 +25,7 @@ package receipt and commit when describing a release or installation.
 
 A public desktop release includes the app matching the published Git commit,
 its GitHub release assets and https://updates.jujies.app/tafelraum-public/download/.
-The Colleagues channel builds from the same product source and couples its Beelink updater and MDM ZIP under its existing app identity.
+New school deployments use the same Public ZIP and GitHub updater. Preserve the legacy Beelink updater and MDM ZIP for existing installations.
 Local builds do not advance these links. See [release workflow](RELEASE_WORKFLOW.md).
 
 ### Local release storage

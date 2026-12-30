@@ -7,7 +7,10 @@ policy. Source commits, signed artifacts and deployments have separate evidence.
 
 ## Decision · 2026-12-30
 
-New Public releases ship only Mac ARM64. Keep historical manifests and Windows
+New school and individual installations share the same Public Mac ARM64 ZIP,
+GitHub updater and pinned self-signed Mac identity. Preserve the old school
+feed for existing clients. Signer continuity does not transfer permissions
+between app identifiers. See the [release workflow](../RELEASE_WORKFLOW.md). Keep historical manifests and Windows
 source separate from the new release set. The optional teacher host shares the
 Mac implementation. Its native operations require the approved teacher window
 and the exact delivery origin. Public uses its own archive, account profile,
@@ -19,7 +22,7 @@ website Keychain services and browser cache. Manual builds omit the host.
 | --- | --- | --- |
 | Default source desktop build | `app.jujies.tafelraum.public`, 49318 | Manual updates |
 | Official Public Mac ARM64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
-| Official Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |
+| Legacy Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |
 | Local personal Mac ARM64 | `app.jujies.tafelraum`, 49317 | Local bundle replacement |
 
 `distribution/desktop-channels.json` binds each official lane to its identifier,
@@ -68,8 +71,8 @@ Large
 public ZIP/update files are served by GitHub. Beelink holds stable landing pages,
 small manifests/guides and fixed redirects for historical public file links.
 Public links must identify the exact repository/tag/filename: no open redirects.
-The colleagues updater and MDM download continue to use their existing Beelink
-channel. A local installation has its own receipt. Each channel advances through its own authorized publication.
+Keep the legacy colleagues updater and MDM download at their existing Beelink
+addresses. Only the Public feed advances for new Mac releases. A local installation has its own receipt.
 
 Both official channels share startup/background checks, confirmation, signature
 verification, presentation deferral and the canonical flush-before-install path.
