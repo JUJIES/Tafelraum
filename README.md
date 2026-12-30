@@ -7,7 +7,9 @@
 
 Tafelraum is a digital whiteboard you can use without an account or AI. On your Mac, you can save lessons locally and choose which part of the board your class sees.
 
-**With your ChatGPT account**, you can ask the teaching assistant in the Mac app to create worksheets, answer keys and presentations. You don’t need an API key for these tasks.
+**With your ChatGPT account**, you can ask the teaching assistant in the Mac app to create worksheets, answer keys, presentations and interactive HTML exercises and simulations. If your account supports image generation, you can also create illustrations. None of these tasks require a separate API key.
+
+**With an OpenAI API key**, you can also turn text into audio files for listening exercises, dialogues or narration. OpenAI bills this text-to-speech (TTS) usage separately.
 
 ---
 

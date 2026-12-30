@@ -7,7 +7,9 @@
 
 Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto und ohne KI nutzen. Auf dem Mac speicherst du deine Stunden lokal und entscheidest, welchen Ausschnitt die Klasse sieht.
 
-**Mit deinem ChatGPT-Konto** kannst du den Unterrichtsassistenten in der Mac-App Arbeitsblätter, Lösungen und Präsentationen erstellen lassen. Dafür brauchst du keinen API-Schlüssel.
+**Mit deinem ChatGPT-Konto** kannst du in der Mac-App gemeinsam mit dem Unterrichtsassistenten Arbeitsblätter, Lösungen und Präsentationen erstellen. Auch interaktive Übungen und Simulationen in HTML sind möglich. Wenn dein Konto die Bildgenerierung unterstützt, kannst du außerdem Illustrationen erstellen. Dafür brauchst du keinen separaten API-Schlüssel.
+
+**Mit einem OpenAI-API-Schlüssel** kannst du zusätzlich Texte in Sprachdateien umwandeln, etwa für Hörübungen, Dialoge oder Erklärvideos. OpenAI rechnet diese Sprachausgabe (Text-to-Speech, TTS) separat ab.
 
 ---
 
