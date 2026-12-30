@@ -5,11 +5,9 @@
   <a href="README.md"><img src="docs/media/buttons/language-en.svg" alt="English"></a>
 </p>
 
-Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto und ohne KI nutzen. Auf dem Mac speicherst du deine Stunden lokal und entscheidest, welchen Ausschnitt die Klasse sieht.
+**Tafelraum ist eine digitale Tafel mit lokalem Unterrichtsarchiv.** Du kannst die gesamte Stunde auf deinem Bildschirm vorbereiten und am Beamer gezielt einzelne Inhalte zeigen. Die Tafel funktioniert ohne Konto und ohne KI.
 
-**Mit deinem ChatGPT-Konto** kannst du in der Mac-App gemeinsam mit dem Unterrichtsassistenten Arbeitsblätter, Lösungen und Präsentationen erstellen. Auch interaktive Übungen und Simulationen in HTML sind möglich. Wenn dein Konto die Bildgenerierung unterstützt, kannst du außerdem Illustrationen erstellen. Dafür brauchst du keinen separaten API-Schlüssel.
-
-**Mit einem OpenAI-API-Schlüssel** kannst du zusätzlich Texte in Sprachdateien umwandeln, etwa für Hörübungen, Dialoge oder Erklärvideos. OpenAI rechnet diese Sprachausgabe (Text-to-Speech, TTS) separat ab. [OpenAI-API-Schlüssel einrichten](docs/MEDIA_API.de.md)
+Mit deinem ChatGPT-Konto kannst du in der Mac-App Arbeitsblätter, Lösungen, Präsentationen, interaktive Übungen und Simulationen in HTML erstellen. Je nach Konto kannst du auch Bilder erzeugen.
 
 ---
 
@@ -19,6 +17,7 @@ Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto 
   <a href="#tafelraum-für-mac"><img src="docs/media/buttons/mac-de.svg" alt="Für Mac laden"></a>
   <a href="#wie-tafelraum-funktioniert"><img src="docs/media/buttons/developers-de.svg" alt="Für Entwickler"></a>
 </p>
+<p align="center"><em>Browserdemo auf Deutsch · Beispielchat zum Mitlesen · Beim Neuladen beginnt die Stunde von vorn.</em></p>
 
 [![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/WEj4NcAyuJ8)
 
@@ -30,7 +29,7 @@ Lange habe ich meinen Unterricht mit OneNote vorbereitet. Mir fehlte vor allem d
 
 Als ich anfing, mit ChatGPT zu arbeiten, verteilten sich meine Unterrichtsmaterialien auf verschiedene Chats, teilweise zwischen privaten Unterhaltungen. Codex konnte bereits vieles davon automatisieren, war mir für den Unterrichtsalltag aber zu technisch.
 
-Daraus ist Tafelraum entstanden. Die App verbindet mein Unterrichtsarchiv mit einer digitalen Tafel und einem optionalen Unterrichtsassistenten.
+Heute öffne ich vor dem Unterricht die Stunde und habe Tafelbild, Arbeitsblatt und Lösung zusammen.
 
 ## In deinem Unterricht
 
@@ -53,22 +52,26 @@ Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaf
 
 ## Unterrichtsassistent
 
-Melde dich unter **Einstellungen → Unterrichtsassistent → ChatGPT** an. Öffne eine Stunde mit einem Beispielfoto und probiere diesen Auftrag aus.
+Melde dich in der Mac-App unter **Einstellungen → Unterrichtsassistent → ChatGPT** an. Für die Materialerstellung mit ChatGPT brauchst du keinen separaten API-Schlüssel.
+
+Auch bei Entwürfen können Nachrichten, Anhänge und Inhalte der Stunde an ChatGPT gehen. Verwende für den ersten Versuch ein Beispielfoto ohne personenbezogene Daten.
 
 > Erstelle zum Foto des kalten Glases ein Arbeitsblatt für Klasse 8. Lass die Klasse zuerst vermuten, woher die Tropfen kommen. Lege die Lösung getrennt an.
 
-Auch bei Entwürfen können Nachrichten, Anhänge und Inhalte der Stunde an ChatGPT gehen. Verwende zum Ausprobieren Material ohne personenbezogene Daten.
+Für Sprachdateien, etwa für Hörübungen oder Dialoge, brauchst du einen **OpenAI-API-Schlüssel**. OpenAI rechnet die Sprachausgabe separat ab.
 
-[Anmeldung und Freigaben](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac) · [Optionale Medien-API und Kosten](docs/AGENT_WORKFLOW.md#which-tasks-need-a-key) · Auf Englisch
+[API-Schlüssel einrichten und Kosten prüfen](docs/MEDIA_API.de.md) · [Anmeldung und Freigaben (Englisch)](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
 
 ## Wie Tafelraum funktioniert
 
-Die Lehrkraft bearbeitet eine Szene mit React und Excalidraw. Der [Projektionsplan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) legt fest, was das zweite Fenster für die Klasse erhält. Das lokale Archiv hält Tafel und Materialien zusammen. Eigene interaktive Übungen lassen sich mit HTML entwickeln.
+Die Tafel basiert auf React und Excalidraw. Der [Projektionsplan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) legt fest, was die Klasse im zweiten Fenster sieht. Das lokale Archiv speichert die Tafel zusammen mit den Materialien der Stunde. Du kannst auch [interaktive Übungen mit HTML entwickeln](docs/agent-examples/README.md).
 
 [Architektur](docs/ARCHITECTURE.md#change-map) · [Mitentwickeln](CONTRIBUTING.md) · [Dokumentation](docs/README.md)
 
+### Lokal starten
+
 <details>
-<summary>Lokal starten mit Git, Node.js ab 22.18 und npm</summary>
+<summary>Anleitung für Git, Node.js ab 22.18 und npm</summary>
 
 ```sh
 git clone https://github.com/JUJIES/Tafelraum.git
@@ -77,12 +80,10 @@ npm ci
 npm start
 ```
 
-Öffne die Adresse aus dem Terminal. Mit `npm run dev` werden Änderungen automatisch neu geladen. Für die mitgelieferte Excalidraw-Version brauchst du das ganze Repository. Sichere vor dem Löschen dein Archiv unter `local-data/public-lessons/` im Stammordner des Repositorys.
+Mit `npm start` läuft die Browserfassung ohne den integrierten Unterrichtsassistenten der Mac-App. Öffne die Adresse aus dem Terminal. Mit `npm run dev` werden Änderungen automatisch neu geladen. Für die mitgelieferte Excalidraw-Version brauchst du das ganze Repository. Sichere vor dem Löschen dein Archiv unter `local-data/public-lessons/` im Stammordner des Repositorys.
 
 </details>
 
-## Tafelraum mitgestalten
-
-Was würdest du gern in deiner Klasse ausprobieren? Woran würdest du gern mitentwickeln? [Erzähl mir davon](https://github.com/JUJIES/Tafelraum/issues) und verwende dafür ein Beispiel, das öffentlich sichtbar sein darf.
+[Fehler melden oder eine Idee vorschlagen](https://github.com/JUJIES/Tafelraum/issues). Verwende nur Beispiele, die öffentlich sichtbar sein dürfen.
 
 Quellcode einsehbar unter der [MIT-Lizenz mit Commons Clause 1.0](LICENSE) · [Lizenzen Dritter](THIRD_PARTY_NOTICES.md)

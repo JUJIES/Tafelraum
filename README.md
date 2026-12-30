@@ -5,11 +5,9 @@
   <a href="README.md"><img src="docs/media/buttons/language-en-active.svg" alt="English (current)"></a>
 </p>
 
-Tafelraum is a digital whiteboard you can use without an account or AI. On your Mac, you can save lessons locally and choose which part of the board your class sees.
+**Tafelraum is a digital whiteboard with a local lesson archive.** Prepare the full lesson on your screen and choose what to show on the projector. You can use the board without an account or AI.
 
-**With your ChatGPT account**, you can ask the teaching assistant in the Mac app to create worksheets, answer keys, presentations and interactive HTML exercises and simulations. If your account supports image generation, you can also create illustrations. None of these tasks require a separate API key.
-
-**With an OpenAI API key**, you can also turn text into audio files for listening exercises, dialogues or narration. OpenAI bills this text-to-speech (TTS) usage separately. [Set up an OpenAI API key](docs/MEDIA_API.md)
+With your ChatGPT account, you can create worksheets, answer keys, presentations, interactive HTML exercises and simulations in the Mac app. You can also generate illustrations if your account supports it.
 
 ---
 
@@ -19,6 +17,7 @@ Tafelraum is a digital whiteboard you can use without an account or AI. On your 
   <a href="#download-tafelraum"><img src="docs/media/buttons/mac-en.svg" alt="Download for Mac"></a>
   <a href="#under-the-hood"><img src="docs/media/buttons/developers-en.svg" alt="For developers"></a>
 </p>
+<p align="center"><em>Browser demo in German · Read-only sample chat · Reload to reset the lesson.</em></p>
 
 [![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/WEj4NcAyuJ8)
 
@@ -30,7 +29,7 @@ For a long time, I planned my lessons in OneNote. What I missed most was being a
 
 When I started using ChatGPT, my teaching materials ended up scattered across conversations, sometimes mixed in with personal chats. Codex could automate much of the work, but I found it too technical for everyday classroom use.
 
-That’s why I built Tafelraum. It brings my lesson archive, a digital whiteboard and an optional teaching assistant together in one app.
+Now when I open a lesson before class, the board, worksheet and answer key are all in one place.
 
 ## In your classroom
 
@@ -53,24 +52,26 @@ The Mac app is self-signed and has no Apple notarization. Read the guide in the 
 
 ## Teaching assistant
 
-Sign in under **Settings → Teaching assistant → ChatGPT**. Open a lesson with a sample photo and try this request.
+In the Mac app, sign in under **Settings → Teaching assistant → ChatGPT**. You don’t need a separate API key to create the materials listed above.
+
+Even drafts can send messages, attachments and lesson content to ChatGPT. For your first try, use a sample photo without personal data.
 
 > Create a worksheet for Year 8 based on the photo of the cold glass. Start by asking where the droplets might have come from. Put the answers on a separate sheet.
 
-Even drafts can send messages, attachments and lesson content to ChatGPT. Use sample material without personal data while you try it out.
+To generate speech files for listening exercises or dialogues, you need an **OpenAI API key**. OpenAI bills text-to-speech separately.
 
-[Sign-in and permissions](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac) · [Optional Media API and costs](docs/AGENT_WORKFLOW.md#which-tasks-need-a-key)
+[Set up an API key and check costs](docs/MEDIA_API.md) · [Sign-in and permissions](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
 
 ## Under the hood
 
-The teacher edits a React and Excalidraw scene. A [projection plan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) determines what the classroom window receives. The local archive keeps the lesson and its materials together. You can also build [interactive HTML activities](docs/agent-examples/README.md).
+The board uses React and Excalidraw. A [projection plan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) determines what the class sees in the second window. The local archive stores the board and lesson materials together. You can also build [interactive HTML activities](docs/agent-examples/README.md).
 
 [Architecture](docs/ARCHITECTURE.md#change-map) · [Contributing](CONTRIBUTING.md) · [Documentation](docs/README.md)
 
 ### Try it on your computer
 
 <details>
-<summary>Run from source with Git, Node.js 22.18+ and npm</summary>
+<summary>Instructions for Git, Node.js 22.18+ and npm</summary>
 
 ```sh
 git clone https://github.com/JUJIES/Tafelraum.git
@@ -79,12 +80,10 @@ npm ci
 npm start
 ```
 
-Open the address printed in the terminal. For live reload, use `npm run dev`. Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/public-lessons/` at the repository root before deleting the checkout.
+`npm start` runs the browser version without the built-in Mac teaching assistant. Open the address printed in the terminal. For live reload, use `npm run dev`. Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/public-lessons/` at the repository root before deleting the checkout.
 
 </details>
 
-## Help shape Tafelraum
-
-What would you like to try in your classroom? Which part would you like to build? [Share an idea or report a problem](https://github.com/JUJIES/Tafelraum/issues) using an example that is safe to share publicly.
+[Report a bug or suggest an idea](https://github.com/JUJIES/Tafelraum/issues). Only include examples you can share publicly.
 
 Source available under the [MIT License with Commons Clause 1.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
