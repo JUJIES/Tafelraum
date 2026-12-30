@@ -4,11 +4,9 @@ The root and `/?lesson=kondensation` open **Das Glas mit Eiswürfeln** in German
 
 Open the assistant on the right to read the same three exchanges as in the welcome tour. Both use `welcome-chat.ts`. Only the guided player adds a simulated composer. The hosted version resolves material references against the current sample and never connects to a chat service. The regular app toolbar starts at the top. Reload to reset the lesson.
 
-The English link `/?lesson=volcanoes` keeps the synthetic Year 7 geography lesson **Volcanoes — Why live so close?** from the narrated demo. It includes the USGS YouTube starter, printable worksheet, separate teacher answers, native text and shapes, and four clips. The fixture in lessons/volcanoes is the saved demonstration lesson, with empty answers and stable public lesson ID volcanoes. No personal archive is required at build time.
+Run `node preview/build.mjs`, then `node preview/serve.mjs output/public-preview 5987`. Run `node preview/check.mjs` for the static routes and `node preview/check-condensation.mjs` for Chromium and WebKit. The static build excludes the desktop tour and host services. Both guide URLs serve the same German instructions.
 
-Run node preview/build.mjs, then node preview/serve.mjs output/public-preview 5987. Run `node preview/check-condensation.mjs` and `node preview/check.mjs` against that server. The static-preview build excludes the desktop tour and host services. The synthetic archive server is used only at build time to snapshot explicitly selected resources. The build validates both volcano packages with --require-print; their original print acceptance belongs to the demo material workflow.
-
-The existing memory-only persistence and read-only static route service remain the boundary. No archive server is exposed. Teacher and Room share live worksheet inputs; separate tabs and reloads start clean. External video loading requires a visitor gesture. Legacy lesson query links open the current example rather than an empty board.
+The existing memory-only persistence and read-only static route service remain the boundary. No archive server is exposed. Teacher and Room share live worksheet inputs; separate tabs and reloads start clean. External video frames are blocked. Legacy lesson query links open the current example rather than an empty board.
 
 Deploy dist/, routes.json and serve.mjs to the dedicated static preview service. Keep the previous release directory for rollback and verify the HTTPS origin. This is separate from desktop releases and update channels.
 

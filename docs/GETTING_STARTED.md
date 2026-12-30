@@ -7,7 +7,7 @@ that you can share, and a question such as “What do you notice?”
 
 | Route | What you can try | What happens to your work |
 | --- | --- | --- |
-| [Browser demo](https://tafelraum-demo.jujies.app/) | [Condensation in German](https://tafelraum-demo.jujies.app/?lesson=kondensation) or [volcanoes in English](https://tafelraum-demo.jujies.app/?lesson=volcanoes). The German lesson includes a read-only sample chat. | Reload to reset. No personal imports, account or live assistant connection. |
+| [Browser demo](https://tafelraum-demo.jujies.app/) | [Condensation in German](https://tafelraum-demo.jujies.app/?lesson=kondensation) includes a read-only sample chat. | Reload to reset. No personal imports, account or live assistant connection. |
 | [Public Mac 1.0.0](../README.md#download-tafelraum) | Teach on an Apple Silicon Mac. Sign in to ChatGPT only if you want to use the assistant. | Lessons stay on your Mac, separately from the app. |
 | [Run from source](../README.md#try-it-on-your-computer) | Run the browser app with Git, Node.js and npm. This does not install the Mac assistant. | The archive lives in the checkout. |
 
@@ -82,9 +82,9 @@ information. Keep private notes in the separate lesson-notes feature.
 If your worksheet is a Word file, export it as a PDF before dropping it on
 the board. Public Mac 1.0.0 can also convert DOCX files. Use the pen to
 write over a PDF page. For typed answers, try the interactive worksheet in
-the [volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes).
-Open its clip, type an answer and check the same field in Room.
-Keep the answer key in a separate clip until the discussion.
+the [condensation lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation).
+Start Room, select clip 1 and type an answer. Check the same field in Room.
+The answer key stays in the material tray.
 
 For your own [interactive material](agent-examples/README.md), check the
 fields on both screens and reopen the saved local lesson to verify answers.

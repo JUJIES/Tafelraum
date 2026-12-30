@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-30 · One public preview lesson
+
+Build only the condensation lesson shared with the welcome tour. Older lesson links now open the same board. Both guide URLs share one source. The preview no longer allows external video frames. Hosting remains a separate deployment.
+
 ## 2026-12-30 · Browser lifetime in lesson chat
 
 Share one Chromium instance per verified connection to avoid duplicate Dock
@@ -18,7 +22,7 @@ no archive migration and keeps the digital-only import gate intact.
 
 ## 2026-12-30 · Continue the welcome lesson online
 
-Reuse the desktop welcome seed at build time. The static preview opens the revealed board with empty answers and a worksheet clip. The teacher can still open the answer key separately. Only the preview arranges these materials for small windows. Keep the explicit English volcanoes link, sandboxed HTML and tab-local changes. The regular assistant rail replaces the need for a separate demo banner. Only the matching lesson shows the read-only transcript. The hosted preview has no composer or chat connection.
+Reuse the desktop welcome seed at build time. The static preview opens the revealed board with empty answers and a worksheet clip. The teacher can still open the answer key separately. Only the preview arranges these materials for small windows. The original preview also offered an English lesson. HTML stays sandboxed and changes stay in the tab. The regular assistant rail replaces the need for a separate demo banner. Only the matching lesson shows the read-only transcript. The hosted preview has no composer or chat connection.
 
 ## 2026-12-30 · Welcome rehearsal and narration
 
@@ -2357,13 +2361,13 @@ The direct worksheet-centred WebKit check showed that filter bounds alone were i
 
 ## 2026-11-04 – open the hosted lesson directly
 
-The README’s main live-demo link opens `/?lesson=volcanoes` directly. The lesson guide remains optional inside the preview. This removes the extra entry step without changing demo state, material permissions or desktop releases.
+The README’s main live-demo link opened the original English lesson directly. The lesson guide remains optional inside the preview. This removes the extra entry step without changing demo state, material permissions or desktop releases.
 
 
 ## 2026-11-04 – audit all public demo entry links
 
 The examples overview and its documentation template now use the same direct
-`/?lesson=volcanoes` entry as the README. A repository-wide text audit found no
+lesson entry as the README. A repository-wide text audit found no
 other public documentation links to the intermediate guide. The in-demo
 Lesson guide remains optional help, not a demo entry point. No app build changed.
 

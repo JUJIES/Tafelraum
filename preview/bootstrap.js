@@ -1,15 +1,12 @@
 // Only loaded by the static preview. No lesson, preference or answer survives a reload.
 {
-  const room = location.pathname === '/room.html';
-  const volcanoes = new URLSearchParams(location.search).get('lesson') === 'volcanoes'
-    || (room && document.referrer && new URL(document.referrer).searchParams.get('lesson') === 'volcanoes');
-  const language = volcanoes ? 'en' : 'de';
+  const language = 'de';
   document.documentElement.lang = language;
   const entries = new Map([
     ['tafelraum-ui-language-v1',language],
     ['surface-lab-archive-linked-v1','1'],
-    ['tafelraum-active-class',volcanoes ? 'class-start' : 'class-8b'],
-    ['surface-lab-active-lesson',volcanoes ? 'volcanoes' : 'lesson-water'],
+    ['tafelraum-active-class','class-8b'],
+    ['surface-lab-active-lesson','lesson-water'],
   ]);
   const memory = {get length(){return entries.size},getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(String(k),String(v)),removeItem:k=>entries.delete(k),clear:()=>entries.clear(),key:i=>[...entries.keys()][i]??null};
   Object.defineProperty(window,'localStorage',{value:memory});

@@ -1,7 +1,6 @@
 .app-shell{min-height:0;min-width:0}
 #settings-assistant-title,#settings-assistant-title~*,.archive-add,.lesson-add{display:none!important}
 .archive-add-button,.archive-subject-create,.archive-trash,.archive-context-menu,.lesson-notes-trigger,.material-file-input,.archive-class-menu,.archive-class-trigger{display:none!important}
-.preview-film{position:absolute;z-index:3;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;border-radius:9px;background:radial-gradient(ellipse at 75% 18%,#584a75,#25253b 60%);color:#fff6db;font:14px system-ui,sans-serif;overflow:hidden}.preview-film span{font-size:10px;letter-spacing:.12em}.preview-film strong{font:600 18px Georgia,serif}.preview-film button{background:#ffedcb;border:0;border-radius:5px;padding:7px 12px;color:#352b45;cursor:pointer}.preview-film a{color:#f5e6cf;font-size:11px}
 @media(max-width:620px){
   .app-shell[data-lesson-chat]{--lesson-chat-expanded-width:calc(100vw - 48px)!important}
 }

@@ -19,7 +19,7 @@ Tafelraum is a digital whiteboard you can use without an account or AI. On your 
 
 *Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
 
-[Continue with the same lesson in your browser](https://tafelraum-demo.jujies.app/?lesson=kondensation) · German · No account or installation needed. Reload to reset the lesson. Prefer English? [Try the volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes).
+[Continue with the same lesson in your browser](https://tafelraum-demo.jujies.app/?lesson=kondensation) · German · No account or installation needed. Reload to reset the lesson.
 
 ## Why I built Tafelraum
 
