@@ -4,11 +4,11 @@ Deutsch · [English](README.md)
 
 **Du hast die ganze Stunde im Blick. Die Klasse sieht die nächste Frage.**
 
-Tafelraum ist eine digitale Tafel von einem Lehrer für andere Lehrkräfte. Du kannst sie ohne Konto nutzen.
+Tafelraum ist eine digitale Tafel von einem Lehrer für andere Lehrkräfte. Du kannst sie ohne Konto und ohne KI nutzen.
 
-**Du hast schon ein ChatGPT-Konto?** In der Desktopversion aus dem Video reicht die Anmeldung, um direkt in deiner Stunde Arbeitsblätter, Lösungen und Präsentationen zu erstellen. Du brauchst dafür keinen API-Schlüssel und musst Codex nicht separat öffnen. Es gelten die Nutzungslimits deines Tarifs.
+Der öffentliche Mac-Download 0.1.98 speichert deine Stunden lokal. Die integrierte Assistenz aus dem Video ist darin noch nicht enthalten. In der Browserdemo kannst du die Stunde ausprobieren und einen Beispielchat lesen.
 
-Die integrierte Assistenz ist im öffentlichen Mac-Download 0.1.98 noch nicht enthalten. Die Browserdemo zeigt den Beispielchat zum Mitlesen.
+**Mit deinem eigenen ChatGPT-Konto** kannst du in der gezeigten Entwicklungsversion Arbeitsblätter, Lösungen und Präsentationen direkt in der Stunde erstellen. Die Anmeldung läuft über Codex. Du brauchst dafür weder ein separates Codex-Fenster noch einen API-Schlüssel. Die Limits deines Kontos gelten auch für die Bildgenerierung, sofern verfügbar.
 
 **[Stunde ausprobieren](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Video ansehen](https://youtu.be/Ly3m2V8xdV0) · [Für Mac laden](#tafelraum-für-mac) · [Für Entwickler](#wie-tafelraum-funktioniert)
 
@@ -43,11 +43,27 @@ Ich nutze Tafelraum selbst im Unterricht und ändere, was mir dabei im Weg steht
 
 ## Tafelraum für Mac
 
-**[Für Mac laden · Apple Silicon · 0.1.98](https://github.com/JUJIES/Tafelraum/releases/download/v0.1.98/Tafelraum-Public-0.1.98-macOS-arm64.zip)** · [Anleitung zum ersten Start](prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [Alle Versionen](https://github.com/JUJIES/Tafelraum/releases)
+**[Für Mac laden · Apple Silicon · 0.1.98](https://github.com/JUJIES/Tafelraum/releases/download/v0.1.98/Tafelraum-Public-0.1.98-macOS-arm64.zip)** · [Anleitung zum ersten Start](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [Alle Versionen](https://github.com/JUJIES/Tafelraum/releases)
 
-Die App ist ad hoc signiert und hat keine Beglaubigung durch Apple. Lies vor dem ersten Öffnen die Anleitung. Das Video zeigt einen neueren Entwicklungsstand. [So verbindest du einen externen Assistenten in 0.1.98](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/README.md#what-you-can-ask-your-ai-agent-to-do) (Englisch).
+Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaften Ordner mit Schreibzugriff. Öffne sie dort. Die App ist ad hoc signiert und hat keine Beglaubigung durch Apple. Beachte die Anleitung im Paket und auf Schulgeräten die Vorgaben deiner IT.
 
-Auf Englisch · [Erste Stunde](docs/GETTING_STARTED.md) · [Daten und Sicherungen](docs/DATA_AND_PRIVACY.md) · [Optionale Assistenz](docs/AGENT_WORKFLOW.md)
+**Deine erste Stunde in 0.1.98** · Öffne links eine Stunde, ziehe ein Bild oder PDF auf die Tafel und schreibe eine Frage dazu. Wähle **Clip aufnehmen** und rahme beides ein. Starte über **Präsentieren → Room Canvas → Starten** das zweite Fenster, schiebe es auf den Beamer und wähle die Clipnummer. Warte vor dem Beenden, bis die Stunde gespeichert ist.
+
+**Optional in 0.1.98** · Über **Einstellungen → Agent verbinden → Startauftrag kopieren** kannst du einen externen Assistenten mit lokalem Datei- und Werkzeugzugriff verwenden. [Anleitung für diese Version](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/docs/AGENT_WORKFLOW.md) (Englisch).
+
+## Unterrichtsassistent aus dem Video
+
+In der Entwicklungsversion öffnest du **Einstellungen → Unterrichtsassistent → ChatGPT**. Wähle **Im Browser anmelden** oder **Mit Gerätecode anmelden**. Prüfe danach unter **Agentenrechte** das Konto. Wähle zum Ausprobieren **Entwerfen** und lass **Archiv durchsuchen** sowie automatische Websuche und Medien ausgeschaltet.
+
+Öffne den Assistenten in der gewünschten Stunde und probiere diesen Auftrag mit einem Beispiel ohne personenbezogene Daten aus.
+
+> Erstelle zum Foto des kalten Glases ein Arbeitsblatt für Klasse 8. Lass die Klasse zuerst vermuten, woher die Tropfen kommen. Lege die Lösung getrennt an.
+
+Auch beim Entwerfen können Nachrichten, Anhänge und abgerufene Inhalte der Stunde an ChatGPT gehen. Eine Archivfreigabe erweitert den Zugriff auf weitere Stunden und bleibt bis zum Widerruf bestehen. Prüfe das Ergebnis, bevor du es auf die Tafel übernimmst.
+
+Unter **Einstellungen → Unterrichtsassistent** findest du auf unterstützten Macs auch die optionale **Medien-API**. Erzeugte Sprachaufnahmen mit Sprechregie und unterstützte direkte Satz- oder Übersetzungsprüfungen benötigen einen eigenen OpenAI-API-Schlüssel und können zusätzliche Kosten verursachen. Tafelraum setzt dafür kein Ausgabenlimit. Im Mac-Dialog kannst du den Schlüssel im Schlüsselbund speichern, ersetzen oder entfernen. Gib ihn nie im Chat ein.
+
+Auf Englisch · [Erste Stunde und Materialien](docs/GETTING_STARTED.md) · [Daten und Sicherungen](docs/DATA_AND_PRIVACY.md) · [Assistenz und Freigaben](docs/AGENT_WORKFLOW.md)
 
 ## Wie Tafelraum funktioniert
 
@@ -67,7 +83,7 @@ npm ci
 npm start
 ```
 
-Öffne die Adresse aus dem Terminal. Mit `npm run dev` werden Änderungen automatisch neu geladen. Für die mitgelieferte Excalidraw-Version brauchst du das ganze Repository. Sichere vor dem Löschen dein Archiv unter `local-data/public-lessons/` im App-Ordner.
+Öffne die Adresse aus dem Terminal. Mit `npm run dev` werden Änderungen automatisch neu geladen. Für die mitgelieferte Excalidraw-Version brauchst du das ganze Repository. Sichere vor dem Löschen dein Archiv unter `local-data/public-lessons/` im Stammordner des Repositorys.
 
 </details>
 

@@ -1,15 +1,76 @@
-# Prepare a lesson with ChatGPT
+# Prepare a lesson with an assistant
 
-In builds with the lesson assistant, open the target lesson and connect
-**ChatGPT** under **Settings → Teaching assistant**. Sign-in uses Codex. Review
-the assistant’s permissions in the same section. Open the assistant at the
-edge of the board and describe your task.
+You can [teach without AI](GETTING_STARTED.md). The hosted demo shows
+a read-only sample chat in the German lesson. It does not connect to your account.
 
-   > In my map-reading lesson, make a worksheet for pairs. Ask students to compare two routes and justify their choice. Check the worksheet, add it to this lesson, place it beside the map and prepare a numbered clip for the discussion. Leave the presentation stopped.
+## Public Mac 0.1.98
 
-The app saves the result in the same archive you use when working by hand. You decide when to present. The optional **Media API** key is separate from ChatGPT sign-in. The hosted demo has no lesson assistant.
+The public download has no built-in ChatGPT sign-in. Adding an API key
+cannot enable it. If you already use an external assistant that can read
+local files and run tools, keep the teacher window open and choose
+**Settings → Connect agent → Copy starting prompt**. Review the prompt
+before pasting it into that assistant. Check the reported archive and
+teacher session before requesting edits. A web chat alone cannot run these
+local commands. The external tool has its own file permissions, account
+and data policies. Follow the [0.1.98 guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/docs/AGENT_WORKFLOW.md)
+and use the kit supplied by that app.
+
+## Built-in assistant in the development build
+
+These steps apply to the Mac build shown in the video. If **ChatGPT** is
+missing, check your version. Running the browser app from source does
+not install the desktop integration.
+
+1. Open a sample lesson with a photo of a cold glass. Use material cleared
+   for sharing. Leave the projector off while preparing.
+2. In **Settings → Teaching assistant**, turn on **ChatGPT**. Choose
+   **Sign in with a browser** and use your own ChatGPT account with Codex
+   access. Alternatively, select **Sign in with a device code** if allowed
+   by your account. Follow the displayed link or QR code and enter the code
+   there. Keep it private. Codex handles sign-in within this workflow.
+3. Return to **Agent permissions** in the same section. Verify the account
+   and choose **Draft**. Leave **Search the archive**, automatic web search
+   and automatic media off for this example. Even drafts can send messages,
+   attachments and retrieved lesson content to ChatGPT.
+4. Open the assistant at the edge of the board and send this request.
+
+> Make a worksheet for Year 8 about the cold glass. Ask for a prediction,
+> then an observation that could distinguish condensation from a leak.
+> Give me a separate answer key. Leave both as drafts.
+
+Check the science, answer fields and blank print layout. To have the
+assistant make changes, select **Ask first**. Ask it to save the worksheet
+in this lesson, place it next to the photo and make a clip around the task.
+Review the proposed changes before approving. Check the saved board and
+start the presentation yourself. **Independent** allows authorised lesson
+edits without individual confirmation. It does not grant archive search,
+web or media permissions.
+
+### Which tasks need a key?
+
+| Task | Connection |
+| --- | --- |
+| Draw, import a PDF, teach with clips or open a local worksheet | No AI account or key |
+| Draft worksheets, solutions or presentations, arrange the board, generate images where available | Your ChatGPT account through Codex. Account limits apply. No separate API key or Codex window. |
+| Generate directed speech or run a supported direct sentence or translation check | Separate OpenAI API key. API usage can cost extra. Tafelraum sets no spending limit. |
+
+On supported Macs, **Settings → Teaching assistant → Media API** opens
+the native dialog. Use **Save** to store or replace the key in Keychain,
+or **Remove** to delete it. Never paste it into a chat or worksheet.
+The key cannot extend ChatGPT limits or replace sign-in. Image generation
+has no API fallback. Leave automatic media off to review individual requests.
+Image-only automation still asks before speech generation.
+
+To stop sharing across lessons, turn off **Search the archive**. To sign
+out, turn off **ChatGPT**. Saved conversations and imported materials
+remain on the Mac. Review [what each permission shares](DATA_AND_PRIVACY.md#can-an-ai-assistant-read-my-data)
+before using real lessons.
 
 ## What the agent can do
+
+The links below describe the current source. For work in an installed app,
+follow its bundled instructions and validators. Keep drafts outside the
+read-only kit. Confirm the target lesson before importing or placing work.
 
 | Task | How it works |
 | --- | --- |
@@ -140,7 +201,7 @@ Never pick a different window solely by matching a lesson ID.
 
 ## Compatibility and privacy
 
-The integrated assistant uses ChatGPT. Review the [data and privacy guide](DATA_AND_PRIVACY.md) before sharing lesson content. The local commands above support development and testing. A separate local assistant integration would require development.
+The local commands above support development and testing. Use synthetic data. They do not sign you in to a model provider.
 
 To reproduce the reference workflow with synthetic data, install the app’s Playwright browsers, then run `npm run test:agent-onboarding` from `prototypes/surface-shell-a-b/`. It exercises lesson creation, material import, canvas edits, clips, saving and reopening the lesson.
 
@@ -151,7 +212,7 @@ for storage locations, backup contents and external-service boundaries.
 
 ## Historical Windows command checks
 
-The installed Public0.1.92 kit was checked on Windows11: help, status, sessions,
+The installed Public 0.1.92 kit was checked on Windows 11: help, status, sessions,
 lesson create/open, ordinary file import, canvas inspection/apply and clips used
 the embedded Node and the real local app API. The file-based HTML package
 installer needs a filesystem view of the same archive used by the native app.
