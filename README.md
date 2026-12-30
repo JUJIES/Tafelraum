@@ -2,11 +2,9 @@
 
 [🇩🇪 Deutsch](README.de.md) · 🇬🇧 English
 
-Tafelraum is a digital whiteboard you can use without AI or an account.
+Tafelraum is a digital whiteboard you can use without an account or AI. On your Mac, you can save lessons locally and choose which part of the board your class sees.
 
-Tafelraum 1.0 for Mac saves lessons locally and includes the optional teaching assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.
-
-**With your own ChatGPT account**, Tafelraum for Mac can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
+**With your ChatGPT account**, you can ask the teaching assistant in the Mac app to create worksheets, answer keys and presentations. You don’t need an API key for these tasks.
 
 ---
 
@@ -21,19 +19,15 @@ Tafelraum 1.0 for Mac saves lessons locally and includes the optional teaching a
 
 *Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
 
-**Why does a cold glass get wet on the outside?** Ask for predictions, mark the droplets with your pen and reveal the explanation when the class is ready.
-
 [Continue with the same lesson in your browser](https://tafelraum-demo.jujies.app/?lesson=kondensation) · German · No account or installation needed. Reload to reset the lesson. Prefer English? [Try the volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes).
 
 ## Why I built Tafelraum
 
-I liked organising lessons in OneNote. In class, I wanted to see the worksheet, the answers and my next question while the projector showed just one photo.
+For a long time, I planned my lessons in OneNote. What I missed most was being able to see the whole lesson on my screen while showing the class just the part I wanted them to see.
 
-When I started using ChatGPT, I had another question. How do I get the worksheet out of the chat and onto my board? I didn’t want to hunt for a lesson among my personal chats or keep a developer tool like Codex open while teaching. If you need an activity for tomorrow, you shouldn’t have to learn your way around a developer’s settings first.
+When I started using ChatGPT, my teaching materials ended up scattered across conversations, sometimes mixed in with personal chats. Codex could automate much of the work, but I found it too technical for everyday classroom use.
 
-That’s why the teaching assistant sits alongside the board, inside the lesson. I can ask it to “make a worksheet and answer key for these slides.” When I reopen the lesson, the materials are right there. I decide what the class sees and when.
-
-I use Tafelraum in my own classroom and change the things that get in the way.
+That’s why I built Tafelraum. It brings my lesson archive, a digital whiteboard and an optional teaching assistant together in one app.
 
 ## In your classroom
 
@@ -52,21 +46,19 @@ I use Tafelraum in my own classroom and change the things that get in the way.
 
 The Mac app is self-signed and has no Apple notarization. Read the guide in the ZIP before opening it. For a managed Mac, check with your school’s IT team.
 
-[Your first lesson and materials](docs/GETTING_STARTED.md) · [Data and backups](docs/DATA_AND_PRIVACY.md) · [Connect ChatGPT](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
+[Your first lesson and updates](docs/GETTING_STARTED.md#1-choose-how-to-start) · [Data and backups](docs/DATA_AND_PRIVACY.md)
 
-Public versions through 0.1.98 require one manual installation. Keep the previous school app until your archive has been migrated and verified.
+## Teaching assistant
 
-## Teaching assistant in the video
+Sign in under **Settings → Teaching assistant → ChatGPT**. Open a lesson with a sample photo and try this request.
 
-In Tafelraum 1.0 for Mac, open **Settings → Teaching assistant → ChatGPT**. After signing in, check **Agent permissions**. Try **Draft** with a sample lesson first. Even with archive search off, ChatGPT can receive messages, attachments and content retrieved from that lesson.
+> Create a worksheet for Year 8 based on the photo of the cold glass. Start by asking where the droplets might have come from. Put the answers on a separate sheet.
 
-The optional **Media API** uses a separate OpenAI API key for directed speech generation and supported direct sentence or translation checks. These can incur additional charges. Tafelraum sets no spending limit.
+Even drafts can send messages, attachments and lesson content to ChatGPT. Use sample material without personal data while you try it out.
 
-[Connect your account, choose permissions and try a worksheet](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
+[Sign-in and permissions](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac) · [Optional Media API and costs](docs/AGENT_WORKFLOW.md#which-tasks-need-a-key)
 
 ## Under the hood
-
-How does the glass reach the projector while the answer stays on your laptop?
 
 The teacher edits a React and Excalidraw scene. A [projection plan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) determines what the classroom window receives. The local archive keeps the lesson and its materials together. You can also build [interactive HTML activities](docs/agent-examples/README.md).
 

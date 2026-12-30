@@ -15,12 +15,14 @@ that you can share, and a question such as “What do you notice?”
 to a permanent folder you can write to and open it there. The app is self-signed and has no Apple notarization. If macOS blocks it, read the
 [1.0.0 installation guide](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt).
 Only approve a trusted app. Ask your administrator on a managed Mac.
+
+**Updating an existing installation.** If you use Public 0.1.98 or earlier, install the new Mac ZIP once to receive future updates.
+Keep the previous school app until you have migrated and verified your archive.
 Check **Settings → Version and updates** for official Public updates.
 If upgrading from 0.1.88, read the migration note first. Its archive stays separate.
 
 **Following the video?** In builds with the graduation cap, select
 **Willkommen im Tafelraum** to explore the guided practice lesson in German.
-If you use Public 0.1.98 or earlier, install the new Mac ZIP once to receive future updates.
 
 If controls appear in German, select **Einstellungen → Sprache → English**.
 Lesson and material titles keep their original language.
