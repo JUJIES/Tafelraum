@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-30 · Optional worksheet solution
+
+Keep the checked student sheet and answer key as the default. Explicit
+single-sheet requests use the same staging, proof and handoff tools with
+`withoutSolution: true`. Reserve `live-kit-single-<uuid>` for this shape.
+A missing member of an older pair still blocks revision. This requires
+no archive migration and keeps the digital-only import gate intact.
+
 ## 2026-12-30 · Continue the welcome lesson online
 
 Reuse the desktop welcome seed at build time. The static preview opens the revealed board with empty answers and a worksheet clip. The teacher can still open the answer key separately. Only the preview arranges these materials for small windows. Keep the explicit English volcanoes link, sandboxed HTML and tab-local changes. The regular assistant rail replaces the need for a separate demo banner. Only the matching lesson shows the read-only transcript. The hosted preview has no composer or chat connection.
@@ -31,6 +39,14 @@ agent hosts or poll mobile capture. Advertise the personal assistant only with
 a native approval bridge. Explicit Excalidraw font roots are authoritative
 in fork revision 26. Keep the existing CSP and release channel selection.
 See [practice isolation](../../prototypes/surface-shell-a-b/pilot/PRACTICE.md).
+
+## 2026-12-29 · Selection edges at fractional display scales
+
+Keep R25 pixel alignment in the renderer. The teacher interactive canvas
+uses automatic image filtering because nearest-neighbour scaling can drop
+a whole row or column after painting. The scene bitmap keeps its existing
+filter. Run `node scripts/widget-browser-test.mjs` to check the timer source
+pixels and the composited wheel outline in WebKit and Chromium.
 
 ## 2026-12-29 · Native HTML and SVG by default
 

@@ -5,7 +5,7 @@ import {mediaTypes} from './listen-audio.mjs';
 import {basename, dirname, extname, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {readPdf, htmlSource, htmlSearchText, pdfSearchText} from './document-read.mjs';
-import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
+import {worksheetPaths, archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 import {kitRoot,packaged,serverModule} from './host-layout.mjs';
 
 const {normalizeScheduledFor, teachingAgentPrefix, teachingAgentProtocol} = await import(serverModule('teaching-agent-protocol.mjs'));
@@ -228,7 +228,7 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
       await withMaterialStaging('tafelraum-worksheet-placement-', async staging => {
         let sources;
         if (authored) {
-          if (authored.length !== 2 || versions?.length !== authored.length) {
+          if (!authored.length || authored.length !== worksheetPaths(authored[0]).length || versions?.length !== authored.length) {
             throw Error('Für die Übergabe werden geprüfte Versionen von Blatt und Lösung benötigt.');
           }
           sources = [];
@@ -253,7 +253,7 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
         for (const source of sources) {
           validations.push(await runWithSignal(signal, 'check-interactive-material.mjs', '--source-dir', source, '--require-print'));
         }
-        if (validations.length !== 2 || validations[0].id === validations[1].id) {
+        if (validations.length !== (authored?.length ?? 2) || validations[0].id === validations[1]?.id) {
           throw Error('Arbeitsblatt und Lösung benötigen zwei verschiedene Paket-IDs.');
         }
         const existing = new Set();
@@ -337,7 +337,7 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
         }),
       }];
       if (layout?.heading) operations.push(layout.heading);
-      progress('Arbeitsblatt und Lösung geprüft und archiviert.');
+      progress(installed.length === 1 ? 'Arbeitsblatt geprüft und archiviert.' : 'Arbeitsblatt und Lösung geprüft und archiviert.');
       const applied = await editCanvas(lesson, {
         type: 'apply', expectedRevision: before.state.revision, operations,
         ...(layout?.viewport && {viewport: layout.viewport}),

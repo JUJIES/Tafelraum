@@ -16,6 +16,15 @@ const copyScript = fileURLToPath(new URL('./workspace-copy.py', import.meta.url)
 // Match the archive's single-file request budget. HTML packages share a lower budget.
 const maxSingleFileBytes = 4 * 1024 * 1024 * 1024;
 
+// A missing solution must never turn a legacy pair into an intentional single.
+const worksheetUuid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+export const archivedWorksheetPath = new RegExp('^' + interactiveMaterialFolderName + '/live-kit-(?:single-)?' + worksheetUuid + '$');
+const singleWorksheet = new RegExp('^live-kit-single-' + worksheetUuid + '$');
+
+export function worksheetPaths(path) {
+  return singleWorksheet.test(basename(path)) ? [path] : [path, path + '-loesung'];
+}
+
 export function materialWriteProof(result, lessonId) {
   if (result?.lesson?.id !== lessonId) return;
   const direct = confirmedMaterial(result, lessonId);

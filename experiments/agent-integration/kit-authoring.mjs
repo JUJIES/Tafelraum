@@ -3,11 +3,11 @@ import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, dirname, isAbsolute, join, relative, sep} from 'node:path';
 import {packaged, packagedPrint, chatChromium, serverModule} from './host-layout.mjs';
-import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialStaging} from './workspace-material.mjs';
+import {archivedWorksheetPath, worksheetPaths, archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialStaging} from './workspace-material.mjs';
 import {checkWorksheet} from './worksheet-check.mjs';
 import {bindWorksheetProofs, verifyWorksheetProofs, proofFields, viewWorksheetProof, worksheetPreview, worksheetProofReply} from './worksheet-proofs.mjs';
 
-const {interactiveMaterialFolderName, parseInteractiveMaterialManifest}
+const {parseInteractiveMaterialManifest}
   = await import(serverModule('interactive-material.mjs'));
 const printScript = packaged ? await readFile(packagedPrint, 'utf8') : undefined;
 
@@ -16,15 +16,14 @@ const tool = (name, description, properties = {}, required = Object.keys(propert
   inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
 const textValue = {type: 'string'};
-const worksheetPath = new RegExp('^' + interactiveMaterialFolderName
-  + '/live-kit-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$');
 const roles = ['worksheet', 'solution'];
 const revisionTextLimit = 140_000;
+const withoutSolution = {type: 'boolean', description: 'Default false. Set true for an explicitly requested worksheet without a solution. Omit all solution fields then.'};
 const draftLimits = {title: 100, solutionTitle: 100, worksheetHtml: 35_000, solutionHtml: 35_000, css: 25_000};
 
 const testAnswers = {
   type: 'array', minItems: 1, maxItems: 24,
-  description: 'Optional synthetic worksheet answers for the filled screen proof. Use unique text field IDs. Never use student data. Rechecks restored pairs.',
+  description: 'Optional synthetic worksheet answers for the filled screen proof. Use unique text field IDs. Never use student data. Rechecks restored worksheets.',
   items: {type: 'object', additionalProperties: false, required: ['id','value'],
     properties: {id: {type: 'string', minLength: 1, maxLength: 100}, value: {type: 'string', minLength: 1, maxLength: 1000}}},
 };
@@ -43,8 +42,8 @@ export const authoringTools = [
     crop: {type:'object', additionalProperties:false, required:['x','y','width','height'],
       properties:Object.fromEntries(['x','y','width','height'].map(key => [key, {type:'integer', minimum:['x','y'].includes(key) ? 0 : 1, maximum:8192}]))},
   }, ['page']),
-  tool('stage_worksheet', 'Prefer for new text-only worksheets. Supply two complete HTML documents linking style.css, one data-tafelraum-page section per A4 page, shared CSS. Manifests are automatic. Restage only to fix a concrete problem. Use unique field IDs for testAnswers. Inspect returned proofs before handoff.' + printHint, {
-    title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
+  tool('stage_worksheet', 'Prefer for new text-only worksheets. Include a solution by default. For a single worksheet set withoutSolution=true. Supply complete HTML documents linking style.css, one data-tafelraum-page section per A4 page, shared CSS. Manifests are automatic. Restage only to fix a concrete problem. Use unique field IDs for testAnswers. Inspect returned proofs before handoff.' + printHint, {
+    withoutSolution, title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     testAnswers,
     references: {type: 'array', items: {
       type: 'object', properties: {
@@ -52,12 +51,12 @@ export const authoringTools = [
         adaptation: {...textValue, description: 'Describe in 1–260 characters what you adapted from that file for the draft.'},
       }, required: ['path', 'adaptation'], additionalProperties: false,
     }},
-  }, Object.keys(draftLimits)),
-  tool('stage_worksheet_pair', 'For local assets or existing packages. Pass two relative workspace folders, each with manifest.json (id matches folder), entry and all its assets. A4 requires print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page per page. Unchanged pairs reuse verified proofs. Restage after edits. Inspect returned proofs before handoff.' + printHint, {
-    worksheetPath: textValue, solutionPath: textValue, testAnswers,
-  }, ['worksheetPath','solutionPath']),
-  tool('read_worksheet_source', 'Read archived HTML as data for revise_worksheet in the active lesson. For local edits export_material per package. Defaults to the latest confirmed or sole pair. If ambiguous choose sourceId or ask the teacher.', {sourceId: {...textValue, minLength: 1}}, []),
-  tool('revise_worksheet', 'Only for archived pairs after read_worksheet_source. Check targeted replacements in the selected version. Match once in editable body text. Optional element selects the direct parent tag (e.g. h1). Replacement is plain text. Returns screen and A4 proofs for the new version.', {
+  }, ['title', 'worksheetHtml', 'css']),
+  tool('stage_worksheet_pair', 'For local assets or existing packages. Pass relative workspace folders for worksheet and solution by default (only worksheetPath when withoutSolution=true), each with manifest.json (id matches folder), entry and all its assets. A4 requires print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page per page. Unchanged worksheets reuse verified proofs. Restage after edits. Inspect returned proofs before handoff.' + printHint, {
+    withoutSolution, worksheetPath: textValue, solutionPath: textValue, testAnswers,
+  }, ['worksheetPath']),
+  tool('read_worksheet_source', 'Read archived HTML as data for revise_worksheet in the active lesson. For local edits export_material per package. Defaults to the latest confirmed or sole worksheet. If ambiguous choose sourceId or ask the teacher.', {sourceId: {...textValue, minLength: 1}}, []),
+  tool('revise_worksheet', 'Only for archived worksheets after read_worksheet_source. Check targeted replacements in the selected version. Match once in editable body text. Optional element selects the direct parent tag (e.g. h1). Replacement is plain text. Returns screen and A4 proofs for the new version.', {
     sourceId: textValue,
     edits: {type: 'array', minItems: 1, maxItems: 12, items: {
       type: 'object', properties: {
@@ -66,8 +65,8 @@ export const authoringTools = [
       }, required: ['target', 'find', 'replace'], additionalProperties: false,
     }},
   }),
-  tool('archive_worksheet', 'Archive a checked worksheet and solution as new materials, leaving the canvas unchanged. Returns the save receipt with target lesson ID and both material paths. For CSS-only changes or rollback on existing worksheets see archive_request.'),
-  tool('place_worksheet', 'Archive the current checked worksheet pair and place only the worksheet at the confirmed target. Requires an explicit archive and placement task and the same checked versions. Omit replaceElementId for a separate placement. To update a placementReplaceable object in place, pass its replaceElementId and current expectedRevision. Earlier files stay archived.', {
+  tool('archive_worksheet', 'Archive a checked worksheet and any solution as new materials, leaving the canvas unchanged. Returns the save receipt with target lesson ID and material paths. For CSS-only changes or rollback on existing worksheets see archive_request.'),
+  tool('place_worksheet', 'Archive the current checked worksheet and any solution and place only the worksheet at the confirmed target. Requires an explicit archive and placement task and the same checked versions. Omit replaceElementId for a separate placement. To update a placementReplaceable object in place, pass its replaceElementId and current expectedRevision. Earlier files stay archived.', {
     replaceElementId: {...textValue, minLength: 1}, expectedRevision: {...textValue, minLength: 1},
   }, []),
 ];
@@ -82,6 +81,10 @@ function worksheetManifest(id, title) {
 
 function validateDraftText(draft) {
   for (const [key, limit] of Object.entries(draftLimits)) {
+    if (draft.withoutSolution === true && key.startsWith('solution')) {
+      if (draft[key] !== undefined) throw Error('Ein Einzelblatt darf keine Lösungsfelder enthalten.');
+      continue;
+    }
     if (typeof draft[key] !== 'string' || !draft[key].trim() || draft[key].length > limit) {
       throw Error('Fehlender oder zu langer Entwurf: ' + key);
     }
@@ -98,7 +101,7 @@ async function readArchivedPackage(directory, signal) {
   const {manifest} = await readManifest(directory, signal);
   const entry = join(directory, manifest.entry);
   if ((await lstat(entry)).size > revisionTextLimit) {
-    throw Error('Der HTML-Einstieg ist für gezielte Textänderungen zu groß. Exportiere das Paar zur Bearbeitung im Arbeitsbereich.');
+    throw Error('Der HTML-Einstieg ist für gezielte Textänderungen zu groß. Exportiere die Quellen zur Bearbeitung im Arbeitsbereich.');
   }
   const html = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(await readFile(entry, {signal}));
   return {title: manifest.title, html};
@@ -122,6 +125,7 @@ async function prepareRevision(browser, {draft}, edits) {
       throw Error('Gib als element den direkten HTML-Tag in Kleinbuchstaben an, etwa h1.');
     }
     const html = draft[target + 'Html'];
+    if (!html) throw Error('Dieses Arbeitsblatt hat keine separate Lösung.');
     const starts = [];
     for (let start = html.indexOf(find); start !== -1; start = html.indexOf(find, start + 1)) {
       starts.push(start);
@@ -246,14 +250,14 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     const {lessonId, basis, materials} = await lessons.archiveCommand('materials', {lesson: active.id});
     if (lessonId !== active.id || basis?.scope !== 'lesson') throw Error('Die Zielstunde hat keine bestätigte eigene Materialbasis.');
     const packages = new Map(materials.filter(item => item.kind === 'interactive').map(item => [item.path, item]));
-    const candidates = [...packages.values()].filter(item => worksheetPath.test(item.path) && packages.has(item.path + '-loesung'));
+    const candidates = [...packages.values()].filter(item => archivedWorksheetPath.test(item.path) && worksheetPaths(item.path).every(path => packages.has(path)));
     return {lessonId, basis, candidates, history: worksheetHistory.get(lessonId)};
   }
 
   async function loadPair(context, sourceId, signal, use = entry => entry) {
     const {lessonId, basis, candidates, history} = context;
     if (!candidates.some(item => item.path === sourceId)) {
-      throw Error('Das gewählte Arbeitsblattpaar ist im Archiv der aktiven Stunde nicht mehr vollständig vorhanden.');
+      throw Error('Das gewählte Arbeitsblatt ist im Archiv der aktiven Stunde nicht mehr vollständig vorhanden.');
     }
     const {archiveRoot, lesson} = await lessons.archiveCommand('resolve', {lesson: lessonId});
     if (lesson?.id !== lessonId || typeof archiveRoot !== 'string' || !isAbsolute(archiveRoot)) {
@@ -261,7 +265,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     }
     await checkStaging();
     return withMaterialStaging('tafelraum-worksheet-revision-', async staging => {
-      const paths = [sourceId, sourceId + '-loesung'];
+      const paths = worksheetPaths(sourceId);
       const packages = [];
       const versions = [];
       for (const path of paths) {
@@ -272,7 +276,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
         versions.push(version);
       }
       const [worksheet, solution] = packages;
-      const draft = {title: worksheet.title, solutionTitle: solution.title, worksheetHtml: worksheet.html, solutionHtml: solution.html};
+      const draft = {title: worksheet.title, worksheetHtml: worksheet.html,
+        ...(solution && {solutionTitle: solution.title, solutionHtml: solution.html})};
       const fingerprint = createHash('sha256').update(JSON.stringify([archiveRoot, basis.archivePath, versions])).digest('hex');
       const references = history?.installed[0]?.path === sourceId ? history.references : [];
       return use({draft: {...draft, references}, fingerprint, sourceId, lessonId}, staging, paths.map(path => basename(path)));
@@ -281,9 +286,9 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
 
   async function verifySource(source, signal, use) {
     const context = await worksheetContext();
-    if (context.lessonId !== source.lessonId) throw Error('Die Zielstunde wurde gewechselt. Lies das zuletzt bestätigte Arbeitsblattpaar erneut.');
+    if (context.lessonId !== source.lessonId) throw Error('Die Zielstunde wurde gewechselt. Lies das zuletzt bestätigte Arbeitsblatt erneut.');
     return loadPair(context, source.sourceId, signal, (entry, ...snapshots) => {
-      if (entry.fingerprint !== source.fingerprint) throw Error('Die archivierte Quelle wurde geändert. Lies das Arbeitsblattpaar erneut.');
+      if (entry.fingerprint !== source.fingerprint) throw Error('Die archivierte Quelle wurde geändert. Lies das Arbeitsblatt erneut.');
       return use?.(entry, ...snapshots);
     });
   }
@@ -352,7 +357,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
   async function confirmVersions(sources, versions, signal) {
     const observed = await sourceVersions(sources, signal);
     if (observed.some((version, index) => version !== versions[index])) {
-      throw Error('Der geprüfte Arbeitsblattstand wurde geändert. Prüfe das Paar erneut.');
+      throw Error('Der geprüfte Arbeitsblattstand wurde geändert. Prüfe das Arbeitsblatt erneut.');
     }
   }
 
@@ -378,16 +383,16 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       signal?.throwIfAborted();
       current = {sources, assets: directory, versions, proofs, title: manifest.title, references: [],
         lessonId};
-      return [{type: 'inputText', text: 'Geprüftes Original bereit. Beide Pakete und alle Renderbelege unverändert. '
+      return [{type: 'inputText', text: 'Geprüftes Original bereit. Quellen und alle Renderbelege unverändert. '
         + 'Beleg-ID ' + proofs.id + '. Ansichten mit view_proof. Die native Druckabnahme in Tafelraum steht aus.'}];
     } finally {
       if (current?.assets !== directory) await checkStaging().then(() => rm(directory, {recursive: true, force: true}));
     }
   }
 
-  async function checkPair({previous, input, testAnswers, references = [], source, lessonId = source?.lessonId, prepare}, signal) {
-    const stem = 'live-kit-' + randomUUID();
-    const sources = [stem, stem + '-loesung'].map(name => join(workspace, name));
+  async function checkPair({previous, input, single = false, testAnswers, references = [], source, lessonId = source?.lessonId, prepare}, signal) {
+    const stem = (single ? 'live-kit-single-' : 'live-kit-') + randomUUID();
+    const sources = worksheetPaths(stem).map(name => join(workspace, name));
     const assets = join(workspace, stem + '-proof');
     await checkStaging();
     signal?.throwIfAborted();
@@ -470,7 +475,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
 
   return {
     rememberWorksheetCopy(copy, artifact, restore) {
-      if (artifact.kind === 'worksheet' && artifact.proofs && artifact.files?.length === 2) {
+      if (artifact.kind === 'worksheet' && artifact.proofs && artifact.files?.length === worksheetPaths(copy.worksheetPath).length) {
         reopened.set(copy.worksheetPath, {solutionPath: copy.solutionPath,
           versions: artifact.files.map(file => file.version), restore});
       }
@@ -498,7 +503,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           return newDraft(async previous => {
             const lessonId = await draftLesson(signal);
             validateDraftText(args);
-            return checkPair({previous, lessonId, input: Object.keys(draftLimits).map(key => args[key]),
+            return checkPair({previous, lessonId, single: args.withoutSolution === true, input: Object.keys(draftLimits).map(key => args[key]),
               testAnswers: args.testAnswers, references: await draftReferences(args.references),
               prepare: sources => writeInlinePair(sources, args)}, signal);
           });
@@ -509,7 +514,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
               throw Error('Paketkopien benötigen getrennte Arbeits- und Materialbereiche.');
             }
             if (args.worksheetPath === args.solutionPath) throw Error('Wähle getrennte Paketordner für Arbeitsblatt und Lösung.');
-            const paths = [args.worksheetPath, args.solutionPath];
+            if (args.withoutSolution === true && args.solutionPath !== undefined) throw Error('Ein Einzelblatt darf keinen Lösungsordner enthalten.');
+            const paths = args.withoutSolution === true ? [args.worksheetPath] : [args.worksheetPath, args.solutionPath];
             if (paths.some(path => typeof path !== 'string' || /[\\:\0]/.test(path)
                 || path.split('/').some(part => !part || part === '.' || part === '..'))) {
               throw Error('Verwende relative Paketunterordner im Arbeitsbereich.');
@@ -519,7 +525,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
               const restored = await restorePair(paths, lessonId, signal);
               if (restored) return restored;
             }
-            return checkPair({previous, lessonId, input: {paths}, testAnswers: args.testAnswers, prepare: async sources => {
+            return checkPair({previous, lessonId, single: paths.length === 1, input: {paths}, testAnswers: args.testAnswers, prepare: async sources => {
               const prepared = await copyPair(sources, sourceWorkspace, paths, signal);
               await checkSource();
               return prepared;
@@ -527,8 +533,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           });
         case 'read_worksheet_source': {
           selected = undefined;
-          if (args.sourceId !== undefined && (typeof args.sourceId !== 'string' || !worksheetPath.test(args.sourceId))) {
-            throw Error('Verwende die sourceId eines Arbeitsblattpaars aus der aktiven Stunde.');
+          if (args.sourceId !== undefined && (typeof args.sourceId !== 'string' || !archivedWorksheetPath.test(args.sourceId))) {
+            throw Error('Verwende die sourceId eines Arbeitsblatts oder Arbeitsblattpaars aus der aktiven Stunde.');
           }
           const context = await worksheetContext();
           const {lessonId, candidates, history} = context;
@@ -537,12 +543,12 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           // Never silently redirect a revision when the last confirmed pair disappears.
           const missingLatest = args.sourceId === undefined && latest && !candidates.some(item => item.path === latest);
           if (!sourceId || missingLatest) {
-            if (!candidates.length) throw Error('In der aktiven Stunde gibt es kein vollständiges live-kit-Arbeitsblattpaar.');
+            if (!candidates.length) throw Error('In der aktiven Stunde gibt es kein vollständiges live-kit-Arbeitsblatt.');
             const choices = {
               lessonId,
               ...(missingLatest && {
                 missingSourceId: latest,
-                message: 'Das letzte Arbeitsblattpaar ist nicht mehr vollständig. Wähle eine andere sourceId nur bei eindeutigem Auftrag.',
+                message: 'Das letzte Arbeitsblatt ist nicht mehr vollständig. Wähle eine andere sourceId nur bei eindeutigem Auftrag.',
               }),
               candidates: candidates.map(item => ({
                 sourceId: item.path, title: item.displayName ?? item.name, modifiedAt: item.modifiedAt,
@@ -555,15 +561,15 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           return [{type: 'inputText', text: JSON.stringify({
             lessonId, sourceId,
             worksheet: {path: sourceId, title: draft.title, html: draft.worksheetHtml},
-            solution: {path: sourceId + '-loesung', title: draft.solutionTitle, html: draft.solutionHtml},
+            ...(draft.solutionHtml && {solution: {path: sourceId + '-loesung', title: draft.solutionTitle, html: draft.solutionHtml}}),
           })}];
         }
         case 'revise_worksheet':
           return newDraft(async previous => {
             const source = selected;
-            if (!source || args.sourceId !== source.sourceId) throw Error('Lies zuerst das zuletzt bestätigte oder ausdrücklich gewählte Arbeitsblattpaar.');
+            if (!source || args.sourceId !== source.sourceId) throw Error('Lies zuerst das zuletzt bestätigte oder ausdrücklich gewählte Arbeitsblatt.');
             return verifySource(source, signal, async (entry, staging, paths) => {
-              return checkPair({previous, input: args.edits, references: entry.draft.references, source,
+              return checkPair({previous, single: paths.length === 1, input: args.edits, references: entry.draft.references, source,
                 prepare: async (sources, browser) => {
                   const revised = await prepareRevision(browser, entry, args.edits);
                   return copyPair(sources, staging, paths, signal, async (directory, index, manifest) => {
@@ -611,7 +617,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             });
             return [{type: 'inputText', text: JSON.stringify({
               persisted: result.persisted, worksheet: result.installed[0].path,
-              ...(archiveOnly ? {lesson: active.id, solution: result.installed[1].path, canvasChanged: false} : {}),
+              ...(archiveOnly && {lesson: active.id, solution: result.installed[1]?.path, canvasChanged: false}),
               elementId: result.replaced?.worksheet ?? result.created?.worksheet?.[0],
               revision: result.existing ? result.revision : result.commitRevision,
               ...(result.replaced?.worksheet ? {replaced: true} : {}),
@@ -640,7 +646,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       };
     },
     evidence() {
-      return {filesRead: [...loaded], ...(current ? {references: current.references, proof: current.assets, title: current.title} : {}), applied: result};
+      return {filesRead: [...loaded], ...(current ? {references: current.references, proof: current.assets, title: current.title,
+        ...(current.sources.length === 1 && {withoutSolution: true})} : {}), applied: result};
     },
   };
 }

@@ -432,7 +432,7 @@ async function checkHandoff(browser, origin, workspace, reading) {
       running: busy ? {conversationId: 'current', id: 'one', question, answer: interim,
         progress: 'Auftrag läuft …', previewKinds: ['worksheet', 'interactive']} : undefined,
       messages: busy ? history : [...history, {turnId: 'one', status: 'completed', question,
-        answer: 'Woher kommt das Wasser außen am Glas? '.repeat(5), artifacts: [offers[0], {...offers[2], defaultViewport: {width: 800, height: 620}}]}],
+        answer: 'Woher kommt das Wasser außen am Glas? '.repeat(5), artifacts: [{...offers[0], withoutSolution: reading}, {...offers[2], defaultViewport: {width: 800, height: 620}}]}],
     }});
   });
   await page.goto(origin + '/?lang=de&width=364' + (workspace ? '&workspace' : ''));
@@ -491,6 +491,8 @@ async function checkHandoff(browser, origin, workspace, reading) {
     cancelAnimationFrame(window.sampling);
     return window.handoff;
   });
+  assert.equal((await scroll.locator('.chat-result-title .sr-only').first().textContent()).trim(),
+    reading ? 'Arbeitsblatt' : 'Arbeitsblatt und Lösung');
   const finalHeight = (await scroll.locator('.lesson-chat-answer').last().boundingBox()).height;
   const finalWidth = (await exercise.boundingBox()).width;
   assert.ok(finalWidth < reservedWidth && frames[0][0] < finalHeight);

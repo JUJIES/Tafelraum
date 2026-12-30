@@ -1,14 +1,14 @@
 import {mkdtemp, rm} from 'node:fs/promises';
 import {basename, join} from 'node:path';
-import {bindMaterialDirectory, copyMaterialSource} from './workspace-material.mjs';
+import {worksheetPaths, bindMaterialDirectory, copyMaterialSource} from './workspace-material.mjs';
 
 // The caller authorizes the result and supplies a private, version-checked
 // snapshot. Only the editable sources belong in the agent's scratch.
 export async function workingCopy({staging, artifact, workspace, signal}) {
   const {id, kind, title, files} = artifact;
-  const pair = kind === 'worksheet';
-  const packages = pair || kind === 'interactive';
-  if (kind === 'link' || !Array.isArray(files) || files.length !== (pair ? 2 : 1)
+  const worksheet = kind === 'worksheet';
+  const packages = worksheet || kind === 'interactive';
+  if (kind === 'link' || !Array.isArray(files) || files.length !== (worksheet ? worksheetPaths(files[0]?.name ?? '').length : 1)
       || files.some(file => typeof file?.name !== 'string' || !file.name || /[/\\:\0]/.test(file.name) || ['.', '..'].includes(file.name)
         || file.packageFolder !== packages)) {
     throw Error('Für dieses Ergebnis gibt es keine vollständige lokale Arbeitskopie.');
@@ -31,7 +31,7 @@ export async function workingCopy({staging, artifact, workspace, signal}) {
     await checkWorkspace();
     await checkDirectory();
     signal?.throwIfAborted();
-    return {id, kind, title, ...(pair ? {worksheetPath: paths[0], solutionPath: paths[1]} : {path: paths[0]})};
+    return {id, kind, title, ...(worksheet ? {worksheetPath: paths[0], ...(paths[1] ? {solutionPath: paths[1]} : {withoutSolution: true})} : {path: paths[0]})};
   } catch (error) {
     if (await checkWorkspace().then(checkDirectory).then(() => true, () => false)) {
       await rm(directory, {recursive: true, force: true});
