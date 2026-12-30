@@ -23,6 +23,7 @@ fn main() {
             tauri_build::AppManifest::new()
                 .commands(&[
                     "manage_ai_connection",
+                    "read_approved_app",
                     "capture_teacher_canvas",
                     "desktop_update_overview",
                     "request_desktop_update_check",

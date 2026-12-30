@@ -36,6 +36,7 @@ mod canvas_snapshot;
 
 mod system_open;
 mod teacher_ai;
+mod approved_app;
 mod desktop_release;
 use desktop_release::DesktopRelease;
 
@@ -894,6 +895,7 @@ pub fn run() {
         .manage(PersistenceExit::new(cfg!(debug_assertions)))
         .invoke_handler(tauri::generate_handler![
             teacher_ai::manage_ai_connection,
+            approved_app::read_approved_app,
             desktop_update_overview,
             request_desktop_update_check,
             desktop_print::print_desktop_webview,

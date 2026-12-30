@@ -205,3 +205,11 @@ test('the Mac Keychain command only belongs to the main window on its own channe
     assert.doesNotMatch(JSON.stringify(await readConfig(name)),/allow-manage-ai-connection/);
   }
 });
+
+test('the optional local app is restricted to the official Mac teacher origin',async()=>{
+  assert.deepEqual(await readConfig('capabilities/desktop-app.json'),{
+    identifier:'desktop-app', windows:['main'],local:false,platforms:['macOS'],
+    remote:{urls:[`http://127.0.0.1:${catalog.public.port}/*`]},permissions:['allow-read-approved-app'],
+  });
+  assert.doesNotMatch(JSON.stringify(colleagues),/allow-read-approved-app/);
+});

@@ -1,0 +1,8 @@
+{
+  "identifier": "desktop-app",
+  "windows": ["main"],
+  "local": false,
+  "platforms": ["macOS"],
+  "remote": {"urls": ["http://127.0.0.1:49318/*"]},
+  "permissions": ["allow-read-approved-app"]
+}

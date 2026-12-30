@@ -43,7 +43,7 @@ async function checkTrackedSource(repository) {
   }).split('\0').filter(Boolean);
   for (const file of new Set(files)) {
     assert.ok(!/^(?:data|test-materials)\//.test(file), 'Private archive fixture in public source: ' + file);
-    assert.ok(!/(?:^|\/)(?:\.git|__pycache__|\.ssh|local-data|output|node_modules)(?:\/|$)|\.(?:py[cod]|key|pem|p12|pfx)$|(?:^|\/)\.env(?:\.|$)/i.test(file),
+    assert.ok(!/(?:^|\/)(?:\.git|__pycache__|\.ssh|local-data|output|node_modules|embedded-app\.json)(?:\/|$)|\.(?:py[cod]|key|pem|p12|pfx)$|(?:^|\/)\.env(?:\.|$)/i.test(file),
       'Private or generated path in public source: ' + file);
     assert.ok(!/^docs\/design\/mockups\/.*\.png$/i.test(file), 'Unapproved historical image in public source: ' + file);
     assert.ok(!file.startsWith('docs/unterricht/beispiele/') || file === 'docs/unterricht/beispiele/README.md',

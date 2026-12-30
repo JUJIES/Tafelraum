@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-approved-app"
+description = "Enables the read_approved_app command without any pre-configured scope."
+commands.allow = ["read_approved_app"]
+
+[[permission]]
+identifier = "deny-read-approved-app"
+description = "Denies the read_approved_app command without any pre-configured scope."
+commands.deny = ["read_approved_app"]

@@ -9,7 +9,7 @@ const webText = /\.(?:[cm]?js|css|html?|json|map|svg|webmanifest|xml)$/i;
 // shipped assets that enable the private integration.
 const privateReference = /lerndeck\.jujies\.app|live-canvas\.jujies\.app|apps\/lerndeck\.svg/i;
 const privateRegistration = /[{,]\s*(?:id|"id"|'id')\s*:\s*["']lerndeck["']/;
-const privatePath = /(?:^|\/)(?:apps\/lerndeck\.svg|licenses\/lerndeck(?:\/|$))/i;
+const privatePath = /(?:^|\/)(?:embedded-app\.json$|apps\/lerndeck\.svg|licenses\/lerndeck(?:\/|$))/i;
 
 async function verifyWebAssets(names, readAsset) {
   assert.ok(names.includes('index.html'), 'Missing built desktop web entry point');
@@ -72,6 +72,7 @@ export async function verifyDesktopWebZip(zip, {bundleName, profile}) {
   // Historical MDM packages carried their personal feature set in the web build.
   if (embedded.profile === 'personal') return;
 
+  for (const entry of entries) assert.doesNotMatch(entry.name,privatePath,'Private asset in desktop ZIP');
   const assets = resources.filter(entry => entry.name.startsWith('web/') && !entry.name.endsWith('/'))
     .map(entry => ({raw:entry.raw, name:entry.name.slice(4)}));
   const members = new Map(assets.map(entry => [entry.name,entry.raw]));

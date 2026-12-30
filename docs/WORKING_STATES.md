@@ -10,7 +10,7 @@ the absence of Remote Canvas. Room Canvas is the active local presentation path.
 archive server. For code iteration with Vite reload, use `npm run dev`. Both use
 `local-data/public-lessons/`; this does not change installed-app or release state.
 
-Changes here are made on Git branches and reviewed against this repository’s current main branch. Preserve public contributions. Keep private operating tools in the maintainer repository and private integrations such as Lerndeck in external personal build copies. Personal archives, credentials and release data stay outside the common source.
+Changes here are made on Git branches and reviewed against this repository’s current main branch. Preserve public contributions. Keep private operating tools in the maintainer repository and private integrations such as Lerndeck outside the bundle in the local profile. Personal archives, credentials and release data stay outside the common source.
 
 
 ## Track development and delivery separately

@@ -35,6 +35,7 @@
   "newMacPackages": {
     "public": "public",
     "colleagues": "public",
-    "mdm": "public"
+    "mdm": "public",
+    "personal": "public"
   }
 }

@@ -83,6 +83,7 @@ test('the source guard rejects tracked private files even when ignored', async t
   await checkDistribution(f.repository);
 
   for (const [file, reason] of [
+    ['test/embedded-app.json', /Private or generated path/],
     ['synthetic.pem', /Private or generated path/],
     ['local-data/private.json', /Private or generated path/],
     ['docs/design/mockups/old.png', /Unapproved historical image/],

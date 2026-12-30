@@ -1,6 +1,6 @@
 # Gemeinsame Produktquelle und Distributionsgrenze
 
-## Aktueller Entwicklungsvertrag · 05.12.2026
+## Aktueller Entwicklungsvertrag · 30.12.2026
 
 Public und Kollegen bauen aus derselben öffentlichen Produktquelle. Sie teilen
 den Funktionsumfang einschließlich Room Canvas, Archiv, Materialien und
@@ -10,7 +10,7 @@ Entwicklungscommit, Installationen und Auslieferung werden separat belegt.
 Siehe [Standregister](../WORKING_STATES.md) und [Release-Workflow](../RELEASE_WORKFLOW.md).
 
 - **Private Zusätze** wie Lerndeck werden ausschließlich außerhalb der
-  gemeinsamen Quelle in persönlichen Buildkopien ergänzt. Schlüssel, Archive,
+  gemeinsamen Quelle im lokalen Benutzerprofil hinterlegt. Schlüssel, Archive,
   persönliche Konfiguration und Betriebswerkzeuge bleiben außerhalb der
   offiziellen Quellen und Pakete. Die Paketprüfung sperrt private
   Registrierungen, Assets und Dienstverweise.
@@ -24,6 +24,23 @@ Siehe [Standregister](../WORKING_STATES.md) und [Release-Workflow](../RELEASE_WO
   Der Host nutzt den zur App-Identität gehörenden Schlüsselbund-Eintrag.
   Der Schlüssel und die Anbieteranbindung bleiben im Host. Der integrierte Stundenchat verwendet in unterstützten Profilen ChatGPT über Codex.
   Das lokale Werkzeugpaket bleibt für Archiv und Canvas erforderlich.
+
+## Lokale Registrierung auf Apple Silicon
+
+Die signierte gemeinsame App bleibt für alle identisch. Nur das native
+Lehrerfenster am offiziellen Public-Origin kann beim Start eine geprüfte
+Registrierung lesen. Der Befehl `read_approved_app` hat keine Parameter.
+Er akzeptiert ausschließlich die mit `src-tauri/approved-app.sha256`
+freigegebenen Bytes aus `embedded-app.json` im App-Datenordner. Die
+Prüfsumme bindet Anbieter, Adressen, Icon und Room-Protokoll. Kein
+ausführbarer Erweiterungscode, kein HTTP-Zugang und keine freie URL-Eingabe.
+
+`src/main.tsx` lädt die Registrierung vor dem ersten Rendern in die bestehende
+App-Liste. Fehlt sie oder weicht sie ab, bleibt die Liste leer. Im Archiv
+bleibt die bisherige App-ID. Room erhält nur die bestehende Darstellung.
+Bei einer geänderten Definition die Prüfsumme nach Review bewusst erneuern.
+Nach dem Webbuild `node approved-app.browser.mjs` im App-Verzeichnis
+ausführen. Eine Aktivierung verändert weder das Archiv noch die Anmeldung.
 
 ## Prüfen
 

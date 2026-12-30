@@ -7,7 +7,7 @@ policy. Source commits, signed artifacts and deployments have separate evidence.
 
 ## Decision · 2026-12-30
 
-New school and individual installations share the same Public Mac ARM64 ZIP,
+New school, personal and individual installations share the same Public Mac ARM64 ZIP,
 GitHub updater and pinned self-signed Mac identity. Preserve the old school
 feed for existing clients. Signer continuity does not transfer permissions
 between app identifiers. See the [release workflow](../RELEASE_WORKFLOW.md). Keep historical manifests and Windows
@@ -23,7 +23,7 @@ website Keychain services and browser cache. Manual builds omit the host.
 | Default source desktop build | `app.jujies.tafelraum.public`, 49318 | Manual updates |
 | Official Public Mac ARM64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
 | Legacy Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |
-| Local personal Mac ARM64 | `app.jujies.tafelraum`, 49317 | Local bundle replacement |
+| Legacy personal Mac ARM64 | `app.jujies.tafelraum`, 49317 | Local bundle replacement |
 
 `distribution/desktop-channels.json` binds each official lane to its identifier,
 loopback port, HTTPS endpoint and verification key. The historical catalog key
@@ -40,7 +40,7 @@ checks use the Keychain entry for that identity. Public 0.1.88 used the older
 identity. Its migration guide records the deliberate move required for archives
 created by that build.
 
-The personal Mac override uses `plugins.tafelraum-personal: {updates:false}`
+The historical personal Mac override uses `plugins.tafelraum-personal: {updates:false}`
 with no updater configuration or update artifacts. The app keeps the Colleagues
 origin and Keychain selection. Startup and manual checks are gated by the same
 native policy, and the settings entry shows only the version. The embedded

@@ -11,10 +11,14 @@ pub struct DesktopRelease {
 }
 
 impl DesktopRelease {
+    pub fn official_public_mac(&self) -> bool {
+        cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && self.channel == "public" && self.port == 49318 && self.updates_enabled
+    }
+
     pub fn supports_teacher_chat(&self) -> bool {
         (self.channel == "colleagues" && self.port == 49317)
-            || (cfg!(all(target_os = "macos", target_arch = "aarch64"))
-                && self.channel == "public" && self.port == 49318 && self.updates_enabled)
+            || self.official_public_mac()
     }
 
     pub fn from_config(config: &tauri::Config) -> Result<Self, String> {

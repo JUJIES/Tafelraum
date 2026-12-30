@@ -82,7 +82,7 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
   execFileSync('ditto',['-c','-k','--norsrc','--noextattr','--noacl','--zlibCompressionLevel','9','.',zip],{cwd:stage});
   const listing=execFileSync('unzip',['-Z1',zip],{encoding:'utf8',maxBuffer:16*1024*1024});
   assert.ok(listing.split('\n').includes(identity.instructions));
-  assert.doesNotMatch(listing,/(?:^|\/)(?:unterrichtsarchiv|personal-notes|dist-live)(?:\/|$)|(?:^|\/)(?:notes|live-canvas|mobile-capture|document-image)\.json$|(?:^|\/)apps\/lerndeck\.svg$|\.(?:pkl|safetensors)$/im,
+  assert.doesNotMatch(listing,/(?:^|\/)(?:unterrichtsarchiv|personal-notes|dist-live)(?:\/|$)|(?:^|\/)(?:notes|live-canvas|mobile-capture|document-image|embedded-app)\.json$|(?:^|\/)apps\/lerndeck\.svg$|\.(?:pkl|safetensors)$/im,
     'Private content in desktop ZIP');
   await rm(path.join(stage,bundleName),{recursive:true});
   const verified=path.join(stage,'verify');await mkdir(verified);
@@ -102,7 +102,7 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [bundle,output,version,sourceCommit,instructions,audience='public']=process.argv.slice(2);
  const channel=await macPackageChannel(audience);
- assert.ok(bundle&&output&&version&&sourceCommit,'BUNDLE OUTPUT VERSION SOURCE_COMMIT [GUIDE [public|mdm|colleagues]]');
+ assert.ok(bundle&&output&&version&&sourceCommit,'BUNDLE OUTPUT VERSION SOURCE_COMMIT [GUIDE [public|mdm|colleagues|personal]]');
  const root=fileURLToPath(new URL('../',import.meta.url));
  console.log(JSON.stringify(await packageDownload(root,{bundle,output,version,sourceCommit,instructions,channel}),null,2));
 }

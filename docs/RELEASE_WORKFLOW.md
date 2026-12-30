@@ -48,7 +48,7 @@ prompt, with the mouse still at the desk. Keep evidence of the result.
 Existing Tafelraum.app installations share an identifier with personal builds.
 Keep their apps and data intact. A channel switch needs a separately approved
 migration, including a test with an existing Public archive. Never infer the
-owner from the old identifier. The personal build remains independent.
+owner from the old identifier. Use the same ZIP for new personal deployments. Keep the old personal installation until its migration is approved and verified.
 
 ## Public Git release
 

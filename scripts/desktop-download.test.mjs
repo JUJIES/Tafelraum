@@ -32,6 +32,8 @@ test('desktop staging requires the Room entry alongside the teacher entry',async
  await assert.rejects(verifyDesktopWebDirectory(web),/Missing.*room\.html/);
  await writeFile(path.join(web,'room.html'),'<main>Room</main>');
  await verifyDesktopWebDirectory(web);
+ await writeFile(path.join(web,'embedded-app.json'),'{}');
+ await assert.rejects(verifyDesktopWebDirectory(web),/Private asset/);
 });
 
 async function downloadFixture(root,identity,fields={},asset='window.appRegistry=[];'){
@@ -61,11 +63,11 @@ async function downloadFixture(root,identity,fields={},asset='window.appRegistry
 
 test('new school and individual deployments all resolve to one Public download',async()=>{
  const expected=downloadIdentity('public','public',version,sourceCommit);
- for(const audience of ['mdm','colleagues','public']){
+ for(const audience of ['mdm','colleagues','public','personal']){
   const channel=await macPackageChannel(audience);
   assert.deepEqual(downloadIdentity(channel,'public',version,sourceCommit),expected);
  }
- await assert.rejects(macPackageChannel('personal'),/Unknown/);
+ await assert.rejects(macPackageChannel('qa'),/Unknown/);
 });
 
 test('historical MDM and Public downloads retain distinct names',()=>{
