@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-30 · Optional worksheet solution
+
+Keep the checked student sheet and answer key as the default. Explicit
+single-sheet requests use the same staging, proof and handoff tools with
+`withoutSolution: true`. Reserve `live-kit-single-<uuid>` for this shape.
+A missing member of an older pair still blocks revision. This requires
+no archive migration and keeps the digital-only import gate intact.
+
 ## 2026-12-29 · Selection edges at fractional display scales
 
 Keep R25 pixel alignment in the renderer. The teacher interactive canvas

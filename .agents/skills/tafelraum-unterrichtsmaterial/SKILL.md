@@ -70,7 +70,9 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 Beurteile fachliche Aussagen, Quellen, Lösungen und die beabsichtigte
 Lernhandlung. Hilfen, Arbeitsfläche und Rückmeldung sollen zur Nutzung passen. Werte bei neuen oder
 druckrelevant geänderten Arbeitsblättern die betroffenen gerenderten
-Druckseiten von Schülerblatt und Lösung aus. Berichte offene Ansichten und
+Druckseiten von Schülerblatt und, falls beauftragt, Lösung aus. Die separate
+Lösung ist Standard. Bei „ohne Lösung“ nur das ausfüllbare, druckbare
+HTML-Schülerblatt erstellen. Berichte offene Ansichten und
 den [Status im Zieldruckweg](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
 
 Nach beauftragtem Import ohne Platzierung stoppen. Für die

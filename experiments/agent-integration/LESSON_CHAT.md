@@ -434,7 +434,7 @@ arguments for a single handoff. Only `lesson.place` opens and closes the
 archive or canvas phase for that handoff, checking the expected lesson,
 session, revision and package versions. In Code Mode, `archive_worksheet`
 exposes the save receipt through `structuredContent`, including `persisted`,
-`lesson` (target ID), `worksheet` and `solution` paths and `canvasChanged`.
+`lesson` (target ID), `worksheet` and optional `solution` paths and `canvasChanged`.
 Older clients receive JSON text. A lesson ID is distinct from its full
 breadcrumb. The external CLI contract is unchanged.
 
@@ -974,7 +974,7 @@ write containing the image at its archive path. Toolbar buttons can already
 be enabled. Use a fresh archive per browser because identical file contents
 can trigger the duplicate check even when the file names differ.
 
-A worksheet offer adopts both roles and places the student copy.
+A worksheet offer adopts all supplied roles and places the student copy.
 Confirmed references can be dragged separately. Each private result keeps
 confirmed receipts per lesson. The current lesson selects the receipt.
 A new destination or revoked reference can be filled from the original
@@ -1001,7 +1001,7 @@ unchanged.
 ### Private offers
 
 Shell files can expire immediately after an assignment. Use `offer_material`
-to preserve a finished worksheet pair, HTML package, file or link with its
+to preserve a finished worksheet, HTML package, file or link with its
 private conversation. Store verified copies independently of the transient
 workspace. The host revalidates access and material identity on use. The placement action names the active lesson for keyboard users.
 Keep missing targets, previous destinations and uncertain writes visible.
@@ -1073,7 +1073,7 @@ returned ID with `after`. For material already in the archive, find lessons
 by series and inspect their material lists. The newest result need not be
 the best reference. Supply an ID alone to open a fresh editable copy. Only a
 result opened during this assignment can be the `revisionOf` of a new offer.
-A revision of a worksheet needs a fresh check of both packages. Opening a
+A revision of a worksheet needs a fresh check of all supplied packages. Opening a
 private offer does not reload later teacher edits from the lesson archive.
 
 Standalone PDF offers use the same verified file for PDF.js page one and
@@ -1089,8 +1089,14 @@ The placement still checks the current teacher session and canvas revision.
 
 ### Worksheet checks and handoff
 
-The short `stage_worksheet` input and `stage_worksheet_pair` (two workspace
-folders) converge on protected, independently versioned copies. The latter
+The default is a worksheet and a separate solution. When the teacher
+explicitly asks for no solution, pass `withoutSolution: true` to
+`stage_worksheet` and omit both `solutionTitle` and `solutionHtml`.
+For local assets use the same flag with `stage_worksheet_pair` and only
+`worksheetPath`. Mixed requests and incomplete default pairs fail.
+Never substitute a dummy solution, PDF or digital-only import.
+
+Both tools converge on protected, independently versioned copies. The latter
 preserves the package inventory, including scripts and local media. New
 printable worksheets use shared pages. Plan each role independently before
 rendering. Older archive materials remain readable without conversion.
@@ -1101,13 +1107,17 @@ pages and margins. Browser probes run on isolated copies. Screen geometry is
 measured after the document and its stylesheets load. A stylesheet load
 failure stops the check before it produces screen proofs. A separate digital
 view exercises controls, leaving the printable original untouched. Inspect
-the numbered screen and print images of both roles for content, layout and
+the numbered screen and print images of every requested role for content, layout and
 usable writing space. A local warning can be intentional. The check cannot
 judge the teaching value or certify a visual review.
 
 Both staging tools create drafts without a revision flag. For an archived
 revision use `read_worksheet_source` then `revise_worksheet`. The host derives
-revision placement from the verified source. Replacing a canvas element still
+revision placement and role count from the verified source.
+Single worksheets use `live-kit-single-<uuid>`. Ordinary `live-kit-<uuid>`
+packages still require their `-loesung` sibling. Never infer intent from a
+missing file. A single offer, archive receipt or reopened copy has no
+solution path. Only the student sheet is placed on the board. Replacing a canvas element still
 requires its explicit ID and expected revision.
 
 Only the pending draft in the same authoring turn and target can be reused.
@@ -1766,7 +1776,7 @@ Never count a seeded summary or a plausible answer as proof of extraction.
 
 Reopening a private pair creates editable local copies. Within that turn,
 `stage_worksheet_pair` with both returned paths and no test answers can
-reuse the original proofs after checking both packages and all proof files.
+reuse the original proofs after checking every supplied package and all proof files.
 Changed or unverifiable pairs require fresh checks. Placement still checks
 the active target, matching material versions, teacher session and revision.
 For a focused text revision, `revise_worksheet` matches editable body text.

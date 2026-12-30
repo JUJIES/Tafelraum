@@ -111,7 +111,12 @@ Die Regel gilt für alle Fächer, ausdrücklich auch für Englisch.
 
 Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` ergibt
 standardmäßig ein digital ausfüllbares und druckbares HTML-Arbeitsblatt mit
-separater Lösung. Eine ausdrücklich gewünschte rein digitale oder andere
+separater Lösung. Bei ausdrücklichem Verzicht auf die Lösung bleibt das
+Schülerblatt digital ausfüllbar und druckbar. Nur diese eine Fassung
+erstellen, prüfen und übergeben. Im Unterrichtsassistenten dafür bei
+`stage_worksheet` oder `stage_worksheet_pair` den Parameter
+`withoutSolution: true` setzen und alle Lösungsfelder weglassen.
+Eine ausdrücklich gewünschte rein digitale oder andere
 Ausgabe hat Vorrang. Aktuelle Canvas-Nutzung oder ein vorläufig ungeplanter
 Ausdruck ändern den Standard nicht. Die Seitenzahl ergibt sich aus
 Lernhandlung, Inhalt und Schreibbedarf.
@@ -120,11 +125,11 @@ Für HTML-Arbeitsblätter sind `check-interactive-material.mjs --require-print` 
 
 Zur Vorprüfung gehören technische Paket- und A4-Checks sowie die agentische
 Qualitätskontrolle der aktuellen Fassung. Bei neuen oder druckrelevant
-geänderten Arbeitsblättern die betroffenen gerenderten Druckseiten beider
-Fassungen und die relevanten digitalen Zustände beurteilen. Inhalt, Lesefluss,
+geänderten Arbeitsblättern die betroffenen gerenderten Druckseiten aller
+beauftragten Fassungen und die relevanten digitalen Zustände beurteilen. Inhalt, Lesefluss,
 Seitenumbrüche und Schreibraum anhand des Auftrags beurteilen. Technische
 Fehler vor der Übergabe beheben. Automatisch erzeugte Prüf-PDFs sind
-vorübergehende Hilfsmittel. Archiviert werden die beiden HTML-Fassungen.
+vorübergehende Hilfsmittel. Archiviert werden die beauftragten HTML-Fassungen.
 Ein eigenständiges PDF kann ausdrücklich beauftragt werden.
 
 **Übergabe bei offener nativer Druckfreigabe (8. Dezember 2026).** Im
@@ -134,7 +139,7 @@ archiviert und auf dem Canvas platziert werden. Die beauftragten Stufen
 bestimmen die erlaubten Änderungen. Liegt die native Druckabnahme noch
 nicht vor, den Stand als „technisch vorgeprüft, native Druckfreigabe offen“
 melden. Der offene native Druckstatus allein erfordert keine zusätzliche
-Bestätigung. Die Lösungsfassung bleibt separat erreichbar. Auf den Canvas
+Bestätigung. Eine beauftragte Lösungsfassung bleibt separat erreichbar. Auf den Canvas
 kommt regulär die Schülerfassung.
 
 ## Standard für neue hybride HTML-Arbeitsblätter (D-259)

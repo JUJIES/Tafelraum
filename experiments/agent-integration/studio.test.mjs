@@ -285,6 +285,33 @@ test('archive checked pairs independently of a populated board and place one lat
     operations: [{type: 'material', key: 'sheet', path: first.worksheet, x: 40, y: 160}]};
   await run(prepare, 'edit_canvas', {lesson, command});
   assert.equal((await inspect()).objects.filter(item => item.materialPath?.endsWith(first.worksheet)).length, 1);
+
+  await t.test('a single worksheet requires explicit intent and stays single through revision and placement', async () => {
+    const {title, worksheetHtml, css} = pair;
+    await assert.rejects(run(prepare, 'stage_worksheet', {title, worksheetHtml, css}), /solutionTitle/);
+    await assert.rejects(run(prepare, 'stage_worksheet', {...pair, withoutSolution: true}), /Lösungsfelder/);
+    const beforeSingle = (await inspect()).revision;
+    await run(prepare, 'stage_worksheet', {title, worksheetHtml, css, withoutSolution: true});
+    const single = await save(confirm);
+    assert.deepEqual(single, {persisted: true, lesson, worksheet: single.worksheet, canvasChanged: false});
+    assert.equal((await inspect()).revision, beforeSingle);
+    assert.deepEqual(worksheetHistory.get(lesson).installed.map(item => item.path), [single.worksheet]);
+    const [read] = await run(prepare, 'read_worksheet_source');
+    const {sourceId, solution} = JSON.parse(read.text);
+    assert.equal(sourceId, single.worksheet);
+    assert.equal(solution, undefined);
+    const revise = target => run(prepare, 'revise_worksheet', {sourceId,
+      edits: [{target, find: 'Messwert', replace: 'Messwert in Grad'}]});
+    await assert.rejects(revise('solution'), /keine separate Lösung/);
+    await revise('worksheet');
+    await run(prepare, 'place_worksheet');
+    const revised = worksheetHistory.get(lesson).installed;
+    assert.equal(revised.length, 1);
+    assert.notEqual(revised[0].path, single.worksheet);
+    assert.ok((await inspect()).objects.some(item => item.materialPath?.endsWith(revised[0].path)));
+    const [updated] = await run(prepare, 'read_worksheet_source');
+    assert.match(JSON.parse(updated.text).worksheet.html, /Messwert in Grad/);
+  });
 });
 
 test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {

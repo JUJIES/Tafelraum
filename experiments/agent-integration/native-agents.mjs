@@ -55,7 +55,8 @@ export function nativeAgentActivity(previous, diagnostics) {
 export async function keepCheckedDraft(author, signal, checkAccess) {
   if (signal.aborted || !author.hasWorksheetDraft?.() || !checkAccess || !await checkAccess()) return false;
   try {
-    await author.call('offer_material', {kind: 'worksheet', title: 'Arbeitsblatt und Lösung (Entwurf)'}, signal);
+    await author.call('offer_material', {kind: 'worksheet', title: author.evidence?.()?.withoutSolution
+      ? 'Arbeitsblatt (Entwurf)' : 'Arbeitsblatt und Lösung (Entwurf)'}, signal);
     return !signal.aborted && author.toolCalls?.at(-1)?.ok === true && await checkAccess();
   } catch {
     return false;

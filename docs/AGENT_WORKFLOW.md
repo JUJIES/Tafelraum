@@ -19,7 +19,7 @@ The app saves the result in the same archive you use when working by hand. You d
 | Create an explanation or tutorial | Use the [local HTML guide](agent-video/README.md) with editable scenes, captions and optional recorded speech. Playback uses local Room Canvas. No account or package installation is required for the captioned version. |
 | Arrange the board | The [canvas skill](../.agents/skills/tafelraum-canvas-vorbereiten/SKILL.md) uses the open teacher window to place materials, text and shapes, create clips and confirm that the app saved the lesson. |
 
-Drafting a worksheet, adding it to the archive and placing it on the board are separate actions. Export new Word documents to PDF before asking an agent to add them. Agents can use PDFs from earlier Word imports directly from the lesson's materials. You can request all three together. For printable worksheets, review the blank print output as well as the digital version.
+Drafting a worksheet, adding it to the archive and placing it on the board are separate actions. Export new Word documents to PDF before asking an agent to add them. Agents can use PDFs from earlier Word imports directly from the lesson's materials. You can request all three together. A printable worksheet includes a separate answer key by default. Ask for “no solution” to keep just the fillable and printable student sheet. For printable worksheets, review the blank print output as well as the digital version.
 In independent preparation, authorised archiving and placement can follow successful
 technical preflight and agent quality review while [formal print acceptance](unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
 is still pending. Report that status explicitly.
