@@ -1216,8 +1216,16 @@ another transfer. The ordinary `browser` tool and shell retain their isolation. 
 
 The host needs the matching full Playwright Chromium installed on the Mac
 (`npx playwright install chromium` from the web app with its locked dependencies).
-Desktop staging copies Playwright, not the browser binary. Each approved
-origin gets a temporary visible context. Its HTTPS proxy checks public IPv4
+Desktop staging copies Playwright, not the browser binary. One verified
+connection shares a single visible Chromium instance, including parallel
+readers, to avoid duplicate macOS Dock icons. Each approved origin retains
+an isolated context. The host calls `finish()` in the turn’s `finally` block.
+Success, failure and cancellation release every public and account context
+owned by that turn. A parallel reader releases only its own contexts.
+Only explicit handoff keeps a window alive until its last tab or the
+connection closes. Chromium exits after the last context closes.
+A later turn starts fresh and can restore saved sign-ins with approval.
+The HTTPS proxy checks public IPv4
 destinations and connects to the checked address. Cross-origin navigation,
 service workers and WebSockets are restricted. Some SSO flows and complex
 apps may need manual use elsewhere. Uploads and unsolicited downloads remain blocked.

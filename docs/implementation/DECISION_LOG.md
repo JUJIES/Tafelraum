@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-30 · Browser lifetime in lesson chat
+
+Share one Chromium instance per verified connection to avoid duplicate Dock
+icons. Keep approved origins in separate browser contexts. Each turn closes
+its own contexts on completion or cancellation. Only an explicit teacher
+handoff keeps a window open until the last tab or connection closes.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-30 · Optional worksheet solution
 
 Keep the checked student sheet and answer key as the default. Explicit
