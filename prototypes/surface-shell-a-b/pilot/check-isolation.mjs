@@ -14,13 +14,18 @@ const read = (ui, path) =>
   }, path);
 
 // Compare with this build's teacher UI rather than freezing its sizes or colours.
-const utilityButtons = ui => ui.locator('.topbar-utility-group .action-button.icon-only').evaluateAll(buttons =>
-  buttons.map(button => {
+const utilityButtons = ui => ui.locator('.topbar-utility-group .action-button.icon-only').evaluateAll(async buttons => {
+  // A chapter jump can restore the teacher theme while the new frame is already visible.
+  const transitions = buttons.flatMap(button => button.getAnimations({subtree: true}))
+    .filter(animation => animation instanceof CSSTransition);
+  await Promise.allSettled(transitions.map(animation => animation.finished));
+  return buttons.map(button => {
     const css = getComputedStyle(button);
     const icon = getComputedStyle(button.querySelector('svg'));
     return [button.dataset.ui, css.width, css.height, css.borderRadius, css.backgroundColor,
       css.backgroundImage, css.boxShadow, css.color, icon.width, icon.height, icon.color];
-  }));
+  });
+});
 
 async function checkOfflineChat(ui) {
   const settings = button(ui, 'Einstellungen');

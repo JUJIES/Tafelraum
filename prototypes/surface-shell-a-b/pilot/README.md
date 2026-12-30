@@ -17,7 +17,7 @@ the placement lesson, its CSS and its audio.
 
 **Materialien platzieren** at `8f56e39adc528c94d3871c38a95a4c0b18022701` is the first accepted interaction reference for new lessons. Carry forward the compact centred controls, stable step selector, optional captions, target-specific light pulses, deliberate pointer paths, speech-timed actions, handoff, restart and confirmed exit. Keep these shared and adjustable. The sample subject, seven steps, timings and browser launch mechanism belong to this example. See the [practice architecture](PRACTICE.md) before extending storage or adding another lesson.
 
-The practice frame and teacher load the same `App` and `src/teacher-styles.ts` from one build. Keep the top bar on the shared button styles during playback, including the lesson button. Only the final choice gets a separate pulse. The desktop isolation check compares the utility buttons against the running teacher before playback and after a chapter jump. Rebuild before recording from a checkout.
+The practice frame and teacher load the same `App` and `src/teacher-styles.ts` from one build. Keep the top bar on the shared button styles during playback, including the lesson button. Use the shared guide pulse on icons for the final choice. Keep native button backgrounds, disabled states and icon orientation in the desktop styles. The desktop isolation check compares the utility buttons against the running teacher before playback and after a chapter jump. Rebuild before recording from a checkout.
 
 ## Playback controls
 

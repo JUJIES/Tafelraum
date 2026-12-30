@@ -558,7 +558,7 @@ async function verify(engine, previewUrl, teacherTitle) {
     assert.equal(await frame.locator('.guide-free').count(), 0);
     const cap = frame.locator('.topbar [data-ui="lessons"][data-lesson-ready]');
     await cap.waitFor();
-    assert.ok(await cap.evaluate(el => !el.closest('[inert]') && getComputedStyle(el).boxShadow.includes('15px')));
+    assert.ok(await cap.evaluate(el => !el.closest('[inert]') && getComputedStyle(el.querySelector('svg')).filter !== 'none'));
     assert.ok(await frame.locator('[data-ui="room-start"]').evaluate(el => !!el.closest('[inert]')));
     assert.equal(await frame.locator('.lesson-controls button').count(), 1);
     await page.waitForTimeout(360);
@@ -568,8 +568,8 @@ async function verify(engine, previewUrl, teacherTitle) {
     const choices = frame.locator('[data-lesson-ready]');
     assert.equal(await choices.count(), 2);
     const pulse = () => choices.evaluateAll(buttons => buttons.map(button =>
-      getComputedStyle(button, button.matches('.lesson-controls-exit') ? '::before' : null).animationName));
-    assert.deepEqual(await pulse(), ['guide-choice', 'guide-choice']);
+      getComputedStyle(button.querySelector('svg')).animationName));
+    assert.deepEqual(await pulse(), ['guide-icon-pulse', 'guide-icon-pulse']);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.deepEqual(await pulse(), ['none', 'none']);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
