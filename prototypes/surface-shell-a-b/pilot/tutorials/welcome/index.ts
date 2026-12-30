@@ -217,7 +217,6 @@ function create(): TutorialSession {
         return { icon: Array.from(document.querySelectorAll<HTMLElement>(panel + ' ' + targets.materialUsed)) };
       const icons: Record<string, string> = {
         used: worksheet + ' ' + targets.materialUsed,
-        uncover: targets.cover,
         controls: targets.bar,
         pause: targets.pause,
         exit: targets.exit,
@@ -418,28 +417,18 @@ function create(): TutorialSession {
           await activate(selection);
         } else selection.click();
         await until(() => selection.getAttribute('aria-pressed') === 'true');
-        if (animate) {
-          if (id === 'video') {
-            await at(phrases.video.presentation);
-            mark('presentation');
-            await focus('video');
-          }
-          await glide(() => {
-            const rect = board.region(id)!.rect;
-            return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-          });
-          press();
-          await sleep(115);
-          release();
+        if (animate && id === 'video') {
+          await at(phrases.video.presentation);
+          mark('presentation');
+          await focus('video');
         }
-        board.selectCovered(id);
-        const eye = await tool(targets.cover);
+        const face = await until(() => board.coverFace(id));
         if (animate) {
           mark('uncover');
-          await glide(() => middle(eye));
-          await activate(eye);
+          await glide(() => middle(face));
+          await activate(face);
           hide();
-        } else eye.click();
+        } else face.click();
         await until(() => !board.covered(id));
         (await tool(targets.hand)).click();
       };

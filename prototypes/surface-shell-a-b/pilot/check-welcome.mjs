@@ -53,6 +53,15 @@ async function verify(engine, previewUrl, teacherTitle) {
     colorScheme: engine === webkit ? 'dark' : 'light',
   });
   const errors = [];
+  let initialBar;
+  async function checkBar() {
+    const bar = page.frameLocator('.lesson-dialog iframe').locator('.lesson-controls-bar');
+    const box = await bar.boundingBox();
+    initialBar ??= box;
+    assert.ok(Math.abs(box.x - initialBar.x) < 1 && Math.abs(box.width - initialBar.width) < 1,
+      'Playback controls must stay in place across chapters and panels');
+    return box;
+  }
   // The short archive beats can pass between two locator polls. Sample
   // the actual light on the animation clock instead of sleeping mid-word.
   const archiveRow = async (cue, beat) => {
@@ -112,6 +121,7 @@ async function verify(engine, previewUrl, teacherTitle) {
     await frame.getByRole('button', { name: 'Vorführung starten' }).click();
     await frame.locator('.pil.goal').waitFor();
     await expectSilentOutput(frame);
+    await checkBar();
     await frame.getByLabel('Pause', { exact: true }).click();
     await frame.locator('.pil[data-paused="true"]').waitFor();
     assert.equal(await frame.locator('#root[inert]').count(), 1);
@@ -132,6 +142,8 @@ async function verify(engine, previewUrl, teacherTitle) {
       await frame.getByRole('button', { name: 'Weiter ansehen' }).click();
       await frame.locator('.pil[data-paused="false"]').waitFor();
     }
+    // Park the real mouse off the controls after the pause/resume checks.
+    await page.mouse.move(8, 8);
     for (const { index, cue } of cues) {
       if (!full && index >= 2) {
         const previous = await page.locator('.lesson-dialog iframe').getAttribute('src');
@@ -210,9 +222,13 @@ async function verify(engine, previewUrl, teacherTitle) {
             if (beat === 'open') {
               assert.equal(await frame.locator('[data-ui="chat-answer"]').count(), 0);
               const panel = await frame.locator('[data-ui="assistant"]').boundingBox();
-              for (const selector of ['[data-guide-control="bar"]', '.lesson-controls p']) {
-                const bounds = await frame.locator(selector).boundingBox();
-                assert.ok(bounds.x + bounds.width <= panel.x, selector + ' overlaps the chat');
+              const bar = await checkBar();
+              const caption = await frame.locator('.lesson-controls p').boundingBox();
+              assert.ok(caption.x + caption.width <= panel.x, 'Caption overlaps the chat');
+              if (bar.x + bar.width > panel.x) {
+                const fade = await frame.locator('.lesson-controls-bar').evaluate(el =>
+                  parseFloat(getComputedStyle(el).getPropertyValue('--fade-right')));
+                assert.ok(fade >= bar.x + bar.width - panel.x - 1, 'Controls must fade over the chat: ' + JSON.stringify({fade,bar,panel}));
               }
             }
             await screen(cue + '-' + beat);
@@ -434,8 +450,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         await screen('chat-answer');
         await frame.locator('.pil.assistant[data-beat="chatExercise"]').waitFor();
         await screen('chat-exercise');
-        await panel.waitFor({ state: 'hidden', timeout: 22000 });
-        await frame.locator('.pil.assistant[data-beat="chatArrange"]').waitFor();
+        // Measure the initial spacing before the first drag can start. The ratio is zoom-independent.
         const film = frame.locator('[data-canvas-element-id="video"]');
         const sheet = frame.locator('.interactive-html-canvas-frame iframe[src*="/glasbogen/"]');
         const offset = async () => {
@@ -444,7 +459,13 @@ async function verify(engine, previewUrl, teacherTitle) {
           return (card.x - pageBox.x) / card.width;
         };
         const before = await offset();
-        await frame.locator('.pil.assistant .guide-pointer.tap').waitFor();
+        await panel.waitFor({ state: 'hidden', timeout: 22000 });
+        // Like the archive highlights, a press can fall between two locator polls.
+        const doc = await (await page.locator('.lesson-dialog iframe').elementHandle()).contentFrame();
+        await doc.waitForFunction(() => {
+          const tap = document.querySelector('.pil.assistant[data-beat="chatArrange"] .guide-pointer.tap');
+          return tap && tap.getBoundingClientRect().width > 0 && getComputedStyle(tap).visibility === 'visible';
+        });
         await screen('arrange-pickup');
         await frame.locator('.pil.settings').waitFor({ timeout: 16000 });
         const after = await film.boundingBox();
@@ -496,6 +517,7 @@ async function verify(engine, previewUrl, teacherTitle) {
             const account = frame.locator('[aria-describedby~="chat-account-status"]');
             await account.waitFor();
             assert.ok(await account.isDisabled());
+            await checkBar();
             await screen('settings-account');
           }
           if (beat === 'assistant') {

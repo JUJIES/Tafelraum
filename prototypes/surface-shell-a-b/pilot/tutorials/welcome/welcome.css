@@ -86,33 +86,8 @@
   padding: 2px 6px;
   border-radius: 5px;
 }
-/* The desktop lesson picker also loads this stylesheet. Scope relational
-   selectors to the practice document before looking for a guide overlay. */
-@media (prefers-reduced-motion: no-preference) {
-  body:where(.practice):has(.pil[data-tutorial='welcome']) .lesson-controls {
-    transition: left 300ms ease, width 300ms ease;
-  }
-}
-
 /* The practice composer is inert, but shows the connected desktop controls. */
 .lesson-chat-composer[inert] :is(.chat-attach, .chat-dictation, textarea):disabled { opacity: 1; }
-
-/* Keep controls clear of the active sidebar and the settings preview. */
-:root[data-archive='open'] body:where(.practice):has(.pil[data-tutorial='welcome']) .lesson-controls {
-  left: calc((100% + var(--archive-panel-width)) / 2);
-  width: min(820px, 100vw - var(--archive-panel-width) - 24px);
-}
-body:where(.practice):has(.pil[data-tutorial='welcome']:is(.settings:is([data-beat='connect'], [data-beat='gear'], [data-beat='account'], [data-beat='example'],
-  [data-beat='assistant'], [data-beat='modelList'], [data-beat='modelEffort'], [data-beat='models'], [data-beat='quota']), .assistant, [data-beat='chatIntro'])) .lesson-controls {
-  left: calc((100% - 406px) / 2);
-  width: min(820px, 100vw - 420px);
-}
-@media (max-width: 1140px) {
-  :root[data-archive='open'] body:where(.practice):has(.pil[data-tutorial='welcome']) .lesson-controls-id,
-  body:where(.practice):has(.pil[data-tutorial='welcome']:is(.settings, .assistant, [data-beat='chatIntro'])) .lesson-controls-id {
-    display: none;
-  }
-}
 
 /* The initial scene may paint empty image tiles before its assets arrive.
    Reveal the new board only after the guided lesson selection is ready. */

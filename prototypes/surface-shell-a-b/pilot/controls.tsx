@@ -31,7 +31,37 @@ type Props = {
   show: (value: boolean) => void;
   reset: () => void;
 };
+import { targets } from './targets';
 import './controls.css';
+
+// Keep the playback targets stationary. Only the part over a panel fades.
+// Measure the actual panels, including their translated position during entry.
+const panels = [targets.side, targets.chat, targets.settings, targets.panel, targets.roomPreview].join(',');
+function followPanels(root: HTMLElement) {
+  const strip = root.querySelector<HTMLElement>(targets.bar)!;
+  let previous = '';
+  function measure() {
+    const box = strip.getBoundingClientRect();
+    const area = root.getBoundingClientRect();
+    let left = 0, right = 0;
+    for (const panel of document.querySelectorAll<HTMLElement>(panels)) {
+      const r = panel.getBoundingClientRect();
+      if (!r.width || r.bottom <= box.top || r.top >= area.bottom) continue;
+      if (r.left + r.right < innerWidth) left = Math.max(left, r.right + 12);
+      else if (r.left + r.right > innerWidth) right = Math.max(right, innerWidth - r.left + 12);
+    }
+    const key = [left, right, box.left, area.left].join('/');
+    if (previous === key) return;
+    previous = key;
+    root.style.setProperty('--overlap-left', Math.max(0, left - box.left) + 'px');
+    root.style.setProperty('--overlap-right', Math.max(0, right - (innerWidth - box.right)) + 'px');
+    root.style.setProperty('--caption-left', Math.max(0, left - area.left) + 'px');
+    root.style.setProperty('--caption-right', Math.max(0, right - (innerWidth - area.right)) + 'px');
+  }
+  measure();
+  const timer = window.setInterval(measure, 100);
+  return () => window.clearInterval(timer);
+}
 
 export default function Controls({
   title,
@@ -57,6 +87,9 @@ export default function Controls({
   const playback = paused ? 'Fortsetzen' : 'Pause';
   const bar = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!ended && !busy) return followPanels(bar.current!);
+  }, [ended, busy]);
   function close() {
     show(false);
     trigger.current?.focus({ preventScroll: true });
@@ -86,7 +119,7 @@ export default function Controls({
   return (
     // Playback controls are separate from the teacher UI. A volume or pause
     // press must not dismiss the class picker during the guided selection.
-    <section className="lesson-controls" aria-label="Übungssteuerung" ref={bar}
+    <section className="lesson-controls" data-active={paused || !!open || ended || busy} aria-label="Übungssteuerung" ref={bar}
       onPointerDown={(event) => event.stopPropagation()}>
       {open && (
         <nav aria-label="Schritte" className="lesson-controls-list">
@@ -119,7 +152,7 @@ export default function Controls({
         <div className="lesson-controls-id" data-guide-control="identity">
           <GraduationCap aria-hidden="true" />
           <span>
-            Lektion: <strong>{title}</strong>
+            <strong>{title}</strong>
           </span>
         </div>
         {ended ? <strong role="status">Vorführung beendet</strong> : (

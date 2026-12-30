@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-30 · Tutorial controls and covers
+
+Keep the playback bar fixed as panels open. Fade the overlapping edge and restore it during interaction. The introduction demonstrates the direct click on each cover in selection mode.
+
 ## 2026-12-29 · Toolbar focus and scrolling
 
 Anchor pen and marker options at the scroll position measured on click.

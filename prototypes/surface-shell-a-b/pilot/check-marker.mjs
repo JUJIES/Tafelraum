@@ -15,6 +15,11 @@ async function verify(engine, url) {
   });
   await page.addInitScript(() => {
     const strokes = (window.strokes = []);
+    const reveals = (window.reveals = []);
+    document.addEventListener('click', event => {
+      if (event.target.matches('.cover-face, button[data-action="uncover"]'))
+        reveals.push(event.target.closest('[data-cover-id]')?.dataset.coverId ?? 'toolbar');
+    }, true);
     for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
       window.addEventListener(
         type,
@@ -85,8 +90,10 @@ async function verify(engine, url) {
     const { marks: actual, covered } = await saved();
     assert.deepEqual(covered, ['video'], 'Reveal only the question before marking');
     await frame.locator('.pil.video[data-beat="uncover"]').waitFor();
-    await frame.locator('button[data-action="uncover"][data-guide-icon]').waitFor();
+    await frame.locator('[data-cover-id="video-cover"] .cover-face').waitFor();
+    assert.deepEqual(await doc.evaluate(() => window.reveals), ['intro-cover']);
     await frame.locator('.pil.lens').waitFor();
+    assert.deepEqual(await doc.evaluate(() => window.reveals), ['intro-cover', 'video-cover']);
     assert.deepEqual((await saved()).covered, [], 'Reveal the presentation before using the lens');
     assert.equal(actual.length, 2);
     // A replacement document has no user gesture to unlock Web Audio.
