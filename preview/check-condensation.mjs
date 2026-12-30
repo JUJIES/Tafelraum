@@ -18,6 +18,9 @@ for(const engine of [chromium,webkit]){
   p.setDefaultTimeout(12000);
   p.on('pageerror',e=>failures.push(e.message));
   await p.goto(origin+'/');
+  assert.equal(await p.title(),'Tafelraum');
+  assert.deepEqual(await p.locator('link[rel=icon]').evaluateAll(links=>links.map(el=>el.getAttribute('href'))),
+    ['/icons/desktop-32.png','/icons/desktop-64.png']);
   const sheet=p.frameLocator('iframe[src*="/glasbogen/"]').first();
   const ice=sheet.locator('#eis');
   await ice.waitFor();

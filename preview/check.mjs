@@ -9,6 +9,7 @@ try{
  const ctx=await browser.newContext({viewport:{width:1440,height:900}});
  const page=await ctx.newPage();page.setDefaultTimeout(20000);
  await page.goto(origin+'/?lesson=volcanoes');
+ assert.equal(await page.title(),'Tafelraum');
  const data=await page.evaluate(async()=>{const r=await fetch('/api/archive');return r.json()});
  assert.deepEqual(data.catalog.lessons.map(l=>l.id),['volcanoes','lesson-water']);
  const board=await page.evaluate(async()=>(await fetch('/api/archive/lessons/volcanoes/board')).json());
