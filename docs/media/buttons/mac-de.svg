@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="154" height="48" viewBox="0 0 154 48" role="img" aria-labelledby="label" lang="de">
+  <title id="label">Für Mac laden</title>
+  <rect x="1.5" y="2.5" width="151" height="43" rx="12" fill="#f8f6ef" stroke="#d6d2c5"/>
+  <g transform="translate(16 14) scale(.833333)" color="#075e57" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+  </g>
+  <text x="91" y="29" text-anchor="middle" fill="#102f33" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold">Für Mac laden</text>
+</svg>

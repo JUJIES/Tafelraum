@@ -9,10 +9,10 @@ Tafelraum is a digital whiteboard you can use without an account or AI. On your 
 ---
 
 <p align="center">
-  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><strong>🧪&nbsp;Try&nbsp;the&nbsp;lesson</strong></a>&emsp;
-  <a href="https://youtu.be/WEj4NcAyuJ8"><strong>▶️&nbsp;Watch&nbsp;the&nbsp;video</strong></a>&emsp;
-  <a href="#download-tafelraum"><strong>⬇️&nbsp;Download&nbsp;for&nbsp;Mac</strong></a>&emsp;
-  <a href="#under-the-hood"><strong>🛠️&nbsp;For&nbsp;developers</strong></a>
+  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-en.svg" alt="Try the lesson"></a>
+  <a href="https://youtu.be/WEj4NcAyuJ8"><img src="docs/media/buttons/video-en.svg" alt="Watch the video"></a>
+  <a href="#download-tafelraum"><img src="docs/media/buttons/mac-en.svg" alt="Download for Mac"></a>
+  <a href="#under-the-hood"><img src="docs/media/buttons/developers-en.svg" alt="For developers"></a>
 </p>
 
 [![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/WEj4NcAyuJ8)

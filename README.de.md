@@ -9,10 +9,10 @@ Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto 
 ---
 
 <p align="center">
-  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><strong>🧪&nbsp;Stunde&nbsp;ausprobieren</strong></a>&emsp;
-  <a href="https://youtu.be/WEj4NcAyuJ8"><strong>▶️&nbsp;Video&nbsp;ansehen</strong></a>&emsp;
-  <a href="#tafelraum-für-mac"><strong>⬇️&nbsp;Für&nbsp;Mac&nbsp;laden</strong></a>&emsp;
-  <a href="#wie-tafelraum-funktioniert"><strong>🛠️&nbsp;Für&nbsp;Entwickler</strong></a>
+  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-de.svg" alt="Stunde ausprobieren"></a>
+  <a href="https://youtu.be/WEj4NcAyuJ8"><img src="docs/media/buttons/video-de.svg" alt="Video ansehen"></a>
+  <a href="#tafelraum-für-mac"><img src="docs/media/buttons/mac-de.svg" alt="Für Mac laden"></a>
+  <a href="#wie-tafelraum-funktioniert"><img src="docs/media/buttons/developers-de.svg" alt="Für Entwickler"></a>
 </p>
 
 [![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/WEj4NcAyuJ8)
