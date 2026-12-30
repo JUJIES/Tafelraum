@@ -307,6 +307,17 @@ async function verify(engine, previewUrl, teacherTitle) {
         await film.locator('#next').waitFor();
         await film.waitForFunction(expected => window.tafelraumLive?.getState().step === expected, step);
         await film.locator('section:visible').getByText([/Wasser in drei/, /Wasserdampf/, /Kondensieren/, /Die Tropfen kommen/][step]).first().waitFor();
+        if (cue === 'result') {
+          // A closed polygon used to draw a third stroke across each translucent oval.
+          const clearRims = await film.locator('canvas').evaluate(canvas => {
+            const ctx = canvas.getContext('2d');
+            const alpha = y => ctx.getImageData(296, y, 1, 1).data[3];
+            return [[230, 24], [606, 21]].every(([y, radius]) =>
+              alpha(y) < Math.min(alpha(y - radius), alpha(y + radius)) &&
+              Math.abs(alpha(y) - alpha(y + 5)) < 5);
+          });
+          assert.ok(clearRims, 'Glass rim and foot must have no horizontal stroke through the centre');
+        }
         if (full && cue === 'play') {
           // The guide sends pause across frames after the UI commit. Take
           // the baseline only after the actual player receives that message.

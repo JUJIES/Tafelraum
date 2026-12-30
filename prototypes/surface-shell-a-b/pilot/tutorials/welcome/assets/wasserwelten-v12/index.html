@@ -452,10 +452,18 @@ function oval(x,y,w,h,fill,stroke,width=3){
 }
 const glass=gradient(124,0,466,0,'#ccffffaa','#2998cb44','#93eaff22','#03265155','#b0efff88');
 oval(296,620,219,25,'#03132d99');
-oval(296,607,147,21,glass,cyan);
-line([[125,230],[149,606],[443,606],[467,230]],'#bff7ff',4,glass);
+// Follow the curved rims when filling. Only the two sides are straight.
+function wallSection([top,rx,ry],[base,bx,by],fill,stroke,width){
+ ctx.beginPath();
+ ctx.ellipse(296,top,rx,ry,0,0,pi,true);
+ ctx.ellipse(296,base,bx,by,0,pi,0,true);
+ ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+ for(const sign of [-1,1])line([[296+sign*rx,top],[296+sign*bx,base]],stroke,width)
+}
+wallSection([230,171,24],[606,147,21],glass,'#bff7ff',4);
+oval(296,606,147,21,glass,cyan);
 oval(296,230,171,24,'#2d63846b','#dcffff',5);
-line([[139,313],[159,581],[433,581],[453,313]],'#56cfff',2,gradient(0,300,0,600,'#43bbef','#137bb8','#073c74'));
+wallSection([313,157,24],[581,137,19],gradient(0,300,0,600,'#43bbef','#137bb8','#073c74'),'#56cfff',2);
 oval(296,581,137,19,'#105082','#7edaff');
 oval(296,313,157,24,'#4abcee','#97ecff');
 for(const [x,y,size,tilt,period,phase] of [
