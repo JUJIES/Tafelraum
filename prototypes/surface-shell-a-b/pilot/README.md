@@ -17,6 +17,8 @@ the placement lesson, its CSS and its audio.
 
 **Materialien platzieren** at `8f56e39adc528c94d3871c38a95a4c0b18022701` is the first accepted interaction reference for new lessons. Carry forward the compact centred controls, stable step selector, optional captions, target-specific light pulses, deliberate pointer paths, speech-timed actions, handoff, restart and confirmed exit. Keep these shared and adjustable. The sample subject, seven steps, timings and browser launch mechanism belong to this example. See the [practice architecture](PRACTICE.md) before extending storage or adding another lesson.
 
+The practice frame and teacher load the same `App` and `src/teacher-styles.ts` from one build. Keep the top bar on the shared button styles during playback, including the lesson button. Only the final choice gets a separate pulse. The desktop isolation check compares the utility buttons against the running teacher before playback and after a chapter jump. Rebuild before recording from a checkout.
+
 ## Playback controls
 
 The bar follows the centre of the visible board as the archive or assistant slides. Floating panels and settings do not move it. Only the part over an open panel fades. Hover, keyboard focus, pause and the step menu restore the controls. Keep the captions clear of panel content. Use the canvas colour behind the caption mask in Welcome so the board stays uniform. Check the narrow and wide layouts in `check-welcome.mjs`, and the two direct cover actions and chapter restoration in `check-marker.mjs`.

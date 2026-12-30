@@ -13,6 +13,15 @@ const read = (ui, path) =>
     return r.json();
   }, path);
 
+// Compare with this build's teacher UI rather than freezing its sizes or colours.
+const utilityButtons = ui => ui.locator('.topbar-utility-group .action-button.icon-only').evaluateAll(buttons =>
+  buttons.map(button => {
+    const css = getComputedStyle(button);
+    const icon = getComputedStyle(button.querySelector('svg'));
+    return [button.dataset.ui, css.width, css.height, css.borderRadius, css.backgroundColor,
+      css.backgroundImage, css.boxShadow, css.color, icon.width, icon.height, icon.color];
+  }));
+
 async function checkOfflineChat(ui) {
   const settings = button(ui, 'Einstellungen');
   await settings.click();
@@ -88,11 +97,14 @@ async function check(engine, previewUrl, teacherTitle) {
     await page.evaluate(() => localStorage.setItem('test-draft', 'parent'));
     const frame = page.frameLocator('.lesson-dialog iframe');
     const source = () => page.locator('.lesson-dialog iframe').getAttribute('src');
+    const teacherButtons = await utilityButtons(page);
+    assert.ok(teacherButtons.length >= 3);
     const open = async () => {
       await button(page, 'Lektionen').click();
       await (reference ? chooseMaterials : chooseWelcome)(page);
       await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
       assert.deepEqual(await palette(frame), expected);
+      assert.deepEqual(await utilityButtons(frame), teacherButtons);
       const url = await source();
       assert.notEqual(new URL(url).origin, parent);
       assert.equal(await frame.locator('body').evaluate(() => localStorage.getItem('test-draft')), null);
@@ -122,6 +134,7 @@ async function check(engine, previewUrl, teacherTitle) {
       await waitForReplacement(page, initial);
       await frame.locator('.pil.archive').waitFor();
       assert.deepEqual(await palette(frame), expected);
+      assert.deepEqual(await utilityButtons(frame), teacherButtons);
       assert.equal(await frame.locator('body').evaluate(() => localStorage.getItem('test-draft')), null);
       assert.equal(await frame.locator('#root[inert]').count(), 1);
       await button(frame, 'Vorführung beenden').click();
