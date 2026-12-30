@@ -1,8 +1,10 @@
 # Data, privacy and backups
 
-This guide describes the public edition. The demo, a source checkout and an
-installed app have different storage locations. A local archive does not mean
-every optional service or assistant works offline.
+Start with [storage locations](#where-are-my-lessons) and
+[backup and restore](#how-do-i-back-up-and-restore). The public Mac download
+0.1.98 works without AI and has no built-in lesson chat. The hosted demo
+uses simulated interactions. Features below marked personal or development
+describe newer source builds. They are not a list of features in 0.1.98.
 
 In the personal Mac build, the microphone button invokes macOS Dictation.
 Audio processing depends on your system settings. Tafelraum receives the
@@ -24,12 +26,12 @@ sent to an external service. Treat the reports as private.
 | Online demo | Temporary example state in the current tab; reload resets it | Do not use it as your lesson archive. |
 | Browser app from source | `local-data/public-lessons/` at the repository root, shared by `npm start` and `npm run dev` | Copy the complete archive before deleting the checkout. |
 | Official Public Mac app | `~/Library/Application Support/app.jujies.tafelraum.public/unterrichtsarchiv/` | Back up this folder separately from the application. |
-| Official Public Windows app | `%APPDATA%\app.jujies.tafelraum.public\unterrichtsarchiv\` | Use **Open local data folder** to confirm the actual Explorer-visible location; back up separately from the program. |
+| Existing Public Windows installations | `%APPDATA%\app.jujies.tafelraum.public\unterrichtsarchiv\` | Use **Open local data folder** to confirm the actual Explorer-visible location; back up separately from the program. |
 
 In the desktop app, **Open local data folder** opens the containing app-data
 folder; `unterrichtsarchiv` is the lesson archive inside it. Self-built apps may
 use a different identity. The early Public 0.1.88 package used the older identity;
-its [installation guide](../prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt)
+the [0.1.98 installation guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt)
 explains the separate archive and deliberate migration required.
 
 The archive keeps the catalogue, saved boards, original imported materials and
@@ -61,12 +63,28 @@ must not be treated as secret.
 
 ## Can an AI assistant read my data?
 
-Tafelraum works without an AI account. Where available, the optional lesson
-assistant uses ChatGPT through Codex. Check the account and permissions
-before sharing lesson content. The standard canvas tools exclude private
-lesson notes. Separate file permissions granted to a development tool can
-still allow it to read those notes. Use synthetic data for testing.
-See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
+**External assistant in 0.1.98.** The starting prompt gives a separate tool
+local connection details. Check its permissions and provider policies.
+Standard canvas inspection excludes private notes. A tool with direct file
+access could still read them or your backups.
+
+**Built-in assistant in development builds.** Before sending a request,
+check the account and [Agent permissions](AGENT_WORKFLOW.md#built-in-assistant-in-the-development-build).
+Draft mode controls edits. It does not prevent data from reaching ChatGPT.
+
+| Setting | What can leave your computer |
+| --- | --- |
+| Archive search off | Your messages, attachments, supplied context, visible catalogue and content retrieved from the starting lesson, including its board and materials |
+| Search the archive | Relevant content from other lessons, eligible past conversations and saved context. Permission persists for this account and archive until revoked. Private student notes are excluded. |
+| Automatic web search | Queries, page interactions and downloads can contact websites without individual approval. Page content can reach ChatGPT. |
+| Automatic media | Image prompts and references can reach ChatGPT. If speech is also enabled, scripts and delivery instructions can go to the separately billed API. |
+
+Check names in filenames, photos, worksheets and prior messages. Use only
+content approved for this processing. Switching off access cannot recall
+information already sent. See [account and memory](#account-and-memory)
+and [Media API](#media-api-and-direct-checks) for separate controls.
+
+### Web search and website access
 
 Optional web research uses individual approval by default. The teacher can
 authorize assistant-written queries across conversations in the
@@ -150,6 +168,8 @@ Disconnecting ChatGPT closes the live windows. Saved access remains available
 when the same account reconnects on this Mac. To remove it, use **Teaching
 assistant → Website logins** with that account connected. Removing local
 access does not revoke website sessions elsewhere or erase chat results.
+
+### Files, recordings and generated media
 
 The lesson assistant can generate and scan QR codes locally. Scanning
 returns decoded text to the connected model without opening links. A code
@@ -260,6 +280,8 @@ same writable temporary folder. A fresh task omits the conversation history
 but does not isolate files. Delegation can increase ChatGPT usage. Only the
 writing thread can request Tafelraum tools and teacher approvals.
 
+### Account and memory
+
 The personal Mac assistant uses Codex sign-in and the macOS Keychain.
 Closing the app keeps the login. A private profile outside the archive
 stores a random identifier and a digest of the verified user and workspace.
@@ -312,6 +334,9 @@ as text, and only for the same verified recipient.
 For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.
+
+### Lesson changes and archive search
+
 The personal assistant stores its work mode separately for the local
 profile, archive and verified recipient. Choosing **Selbstständig vorbereiten**
 permits ordinary changes in the bound lesson, including new materials, board
@@ -360,8 +385,10 @@ future use of the retired connection. Previously transmitted content is subject 
 the provider's handling. Check institutional requirements before sharing
 personal data, including names in ordinary materials and images.
 
+### Media API and direct checks
+
 The current development source includes separate built-in checks for approved
-sentence and translation tasks. On supported official Mac builds, the teacher
+sentence and translation tasks. On supported Mac builds, the teacher
 confirms each request in the teacher view. The direct check sends the approved
 answer and the host's task context to OpenAI. The older Video Lab integration
 requires an explicit material declaration and a configured local companion.
@@ -369,7 +396,9 @@ It uses the companion's own provider setup.
 
 **Media API** opens a native Mac dialog. The app keeps the key in the
 macOS Keychain for its app identity. The native process passes it through a
-private pipe to its own local server for one approved direct check. Local HTTP
+private pipe to its own local server for an approved direct check. The same
+key can also authorise [paid speech generation](#files-recordings-and-generated-media)
+in the Mac assistant. Manage it separately from ChatGPT sign-in. Local HTTP
 offers no key management or key retrieval. Agents and embedded materials have
 no access to the key. Windows, browser previews and unsupported desktop
 sessions have this feature disabled. The development checks simulate the
