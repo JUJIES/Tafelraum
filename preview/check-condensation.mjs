@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdir} from 'node:fs/promises';
+const {chromium,webkit}=createRequire(new URL('../prototypes/surface-shell-a-b/package.json',import.meta.url))('playwright');
+const origin=process.argv[2]||'http://127.0.0.1:5987';
+const screens=new URL('../output/public-preview/screens/',import.meta.url);
+await mkdir(screens,{recursive:true});
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch();
+ try {
+  const ctx=await browser.newContext({viewport:engine===chromium?{width:1440,height:900}:{width:1024,height:720}});
+  const failures=[];
+  ctx.on('request',r=>{
+    if(r.url().startsWith('http')&&(new URL(r.url()).origin!==origin||r.method()!=='GET'))failures.push(r.url());
+  });
+  ctx.on('response',r=>{if(r.status()>=400)failures.push(r.url()+' '+r.status())});
+  const p=await ctx.newPage();
+  p.setDefaultTimeout(12000);
+  p.on('pageerror',e=>failures.push(e.message));
+  await p.goto(origin+'/');
+  assert.equal(await p.title(),'Tafelraum');
+  assert.deepEqual(await p.locator('link[rel=icon]').evaluateAll(links=>links.map(el=>el.getAttribute('href'))),
+    ['/icons/desktop-32.png','/icons/desktop-64.png']);
+  const sheet=p.frameLocator('iframe[src*="/glasbogen/"]').first();
+  const ice=sheet.locator('#eis');
+  await ice.waitFor();
+  await sheet.locator('img').first().evaluate(img=>img.decode());
+  const film=p.frameLocator('iframe[src*="/wasserwelten-v12/"]').first();
+  await film.locator('#next').waitFor();
+  await p.waitForTimeout(650);
+  await p.screenshot({path:new URL(engine.name()+'-water.png',screens).pathname});
+  for(const field of [ice,film.locator('#next')]){
+    const rect=await field.boundingBox();
+    assert.ok(rect.x>=0&&rect.y>0&&rect.x+rect.width<=p.viewportSize().width&&rect.y+rect.height<p.viewportSize().height);
+  }
+  assert.equal(await p.locator('#preview-bar').count(),0);
+  await p.getByRole('button',{name:'Assistent öffnen',exact:true}).click();
+  const panel=p.locator('[data-ui="assistant"][data-open="true"]');
+  await panel.getByText(/Eigene Fragen kannst du in der Desktop-Version/).waitFor();
+  assert.equal(await panel.locator('[data-ui="chat-question"]').count(),3);
+  assert.equal(await panel.locator('[data-ui="chat-answer"]').count(),3);
+  assert.equal(await panel.locator('[data-ui="chat-composer"], textarea, [contenteditable=true]').count(),0);
+  await panel.getByText('Beide Ergänzungen sind im Stundenmaterial gespeichert.').scrollIntoViewIfNeeded();
+  await panel.locator('[data-ui="chat-close"]').click();
+  await p.waitForTimeout(300);
+  await film.locator('#next').click();
+  await film.getByText('2 / 4',{exact:true}).waitFor();
+  await ice.click();await p.keyboard.type('fest');
+  assert.equal(await ice.inputValue(),'fest');
+  const other=await ctx.newPage();
+  await other.goto(origin+'/?lesson=kondensation');
+  assert.equal(await other.frameLocator('iframe[src*="/glasbogen/"]').first().locator('#eis').inputValue(),'');
+  await other.goto(origin+'/?lesson=map-room');
+  await other.frameLocator('iframe[src*="/glasbogen/"]').first().locator('#eis').waitFor();
+  await other.close();
+  const popup=ctx.waitForEvent('page');
+  await p.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+  const room=await popup;
+  await p.getByRole('button',{name:'Materialclip 1 zeigen',exact:true}).click();
+  const mirror=room.frameLocator('iframe').first();
+  await mirror.locator('#eis').waitFor({timeout:15000});
+  assert.equal(await mirror.locator('#eis').inputValue(),'fest');
+  assert.equal(await room.locator('iframe').count(),1);
+  await sheet.locator('#wasser').fill('flüssig');
+  await mirror.locator('#wasser').evaluate(el=>new Promise((resolve,reject)=>{
+    const limit=Date.now()+6000;
+    function wait(){if(el.value==='flüssig')resolve();else if(Date.now()>limit)reject(Error('Room sync'));else setTimeout(wait,80)}
+    wait();
+  }));
+  await room.close();
+  await p.getByRole('button',{name:'Assistent öffnen',exact:true}).click();
+  await panel.getByText('Beide Ergänzungen sind im Stundenmaterial gespeichert.').scrollIntoViewIfNeeded();
+  await panel.getByRole('button',{name:'Arbeitsbogen im Browser öffnen',exact:true}).hover();
+  await panel.getByRole('button',{name:'Arbeitsbogen in der Stunde zeigen',exact:true}).locator('svg').click();
+  await p.locator('[data-ui="assistant"][data-open="false"]').waitFor();
+  assert.equal(await ice.inputValue(),'fest');
+  await p.reload();
+  assert.equal(await ice.inputValue(),'');
+  assert.deepEqual(failures,[]);
+  console.log(engine.name(),'PASS water, presentation, input, independent tab, clip 1, sync and reset');
+ }finally{await browser.close()}
+}

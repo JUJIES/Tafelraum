@@ -452,10 +452,18 @@ function oval(x,y,w,h,fill,stroke,width=3){
 }
 const glass=gradient(124,0,466,0,'#ccffffaa','#2998cb44','#93eaff22','#03265155','#b0efff88');
 oval(296,620,219,25,'#03132d99');
-oval(296,607,147,21,glass,cyan);
-line([[125,230],[149,606],[443,606],[467,230]],'#bff7ff',4,glass);
+// Follow the curved rims when filling. Only the two sides are straight.
+function wallSection([top,rx,ry],[base,bx,by],fill,stroke,width){
+ ctx.beginPath();
+ ctx.ellipse(296,top,rx,ry,0,0,pi,true);
+ ctx.ellipse(296,base,bx,by,0,pi,0,true);
+ ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+ for(const sign of [-1,1])line([[296+sign*rx,top],[296+sign*bx,base]],stroke,width)
+}
+wallSection([230,171,24],[606,147,21],glass,'#bff7ff',4);
+oval(296,606,147,21,glass,cyan);
 oval(296,230,171,24,'#2d63846b','#dcffff',5);
-line([[139,313],[159,581],[433,581],[453,313]],'#56cfff',2,gradient(0,300,0,600,'#43bbef','#137bb8','#073c74'));
+wallSection([313,157,24],[581,137,19],gradient(0,300,0,600,'#43bbef','#137bb8','#073c74'),'#56cfff',2);
 oval(296,581,137,19,'#105082','#7edaff');
 oval(296,313,157,24,'#4abcee','#97ecff');
 for(const [x,y,size,tilt,period,phase] of [
@@ -509,7 +517,7 @@ function drop(y,r,stretch){
  ctx.restore()
 }
 function site(y,age,seed){
- const fall=clamp((age-7)/2),dy=420*fall**2;
+ const fall=Math.max(0,(age-7)/2),dy=420*fall**2;
  let size=0;
  for(let j=0;j<7;j++){
  const arrival=2+j*.79, f=(age-arrival+2)/2;
@@ -527,24 +535,23 @@ function site(y,age,seed){
 }
 // Compute each site once per frame. Both projections use these same records.
 const drops=[site(496,(t+6)%10,1),site(345,(t+3.1)%10,4)];
-function paintDrops(){
- for(const d of drops)drop(d.y,d.r,d.stretch)
-}
-paintDrops();
+for(const d of drops)drop(d.y,d.r,d.stretch);
 for(let i=0;i<8;i++){
 let x=1120+(i*157)%340+38*Math.cos(.83*t+i),y=301+(i*131)%280+24*Math.sin(t+i*4);
 dot(x,y,9,'#83deffad');dot(x-3,y-3,3,'#ffffffad')
 }
 ctx.restore();
 ctx.save();
-ctx.beginPath();ctx.arc(446,452,56,0,2*pi);ctx.clip();
-// Map the 370-unit detail onto the marker diameter along the sloping glass.
+// Only the enlarged view is clipped. Continue down the sloping glass
+// beyond the marker and let the drop drain away at the foot.
 const scale=112/370,slope=-24/376;
 ctx.translate(467+slope*(452-230),452);
 ctx.transform(scale,0,slope*scale,scale,0,0);
 ctx.translate(-wall,-447);
-ctx.beginPath();ctx.rect(wall-2,262,100,370);ctx.clip();
-paintDrops();
+for(const d of drops){
+ const glassY=452+(d.y-447)*scale;
+ drop(d.y,d.r*smooth((606-glassY)/28),d.stretch)
+}
 ctx.restore();
 ctx.strokeStyle=gold;ctx.lineJoin='round';ctx.lineWidth=4;ctx.stroke(rim);
 ctx.beginPath();ctx.arc(446,452,56,angle,2*pi-angle);

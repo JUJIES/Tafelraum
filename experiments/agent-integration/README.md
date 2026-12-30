@@ -185,8 +185,8 @@ materials, links, renaming, ordering, and validated canvas edits and clips.
 Only use synthetic data. Selected content is sent to the connected model.
 The native shell can run scripts and edit files in its isolated working
 directory. The host keeps the archive and checked drafts outside it.
-A fresh connection can recover matching live-kit worksheet pairs
-from the active archive. With multiple pairs, select a source ID. Source checks
+A fresh connection can recover matching live-kit worksheets, including explicitly
+requested single sheets, from the active archive. With multiple matches, select a source ID. Source checks
 cover the manifest, HTML and shared CSS before staging and placement. A revision receives new package IDs. External Codex chats have access only when the
 teacher grants filesystem access to this synthetic archive.
 

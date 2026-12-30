@@ -3,7 +3,7 @@ import {agentKitPlugin} from './agent-kit-plugin.mjs';
 import {localExcalidrawFonts} from "./excalidraw-fonts-plugin.ts";
 import {canvasAgentPlugin,teachingAgentPlugin} from './canvas-agent-server.mjs';
 import {aiSettingsPlugins} from './ai-settings-extension.mjs';
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 import { createArchivePlugin } from "./archive-server.mjs";
@@ -20,6 +20,46 @@ const pdfJsWasmAssetNames = [
 ] as const;
 const pdfJsWasmRoot = new URL("./node_modules/pdfjs-dist/wasm/", import.meta.url);
 const packageVersion = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
+
+// Use Tauri's generated sizes in the browser as well. Keep native paths
+// private to the build and serve only the selected icons in development.
+function browserIcons(): Plugin {
+  const sources = new Map([
+    ["/favicon.ico", "icon.ico"],
+    ["/icons/desktop-32.png", "32x32.png"],
+    ["/icons/desktop-64.png", "64x64.png"],
+    ["/icons/desktop-180.png", "ios/AppIcon-60x60@3x.png"],
+    ["/icons/desktop-192.png", "android/mipmap-xxxhdpi/ic_launcher.png"],
+    ["/icons/desktop-512.png", "icon.png"],
+  ]);
+  const read = (file: string) => readFileSync(new URL("./src-tauri/icons/" + file, import.meta.url));
+  return {
+    name: "tafelraum-browser-icons",
+    transformIndexHtml() {
+      return [32, 64, 180].map(size => ({
+        tag: "link",
+        attrs: {
+          rel: size === 180 ? "apple-touch-icon" : "icon",
+          type: "image/png", sizes: `${size}x${size}`, href: `/icons/desktop-${size}.png`,
+        },
+      }));
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = req.url?.split("?")[0] ?? "";
+        const file = sources.get(path);
+        if (!file) return next();
+        res.setHeader("Content-Type", path.endsWith(".ico") ? "image/x-icon" : "image/png");
+        res.end(read(file));
+      });
+    },
+    generateBundle() {
+      for (const [url, file] of sources) {
+        this.emitFile({ type: "asset", fileName: url.slice(1), source: read(file) });
+      }
+    },
+  };
+}
 
 function pdfJsWasmAssetsPlugin() {
   const assetForRequest = (requestUrl: string | undefined) => {
@@ -78,7 +118,7 @@ export default defineConfig(({ mode }) => {
     build: { rolldownOptions: { input: {
       main: fileURLToPath(new URL('./index.html', import.meta.url)),
       room: fileURLToPath(new URL('./room.html', import.meta.url)),
-      practice: fileURLToPath(new URL('./pilot/index.html', import.meta.url)),
+      ...(mode === 'static-preview' ? {} : {practice: fileURLToPath(new URL('./pilot/index.html', import.meta.url))}),
     } } },
     // Surface Lab supersamples Excalidraw at a minimum of 2x.
     define: {
@@ -87,6 +127,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      browserIcons(),
       localExcalidrawFonts(),
       agentKitPlugin(),
       canvasAgentPlugin(),

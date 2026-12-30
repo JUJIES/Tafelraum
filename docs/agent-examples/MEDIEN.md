@@ -122,7 +122,7 @@ report the limitation and keep the layout usable without the picture.
 Do not retry automatically. Keep an existing original intact.
 Copy the approved PNG into each package that needs it under `assets/`.
 Use relative image paths, alt text and HTML labels. Run `stage_worksheet_pair`
-on both complete directories and check the screen and A4 proofs.
+on both complete directories by default. If the teacher explicitly requests no solution, pass only `worksheetPath` and `withoutSolution: true`. Check the screen and A4 proofs for every requested package.
 
 ## Images and illustrations
 

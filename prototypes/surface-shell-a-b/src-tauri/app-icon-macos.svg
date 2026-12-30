@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Tafelraum · B-Dock</title>
+<defs>
+<linearGradient id="mint" x1="5%" y1="8%" x2="95%" y2="92%"><stop stop-color="#eafff7"/><stop offset="1" stop-color="#a6f3d9"/></linearGradient>
+<linearGradient id="pink" x2="25%" y2="100%"><stop stop-color="#ff9192"/><stop offset=".45" stop-color="#ff7e84"/><stop offset="1" stop-color="#ef5264"/></linearGradient>
+<linearGradient id="teal" x2="30%" y2="100%"><stop stop-color="#12897a"/><stop offset="1" stop-color="#055f57"/></linearGradient>
+<filter id="shadow" x="-35%" y="-35%" width="170%" height="180%" color-interpolation-filters="sRGB">
+<feDropShadow dx="0" dy="14" stdDeviation="15" flood-color="#001f21" flood-opacity=".23"/>
+<feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#041d1b" flood-opacity=".16"/>
+</filter></defs><g transform="translate(512 512) scale(0.94) translate(-507 -518)">
+<g id="Petrol" transform="translate(469 598) rotate(-14)">
+<rect x="-395" y="-333" width="790" height="666" rx="122" fill="url(#teal)" stroke="#318b80" stroke-width="3" filter="url(#shadow)"/>
+</g>
+<g id="Koralle" transform="translate(553 418) rotate(12)">
+<rect x="-386" y="-320" width="772" height="640" rx="118" fill="url(#pink)" stroke="#ff9999" stroke-width="3" filter="url(#shadow)"/>
+</g>
+<g id="Jade" transform="translate(509 509) rotate(-5)">
+<rect x="-393" y="-322" width="786" height="644" rx="112" fill="url(#mint)" stroke="#102f32" stroke-width="13" filter="url(#shadow)"/>
+<g id="Handschrift" transform="scale(5.68) translate(-48 -51)" stroke="#102f32" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="12.4">
+<path d="M6.6 30.7 C20.8 24.4 42.2 20.05 60.7 18.86"/>
+<path d="M33.9 24.3 C27.8 42.5 22.05 69.1 21.61 85.5"/>
+<path d="M48.4 85.15 C50.7 69 54.9 40.5 61.25 18.9"/>
+<path d="M59.3 18.96 C73.9 17.4 89.6 18.7 90 31.45 C88.45 44.3 70.75 51.25 56.5 53.35 C54.2 53.7 54.5 55.55 56.4 57.6 C64.2 66.34 76.52 79.8 89.5 82.5"/>
+</g>
+</g>
+</g></svg>

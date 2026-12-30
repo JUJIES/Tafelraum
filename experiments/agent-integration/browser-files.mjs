@@ -130,8 +130,8 @@ byExtension.set('jpeg', 'image/jpeg');
 byExtension.set('oga', 'audio/ogg');
 byExtension.set('opus', 'audio/ogg');
 
-// Keep Playwright's default deny outside one requested click. Each site owns
-// its own Chromium process. The browser session survives a closing page.
+// Keep Playwright's default deny outside one requested click. Scope the grant to
+// the selected context. The browser session survives a closing page.
 async function receiveDownload(button, signal, retrieve) {
   const {page, click} = button;
   const context = page.context();

@@ -696,7 +696,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             ...(completed.status === 'interrupted' && interruptionSent && liveTurn?.stoppedByUser && {nativeInterrupted: true})};
         }
         if (applied && completed.status !== 'completed') {
-          const saved = applied.archiveOnly ? 'Arbeitsblatt und Lösung archiviert.' : 'Canvas gespeichert.';
+          const saved = applied.archiveOnly ? (applied.installed?.length === 1 ? 'Arbeitsblatt archiviert.' : 'Arbeitsblatt und Lösung archiviert.') : 'Canvas gespeichert.';
           return {text: saved + ' Der Agentenlauf endete vor der Antwort.', applied};
         }
         if (agents.delegated && !applied && (completed.status !== 'completed' || !reply.trim())

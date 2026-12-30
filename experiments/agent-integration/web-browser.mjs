@@ -108,28 +108,68 @@ async function launch() {
 // survives the connection, outside both the model workspace and the archive.
 export function createWebBrowser(start = launch, store, retrieve) {
   const sites = new Map();
-  const temporary = new Set();
+  // Parallel readers share the launch, never the context or its credentials.
+  let running;
+  let opening = 0;
+  function getBrowser() {
+    if (!running) {
+      const pending = start().then(browser => {
+        browser.once('disconnected', () => {
+          if (running === pending) running = undefined;
+        });
+        return browser;
+      }, error => {
+        running = undefined;
+        throw error;
+      });
+      running = pending;
+    }
+    return running;
+  }
+  async function closeIfIdle(browser) {
+    const pending = running;
+    if (!browser || !browser.isConnected() || browser !== await pending) return;
+    if (running !== pending || opening || browser.contexts().length) return;
+    running = undefined;
+    await browser.close().catch(() => {});
+  }
+  async function dispose({context, browser}) {
+    await context.close().catch(() => {});
+    await closeIfIdle(browser);
+  }
   let stopped = false;
   async function persist(site) {
     if (!site.remember || site.forgotten || site.signingIn || !site.browser.isConnected()) return;
     const state = await savedSession(site.context, site.origin);
     if (!site.forgotten) await store.save(site.origin, {state, form: site.form});
   }
+  function handoff(entry) {
+    entry.manual = true;
+    const {context} = entry;
+    function lastTabClosed() {
+      if (context.pages().length || entry.closing) return;
+      context.off('page', watch);
+      entry.closing = persist(entry).catch(() => {}).then(() => dispose(entry));
+    }
+    function watch(tab) { tab.once('close', lastTabClosed); }
+    context.on('page', watch);
+    context.pages().forEach(watch);
+    lastTabClosed();
+  }
   async function forget(origin) {
     const site = sites.get(origin);
     if (site) {
       site.forgotten = true;
-      await site.browser.close();
+      await dispose(site);
       sites.delete(origin);
     }
     await store?.forget(origin);
   }
   async function close() {
     stopped = true;
-    await Promise.all([...sites.values(), ...temporary].map(async site => {
-      try { await persist(site); } catch { /* Retain the last confirmed snapshot on shutdown. */ }
-      finally { await site.browser.close().catch(() => {}); }
-    }));
+    await Promise.all([...sites.values()].map(site => persist(site).catch(() => {})));
+    const browser = await running?.catch(() => undefined);
+    await browser?.close().catch(() => {});
     sites.clear();
   }
 
@@ -138,11 +178,15 @@ export function createWebBrowser(start = launch, store, retrieve) {
     // These contexts never enter the signed-in site registry or Keychain.
     const grant = automation?.allowsSearch() ? automation.requestSignal('search', liveTurn.signal) : undefined;
     const researchSites = new Map();
-    async function closeResearch() {
+    const accounts = new Set();
+    let researchCleanup;
+    function closeResearch() {
+      if (researchCleanup) return researchCleanup;
       files = browserFiles(workspace, captures, retrieve);
       const current = [...researchSites.values()];
       researchSites.clear();
-      await Promise.all(current.map(entry => entry.browser.close().catch(() => {})));
+      researchCleanup = Promise.all(current.map(dispose));
+      return researchCleanup;
     }
     grant?.addEventListener('abort', closeResearch, {once:true});
     const captures = new Map();
@@ -194,13 +238,26 @@ export function createWebBrowser(start = launch, store, retrieve) {
         finally { await Promise.all(current.context.pages().map(p => p.close().catch(() => {}))); }
       }
     }
-    async function finish() {
+    // Abort and the host's finally block must await the same cleanup. A
+    // parallel reader only owns contexts it opened itself.
+    let cleanup;
+    function finish() {
+      if (cleanup) return cleanup;
       finished = true;
       liveTurn.signal.removeEventListener('abort', finish);
       grant?.removeEventListener('abort', closeResearch);
-      await closeResearch();
-      if (site && !stopped && !liveTurn.signal.aborted) await persist(site).catch(() => {});
-      await release();
+      const current = site;
+      site = page = undefined;
+      const accountCleanup = Array.from(accounts, async entry => {
+        if (entry.manual) return;
+        // Switching sites already saved earlier opt-in sessions in release().
+        if (entry === current && !stopped && !liveTurn.signal.aborted) {
+          await persist(entry).catch(() => {});
+        }
+        await dispose(entry);
+      });
+      cleanup = Promise.all([closeResearch(), ...accountCleanup]);
+      return cleanup;
     }
     liveTurn.signal.addEventListener('abort', finish, {once: true});
     async function readTabs(args, signal, active, openTab) {
@@ -321,16 +378,23 @@ export function createWebBrowser(start = launch, store, retrieve) {
       if (choice.navigation === true && !draft) navigation.add(target.origin);
       else navigation.delete(target.origin);
       site = registry.get(target.origin);
-      if (site?.manual && site.context.pages().length) {
+      if (site?.closing) {
+        await site.closing;
+        await active();
+        site = registry.get(target.origin);
+      }
+      if (site?.manual) {
         site = undefined;
         throw new BrowserError('Fenster wird von der Lehrkraft bedient. Erst nach dem Schließen wieder verfügbar.');
       }
       if (!site) {
-        const browser = await start();
+        let browser, context;
+        opening++;
         try {
+          browser = await getBrowser();
           const saved = known ? await store.read(target.origin) : {};
           await active();
-          const context = await browser.newContext({acceptDownloads: false, serviceWorkers: 'block', viewport: null,
+          context = await browser.newContext({acceptDownloads: false, serviceWorkers: 'block', viewport: null,
             storageState: saved.state});
           const entry = {origin: target.origin, browser, context, form: saved.form, remember: Boolean(saved.state), research: Boolean(publicOpen)};
           await context.route('**/*', route => {
@@ -352,15 +416,20 @@ export function createWebBrowser(start = launch, store, retrieve) {
           await context.routeWebSocket('**/*', socket => socket.close());
           await active();
           site = entry;
-          if (publicOpen) temporary.add(entry);
           registry.set(target.origin, entry);
-          browser.on('disconnected', () => {
-            temporary.delete(entry);
+          if (!publicOpen) accounts.add(entry);
+          context.once('close', () => {
+            accounts.delete(entry);
             if (registry.get(target.origin) === entry) registry.delete(target.origin);
           });
-        } catch (error) { await browser.close(); throw error; }
+        } catch (error) {
+          await context?.close().catch(() => {});
+          throw error;
+        } finally {
+          opening--;
+          await closeIfIdle(browser);
+        }
       }
-      site.manual = false;
       if (store && choice.remember === true) site.remember = true;
       page = await openTab(target.href);
       await page.waitForLoadState('load', {timeout: 3000}).catch(() => {});
@@ -510,7 +579,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
       }
       if (site.research && mode === 'forget') {
         researchSites.delete(site.origin);
-        await site.browser.close();
+        await dispose(site);
         await release();
         return [text('Temporäre Sitzung geschlossen.')];
       }
@@ -534,7 +603,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
       if (mode === 'handoff') {
         await page.bringToFront();
         if (site.research) researchSites.delete(site.origin);
-        site.manual = true;
+        handoff(site);
         await release();
         return [text('Fenster zur manuellen Bedienung übergeben. Keine weitere Steuerung.')];
       }

@@ -4,13 +4,13 @@
 
 **Keep the whole lesson in front of you. Show the class one question at a time.**
 
-I built Tafelraum for my classroom and for other teachers. You can use the whiteboard without an account.
+I built Tafelraum for my classroom and for other teachers. You can use the whiteboard without AI or an account.
 
-**Already have a ChatGPT account?** In the desktop version shown in the video, sign in to create worksheets, answer keys and presentations right inside your lesson. You don’t need an API key or a separate Codex window for these tasks. Your plan’s usage limits apply.
+The public Mac download (0.1.98) saves lessons locally. It doesn’t include the built-in assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.
 
-The public Mac download (0.1.98) doesn’t yet include the built-in assistant. The browser demo shows a read-only sample chat.
+**With your own ChatGPT account**, the development build in the video can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
 
-**[Try the lesson](https://tafelraum-demo.jujies.app/)** · [Watch the video](https://youtu.be/Ly3m2V8xdV0) · [Download for Mac](#download-tafelraum) · [For developers](#under-the-hood)
+**[Try the lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Watch the video](https://youtu.be/Ly3m2V8xdV0) · [Download for Mac](#download-tafelraum) · [For developers](#under-the-hood)
 
 [![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/Ly3m2V8xdV0)
 
@@ -18,7 +18,7 @@ The public Mac download (0.1.98) doesn’t yet include the built-in assistant. T
 
 **Why does a cold glass get wet on the outside?** Ask for predictions, mark the droplets with your pen and reveal the explanation when the class is ready.
 
-[Continue with the same lesson in your browser](https://tafelraum-demo.jujies.app/) · German · No account or installation needed. Reload to reset the lesson. Prefer English? [Try the volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes).
+[Continue with the same lesson in your browser](https://tafelraum-demo.jujies.app/?lesson=kondensation) · German · No account or installation needed. Reload to reset the lesson. Prefer English? [Try the volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes).
 
 ## Why I built Tafelraum
 
@@ -43,11 +43,19 @@ I use Tafelraum in my own classroom and change the things that get in the way.
 
 ## Download Tafelraum
 
-**[Download for Mac · Apple Silicon · 0.1.98](https://github.com/JUJIES/Tafelraum/releases/download/v0.1.98/Tafelraum-Public-0.1.98-macOS-arm64.zip)** · [First-open guide](prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
+**[Download for Mac · Apple Silicon · 0.1.98](https://github.com/JUJIES/Tafelraum/releases/download/v0.1.98/Tafelraum-Public-0.1.98-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
 
-The Mac app is ad-hoc signed and has no Apple notarization. Read the guide before opening it. [Connect an external assistant in 0.1.98](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/README.md#what-you-can-ask-your-ai-agent-to-do).
+The Mac app is ad-hoc signed and has no Apple notarization. Read the guide in the ZIP before opening it. For a managed Mac, check with your school’s IT team.
 
-[Your first lesson](docs/GETTING_STARTED.md) · [Data and backups](docs/DATA_AND_PRIVACY.md) · [Optional assistant](docs/AGENT_WORKFLOW.md)
+[Your first lesson and materials](docs/GETTING_STARTED.md) · [Data and backups](docs/DATA_AND_PRIVACY.md) · [External assistant in 0.1.98](docs/AGENT_WORKFLOW.md#public-mac-0198)
+
+## Teaching assistant in the video
+
+In the development build, open **Settings → Teaching assistant → ChatGPT**. After signing in, check **Agent permissions**. Try **Draft** with a sample lesson first. Even with archive search off, ChatGPT can receive messages, attachments and content retrieved from that lesson.
+
+The optional **Media API** uses a separate OpenAI API key for directed speech generation and supported direct sentence or translation checks. These can incur additional charges. Tafelraum sets no spending limit.
+
+[Connect your account, choose permissions and try a worksheet](docs/AGENT_WORKFLOW.md#built-in-assistant-in-the-development-build)
 
 ## Under the hood
 
@@ -69,7 +77,7 @@ npm ci
 npm start
 ```
 
-Open the address printed in the terminal. For live reload, use `npm run dev`. Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/public-lessons/` in the app directory before deleting the checkout.
+Open the address printed in the terminal. For live reload, use `npm run dev`. Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/public-lessons/` at the repository root before deleting the checkout.
 
 </details>
 

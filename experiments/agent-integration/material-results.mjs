@@ -8,7 +8,7 @@ import {attachmentInput, attachmentMaxBytes, materialHeaderType, verifiedContext
 import {listenToAudio, mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
 import {workingCopy} from './working-copy.mjs';
 import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
-import {archiveMaterialPath, withMaterialSnapshot, bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
+import {worksheetPaths, archiveMaterialPath, withMaterialSnapshot, bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
 
 import {serverModule} from './host-layout.mjs';
 
@@ -124,6 +124,7 @@ export function projectMaterialResult(artifact, available, inProgress = false, l
   const status = adoption?.status === 'confirmed' ? 'confirmed' : inProgress ? 'pending' : adoption ? 'uncertain' : 'ready';
   return {id, title, kind, status,
     ...(kind === 'link' && linkPlacementHint(artifact.url)),
+    ...(kind === 'worksheet' && artifact.files?.length === 1 && {withoutSolution: true}),
     ...(kind === 'worksheet' && artifact.orientation && {orientation: artifact.orientation}),
     ...(kind === 'interactive' && artifact.defaultViewport && {defaultViewport: artifact.defaultViewport}),
     ...(isPdf(artifact) && {pdf: true, preview: true}),
@@ -175,7 +176,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
   async function offer(conversationId, request, signal, effects) {
     const title = request.title?.trim();
     if (!title || title.length > 100 || /[\u0000-\u001f]/.test(title) || title.startsWith('--')) throw Error('Gib dem Material einen kurzen Titel.');
-    if (request.kind === 'worksheet' && (request.files?.length !== 2
+    if (request.kind === 'worksheet' && (request.files?.length !== worksheetPaths(request.files?.[0]?.path ?? '').length
         || !request.files.every(file => file.packageFolder && versionPattern.test(file.version)))) {
       throw Error('Für ein Arbeitsblattangebot werden geprüfte Versionen von Blatt und Lösung benötigt.');
     }
@@ -337,7 +338,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
   }
 
   function editableFiles(artifact) {
-    if (artifact.kind === 'link' || !Array.isArray(artifact.files) || artifact.files.length !== (artifact.kind === 'worksheet' ? 2 : 1)
+    if (artifact.kind === 'link' || !Array.isArray(artifact.files) || artifact.files.length !== (artifact.kind === 'worksheet' ? worksheetPaths(artifact.files[0]?.name ?? '').length : 1)
         || artifact.files.some(file => file.packageFolder !== ['worksheet', 'interactive'].includes(artifact.kind))) {
       throw Error('Keine vollständige Arbeitskopie verfügbar.');
     }
@@ -401,7 +402,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       const page = args.page ?? 1;
       if (!Number.isSafeInteger(page) || page < 1) throw Error('Ungültige Seite.');
       if (artifact.kind === 'worksheet' && artifact.proofs) {
-        const roles = args.role ? [args.role] : ['worksheet', 'solution'];
+        const roles = args.role ? [args.role] : artifact.proofs.members.map(member => member.role);
         const result = [];
         for (const role of roles) {
           if (!['worksheet','solution'].includes(role)) throw Error('Unbekannte Materialrolle.');
@@ -436,13 +437,13 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         staging => workingCopy({staging, artifact, workspace, signal}));
       if (artifact.kind !== 'worksheet') return copy;
       return {...copy, staged: false,
-        hint: 'Arbeitskopie. Vor der Platzierung beide Pfade mit stage_worksheet_pair prüfen. Unveränderte Originale können vorhandene Belege nutzen.',
+        hint: 'Arbeitskopie. Vor der Platzierung die zurückgegebenen Pfade mit stage_worksheet_pair prüfen (Einzelblatt mit withoutSolution=true). Unveränderte Originale können vorhandene Belege nutzen.',
         ...(artifact.proofs ? describeStoredProofs(artifact.proofs) : {proofsAvailable: false})};
     },
     async restoreWorksheetProofs(conversationId, artifact, destination, signal) {
       const files = editableFiles(artifact);
       const {proofs} = artifact;
-      if (artifact.kind !== 'worksheet' || !proofs || proofs.members.some((member, index) =>
+      if (artifact.kind !== 'worksheet' || !proofs || proofs.members.length !== files.length || proofs.members.some((member, index) =>
         member.source !== files[index]?.name || member.plannedPages !== member.actualPages)) return;
       await verifiedFiles(conversationId, artifact, files, signal, '');
       const {directory, verify} = await folder(conversationId, artifact.id);
@@ -457,10 +458,10 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     async readProof(conversationId, artifact, args, signal) {
       const {proofs} = artifact;
       const files = editableFiles(artifact);
-      if (artifact.kind !== 'worksheet' || !proofs || proofs.id !== args.proofId || proofs.members.length !== 2
+      if (artifact.kind !== 'worksheet' || !proofs || proofs.id !== args.proofId || proofs.members.length !== files.length
           || proofs.members.some((member, index) => member.role !== ['worksheet', 'solution'][index]
             || member.source !== files[index].name || member.version !== files[index].version)) {
-        throw Error('Die Prüfbilder gehören nicht zu dieser Fassung. Prüfe das Paar erneut.');
+        throw Error('Die Prüfbilder gehören nicht zu dieser Fassung. Prüfe das Arbeitsblatt erneut.');
       }
       const {directory, verify} = await folder(conversationId, artifact.id);
       await verify();
@@ -540,7 +541,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         if (artifact.kind === 'worksheet') {
           const result = await lessons.place({authored: sources, versions: artifact.files.map(file => file.version),
             archiveOnly: true, expectedLesson: lessonId, signal, verify, beforeWrite});
-          if (!result.persisted || result.lesson !== lessonId || result.installed.length !== 2) {
+          if (!result.persisted || result.lesson !== lessonId || result.installed.length !== sources.length) {
             throw Error('Das Arbeitsblattpaar konnte nicht vollständig bestätigt werden.');
           }
           return result.installed.map(({path, validation}) => ({kind: 'material', lessonId, path, title: validation.title}));

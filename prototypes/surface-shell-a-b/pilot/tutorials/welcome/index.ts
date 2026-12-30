@@ -10,7 +10,7 @@ import { find, targets, toolbarIcons } from '../../targets';
 import chapters from './chapters.json';
 import timing from './timing.json';
 import pauseAfterMs from './pauseAfterMs.json';
-import chat from './chat.json';
+import { welcomeChat } from './welcome-chat';
 import lines from './narration.json';
 import sheetImage from './assets/glasbogen/blatt.png';
 import cover from './assets/beobachtung.png';
@@ -20,6 +20,7 @@ import { Overlay } from './overlay';
 const { side, picker, panel, material, marker, room, fit, canvas, archiveToggle } = targets;
 const worksheet = targets.row(board.sheetPath);
 const keySheet = targets.row(board.keyPath);
+const keyExplanationMs = 5841;
 const physics = targets.subject('subject-physics');
 const heatSeries = targets.series('series-heat');
 const waterLesson = targets.lesson('lesson-water');
@@ -56,7 +57,7 @@ function create(): TutorialSession {
 
   return {
     practiceChat: {
-      lessonId: 'lesson-water',
+      ...welcomeChat(),
       modelPreview: {
         subscribe(notify) {
           listeners.add(notify);
@@ -72,14 +73,6 @@ function create(): TutorialSession {
           return () => listeners.delete(notify);
         },
       },
-      messages: chat.map(({ frage, antwort, materialien, anhaenge }) => ({
-        question: frage,
-        attachments: anhaenge,
-        answer: antwort,
-        references: materialien?.map(({ path, title }) => ({
-          kind: 'material' as const, lessonId: 'lesson-water', path, title,
-        })),
-      })),
     },
     onPracticeCanvas: board.connect,
     pointerMaterial: ({ step, beat }) =>
@@ -106,28 +99,15 @@ function create(): TutorialSession {
         const parts = lines.practice.split(/(?<=\.) /);
         return parts[Math.max(0, ['', 'locked', 'safe'].indexOf(beat))];
       }
-      if (step === 'library') {
-        const parts = lines.library.split(/(?<=\.) /);
-        if (beat === 'worksheet') return parts[4];
-        if (beat === 'alreadyUsed') return parts[3];
-        return beat ? parts[2] : parts.slice(0, 2).join(' ');
-      }
       if (step === 'worksheet') {
         const parts = lines.worksheet.split(/(?<=\.) /);
         return parts[beat === 'used' ? 1 : beat === 'exercise' ? 2 : 0];
-      }
-      if (step === 'view') {
-        const beats = ['', 'clip', 'number', 'show', 'preview', 'frame', 'private'];
-        return lines.view.split(/(?<=\.) /)[Math.max(0, beats.indexOf(beat === 'projection' ? 'show' : beat))];
-      }
-      if (step === 'keySheet') {
-        return lines.keySheet.split(/(?<=\.) /)[beat === 'private' ? 2 : beat === 'drag' || beat === 'placed' ? 1 : 0];
       }
       if (step === 'answers') {
         const parts = lines.answers.split(/(?<=[.?]) /);
         return parts[Math.max(0, ['', 'text', 'askIce', 'ice', 'askWater', 'water', 'typed'].indexOf(beat))];
       }
-      if (step === 'student') return lines.student.split(/(?<=\.) /)[beat === 'large' ? 1 : beat === 'back' ? 2 : 0];
+      if (step === 'student') return lines.student.split(/(?<=\.) /)[beat === 'large' ? 1 : beat === 'back' || beat === 'closing' ? 2 : 0];
       if (step === 'canvas' || step === 'question' || step === 'lead' || step === 'video' || step === 'lens' || step === 'compare') {
         const parts = lines[step].split(/(?<=[.?]) /);
         return parts[Math.max(0, Object.keys(phrases[step]).indexOf(beat === 'uncover' && step === 'video' ? 'presentation' : beat) + 1)];
@@ -154,13 +134,6 @@ function create(): TutorialSession {
         if (beat === 'chatRequest' || (beat === 'chatScroll' && chatFocus?.matches(targets.question))) return sentences[2];
         if (beat === 'chatQuestion' || (beat === 'chatScroll' && chatFocus)) return sentences[1];
         return sentences[0];
-      }
-      if (step === 'recap') {
-        const sentences = lines.recap.split(/(?<=\.) /);
-        if (beat === 'toolbar') return sentences[4];
-        if (beat === 'canvas') return sentences[3];
-        if (beat === 'panel' || beat === 'toCanvas') return sentences[2];
-        return sentences.slice(0, 2).join(' ');
       }
       if (step === 'formats') {
         const sentences = lines.formats.split(/(?<=\.) /);
@@ -217,7 +190,6 @@ function create(): TutorialSession {
         return { icon: Array.from(document.querySelectorAll<HTMLElement>(panel + ' ' + targets.materialUsed)) };
       const icons: Record<string, string> = {
         used: worksheet + ' ' + targets.materialUsed,
-        uncover: targets.cover,
         controls: targets.bar,
         pause: targets.pause,
         exit: targets.exit,
@@ -418,28 +390,18 @@ function create(): TutorialSession {
           await activate(selection);
         } else selection.click();
         await until(() => selection.getAttribute('aria-pressed') === 'true');
-        if (animate) {
-          if (id === 'video') {
-            await at(phrases.video.presentation);
-            mark('presentation');
-            await focus('video');
-          }
-          await glide(() => {
-            const rect = board.region(id)!.rect;
-            return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-          });
-          press();
-          await sleep(115);
-          release();
+        if (animate && id === 'video') {
+          await at(phrases.video.presentation);
+          mark('presentation');
+          await focus('video');
         }
-        board.selectCovered(id);
-        const eye = await tool(targets.cover);
+        const face = await until(() => board.coverFace(id));
         if (animate) {
           mark('uncover');
-          await glide(() => middle(eye));
-          await activate(eye);
+          await glide(() => middle(face));
+          await activate(face);
           hide();
-        } else eye.click();
+        } else face.click();
         await until(() => !board.covered(id));
         (await tool(targets.hand)).click();
       };
@@ -629,6 +591,8 @@ function create(): TutorialSession {
         if (from === chapterOf('room')) await focus('sheet');
         await at(timing.room.room);
         mark('room');
+        await click(room);
+        await until(() => find(targets.roomMenu));
       });
       await present('keySheet', async () => {
         mark('material');
@@ -649,7 +613,7 @@ function create(): TutorialSession {
         await click(targets.materialClose);
         await until(() => !find(panel));
         await focus('pair');
-        await at(5841);
+        await at(keyExplanationMs);
         mark('private');
       });
       await present('view', async () => {
@@ -683,7 +647,7 @@ function create(): TutorialSession {
         mark('show');
         await at(timing.view.projection - 115);
         await activate(number);
-        await until(() => number.getAttribute('aria-pressed') === 'true');
+        await until(() => number.getAttribute('aria-pressed') === 'true' && number.classList.contains('is-live'));
         hide();
         mark('projection');
         await until(() => find(targets.roomPreview));
@@ -725,6 +689,11 @@ function create(): TutorialSession {
         mark('large');
         await at(timing.student.back);
         mark('back');
+        await at(6500);
+        mark('closing');
+        await click(targets.roomMenu, true);
+        await click(targets.roomEnd);
+        await until(() => find(room));
       });
       if (after('student')) {
         await board.placeSheet(true);
@@ -880,6 +849,21 @@ export default {
   duration: 'ca. 8 Min.',
   images: [{ src: cover, alt: 'Ein Glas mit Eiswürfeln und Tropfen an der Außenseite.' }],
   lines,
+  // Sentence starts after the first, measured in the approved German takes.
+  sentenceStarts: {
+    organize: [2830, 6740, 11030],
+    teach: [4950],
+    create: [2300, 4850, 7670],
+    examples: [1370],
+    archive: [2470, 4910, 7310, 8910],
+    lesson: [3570],
+    tools: [4620, 7300],
+    library: [1770, 4450, 7670, timing.library.worksheet],
+    room: [timing.room.room],
+    keySheet: [timing.keySheet.drag, keyExplanationMs],
+    view: [2780, timing.view.number, 8090, 11520, 14200, 16620],
+    recap: [2220, timing.recap.panel, timing.recap.canvas, timing.recap.toolbar],
+  },
   pauseAfterMs,
   effects: { click: clickSound, drop: dropSound, key1, key2, key3 },
   audio: import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?url', import: 'default' }),

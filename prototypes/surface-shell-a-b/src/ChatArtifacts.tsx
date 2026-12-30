@@ -40,7 +40,7 @@ export function GeneratingMaterial({previews}: {previews: PreviewKind[]}) {
 }
 
 export type ChatArtifact = import('./canvas/material-drop-size').MaterialSizeHint & {
-  id: string; title: string; kind: keyof typeof kinds; preview?: boolean; pdf?: boolean; hasAudio?: boolean; recoverable?: boolean; mediaEffectId?: string;
+  id: string; title: string; kind: keyof typeof kinds; withoutSolution?: boolean; preview?: boolean; pdf?: boolean; hasAudio?: boolean; recoverable?: boolean; mediaEffectId?: string;
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
   revisionOf?: string; lessonId?: string; references?: ChatReference[];
 };
@@ -112,7 +112,7 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
       {!visual && <Icon aria-hidden="true"/>}
       {!visual && ready && item.kind === 'video' && <ChatImage posterOnly title={item.title} id={item.id}
         connectionId={chat.connectionId} conversationId={conversationId}/>}
-      <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span>
+      <span className="sr-only">{pdf ? 'PDF' : t(item.kind === 'worksheet' && item.withoutSolution ? 'Arbeitsblatt' : label)}{' '}</span>
       {sourceLinks?.get(item.id) ?? <strong title={item.title}><bdi>{item.title}</bdi></strong>}
       {item.status === 'confirmed' && <>
         <Check aria-hidden="true"/>

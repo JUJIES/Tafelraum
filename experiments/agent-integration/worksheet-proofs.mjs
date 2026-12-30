@@ -3,7 +3,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {mkdtemp, open, readFile, realpath, rm, stat} from 'node:fs/promises';
 import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {
-  archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialSnapshot,
+  worksheetPaths, archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialSnapshot,
 } from './workspace-material.mjs';
 
 const roles = ['worksheet', 'solution'];
@@ -44,7 +44,7 @@ async function verifySource(workspace, member, signal) {
     sourceRoot: workspace, sourcePath: member.source, destinationRoot: '', packageFolder: true, signal, timeout: 30_000,
   });
   if (version !== member.version) {
-    throw Error(`Die geprüfte Fassung für „${roleLabels[member.role]}“ wurde geändert. Prüfe das Paar erneut.`);
+    throw Error(`Die geprüfte Fassung für „${roleLabels[member.role]}“ wurde geändert. Prüfe das Arbeitsblatt erneut.`);
   }
 }
 
@@ -78,16 +78,17 @@ function positivePage(value) {
 export async function bindWorksheetProofs({workspace, assets, sources, versions, reports, signal}) {
   signal?.throwIfAborted();
   const localSources = sources.map(path => sourcePath(workspace, path));
-  if (new Set(localSources).size !== roles.length || sources.length !== roles.length
-      || versions.length !== roles.length || !versions.every(version => versionPattern.test(version))
-      || reports.length !== roles.length) {
+  const expected = worksheetPaths(localSources[0] ?? '').length;
+  if (new Set(localSources).size !== expected || sources.length !== expected
+      || versions.length !== expected || !versions.every(version => versionPattern.test(version))
+      || reports.length !== expected) {
     throw Error('Die Prüfung braucht Blatt und Lösung mit ihren ursprünglichen Quellversionen.');
   }
   const checkWorkspace = await bindMaterialDirectory(workspace);
   const assetFolder = sourcePath(workspace, assets);
   const files = new Set();
   const members = [];
-  for (const [index, role] of roles.entries()) {
+  for (const [index, role] of roles.slice(0, expected).entries()) {
     const {plannedPages, actualPages, notes, images, exercised} = reports[index];
     const member = {role, source: localSources[index], version: versions[index],
       plannedPages, actualPages, notes: [...notes], images: []};
@@ -122,7 +123,7 @@ export async function bindWorksheetProofs({workspace, assets, sources, versions,
 async function readProofImage(workspace, image, signal) {
   return imageSnapshot(workspace, image.path, signal, async (file, version) => {
     if (version !== image.version) {
-      throw Error('Das Prüfbild wurde seit der Prüfung verändert. Prüfe das Paar erneut.');
+      throw Error('Das Prüfbild wurde seit der Prüfung verändert. Prüfe das Arbeitsblatt erneut.');
     }
     const bytes = await readFile(file, {signal});
     return {type: 'inputImage', imageUrl: 'data:image/png;base64,' + bytes.toString('base64')};
@@ -141,7 +142,7 @@ export async function verifyWorksheetProofs({workspace, members}, signal) {
     await verifySource(workspace, member, signal);
     for (const image of member.images) {
       if (!await matchingPreviewSize(workspace, image.path, image.version, maxImageBytes, signal)) {
-        throw Error('Prüfbild fehlt oder wurde verändert. Prüfe das Paar erneut.');
+        throw Error('Prüfbild fehlt oder wurde verändert. Prüfe das Arbeitsblatt erneut.');
       }
     }
   }
@@ -189,14 +190,14 @@ export async function worksheetProofReply(proofs, signal, previews = new Map(), 
     ...summary,
     `Beleg-ID ${proofs.id}. Beigefügte Bilder direkt prüfen. Für fehlende Details view_proof mit einer Hauptansicht und höchstens drei weiteren Ansichten nutzen.`,
     labels.length ? 'Beigefügte Bilder in Reihenfolge: ' + labels.join(', ') + '.' : 'Dieser Antwort sind keine Bilder beigefügt.',
-    'Beurteile Lesbarkeit, Seitengestaltung, Schreibflächen, Aufgabenstruktur, Vollständigkeit und Übereinstimmung von Arbeitsblatt und Lösung an den relevanten Ansichten.',
+    'Beurteile Lesbarkeit, Seitengestaltung, Schreibflächen, Aufgabenstruktur, Vollständigkeit und gegebenenfalls Übereinstimmung von Arbeitsblatt und Lösung an den relevanten Ansichten.',
   ].join('\n')}, ...images];
 }
 
 export async function viewWorksheetProof(proofs, args, signal) {
   signal?.throwIfAborted();
   if (!proofs || (args.proofId !== undefined && args.proofId !== proofs.id)) {
-    throw Error('Diese Prüffassung ist nicht verfügbar. Verwende die Beleg-ID des aktuellen oder zuletzt gespeicherten Paars.');
+    throw Error('Diese Prüffassung ist nicht verfügbar. Verwende die Beleg-ID des aktuellen oder zuletzt gespeicherten Entwurfs.');
   }
   const {additional = [], crop} = args;
   if (!Array.isArray(additional) || additional.length > 3 || (crop !== undefined && (additional.length || !crop
@@ -268,9 +269,10 @@ async function matchingPreviewSize(directory, name, version, maxBytes, signal) {
 // become available together only after every page has been verified.
 export async function preserveWorksheetProofs({proofs, files, directory, signal}) {
   signal?.throwIfAborted();
-  if (!proofs || proofs.members.length !== roles.length || files?.length !== roles.length) return;
+  const expected = worksheetPaths(files?.[0]?.name ?? '').length;
+  if (!proofs || proofs.members.length !== expected || files?.length !== expected) return;
   const members = [];
-  for (const [index, role] of roles.entries()) {
+  for (const [index, role] of roles.slice(0, expected).entries()) {
     const member = proofs.members[index];
     const {name, version, packageFolder} = files[index];
     if (member.role !== role || !packageFolder || member.version !== version || typeof name !== 'string'

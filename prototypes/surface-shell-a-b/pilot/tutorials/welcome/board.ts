@@ -239,14 +239,9 @@ export const board = {
   covered(id: 'intro' | 'video') {
     return !!getImageCover(workspace().camera.getSceneElements(), id);
   },
-  selectCovered(id: 'intro' | 'video') {
-    const { camera } = workspace();
-    const cover = getImageCover(camera.getSceneElements(), id);
-    if (!cover) throw Error('Abdeckung fehlt: ' + id);
-    camera.updateScene({ appState: {
-      selectedElementIds: { [id]: true, [cover.id]: true },
-      selectedGroupIds: { [cover.groupIds[0]]: true },
-    } });
+  coverFace(id: 'intro' | 'video') {
+    const cover = getImageCover(workspace().camera.getSceneElements(), id);
+    return cover && find<HTMLButtonElement>(targets.coverFace(cover.id));
   },
   focus(id: View) {
     const { camera } = workspace();

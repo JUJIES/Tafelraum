@@ -35,7 +35,9 @@ test('only clean app addresses and public HTTPS targets, with capability-bound t
 async function fixture(t, retrieve, store) {
   const workspace = await mkdtemp(join(await realpath(tmpdir()), 'site-test-'));
   const state = {approved: true, access: true, requests: [], sources: new Map()};
+  state.launches = 0;
   const service = createWebBrowser(async () => {
+    state.launches++;
     const browser = await chromium.launch();
     const create = browser.newContext.bind(browser);
     browser.newContext = async options => {
@@ -160,13 +162,16 @@ test('changed controls require fresh approval, abort closes pages, forget drops 
   const closed = page.waitForEvent('close');
   first.controller.abort();
   await closed;
+  await first.finish();
+  assert.equal(context.browser().isConnected(), false);
   const second = state.start();
   await second.run({url});
-  assert.equal(context, state.context);
-  assert.equal(await context.pages()[0].evaluate(() => localStorage.getItem('test')), 'present');
+  assert.notEqual(context, state.context);
+  const reopened = state.context;
+  assert.equal(await reopened.pages()[0].evaluate(() => localStorage.getItem('test')), null);
   assert.match((await second.run({mode: 'forget'}))[0].text, /verworfen/);
   await second.run({url});
-  assert.notEqual(state.context, context);
+  assert.notEqual(state.context, reopened);
   assert.equal(await state.context.pages()[0].evaluate(() => localStorage.getItem('test')), null);
 });
 
@@ -377,6 +382,96 @@ test('failed direct navigation leaves no error tab and a fresh open still works'
   const home = await run({url});
   assert.match(home.at(-1).text, /Query/);
   assert.equal(state.context.pages().length, 1);
+});
+
+test('five approved sites share one browser and all close when the turn ends', async t => {
+  const state = await fixture(t);
+  const turn = state.start();
+  for (let i = 0; i < 5; i++) await turn.run({url: 'https://site' + i + '.invalid/'});
+  const browser = state.context.browser();
+  assert.equal(state.launches, 1);
+  assert.equal(browser.contexts().length, 5);
+  await turn.finish();
+  assert.equal(browser.isConnected(), false);
+});
+
+test('a failed navigation leaves no browser after the turn', async t => {
+  const state = await fixture(t);
+  state.failedURL = url;
+  const turn = state.start();
+  await turn.run({url});
+  const browser = state.context.browser();
+  await turn.finish();
+  assert.equal(browser.isConnected(), false);
+});
+
+test('aborting public and account browsing drains both even when finish is called again', async t => {
+  const state = await fixture(t);
+  const turn = state.start(false, await researchGrant());
+  await turn.run({url, mode:'account'});
+  const browser = state.context.browser();
+  await turn.run({url});
+  assert.equal(browser.contexts().length, 2);
+  turn.controller.abort();
+  await turn.finish();
+  assert.equal(browser.isConnected(), false);
+});
+
+test('only an explicit handoff survives finish, until the teacher closes the last tab', {timeout: 15000}, async t => {
+  const state = await fixture(t);
+  const turn = state.start(false, await researchGrant());
+  await turn.run({url, mode:'account'});
+  await turn.run({url:'https://library.invalid/'});
+  const manual = state.context;
+  const browser = manual.browser();
+  await turn.run({mode:'handoff'});
+  await turn.finish();
+  assert.deepEqual(browser.contexts(), [manual]);
+  const extra = await manual.newPage();
+  await extra.close();
+  assert.equal(browser.isConnected(), true);
+  const disconnected = new Promise(resolve => browser.once('disconnected', resolve));
+  await manual.pages()[0].close();
+  await disconnected;
+});
+
+test('remembered state reopens in a fresh browser after finish', async t => {
+  const saved = new Map();
+  const state = await fixture(t, undefined, {
+    list: () => [...saved.keys()], read: origin => saved.get(origin),
+    save: (origin, data) => saved.set(origin, data),
+  });
+  state.approved = {approved:true, remember:true};
+  const first = state.start();
+  await first.run({url});
+  const browser = state.context.browser();
+  await state.context.pages()[0].evaluate(() => localStorage.setItem('test','saved'));
+  await first.finish();
+  assert.equal(browser.isConnected(), false);
+  const second = state.start();
+  await second.run({url});
+  assert.equal(await state.context.pages()[0].evaluate(() => localStorage.getItem('test')), 'saved');
+  await second.finish();
+});
+
+test('parallel readers and approved sites share one browser with independent lifetimes', async t => {
+  const state = await fixture(t);
+  const grant = await researchGrant();
+  const turn = state.start(false, grant);
+  await turn.run({mode:'reader', urls:[url, 'https://library.invalid/']});
+  assert.equal(state.launches, 1);
+  assert.equal(state.context.browser().isConnected(), false);
+  await turn.run({url, mode:'account'});
+  const account = state.context;
+  const browser = account.browser();
+  await turn.run({url});
+  assert.notEqual(state.context, account);
+  assert.equal(state.context.browser(), browser);
+  await turn.run({url:'https://library.invalid/'});
+  assert.equal(browser.contexts().length, 3);
+  await turn.finish();
+  assert.equal(browser.isConnected(), false);
+  assert.equal(state.launches, 2);
 });
 
 test('automatic search covers public research and downloads in draft, with fresh contexts and no credentials', async t => {

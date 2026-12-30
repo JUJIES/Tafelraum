@@ -430,6 +430,24 @@ test('stages complete local packages as a versioned pair and checks their full c
   const checked = await author.call('stage_worksheet_pair', pair, signal);
   assert.ok(checked.some(item => item.type === 'inputImage'));
   assert.notEqual((await author.worksheetOffer()).proofs.id, offer.proofs.id);
+
+  await t.test('single local package with assets survives a private offer and reuses only its own proofs', async () => {
+    await assert.rejects(author.call('stage_worksheet_pair', {...pair, withoutSolution: true}, signal), /Lösungsordner/);
+    await author.call('stage_worksheet_pair', {worksheetPath: pair.worksheetPath, withoutSolution: true}, signal);
+    const single = await author.worksheetOffer();
+    assert.equal(single.files.length, 1);
+    assert.deepEqual(single.proofs.members.map(member => member.role), ['worksheet']);
+    const saved = await results.offer(conversation, {...single, title: 'Quadrate', kind: 'worksheet'}, signal);
+    const reopened = await results.workingCopy(conversation, saved, sourceWorkspace, signal);
+    assert.equal(reopened.withoutSolution, true);
+    assert.equal(reopened.solutionPath, undefined);
+    author.rememberWorksheetCopy(reopened, saved, (directory, signal) =>
+      results.restoreWorksheetProofs(conversation, saved, directory, signal));
+    const reply = await author.call('stage_worksheet_pair', {worksheetPath: reopened.worksheetPath, withoutSolution: true}, signal);
+    assert.ok(reply[0].text.includes(single.proofs.id));
+    await author.call('place_worksheet', {}, signal);
+    assert.deepEqual(placements.at(-1).installed.map(item => item.path), ['interaktiv/' + single.files[0].path]);
+  });
 });
 
 test('kit search distinguishes excerpt paths and explains how to split a large group', async t => {

@@ -3,6 +3,19 @@ import {Check, ChevronDown, SlidersHorizontal} from 'lucide-react';
 import {t} from './i18n';
 import type {LessonChat} from './lesson-chat-client';
 
+function effortLabel(level: string) {
+  switch (level) {
+    case 'low': return t('Niedrig');
+    case 'medium': return t('Mittel');
+    case 'high': return t('Hoch');
+    case 'xhigh': return t('Sehr hoch');
+    case 'max': return t('Maximal');
+    case 'ultra': return 'Ultra';
+    case 'persistent': return t('Ausdauernd');
+    default: return level;
+  }
+}
+
 export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: boolean}) {
   const trigger = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -60,7 +73,7 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
       {!!current.efforts?.length && <label data-ui="model-effort" className="chat-model-effort">
         {t('Denkaufwand')}
         <select value={effort} disabled={locked} onChange={event => void choose(current.slug, event.target.value)}>
-          {current.efforts.map(level => <option key={level} value={level}>{level}</option>)}
+          {current.efforts.map(level => <option key={level} value={level}>{effortLabel(level)}</option>)}
         </select>
       </label>}
       {models.map(item => <button key={item.slug} type="button" className="action-button" disabled={locked}

@@ -3,18 +3,25 @@ import { createRoot } from "react-dom/client";
 import {LessonChatLabSettings} from "./LessonChatSettings";
 import {loadApprovedDesktopApp} from "./embedded-apps";
 import { App } from "./App";
+import { PracticeChatContext } from "./lesson-chat-client";
+import { welcomeChat } from "../pilot/tutorials/welcome/welcome-chat";
 import "./teacher-styles";
 
 // Only a desktop host that also serves isolated sessions advertises this entry.
-const lessons = document.querySelector('meta[name="tafelraum-practice"][content="desktop"]')
+const lessons = import.meta.env.MODE !== "static-preview" && document.querySelector('meta[name="tafelraum-practice"][content="desktop"]')
   ? lazy(async () => ({ default: (await import('../pilot/lessons')).LessonButton }))
   : undefined;
 
 async function start() {
-  await loadApprovedDesktopApp();
+  if (import.meta.env.MODE !== "static-preview") await loadApprovedDesktopApp();
+  const teacher = <App lessonButton={lessons}/>;
+  const entry = import.meta.env.MODE === "static-preview"
+    ? <PracticeChatContext.Provider value={welcomeChat()}>{teacher}</PracticeChatContext.Provider>
+    : teacher;
+
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      {document.querySelector('meta[name="tafelraum-lesson-chat-lab"]') ? <LessonChatLabSettings/> : <App lessonButton={lessons}/>}
+      {document.querySelector('meta[name="tafelraum-lesson-chat-lab"]') ? <LessonChatLabSettings/> : entry}
     </StrictMode>,
   );
 }

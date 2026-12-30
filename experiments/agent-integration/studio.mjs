@@ -8,7 +8,7 @@ import {attachmentInput} from './lesson-files.mjs';
 import {inspectEmbedded} from './canvas-browser.mjs';
 import {withWorkspaceFile} from './material-results.mjs';
 import {inspectMaterial, viewportSchema} from './material-browser.mjs';
-import {effectRecorder, exportMaterial, importPackage, materialWriteProof} from './workspace-material.mjs';
+import {worksheetPaths, effectRecorder, exportMaterial, importPackage, materialWriteProof} from './workspace-material.mjs';
 import {kitIndex, rankedMatches} from './kit-index.mjs';
 import {viewVideo} from './video-context.mjs';
 import {readTranscript} from './transcript.mjs';
@@ -191,10 +191,10 @@ export const studioTools = [
     },
   }, ['target', 'path', 'actions']),
   tool('export_material', 'Copy a listed material into the local working directory, including all package files, scripts and styles. Returns relative paths. The original stays in the archive. HTML answers live on the canvas. Revisions can retain them by keeping the same control type and stable field keys (data-tafelraum-state-key, id, name or aria-label) for equivalent answers, with fresh keys for new meanings.', {lesson: string, path: string}),
-  tool('reopen_material_result', 'List authorized private results in this conversation. Filter by title substring (query), paginate with last id as after and same query. Supply id alone for an editable copy. Parse successful JSON text once in Code Mode. Revised pairs need fresh proofs. Pass worksheetPath and solutionPath to stage_worksheet_pair. Unchanged copies reuse verified proofs. Use a new id and matching directory for separately archived interactive revisions. Originals stay intact.', {
+  tool('reopen_material_result', 'List authorized private results in this conversation. Filter by title substring (query), paginate with last id as after and same query. Supply id alone for an editable copy. Parse successful JSON text once in Code Mode. Revised worksheets need fresh proofs. Pass worksheetPath and either solutionPath or withoutSolution=true to stage_worksheet_pair. Unchanged copies reuse verified proofs. Use a new id and matching directory for separately archived interactive revisions. Originals stay intact.', {
     id: string, query: {type: 'string', maxLength: 100}, after: string,
   }, []),
-  tool('offer_material', 'Present a finished material in the reply for optional teacher archive adoption. Does not require an open lesson and changes no lesson. Use worksheet after reviewing the current staged print pair (omit path); interactive with a verified workspace package directory; file with a supported local image, audio, video or PDF path; link with an HTTP(S) URL. For a revision, set revisionOf to the result id that you reopened in this turn. Share the result only after this tool succeeds.', {
+  tool('offer_material', 'Present a finished material in the reply for optional teacher archive adoption. Does not require an open lesson and changes no lesson. Use worksheet after reviewing the current staged worksheet and any solution (omit path); interactive with a verified workspace package directory; file with a supported local image, audio, video or PDF path; link with an HTTP(S) URL. For a revision, set revisionOf to the result id that you reopened in this turn. Share the result only after this tool succeeds.', {
     kind: {type: 'string', enum: ['worksheet', 'interactive', 'file', 'link']}, title: string, path: string, url: string,
     revisionOf: string,
   }, ['kind', 'title']),
@@ -202,7 +202,7 @@ export const studioTools = [
   tool('archive_file', 'Save a finished workspace file as lesson material without changing the canvas. Accepts generated or edited PNG, JPG/JPEG, WebP, PDF, MP3, M4A, AAC, WAV, OGG/OGA, Opus, WebM audio, FLAC or MP4 up to 128 MiB. Supply the open target lesson ID, relative file path and optionally a filename without extension. Returns material.path for later use. HTML packages use import_package or archive_worksheet.', {
     lesson: string, path: string, name: string,
   }, ['lesson', 'path']),
-  tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. Printable pairs use the worksheet tools.', {lesson: string, directory: string}),
+  tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. All printable worksheets use the worksheet tools.', {lesson: string, directory: string}),
   tool('copy_material', 'On request import an existing listed material from another lesson into the target lesson. Use lesson IDs and the exact listed relative path. Check materials before copying.', {from: string, path: string, target: string}),
   tool('inspect_canvas', 'Pass {lesson: current lesson ID}. Returns state with objects, layout, selection, clips, viewport, revision and persistence plus materials with paths for direct placement and defaultViewport for interactive materials when available. Optional imagePath reads one exact listed image with separate material access. Or use soleImage:true to include an image only if exactly one is listed. Show images[0] in the same Code Mode call. Confirmed edits already return state.', {lesson: {...string, description:'Required target ID. If unknown call lesson_status and use targetId.'}, imagePath:{...string,description:'Known relative PNG, JPEG or WebP path. Omit for placement alone.'}, soleImage:{type:'boolean',description:'Only when the task requests the sole image. If ambiguous, returns the listing without pixels.'}}, ['lesson']),
   tool('edit_canvas', 'Apply a canonical canvas command to the open lesson by ID. Pass command as an object with type apply or clip, expectedRevision from the current confirmed canvas state, and operations or clip target. Each successful batch appears immediately, with one undo step per scene change. You may send a ready section early. Keep dependent objects in one batch or use created IDs and the confirmed revision across batches. For select, give explicit elementIds once at the end; [] clears selection. Only select without viewport is transient. For remove, give explicit elementIds and mode erase for erasable ink or object for removable free objects or placement for placementRemovable material objects (archive files stay intact). A material operation can update a placementReplaceable object with replaceElementId and a listed path instead of x/y. When persisted and state.revision equals commitRevision, state includes the updated objects and clips for verification or the next edit. Reinspect on uncertainty. Never start presentation.', {lesson: string, command: canvasCommand}),
@@ -851,10 +851,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         if (data.lessonId !== id) throw Error('Das Arbeitsblatt gehört zu einer anderen Stunde.');
         if (data.candidates) proof = undefined;
         paths = data.candidates
-          ? data.candidates.flatMap(({sourceId}) => [{path: sourceId}, {path: sourceId + '-loesung'}])
-          : [data.worksheet, data.solution];
+          ? data.candidates.flatMap(({sourceId}) => worksheetPaths(sourceId).map(path => ({path})))
+          : [data.worksheet, data.solution].filter(Boolean);
       } else if (name === 'revise_worksheet') {
-        paths = [{path: args.sourceId}, {path: args.sourceId + '-loesung'}];
+        paths = worksheetPaths(args.sourceId).map(path => ({path}));
       } else {
         const draft = author.evidence?.()?.proof;
         const saved = contextFiles?.worksheetHistory?.get(id);
@@ -892,7 +892,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     };
     if (!personal) return save();
     const draft = author.evidence?.()?.proof;
-    if (!draft) throw Error('Es liegt kein geprüfter Entwurf vor. Für eine wiedergeöffnete Kopie stage_worksheet_pair mit worksheetPath und solutionPath verwenden.');
+    if (!draft) throw Error('Es liegt kein geprüfter Entwurf vor. Für eine wiedergeöffnete Kopie stage_worksheet_pair mit worksheetPath und je nach Auftrag solutionPath oder withoutSolution=true verwenden.');
     const {replaceElementId, expectedRevision} = args;
     const readBinding = async () => {
       const proof = {draft: author.evidence?.()?.proof};
@@ -909,7 +909,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       action = replaceElementId ? `die Quelle von ${binding.placement ?? replaceElementId} durch das Arbeitsblatt ersetzen`
         : 'nur das Arbeitsblatt auf dem Canvas platzieren';
     }
-    await confirmChange(target, `Geprüftes Arbeitsblattpaar ${draftLabel ?? basename(draft)} archivieren und ${action}`,
+    await confirmChange(target, `${author.evidence?.()?.withoutSolution ? 'Geprüftes Arbeitsblatt' : 'Geprüftes Arbeitsblattpaar'} ${draftLabel ?? basename(draft)} archivieren und ${action}`,
       signal, binding, readBinding);
     return save(archiveOnly ? undefined : binding, () => verifyWrite(target, signal, binding, readBinding));
   }
@@ -1097,7 +1097,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     let request;
     if (args.kind === 'worksheet') {
       request = await author.worksheetOffer?.();
-      if (!request) throw Error('Prüfe zuerst ein vollständiges Arbeitsblattpaar.');
+      if (!request) throw Error('Prüfe zuerst ein vollständiges Arbeitsblatt.');
     } else if (args.kind === 'interactive' || args.kind === 'file') {
       request = {files: [{root: workspace, path: args.path, packageFolder: args.kind === 'interactive'}]};
     } else if (args.kind === 'link') {
@@ -1296,8 +1296,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         if (!contextFiles?.offerMaterial) await targetLesson(lessons.targetId, signal);
         const result = await author.call(name, args, signal, progress);
         draftLabel = name === 'stage_worksheet_pair'
-          ? author.evidence?.()?.title ?? 'aus den beiden geprüften Paketordnern'
-          : `„${args.title}“ und „${args.solutionTitle}“`;
+          ? author.evidence?.()?.title ?? 'aus den geprüften Quellen'
+          : args.withoutSolution ? `„${args.title}“` : `„${args.title}“ und „${args.solutionTitle}“`;
         return result;
       }
       case 'archive_worksheet':

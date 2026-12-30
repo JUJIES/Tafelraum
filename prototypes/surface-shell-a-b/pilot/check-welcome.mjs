@@ -53,6 +53,14 @@ async function verify(engine, previewUrl, teacherTitle) {
     colorScheme: engine === webkit ? 'dark' : 'light',
   });
   const errors = [];
+  async function checkBar() {
+    const bar = page.frameLocator('.lesson-dialog iframe').locator('.lesson-controls-bar');
+    const box = await bar.boundingBox();
+    const canvas = await page.frameLocator('.lesson-dialog iframe').locator('[data-ui="workspace"]').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - canvas.x - canvas.width / 2) < 1,
+      'Playback controls must stay centred on the visible board');
+    return box;
+  }
   // The short archive beats can pass between two locator polls. Sample
   // the actual light on the animation clock instead of sleeping mid-word.
   const archiveRow = async (cue, beat) => {
@@ -112,6 +120,7 @@ async function verify(engine, previewUrl, teacherTitle) {
     await frame.getByRole('button', { name: 'Vorführung starten' }).click();
     await frame.locator('.pil.goal').waitFor();
     await expectSilentOutput(frame);
+    await checkBar();
     await frame.getByLabel('Pause', { exact: true }).click();
     await frame.locator('.pil[data-paused="true"]').waitFor();
     assert.equal(await frame.locator('#root[inert]').count(), 1);
@@ -132,6 +141,8 @@ async function verify(engine, previewUrl, teacherTitle) {
       await frame.getByRole('button', { name: 'Weiter ansehen' }).click();
       await frame.locator('.pil[data-paused="false"]').waitFor();
     }
+    // Park the real mouse off the controls after the pause/resume checks.
+    await page.mouse.move(8, 8);
     for (const { index, cue } of cues) {
       if (!full && index >= 2) {
         const previous = await page.locator('.lesson-dialog iframe').getAttribute('src');
@@ -168,6 +179,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         // in one frame so the menu cannot close between browser round trips.
         const preview = frame.locator('body:has(.pil.bar[data-paused="false"]):has([data-guide-control="steps"][aria-expanded="true"])');
         await preview.getByRole('navigation', { name: 'Schritte' }).locator('[aria-current="step"]').waitFor();
+        assert.equal(await frame.locator('.lesson-controls p').textContent(), lines.bar);
         await screen('steps');
         await list.waitFor({ state: 'detached' });
         await frame.locator('[data-guide-control="exit"][data-guide-icon]').waitFor();
@@ -210,9 +222,13 @@ async function verify(engine, previewUrl, teacherTitle) {
             if (beat === 'open') {
               assert.equal(await frame.locator('[data-ui="chat-answer"]').count(), 0);
               const panel = await frame.locator('[data-ui="assistant"]').boundingBox();
-              for (const selector of ['[data-guide-control="bar"]', '.lesson-controls p']) {
-                const bounds = await frame.locator(selector).boundingBox();
-                assert.ok(bounds.x + bounds.width <= panel.x, selector + ' overlaps the chat');
+              const bar = await checkBar();
+              const caption = await frame.locator('.lesson-controls p').boundingBox();
+              assert.ok(caption.x + caption.width <= panel.x, 'Caption overlaps the chat');
+              if (bar.x + bar.width > panel.x) {
+                const fade = await frame.locator('.lesson-controls-bar').evaluate(el =>
+                  parseFloat(getComputedStyle(el).getPropertyValue('--fade-right')));
+                assert.ok(fade >= bar.x + bar.width - panel.x - 1, 'Controls must fade over the chat: ' + JSON.stringify({fade,bar,panel}));
               }
             }
             await screen(cue + '-' + beat);
@@ -292,6 +308,17 @@ async function verify(engine, previewUrl, teacherTitle) {
         await film.locator('#next').waitFor();
         await film.waitForFunction(expected => window.tafelraumLive?.getState().step === expected, step);
         await film.locator('section:visible').getByText([/Wasser in drei/, /Wasserdampf/, /Kondensieren/, /Die Tropfen kommen/][step]).first().waitFor();
+        if (cue === 'result') {
+          // A closed polygon used to draw a third stroke across each translucent oval.
+          const clearRims = await film.locator('canvas').evaluate(canvas => {
+            const ctx = canvas.getContext('2d');
+            const alpha = y => ctx.getImageData(296, y, 1, 1).data[3];
+            return [[230, 24], [606, 21]].every(([y, radius]) =>
+              alpha(y) < Math.min(alpha(y - radius), alpha(y + radius)) &&
+              Math.abs(alpha(y) - alpha(y + 5)) < 5);
+          });
+          assert.ok(clearRims, 'Glass rim and foot must have no horizontal stroke through the centre');
+        }
         if (full && cue === 'play') {
           // The guide sends pause across frames after the UI commit. Take
           // the baseline only after the actual player receives that message.
@@ -330,6 +357,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         await frame.locator('.pil.library[data-beat="alreadyUsed"]').waitFor();
         await panel.locator('[data-ui="material-used"][data-guide-icon]').nth(2).waitFor();
         assert.equal(await used.count(), 3);
+        for (const title of ['Arbeitsbogen 8b', 'Wasserwelten']) {
+          const label = panel.getByText(title, {exact:true});
+          assert.ok(await label.evaluate(el => el.scrollWidth <= el.clientWidth), title + ' must fit');
+        }
         assert.equal(await panel.locator('[data-guide-icon]').count(), 3);
         assert.equal(await panel.locator('[data-material-path="interaktiv/glasbogen"] [data-ui="material-used"]').count(), 0);
         await page.waitForTimeout(500);
@@ -339,6 +370,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         await screen('already-used');
         await frame.locator('.pil.library[data-beat="worksheet"]').waitFor();
         await panel.locator('[data-guide-icon]').first().waitFor({ state: 'detached' });
+      }
+      if (cue === 'room') {
+        await frame.locator('.live-host-trigger.has-session').waitFor();
+        assert.equal(await frame.locator('[data-ui="room-start"], .welcome-room').count(), 0);
       }
       if (cue === 'view' || (!full && cue === 'room')) {
         // Capture the first rendered frame, including short-lived drafts during the demo click.
@@ -363,6 +398,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         await frame.locator('.clip-frame.is-material .clip-number[aria-pressed="true"]').waitFor();
         await frame.locator('.pil.view[data-beat="private"]').waitFor();
         await page.waitForTimeout(810);
+        assert.equal(await frame.locator('.clip-number.is-live').count(), 1);
         await screen('clip-visible');
         assert.equal(await frame.locator('[data-ui="materials"][data-state="open"]').count(), 0);
       }
@@ -385,6 +421,7 @@ async function verify(engine, previewUrl, teacherTitle) {
           return spot && getComputedStyle(spot).backgroundColor !== 'rgba(0, 0, 0, 0)';
         }, undefined, { timeout: 1500 });
         await page.waitForTimeout(720);
+        assert.equal(await frame.locator('.lesson-controls p').textContent(), lines.keySheet.split(/(?<=\.) /)[2]);
         await screen('key-private');
       }
       if (cue === 'answers') {
@@ -397,6 +434,10 @@ async function verify(engine, previewUrl, teacherTitle) {
       if (cue === 'student') {
         await frame.locator('.welcome-room[data-enlarged="true"]').waitFor();
         await page.waitForTimeout(850);
+        const crop = await frame.locator('.welcome-page').boundingBox();
+        const paper = await frame.locator('.welcome-page iframe').boundingBox();
+        const bottom = (crop.y + crop.height - paper.y) / paper.height;
+        assert.ok(bottom > .442 && bottom < .465, 'Crop should end between tasks: ' + bottom);
         await screen('zoom-student');
         for (const selector of ['.interactive-html-canvas-frame iframe[src*="/glasbogen/"]', '.welcome-room iframe']) {
           const sheet = frame.frameLocator(selector);
@@ -406,6 +447,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         await frame.locator('.welcome-room[data-enlarged="false"]').waitFor();
         await page.waitForTimeout(540);
         await screen('zoom-back');
+        await frame.locator('#live-host-panel .live-host-end').waitFor();
+        assert.equal(await frame.locator('.welcome-room').count(), 0);
+        await screen('room-end');
+        await frame.locator('[data-ui="room-start"]').waitFor();
       }
       if (cue === 'assistant' || (!full && cue === 'origin')) {
         const panel = frame.locator('.lesson-chat-panel[data-open="true"]');
@@ -434,8 +479,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         await screen('chat-answer');
         await frame.locator('.pil.assistant[data-beat="chatExercise"]').waitFor();
         await screen('chat-exercise');
-        await panel.waitFor({ state: 'hidden', timeout: 22000 });
-        await frame.locator('.pil.assistant[data-beat="chatArrange"]').waitFor();
+        // Measure the initial spacing before the first drag can start. The ratio is zoom-independent.
         const film = frame.locator('[data-canvas-element-id="video"]');
         const sheet = frame.locator('.interactive-html-canvas-frame iframe[src*="/glasbogen/"]');
         const offset = async () => {
@@ -444,7 +488,13 @@ async function verify(engine, previewUrl, teacherTitle) {
           return (card.x - pageBox.x) / card.width;
         };
         const before = await offset();
-        await frame.locator('.pil.assistant .guide-pointer.tap').waitFor();
+        await panel.waitFor({ state: 'hidden', timeout: 22000 });
+        // Like the archive highlights, a press can fall between two locator polls.
+        const doc = await (await page.locator('.lesson-dialog iframe').elementHandle()).contentFrame();
+        await doc.waitForFunction(() => {
+          const tap = document.querySelector('.pil.assistant[data-beat="chatArrange"] .guide-pointer.tap');
+          return tap && tap.getBoundingClientRect().width > 0 && getComputedStyle(tap).visibility === 'visible';
+        });
         await screen('arrange-pickup');
         await frame.locator('.pil.settings').waitFor({ timeout: 16000 });
         const after = await film.boundingBox();
@@ -456,6 +506,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         for (const beat of Object.keys(timing[cue])) {
           await frame.locator('.pil.' + cue + '[data-beat="' + beat + '"]').waitFor();
           await page.waitForTimeout(540);
+          if (cue === 'recap' && (beat === 'archive' || beat === 'canvas')) await checkBar();
           if (cue === 'formats' && beat === 'image') {
             await frame.locator('.guide-spot').evaluate(spot => {
               const sample = () => {
@@ -496,6 +547,8 @@ async function verify(engine, previewUrl, teacherTitle) {
             const account = frame.locator('[aria-describedby~="chat-account-status"]');
             await account.waitFor();
             assert.ok(await account.isDisabled());
+            await checkBar();
+            await frame.getByText('Hier nicht verfügbar', {exact:true}).waitFor();
             await screen('settings-account');
           }
           if (beat === 'assistant') {
@@ -505,6 +558,7 @@ async function verify(engine, previewUrl, teacherTitle) {
             await checkComposer(frame);
             await frame.locator('.pil.settings[data-beat="modelEffort"]').waitFor();
             assert.equal(await menu.locator('select').inputValue(), 'high');
+            assert.equal(await menu.locator('option:checked').textContent(), 'Hoch');
             await screen('model-effort');
           }
           if (beat === 'disabled') assert.equal(await frame.locator('[data-ui="assistant"][data-open="true"]').count(), 0);
@@ -525,7 +579,7 @@ async function verify(engine, previewUrl, teacherTitle) {
     assert.equal(await frame.locator('.guide-free').count(), 0);
     const cap = frame.locator('.topbar [data-ui="lessons"][data-lesson-ready]');
     await cap.waitFor();
-    assert.ok(await cap.evaluate(el => !el.closest('[inert]') && getComputedStyle(el).boxShadow.includes('15px')));
+    assert.ok(await cap.evaluate(el => !el.closest('[inert]') && getComputedStyle(el.querySelector('svg')).filter !== 'none'));
     assert.ok(await frame.locator('[data-ui="room-start"]').evaluate(el => !!el.closest('[inert]')));
     assert.equal(await frame.locator('.lesson-controls button').count(), 1);
     await page.waitForTimeout(360);
@@ -535,8 +589,8 @@ async function verify(engine, previewUrl, teacherTitle) {
     const choices = frame.locator('[data-lesson-ready]');
     assert.equal(await choices.count(), 2);
     const pulse = () => choices.evaluateAll(buttons => buttons.map(button =>
-      getComputedStyle(button, button.matches('.lesson-controls-exit') ? '::before' : null).animationName));
-    assert.deepEqual(await pulse(), ['guide-choice', 'guide-choice']);
+      getComputedStyle(button.querySelector('svg')).animationName));
+    assert.deepEqual(await pulse(), ['guide-icon-pulse', 'guide-icon-pulse']);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.deepEqual(await pulse(), ['none', 'none']);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
