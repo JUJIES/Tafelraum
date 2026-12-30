@@ -1,14 +1,15 @@
-import { CaptureUpdateAction } from "@excalidraw/excalidraw";
+import { invoke } from "@tauri-apps/api/core";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { shouldPrepareTemporaryPan } from "../tool-shortcuts";
 import type { CanvasTool } from "./canvas-port";
-import { getInteractiveHtmlCanvasPan, type InteractiveHtmlPanMessage } from "./interactive-html-embed";
+import type { InteractiveHtmlPanMessage } from "./interactive-html-embed";
 
 type InteractiveHtmlPanDrag = {
   elementId: ExcalidrawElement["id"];
-  lastViewportPoint: { x: number; y: number };
+  lastPoint: { x: number; y: number };
+  lastMessage: InteractiveHtmlPanMessage;
   pointerId: number;
 };
 
@@ -19,7 +20,11 @@ export function useCanvasPan(
   const spacePanReadyRef = useRef(false);
   const interactiveHtmlPanDrag = useRef<InteractiveHtmlPanDrag | null>(null);
   const [spacePanReady, setSpacePanReady] = useState(false);
-  const [panCursorDragging, setPanCursorDragging] = useState(false);
+  const [canvasPointer, setCanvasPointer] = useState<number | null>(null);
+  const [htmlDragging, setHtmlDragging] = useState(false);
+  const startPanCursorDrag = useCallback((pointerId: number) => {
+    setCanvasPointer(owner => owner ?? pointerId);
+  }, []);
 
   useEffect(() => {
     const targetsInteractiveControl = (target: EventTarget | null) => (
@@ -42,6 +47,16 @@ export function useCanvasPan(
       setSpacePanReady(ready);
       onTemporaryPanChange(ready);
     };
+    let cursorFrame: number | undefined;
+    const cancelCursorRestore = () => {
+      if (cursorFrame !== undefined) cancelAnimationFrame(cursorFrame);
+      cursorFrame = undefined;
+    };
+    const clearPanDrag = () => {
+      setCanvasPointer(null);
+      interactiveHtmlPanDrag.current = null;
+      setHtmlDragging(false);
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       const embedOwnsFocus = Boolean(
         activeYouTubePlayerId
@@ -56,24 +71,38 @@ export function useCanvasPan(
         key: event.key,
       })) {
         if (event.code === "Space" || event.key === " ") {
+          cancelCursorRestore();
           setSpaceReady(false);
-          setPanCursorDragging(false);
+          clearPanDrag();
         }
         return;
       }
       setSpaceReady(true);
+      // WKWebView hides the pointer after dispatching each handled keydown,
+      // including repeats. Wait for the next frame, even on a quick Space tap.
+      if (cursorFrame === undefined && "__TAURI_INTERNALS__" in window && navigator.userAgent.includes("Mac")) {
+        cursorFrame = requestAnimationFrame(() => {
+          cursorFrame = undefined;
+          void invoke("restore_pan_cursor").catch(() => {
+            // Older desktop hosts still use the standard CSS hand cursor.
+          });
+        });
+      }
     };
     const handleKeyUp = (event: KeyboardEvent) => {
       if (event.code === "Space" || event.key === " ") setSpaceReady(false);
     };
     const resetPanCursor = () => {
+      cancelCursorRestore();
       setSpaceReady(false);
-      setPanCursorDragging(false);
+      clearPanDrag();
     };
     const resetPanCursorForInteractiveFocus = (event: FocusEvent) => {
       if (targetsInteractiveControl(event.target)) resetPanCursor();
     };
-    const finishPanCursorDrag = () => setPanCursorDragging(false);
+    const finishPanCursorDrag = (event: PointerEvent) => {
+      setCanvasPointer(owner => owner === event.pointerId ? null : owner);
+    };
 
     window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("keyup", handleKeyUp, true);
@@ -82,6 +111,7 @@ export function useCanvasPan(
     window.addEventListener("pointercancel", finishPanCursorDrag, true);
     window.addEventListener("blur", resetPanCursor);
     return () => {
+      cancelCursorRestore();
       onTemporaryPanChange(false);
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("keyup", handleKeyUp, true);
@@ -99,35 +129,35 @@ export function useCanvasPan(
   ) => {
     if (!api) return;
     if (message.phase === "start") {
-      if (activeTool !== "hand" && !spacePanReadyRef.current) return;
+      if (interactiveHtmlPanDrag.current || (activeTool !== "hand" && !spacePanReadyRef.current)) return;
       interactiveHtmlPanDrag.current = {
         elementId,
-        lastViewportPoint: viewportPoint,
+        lastPoint: viewportPoint,
+        lastMessage: message,
         pointerId: message.pointerId,
       };
-      setPanCursorDragging(true);
+      setHtmlDragging(true);
       return;
     }
 
     const drag = interactiveHtmlPanDrag.current;
     if (!drag || drag.elementId !== elementId || drag.pointerId !== message.pointerId) return;
-    if (message.phase === "move" || message.phase === "end") {
-      const appState = api.getAppState();
-      const nextPan = getInteractiveHtmlCanvasPan({
-        x: viewportPoint.x - drag.lastViewportPoint.x,
-        y: viewportPoint.y - drag.lastViewportPoint.y,
-      }, appState);
-      drag.lastViewportPoint = viewportPoint;
-      api.updateScene({
-        appState: nextPan,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
+    // A stationary release can arrive after a camera reset. Its local
+    // coordinates belong to the old frame. Compare screen points only for
+    // equality, since the vertical screen axis differs across platforms.
+    const stationaryRelease = message.phase === "end"
+      && message.screenX !== undefined && message.screenY !== undefined
+      && message.screenX === drag.lastMessage.screenX && message.screenY === drag.lastMessage.screenY;
+    if (message.phase === "move" || (message.phase === "end" && !stationaryRelease)) {
+      api.panBy(viewportPoint.x - drag.lastPoint.x, viewportPoint.y - drag.lastPoint.y);
+      drag.lastPoint = viewportPoint;
+      drag.lastMessage = message;
     }
     if (message.phase === "end" || message.phase === "cancel") {
       interactiveHtmlPanDrag.current = null;
-      setPanCursorDragging(false);
+      setHtmlDragging(false);
     }
   }, [activeTool, api]);
 
-  return { spacePanReadyRef, spacePanReady, panCursorDragging, setPanCursorDragging, routeInteractiveHtmlBackgroundPan };
+  return { spacePanReadyRef, spacePanReady, panCursorDragging: canvasPointer !== null || htmlDragging, startPanCursorDrag, routeInteractiveHtmlBackgroundPan };
 }

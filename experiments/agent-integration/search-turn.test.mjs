@@ -114,6 +114,22 @@ test('a failed search does not turn off automatic search but revocation restores
   assert.equal(second.sent.length, 2);
 });
 
+test('cancelling an individual search releases its approval slot without ending the conversation', async () => {
+  const {web, sent, liveTurn} = fixture();
+  const request = new AbortController();
+  const cancelled = assert.rejects(web.search({query}, request.signal), /nicht freigegeben/);
+  await new Promise(resolve => setImmediate(resolve));
+  const {pending} = liveTurn.snapshot('test');
+  assert.equal(pending.search.query, query);
+  request.abort();
+  assert.equal(liveTurn.answer(pending.id, {searchAction: randomUUID()}), false);
+  await cancelled;
+  assert.equal(sent.length, 0);
+  assert.equal(web.sources.size, 0);
+  assert.equal(liveTurn.signal.aborted, false);
+  assert.equal(liveTurn.snapshot('test').pending, undefined);
+});
+
 test('turning off automatic web search aborts a dispatched request', async () => {
   const automation = createAutomationGrants({connectionId: 'session', approval: {confirm: () => true}});
   assert.equal(await automation.enable({kind: 'search', action: randomUUID()}), true);

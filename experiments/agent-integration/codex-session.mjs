@@ -1,6 +1,7 @@
+import {retainMemoryProfile} from './native-memory.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
-import {lstat, mkdir, open, realpath, rename, rm, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, open, realpath, rename, rm, rmdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const loginFailed = 'Die ChatGPT-Anmeldung konnte nicht bestätigt werden.';
@@ -83,6 +84,18 @@ async function openBinding(directory) {
       return record;
     } finally { await handle.close(); }
   }
+  // Publish only complete records under the exclusive account lock. A short
+  // write must not leave a truncated journal that blocks future restores.
+  async function writeRecord(path, record) {
+    const temp = path + '.' + randomUUID();
+    try {
+      await writeFile(temp, JSON.stringify(record), {flag: 'wx', mode: 0o600});
+      await rename(temp, path);
+    } catch (error) {
+      if (error.code !== 'EEXIST') await rm(temp, {force: true});
+      throw error;
+    }
+  }
   // A crash leaves scratch files behind. Remove only the directory we
   // created, never a replacement, a link, or an arbitrary configured path.
   async function cleanup() {
@@ -91,17 +104,30 @@ async function openBinding(directory) {
     const path = join(directory, 'login-' + record.id);
     const current = await lstat(path, {bigint: true}).catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (current) {
-      if (!current.isDirectory() || String(current.dev) !== record.dev || String(current.ino) !== record.ino) throw Error(loginFailed);
-      await rm(path, {recursive: true, force: true});
+      const parent = await lock.stat({bigint: true});
+      if (!current.isDirectory() || current.uid !== parent.uid || current.dev !== parent.dev ||
+          String(current.ino) !== record.ino || typeof record.dev !== 'string' || !/^\d+$/.test(record.dev)) {
+        throw Error(loginFailed);
+      }
+      if (record.birthtimeNs !== undefined && String(current.birthtimeNs) !== record.birthtimeNs) throw Error(loginFailed);
+      if (String(current.dev) !== record.dev && !(current.birthtimeNs > 0n && record.birthtimeNs)) {
+        // Legacy journal after device renumbering. Preserve unproven contents
+        // privately and free the canonical Keychain path without reusing them.
+        if (current.mode & 0o077n) throw Error(loginFailed);
+        await rename(path, join(directory, 'recovered-' + randomUUID()));
+      } else {
+        if (saved?.id === record.id && await retainMemoryProfile(path)) return;
+        await rm(path, {recursive: true, force: true});
+      }
     }
     await rm(journal);
   }
   try {
     const stat = await lock.stat();
     if (stat.uid !== process.getuid() || (stat.mode & 0o077)) throw Error(loginFailed);
-    await cleanup();
     saved = await readRecord(file);
     if (saved && (typeof saved.recipient !== 'string' || !/^[a-f0-9]{64}$/.test(saved.recipient))) throw Error(loginFailed);
+    await cleanup();
   } catch (error) {
     await lock.close();
     throw error;
@@ -111,16 +137,26 @@ async function openBinding(directory) {
     cleanup,
     async profile(id) {
       const profileDir = join(directory, 'login-' + id);
+      const entry = await readRecord(journal);
+      if (entry) {
+        if (saved?.id !== id || entry.id !== id) throw Error(loginFailed);
+        await cleanup();
+        if (!await readRecord(journal)) throw Error(loginFailed);
+        return {profileDir, lockFd: lock.fd};
+      }
       await mkdir(profileDir, {mode: 0o700});
-      const {dev, ino} = await lstat(profileDir, {bigint: true});
-      await writeFile(journal, JSON.stringify({id, dev: String(dev), ino: String(ino)}), {mode: 0o600, flag: 'wx'});
+      try {
+        const {dev, ino, birthtimeNs} = await lstat(profileDir, {bigint: true});
+        await writeRecord(journal, {id, dev: String(dev), ino: String(ino), birthtimeNs: String(birthtimeNs)});
+      } catch (error) {
+        // The account process has not started yet. Only remove an empty directory.
+        await rmdir(profileDir);
+        throw error;
+      }
       return {profileDir, lockFd: lock.fd};
     },
     async remember(id, recipient) {
-      const temp = file + '.' + randomUUID();
-      await writeFile(temp, JSON.stringify({id, recipient}), {flag: 'wx', mode: 0o600});
-      try { await rename(temp, file); }
-      finally { await rm(temp, {force: true}); }
+      await writeRecord(file, {id, recipient});
       saved = {id, recipient};
     },
     async forget() {
@@ -196,9 +232,14 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
     return disconnecting;
   }
 
-  async function start(restoreOnly) {
+  async function start(restoreOnly, method = 'chatgpt') {
+    if (method !== 'chatgpt' && method !== 'chatgptDeviceCode') throw Error(loginFailed);
     if (closing) throw Error('Die Vorschau wird beendet.');
     if (active || disconnecting) throw Error('Eine ChatGPT-Sitzung ist bereits aktiv.');
+    const device = method === 'chatgptDeviceCode';
+    const authorizationFailed = device
+      ? 'Geräteanmeldung fehlgeschlagen. Prüfe, ob die Anmeldung per Gerätecode in ChatGPT erlaubt ist.'
+      : loginFailed;
     const current = {};
     active = current;
     state = {phase: restoreOnly ? 'verifying' : 'authorizing'};
@@ -228,7 +269,13 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
         throw Error(expired);
       }
       current.recipient = recipient;
-      const models = modelOptions(await readCodexModels(current.rpc));
+      // Retry only the read-only catalogue request, never OAuth or a turn.
+      const catalogue = await readCodexModels(current.rpc).catch(async error => {
+        if (!error.rpcTimeout) throw error;
+        await verifyAccount();
+        return readCodexModels(current.rpc);
+      });
+      const models = modelOptions(catalogue);
       const model = models.find(item => item.slug === (requestedModel || preferredModel))?.slug
         ?? (!requestedModel && models[0]?.slug);
       if (!model) throw Error(loginFailed);
@@ -248,7 +295,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
       current.loginId = undefined;
       clearTimeout(current.timer);
       state = {phase: 'verifying'};
-      if (event.success !== true) return fail(loginFailed);
+      if (event.success !== true) return fail(authorizationFailed);
       try { await activate(await readAccount(current.rpc)); }
       catch { fail(loginFailed); }
     };
@@ -276,28 +323,35 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
       }
       if (initial.account !== null) throw Error(loginFailed);
       current.startedLogin = true;
-      const {authUrl, loginId, type} = await rpc.request('account/login/start', {type: 'chatgpt'});
+      const result = await rpc.request('account/login/start', {type: method});
+      const {loginId, type, userCode, verificationUrl} = result;
       current.loginId = loginId;
-      const url = new URL(authUrl);
-      if (current !== active || type !== 'chatgpt' || typeof loginId !== 'string' || !loginId
-          || url.origin !== 'https://auth.openai.com'
-          || url.username || url.password) throw Error(loginFailed);
-      current.timer = setTimeout(() => fail('Die Anmeldung ist abgelaufen. Starte sie erneut.'), 10 * 60_000);
+      if (current !== active || type !== method || typeof loginId !== 'string' || !loginId) throw Error(loginFailed);
+      const url = new URL(device ? verificationUrl : result.authUrl);
+      if (url.origin !== 'https://auth.openai.com' || url.username || url.password) throw Error(loginFailed);
+      if (device && (url.href !== 'https://auth.openai.com/codex/device'
+          || typeof userCode !== 'string' || !/^[a-zA-Z0-9-]{1,32}$/.test(userCode))) throw Error(loginFailed);
+      // A stale cancel must never affect a later attempt or a connected account.
+      state = {phase: 'authorizing', attemptId: randomUUID(),
+        ...(device && {device: {verificationUrl: url.href, userCode}})};
+      current.timer = setTimeout(() => fail('Die Anmeldung ist abgelaufen. Starte sie erneut.'), (device ? 15 : 10) * 60_000);
       current.timer.unref();
-      return url.href;
+      return device ? undefined : url.href;
     })();
     try { return await current.start; }
     catch {
-      if (current === active) await disconnect(current.recipient ? onExpired : undefined, loginFailed, false);
-      if (!restoreOnly) throw Error(loginFailed);
+      const failure = current.startedLogin ? authorizationFailed : loginFailed;
+      if (current === active) await disconnect(current.recipient ? onExpired : undefined, failure, false);
+      if (!restoreOnly) throw Error(failure);
     }
   }
 
   return {status,
     disconnect: stopLocal => closing ?? disconnect(stopLocal),
-    async begin() {
-      if (state.phase === 'authorizing') await disconnect();
-      return start(false);
+    begin: method => start(false, method),
+    async cancel(attemptId) {
+      if (!attemptId || state.phase !== 'authorizing' || state.attemptId !== attemptId) throw Error(expired);
+      await disconnect();
     },
     restore: () => start(true),
     close({logout = false} = {}) {

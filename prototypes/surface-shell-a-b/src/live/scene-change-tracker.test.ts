@@ -11,7 +11,9 @@ test('Room detects native mutations, ordering, deletion, image geometry and back
   assert.equal(tracker.changed(scene,'white'),true);
   assert.equal(tracker.changed(scene,'white'),false);
   for (const mutate of [() => {ink.points[1][0]=12;}, () => {ink.pressures[0]=.7;}, () => {ink.x=5;},
-    () => {image.crop.width=5;}, () => {image.scale[0]=-1;}, () => {ink.versionNonce++;}, () => {ink.isDeleted=true;},
+    () => {ink.y=2;}, () => {ink.angle=.25;}, () => {ink.width++;}, () => {ink.height++;},
+    () => {ink.points.push([11,11]);}, () => {ink.pressures.push(.9);}, () => {ink.version++;},
+    () => {image.status='error';}, () => {image.crop.width=5;}, () => {image.scale[0]=-1;}, () => {ink.versionNonce++;}, () => {ink.isDeleted=true;},
     () => {scene.reverse();}, () => {scene.pop();}]) {
     mutate(); assert.equal(tracker.changed(scene,'white'),true); assert.equal(tracker.changed(scene,'white'),false);
   }

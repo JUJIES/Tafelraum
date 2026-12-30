@@ -1,6 +1,7 @@
 import type { AgentCanvasState, AgentCanvasResult } from "./canvas-agent";
 import type { AgentMaterial, PendingMaterial } from "./agent-materials";
 import type { MaterialRemoval } from "../../material-removal.mjs";
+import type { InteractiveHtmlSessionStates } from "./interactive-html-persistence";
 export type CanvasTheme = "light" | "dark";
 
 export type CanvasTool =
@@ -86,7 +87,11 @@ export type CanvasLink = {
   url: string;
 };
 
+export type MaterialLanding = {id: string; width: number; height: number; waitFor?: 'html' | 'video'};
+
 export type CanvasViewportPoint = {
+  /** Transient visual acknowledgement, never copied into the scene. */
+  onPlaced?: (landing: MaterialLanding) => void;
   clientX: number;
   clientY: number;
 };
@@ -107,6 +112,8 @@ export interface CanvasPort {
   placeAudio(asset: CanvasAudioAsset, point?: CanvasViewportPoint): void;
   placeVideo(asset: CanvasVideoAsset, point?: CanvasViewportPoint): void;
   placeInteractiveHtml(asset: CanvasInteractiveHtmlAsset, point?: CanvasViewportPoint): void;
+  placeCalculator(point?: CanvasViewportPoint): void;
+  placeWheel(point?: CanvasViewportPoint): void;
   placeTimer(point?: CanvasViewportPoint): void;
   placeEmbeddedApp(appId: string, point?: CanvasViewportPoint): void;
   placeLink(link: CanvasLink, point?: CanvasViewportPoint): void;
@@ -122,10 +129,14 @@ export interface CanvasPort {
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   focusMaterialElement(elementId: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
-  getUnsavedInteractiveHtmlChangeCount(): number;
+  getUnsavedInteractiveHtmlChanges(approved?: InteractiveHtmlSessionStates): InteractiveHtmlSessionStates;
   getInkInputState(): { active: boolean; commitRevision: number };
   /** Stable for the mounted engine even as other port commands are refreshed. */
-  initialScene: { readonly ready: boolean; waitUntilReady(timeoutMs: number): Promise<boolean> };
+  initialScene: {
+    readonly ready: boolean;
+    subscribeReady(notify: () => void): () => void;
+    waitUntilReady(timeoutMs: number): Promise<boolean>;
+  };
   flushPersistence(): Promise<void>;
   cacheRecoveryDraft(): Promise<void>;
 }

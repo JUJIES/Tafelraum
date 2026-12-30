@@ -4,20 +4,7 @@ export type ThemeVariants = Record<Theme, ThemeVariant>;
 
 export const themeVariantStorageKey = "surface-lab-theme-variants-v1";
 
-export const themeVariantOptions: Record<Theme, readonly { label: string; value: ThemeVariant }[]> = {
-  light: [
-    { value: "calm", label: "Warm" },
-    { value: "clear", label: "Klar" },
-    { value: "tinted", label: "Salbei" },
-  ],
-  dark: [
-    { value: "calm", label: "Abend" },
-    { value: "clear", label: "Graphit" },
-    { value: "tinted", label: "Nachtblau" },
-  ],
-};
-
-export const defaultThemeVariants: ThemeVariants = { light: "calm", dark: "calm" };
+export const defaultThemeVariants: ThemeVariants = { light: "calm", dark: "clear" };
 
 export const canvasBackgrounds: Record<Theme, Record<ThemeVariant, string>> = {
   light: { calm: "#efe8da", clear: "#edf2f6", tinted: "#e3ede1" },

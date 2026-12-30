@@ -107,11 +107,107 @@ try {
     const drawn=room.locator('.live-interactive-material__annotations path');
     await choose('Stift');
     let box=await sheet.boundingBox(),x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2);
+    // The local surface owns a held stroke even outside the HTML frames.
+    // Crossing two overlapping worksheets must not darken the marker twice.
+    const startX=Math.round(box.x)-110;
+    assert.ok(startX>0);
+    for(const name of ['Stift','Marker']){
+      await choose(name);
+      await touch('touchStart',startX,y);
+      await touch('touchMove',x+40,y);
+      await room.waitForFunction(({startX,x,y,marker})=>{
+        const canvas=document.querySelector('.room-ink-input canvas');
+        const rect=canvas.getBoundingClientRect(),scale=canvas.width/rect.width;
+        const alpha=px=>canvas.getContext('2d').getImageData(Math.round((px-rect.left)*scale),
+          Math.round((y-rect.top)*scale),1,1).data[3];
+        const expected=marker?82:255;
+        return [startX+40,x].every(px=>Math.abs(alpha(px)-expected)<=2);
+      },{startX,x,y,marker:name==='Marker'});
+      assert.equal(await count(),0);
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+      await room.waitForFunction(({x,y})=>{
+        const canvas=document.querySelector('.room-ink-input canvas');
+        const rect=canvas.getBoundingClientRect(),scale=canvas.width/rect.width;
+        return canvas.getContext('2d').getImageData(Math.round((x-rect.left)*scale),
+          Math.round((y-rect.top)*scale),1,1).data[3]===0;
+      },{x,y});
+    }
+    // A real marker uses the teacher's geometry worker on release. Until then
+    // it stays local. Undo removes just that single confirmed stroke.
+    const markerCount=()=>window.clipFixture.api.getSceneElements()
+      .filter(e=>e.customData?.role==='marker-ribbon').length;
+    await choose('Marker');
+    await touch('touchStart',x-40,y);
+    await touch('touchMove',x,y);
+    await touch('touchMove',x+40,y);
+    assert.equal(await page.evaluate(markerCount),0);
+    // Keep the command in transit for one paint. The pending stroke must
+    // have the same opacity even where the two HTML sheets overlap.
+    const release=await room.evaluateHandle(()=>{
+      const post=BroadcastChannel.prototype.postMessage;
+      let send;
+      BroadcastChannel.prototype.postMessage=function(message){
+        if(message.type==='ink-commit')send=()=>post.call(this,message);
+        else post.call(this,message);
+      };
+      return ()=>{BroadcastChannel.prototype.postMessage=post;send();};
+    });
+    try {
+      await touch('touchEnd');
+      const alpha=await room.locator('.room-ink-input canvas').evaluate(async(c,{x,y})=>{
+        await new Promise(requestAnimationFrame);
+        const rect=c.getBoundingClientRect(),scale=c.width/rect.width;
+        return c.getContext('2d').getImageData(Math.round((x-rect.left)*scale),
+          Math.round((y-rect.top)*scale),1,1).data[3];
+      },{x,y});
+      assert.ok(Math.abs(alpha-82)<=2,'pending marker alpha '+alpha);
+    } finally { await release.evaluate(send=>send());await release.dispose(); }
+    await page.waitForFunction(()=>window.clipFixture.api.getSceneElements()
+      .some(e=>e.customData?.role==='marker-ribbon'));
+    assert.equal(await page.evaluate(markerCount),1);
+    assert.ok(page.workers().some(worker=>worker.url().includes('room-marker.worker')));
+    await choose('Rückgängig');
+    await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements()
+      .some(e=>e.customData?.role==='marker-ribbon'));
+    await choose('Stift');
     await touch('touchStart',x-40,y+50);await input('mousePressed',x,y);await input('mouseMoved',x+60,y);await input('mouseReleased',x+60,y);await touch('touchEnd');
     await drawn.first().waitFor();
     const first=await drawn.first().boundingBox();
     assert.ok(first.width>50 && Math.abs(first.y+first.height/2-y)<2);
     assert.equal(await count(),1);
+    // AppKit sends a mouse contact to the Room view. Device loss has no pointerup.
+    await room.mouse.move(x,y+30);
+    await room.mouse.down();
+    await room.mouse.move(x+60,y+30);
+    await room.evaluate(()=>window.dispatchEvent(new Event('tafelraum-board-disconnect')));
+    await room.mouse.up();
+    await choose('Radierer');
+    const eraser=room.locator('.room-object-input.is-eraser');
+    await eraser.waitFor();
+    for(const interruption of ['tafelraum-board-disconnect','blur','Escape','lostcapture']){
+      await room.mouse.move(x+30,y);
+      if(interruption==='lostcapture'){
+        await eraser.evaluate(element=>element.addEventListener('gotpointercapture',
+          event=>element.releasePointerCapture(event.pointerId),{once:true}));
+      }
+      await room.mouse.down();
+      await drawn.first().waitFor({state:'hidden',timeout:2000});
+      if(interruption==='blur'||interruption==='tafelraum-board-disconnect')await room.evaluate(name=>window.dispatchEvent(new Event(name)),interruption);
+      else if(interruption==='Escape')await room.keyboard.press('Escape');
+      else {
+        await room.mouse.move(x+30.5,y);
+        await room.mouse.move(x+31,y);
+      }
+      await drawn.first().waitFor({timeout:2000});
+      await room.mouse.up();
+      assert.equal(await count(),1,interruption);
+    }
+    await room.mouse.click(x+30,y);
+    await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements().some(e=>e.type==='freedraw'));
+    await choose('Rückgängig');
+    await drawn.first().waitFor();
+    assert.equal(await count(),1);
+    await choose('Stift');
     await touch('touchStart',x,y+25);await touch('touchMove',x+55,y+25);await touch('touchEnd');
     await drawn.nth(1).waitFor();assert.ok((await drawn.nth(1).boundingBox()).width>45);assert.equal(await count(),2);
     await input('mousePressed',x,y-25);
@@ -165,6 +261,16 @@ try {
       },{x,y});
       await input('mouseReleased',x+60,y);
       await drawn.nth(before).waitFor();
+      // The confirmed stroke belongs to the worksheet. No duplicate preview
+      // should remain on the input canvas after the acknowledgement.
+      await room.waitForFunction(({x,y}) => {
+        const canvas = document.querySelector('.room-ink-input canvas');
+        const rect = canvas.getBoundingClientRect(), scale = canvas.width / rect.width;
+        const pixels = canvas.getContext('2d').getImageData(
+          Math.round((x-rect.left)*scale), Math.round((y-rect.top-4)*scale),
+          Math.round(60*scale), Math.round(8*scale)).data;
+        return !pixels.some((value, i) => i % 4 === 3 && value);
+      }, {x,y});
       const anchor=await page.evaluate(()=>window.clipFixture.api.getSceneElements().filter(e=>e.type==='freedraw').at(-1).customData.interactiveHtmlScrollAnchor);
       assert.equal(anchor?.y,scrollY);
       assert.equal(anchor?.materialId,await sheet.getAttribute('data-room-material-id'));

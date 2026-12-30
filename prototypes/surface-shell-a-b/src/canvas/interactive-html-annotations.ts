@@ -2,12 +2,12 @@ import { imageAnnotationGroupId } from "./image-annotation-selection.ts";
 import { readRichText, rebaseRichText, type RichText } from "./rich-text.ts";
 import { isImageCoverElement } from "./image-cover.ts";
 import { markerRole } from "./marker-stroke.ts";
-import { penRole } from "./pen-stroke.ts";
+import { penRole, penRenderingProfile } from "./pen-stroke.ts";
 import { annotationScrollAnchor, type InteractiveHtmlScrollOffset } from "./interactive-html-embed.ts";
 import type { ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
 
 export type InteractiveHtmlStrokeAnnotation = {
-  nativeInk?: Pick<ExcalidrawFreeDrawElement, "points" | "pressures" | "simulatePressure" | "lastCommittedPoint" | "strokeWidth">;
+  nativeInk?: Pick<ExcalidrawFreeDrawElement, "points" | "pressures" | "simulatePressure" | "lastCommittedPoint" | "strokeWidth"> & ReturnType<typeof penRenderingProfile>;
   fillColor?: string;
   angle: number;
   height: number;
@@ -80,8 +80,8 @@ type AnnotationGeometry = MaterialGeometry & {
   versionNonce?: number;
 };
 
-// One ephemeral index per scene inspection, shared by every HTML/app frame.
-// It carries native references only and is never persisted or reused next frame.
+// Shared by HTML/app frames for the current scene. The teacher may reuse
+// this lookup for a confirmed camera move. Never serialize it.
 export function createInteractiveHtmlAnnotationScene(elements: readonly AnnotationGeometry[]) {
   const liveElements = new Map(elements.filter(element => !element.isDeleted).map(element => [element.id, element]));
   const groups = new Map<string, AnnotationGeometry[]>();
@@ -212,6 +212,7 @@ export function projectInteractiveHtmlAnnotations(
             points: element.points.map(([x, y]) => [x, y]) as ExcalidrawFreeDrawElement["points"],
             pressures: [...(element.pressures ?? [])],
             simulatePressure: element.simulatePressure ?? false,
+            ...penRenderingProfile(element.customData),
             lastCommittedPoint: null,
             strokeWidth: element.strokeWidth,
           },

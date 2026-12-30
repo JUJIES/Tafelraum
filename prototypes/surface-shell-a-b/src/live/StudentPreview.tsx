@@ -11,16 +11,19 @@ import './live-viewer.css';
 const CanvasViewer=lazy(()=>import('./LiveViewerCanvas'));
 
 function PreviewContent({preview,pointer}:{preview:RoomPreview;pointer:HostPointerChannel}) {
-  const [prepared,setPrepared]=useState<{scene:RoomPreview['scene'];assets:Record<string,string>}|null>(null);
+  const [urls,setUrls]=useState<Record<string,string>|null>(null);
+  const lastReady=useRef<RoomPreview|null>(null);
   useEffect(()=>{
     const urls=Object.fromEntries(preview.assets.map(asset=>[asset.id,URL.createObjectURL(asset.blob)]));
-    setPrepared({scene:preview.scene,assets:urls});return()=>{Object.values(urls).forEach(URL.revokeObjectURL);};
+    setUrls(urls);return()=>{Object.values(urls).forEach(URL.revokeObjectURL);};
   },[preview.assets]);
-  if(!prepared)return null;
-  // Keep the current safe view mounted while preparing this generation's next
-  // blob URLs. Returning null here restarted the engine on every changed tile.
-  const scene=preview.scene.assetIds.every(id=>prepared.assets[id])?preview.scene:prepared.scene;
-  return <Suspense fallback={null}><CanvasViewer key={scene.presentation?.mode} scene={scene} renderVersion={preview.renderVersion} hostPointer={pointer} previewAssets={prepared.assets} roomMedia={preview.roomMedia} roomTimers={preview.roomTimers}/></Suspense>;
+  // The URL list can outlive many scene revisions. Keep the last committed
+  // public frame together with its revision until new URLs are available.
+  const ready=urls && preview.scene.assetIds.every(id=>urls[id]);
+  useLayoutEffect(()=>{if(ready) lastReady.current=preview;},[ready,preview]);
+  const frame=ready ? preview : lastReady.current;
+  if(!frame || !urls)return null;
+  return <Suspense fallback={null}><CanvasViewer isPreview key={frame.scene.presentation?.mode} scene={frame.scene} renderVersion={frame.renderVersion} hostPointer={pointer} previewAssets={urls} roomMedia={frame.roomMedia} roomTimers={frame.roomTimers} roomWheels={frame.roomWheels} roomCalculators={frame.roomCalculators}/></Suspense>;
 }
 export function StudentPreview({preview,pointer,onClose,onFocus,screen}:{preview:RoomPreview|null;pointer:HostPointerChannel;onClose():void;onFocus(bounds:Viewport):void;screen?:{width:number;height:number}|null}) {
   useUiLocale();

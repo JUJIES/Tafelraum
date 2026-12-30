@@ -52,7 +52,7 @@ export function startTurnDiagnostics(identity) {
       event('effect', {effectId: diagnosticId(id), callId: currentCall, status});
     },
     offer(id) { event('offer', {artifactId: diagnosticId(id), callId: currentCall}); },
-    usage(tokens) { entry.tokens = tokens; },
+    usage(tokens, breakdown) { entry.tokens = tokens; if (breakdown) entry.tokenBreakdown = breakdown; },
     snapshot(outcome) {
       return structuredClone({...entry, outcome, durationMs: sinceStart()});
     },

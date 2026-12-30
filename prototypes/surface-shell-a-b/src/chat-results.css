@@ -8,7 +8,7 @@
   padding: 0;
   margin-block: 8px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--chat-preview-radius);
   overflow: hidden;
   color: inherit;
   background: transparent;
@@ -17,9 +17,22 @@
 .chat-preview:has(> img) { cursor: zoom-in; }
 .chat-preview:disabled { cursor: progress; }
 .chat-preview:hover { outline: 1px solid var(--text-muted); }
-.chat-preview > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Clip the visible media itself when its ratio differs from the reserved slot. */
+.chat-preview > img {
+  display: block;
+  place-self: center;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.chat-preview .lesson-material-preview-content { border-radius: var(--chat-preview-radius); }
+/* Without a declared size keep the 16:10 slot and centre the complete bitmap. */
+.chat-preview[data-reserved] > :is(img, .chat-preview-loading) { grid-area: 1 / 1; }
+.chat-preview[data-reserved] > img { position: relative; }
+.chat-preview[data-reserved]:disabled { opacity: 1; }
 .chat-preview > .lesson-material-thumbnail { aspect-ratio: 16 / 10; height: auto; min-width: 0; }
-.chat-image-dialog { border: 0; border-radius: 12px; padding: 0; background: var(--surface); color: var(--text); }
+.chat-image-dialog { border: 0; border-radius: var(--chat-preview-radius); padding: 0; background: var(--surface); color: var(--text); }
 .chat-image-dialog::backdrop { background: rgb(0 0 0 / 70%); }
 .chat-image-dialog > img { display: block; width: auto; max-width: 92vw; max-height: 85vh; object-fit: contain; }
 .chat-image-dialog > button { position: absolute; top: 6px; right: 6px; background: var(--surface); }
@@ -29,11 +42,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0 8px;
-  --slot: min(var(--chat-group-tile, 156px), (100cqi - 8px) / 2);
+  gap: 0 var(--chat-tile-gap);
+  --slot: min(var(--chat-group-tile, 156px), (100cqi - var(--chat-tile-gap)) / 2);
 }
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references):has(> :nth-child(3)) {
-  --slot: min(var(--chat-group-tile, 156px), (100cqi - 16px) / 3);
+  --slot: min(var(--chat-group-tile, 156px), (100cqi - 2 * var(--chat-tile-gap)) / 3);
 }
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) > * {
   flex: 0 0 100%;
@@ -62,30 +75,42 @@
   opacity: 0;
   pointer-events: none;
   color: var(--text);
-  border-radius: 12px;
+  border-radius: var(--chat-preview-radius);
 }
 .chat-visual-reference .chat-locate svg { position: absolute; top: 3px; right: 3px; background: var(--surface); border-radius: 50%; padding: 4px; width: 25px; height: 25px; }
 /* Leave the paper centre clickable even for three previews in a narrow sidebar. */
 .chat-visual-reference[data-page] .chat-locate svg { top: -4px; right: -3px; }
 .chat-visual-reference:is(:hover, :focus-within) .chat-locate { opacity: 1; }
 .chat-visual-reference:hover .chat-locate svg { pointer-events: auto; }
+@media (any-pointer: coarse), (hover: none) {
+  /* Keep the full 48px action clear of the preview, even on a narrow sheet. */
+  .chat-visual-reference:has(.chat-locate) { min-width: 48px; }
+  .chat-visual-reference .chat-locate {
+    position: static;
+    display: flex;
+    margin-inline-start: auto;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .chat-visual-reference .chat-locate svg { position: static; }
+}
 /* Keep the sheet visible when focus returns to its archive shortcut. */
 .chat-visual-reference .chat-locate:is(:hover, :focus-visible) svg { box-shadow: inset 0 0 0 2px var(--accent); }
 
 .lesson-chat-effects > li:has(.chat-preview img) > span { display: none; }
 
-.chat-artifacts { max-width: 552px; margin-block: 14px; }
+.chat-artifacts { max-width: 552px; margin-block: var(--chat-content-gap); }
 .chat-results {
   container: chat-results / inline-size;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 12px var(--chat-tile-gap);
   align-items: flex-start;
 }
 .chat-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  gap: var(--chat-caption-gap, 4px);
   min-width: 0;
   flex: 1 0 100%;
   overflow-wrap: anywhere;
@@ -109,30 +134,11 @@
   margin-top: 1px;
   color: var(--text-muted);
 }
+.chat-video-poster { width: 0; height: 24px; margin-inline-start: -8px; }
+.chat-video-poster:has(img) { width: 38px; flex: none; margin: 0; }
+.chat-video-poster img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--chat-preview-radius); }
+.chat-result-title:has(.chat-video-poster img) > svg { display: none; }
 .chat-result-title > strong { min-width: 0; font-weight: 600; }
-.chat-result-tile { position: relative; }
-.chat-result-tile .chat-answer-key {
-  position: absolute;
-  top: 0;
-  right: 0;
-  padding: 0;
-  width: 48px;
-  height: 48px;
-  --button-hover-bg: transparent;
-}
-.chat-result-tile .chat-answer-key svg {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 26px;
-  height: 26px;
-  padding: 5px;
-  border-radius: 50%;
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
-}
-.chat-result-tile .chat-answer-key:is(:hover, :focus-visible) svg { background: var(--text); color: var(--surface); }
 /* Only the current teacher scene can supply this mark. Leave all hit targets intact. */
 .chat-preview, .chat-audio-reference, .chat-file-reference { position: relative; }
 .chat-canvas-check {
@@ -142,12 +148,12 @@
   right: 4px;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   color: var(--success);
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--success), 0 1px 4px rgb(0 0 0 / 20%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 45%, transparent);
   pointer-events: none;
 }
 .chat-visual-reference:has(.chat-canvas-check) .chat-locate { top: auto; bottom: 0; }
@@ -238,7 +244,7 @@
   .chat-audio-name { margin-inline-start: 2px; }
 }
 .chat-audio > small { display: block; padding: 0 12px 8px; }
-.chat-result .chat-keyboard-place:not(:focus-visible) {
+.chat-keyboard-place:not(:focus-visible) {
   position: absolute;
   clip-path: inset(50%);
   pointer-events: none;
@@ -247,31 +253,59 @@
   overflow: hidden;
 }
 .chat-result .chat-material-recover,
-.chat-result .chat-keyboard-place:focus-visible { white-space: normal; height: auto; min-height: 48px; }
+.chat-keyboard-place:focus-visible { white-space: normal; height: auto; min-height: 48px; }
 .chat-result-status { color: var(--text-muted); font-size: 13px; }
 .chat-result > [role="alert"] { color: var(--danger); }
 .chat-result-status-target { display: block; color: var(--text-muted); }
 .chat-result:not([data-visual]) > .chat-result-status { padding-inline-start: 24px; }
 .chat-result[data-visual] {
   container: chat-result / inline-size;
-  --tile-width: min(var(--chat-tile, 176px), (100cqi - 12px) / 2);
+  --tile-width: min(var(--chat-tile, 176px), (100cqi - var(--chat-tile-gap)) / 2);
   flex: 0 0 var(--tile-width);
   font-size: 13px;
 }
 .chat-result[data-visual]:only-child { --tile-width: min(var(--chat-tile, 176px), 100cqi); }
-.chat-result[data-visual] { margin-bottom: 6px; }
+/* Two cards fit at full size when one is portrait (110px + 8px gap + 176px).
+   Keep the sheet steady when its companion arrives. */
+@container chat-results (min-width: 294px) {
+  .lesson-chat-panel:not([data-workspace]) .chat-results:has(> :nth-child(2):last-child):has(> .chat-result > .chat-result-tile .chat-preview[data-portrait])
+    > .chat-result[data-visual] {
+    --tile-width: var(--chat-tile, 176px);
+  }
+}
+/* Reserve two caption lines per row. The live status occupies the last
+   row's empty caption space until the cards take its place. */
+.chat-artifacts[data-generating] { pointer-events: none; margin-bottom: calc(-1 * var(--chat-caption-space, 48px)); }
+.chat-artifacts[data-generating] .chat-result::after,
+.chat-result-tile + .chat-result-title {
+  min-height: calc(var(--chat-caption-space, 48px) - var(--chat-caption-gap, 4px));
+}
+.chat-artifacts[data-generating] .chat-result::after { content: ""; pointer-events: none; }
+
 @container chat-results (min-width: 352px) {
   .chat-results:has(> [data-visual] ~ [data-visual] ~ [data-visual]) > .chat-result[data-visual] {
-    --tile-width: min(var(--chat-tile, 176px), (100cqi - 24px) / 3);
+    --tile-width: min(var(--chat-tile, 176px), (100cqi - 2 * var(--chat-tile-gap)) / 3);
   }
 }
 /* A worksheet and its solution need two full-size targets after adoption. */
 .chat-result[data-visual]:has(.chat-adopted-references > :nth-child(2)) {
-  flex-basis: min(100%, 2 * var(--tile-width) + 12px);
+  flex-basis: min(100%, 2 * var(--tile-width) + var(--chat-tile-gap));
 }
 .chat-adopted-references > .chat-visual-reference:only-child { --slot: 100cqi; }
 .chat-result[data-visual] .chat-preview { min-height: 48px; margin-block: 0; }
-.chat-preview:not(:has(img, .lesson-material-thumbnail)) { aspect-ratio: auto; min-height: 48px; }
+.chat-preview.chat-preview-pending { pointer-events: none; }
+.chat-preview-loading {
+  width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-generating] .chat-preview-pending { animation: chat-preview-in 150ms ease-out; }
+  :is(.chat-result-preview, .chat-generated-image) .chat-preview > img { animation: chat-preview-in var(--preview-motion); }
+}
+@keyframes chat-preview-in { from { opacity: 0; } }
+.chat-preview:not(:has(img, .lesson-material-thumbnail, .chat-preview-loading)) { aspect-ratio: auto; min-height: 48px; }
 
 .chat-preview.chat-preview-pdf {
   aspect-ratio: 16 / 11;
@@ -287,7 +321,6 @@
   width: min(100%, max(48px, calc(min(var(--chat-page-height, 110px), 62.5%) * var(--page-ratio))));
   aspect-ratio: var(--page-ratio);
   max-height: var(--chat-page-height, 110px);
-  border-radius: 0;
   background: transparent;
 }
 /* A wide image must still share the reference row's height. Contain keeps
@@ -296,19 +329,23 @@
   aspect-ratio: min(1.6, var(--page-ratio));
 }
 
-/* Portrait previews keep the full page height. Narrow only their caption
-   column, leaving landscape images and adopted pairs at their normal size. */
-.lesson-chat-panel:not([data-workspace]) .chat-results:has(> [data-visual] ~ [data-visual]):not(:has(.chat-result-tile .chat-preview[data-page]:not([data-portrait])))
-  > .chat-result[data-visual]:has(> .chat-result-tile .chat-preview[data-portrait]) {
-  --portrait-height: 110px;
-  flex-basis: min(120px, var(--tile-width));
-  justify-items: center;
-  text-align: center;
+/* Use the sheet's own width for the column and caption, so the first
+   visible edge starts on the text margin in both layouts. */
+.lesson-chat-panel:not([data-workspace]) .chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) {
+  container-type: normal;
+  flex-basis: auto;
+  grid-template-columns: max-content;
 }
-.chat-result-tile:has(.chat-preview[data-portrait]) { width: 100%; }
-.chat-result-tile .chat-preview[data-portrait] {
-  margin-inline: auto;
-  width: min(100%, max(48px, var(--portrait-height, min(110px, 62.5%)) * var(--page-ratio)));
+.lesson-chat-panel:not([data-workspace]) .chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) > :not(.chat-result-tile) {
+  contain: inline-size;
+  hyphens: auto;
+}
+.lesson-chat-panel:not([data-workspace]) .chat-result-tile .chat-preview[data-portrait] {
+  width: min(var(--tile-width), max(48px, calc(min(110px, var(--tile-width) * .625) * var(--page-ratio))));
+}
+.chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) > :is(.chat-result-title, .chat-result-status) {
+  justify-content: center;
+  text-align: center;
 }
 .chat-result[data-visual]:has(> .chat-result-tile) > .chat-result-title {
   max-width: 100%;
@@ -344,33 +381,7 @@
 
 /* One transfer model for original attachments, offers and archived references. */
 .lesson-chat-panel [draggable="true"] { cursor: grab; }
-.chat-transfer-actions { display: inline-flex; align-items: center; flex: none; }
-.chat-transfer-actions button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: var(--text-muted);
-  background: var(--surface);
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.chat-transfer-actions button:hover { color: var(--text); background: var(--button-hover-bg); }
 .lesson-chat-steering-history li[draggable] { display: flex; align-items: center; gap: 5px; }
 .lesson-chat-steering-history li[draggable] > svg { flex: none; }
 .lesson-chat-steering-history li bdi { min-width: 0; flex: 1; }
 .chat-result { position: relative; }
-.chat-result > .chat-transfer-actions { position: absolute; top: 0; left: 0; z-index: 1; }
-@media (pointer: fine) {
-  .chat-result:not(:hover):not(:focus-within) > .chat-transfer-actions,
-  .lesson-chat-attachments li:not(:hover):not(:focus-within) > .chat-transfer-actions {
-    position: absolute;
-    clip-path: inset(50%);
-    pointer-events: none;
-  }
-}
-@media (pointer: coarse) {
-  .chat-transfer-actions button { width: 48px; height: 48px; }
-  .chat-result > .chat-transfer-actions { position: static; }
-}

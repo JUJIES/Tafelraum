@@ -1,3 +1,4 @@
+import { pdfJsWasmDirectory } from "./src/pdfjs-assets.ts";
 import {agentKitPlugin} from './agent-kit-plugin.mjs';
 import {localExcalidrawFonts} from "./excalidraw-fonts-plugin.ts";
 import {canvasAgentPlugin,teachingAgentPlugin} from './canvas-agent-server.mjs';
@@ -24,7 +25,7 @@ function pdfJsWasmAssetsPlugin() {
   const assetForRequest = (requestUrl: string | undefined) => {
     if (!requestUrl) return null;
     const pathname = new URL(requestUrl, "http://tafelraum.local").pathname;
-    const prefix = "/pdfjs-wasm/";
+    const prefix = "/" + pdfJsWasmDirectory;
     if (!pathname.startsWith(prefix)) return null;
     const name = decodeURIComponent(pathname.slice(prefix.length));
     return pdfJsWasmAssetNames.find((candidate) => candidate === name) ?? null;
@@ -58,7 +59,7 @@ function pdfJsWasmAssetsPlugin() {
       for (const name of pdfJsWasmAssetNames) {
         this.emitFile({
           type: "asset",
-          fileName: `pdfjs-wasm/${name}`,
+          fileName: pdfJsWasmDirectory + name,
           source: readFileSync(new URL(name, pdfJsWasmRoot)),
         });
       }
@@ -72,11 +73,14 @@ export default defineConfig(({ mode }) => {
     ? new URL(env.TAFELRAUM_ARCHIVE_ROOT_URL)
     : new URL("../../data/unterrichtsarchiv/", import.meta.url);
   return {
-    // Teacher and Room each have an HTML entry. Unknown API paths must return 404.
+    // Build the three entries together so the teacher and practice share UI chunks.
     appType: "mpa",
-    // Surface Lab deliberately supersamples Excalidraw at a minimum of 2x while
-    build: { rolldownOptions: { input: { main: fileURLToPath(new URL('./index.html',import.meta.url)), room: fileURLToPath(new URL('./room.html',import.meta.url)) } } },
-    // image/text quality is being evaluated on desktop and the Legamaster.
+    build: { rolldownOptions: { input: {
+      main: fileURLToPath(new URL('./index.html', import.meta.url)),
+      room: fileURLToPath(new URL('./room.html', import.meta.url)),
+      practice: fileURLToPath(new URL('./pilot/index.html', import.meta.url)),
+    } } },
+    // Surface Lab supersamples Excalidraw at a minimum of 2x.
     define: {
       "window.devicePixelRatio": "Math.max(window.devicePixelRatio, 2)",
       __TAFELRAUM_VERSION__: JSON.stringify(packageVersion),

@@ -1,0 +1,72 @@
+/* Clip the moving light to the space reserved by the final preview. */
+.chat-preview-loading[data-kind] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--text-muted);
+  background-color: color-mix(in srgb, var(--text) 5%, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.chat-preview-loading[data-kind]::before,
+.chat-preview-loading[data-kind]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.chat-preview-loading[data-kind]::before {
+  inset: -35%;
+  background:
+    radial-gradient(ellipse at 30% 65%, color-mix(in srgb, #57b6b1 26%, transparent), transparent 49%),
+    radial-gradient(ellipse at 75% 30%, color-mix(in srgb, var(--accent) 23%, transparent), transparent 48%);
+}
+.chat-preview-loading[data-kind]::after {
+  background: linear-gradient(110deg, transparent 32%, rgb(255 255 255 / 13%) 50%, transparent 68%);
+  transform: translateX(-100%);
+}
+.chat-preview-loading[data-kind] > svg { grid-area: 1 / 1; position: relative; }
+.chat-preview-loading .chat-preview-glint {
+  width: 13px;
+  height: 13px;
+  translate: 16px -14px;
+  color: var(--accent-strong);
+}
+.chat-side-loading {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.chat-side-loading .chat-preview-loading {
+  width: min(84%, 460px);
+  height: auto;
+  max-height: 85%;
+  aspect-ratio: 8 / 5;
+  border-radius: var(--chat-preview-radius);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-preview-loading[data-ready] { animation: preview-out var(--preview-motion) both; }
+  .chat-preview-loading[data-animate]::before {
+    animation: preview-drift 4s ease-in-out 150ms infinite alternate;
+  }
+  .chat-preview-loading[data-animate]::after {
+    animation: preview-sweep 3.2s ease-in-out 150ms infinite;
+  }
+  .chat-preview-loading[data-animate] .chat-preview-glint {
+    animation: preview-glint 3.2s ease-in-out 150ms infinite;
+  }
+}
+@keyframes preview-out { to { opacity: 0; } }
+@keyframes preview-drift {
+  from { transform: translate(-12%, 8%); }
+  to { transform: translate(12%, -8%); }
+}
+@keyframes preview-sweep {
+  0%, 15% { transform: translateX(-100%); }
+  75%, 100% { transform: translateX(100%); }
+}
+@keyframes preview-glint {
+  0%, 28%, 78%, 100% { opacity: .48; transform: scale(.65); }
+  50% { opacity: 1; transform: scale(1.1); }
+}

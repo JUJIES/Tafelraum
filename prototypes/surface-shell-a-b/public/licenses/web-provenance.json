@@ -2,7 +2,14 @@
   "schemaVersion": 1,
   "packages": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@fluentui/svg-icons": "1.1.339"
+    "@fluentui/svg-icons": "1.1.348",
+    "@cortex-js/compute-engine": "0.27.0",
+    "complex-esm": "2.1.1-esm1",
+    "decimal.js": "10.6.0"
+  },
+  "excalidrawLocalFork": {
+    "commit": "5abd26b55371d134001b60b99c64c09dcd28aeac",
+    "tafelraumRevision": 27
   },
   "excalidrawSource": {
     "repository": "excalidraw/excalidraw",
@@ -153,7 +160,7 @@
         {
           "source": "https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE",
           "gitBlobSha": "bc9c36b28f467f7006c4e5f1be4ca0a1a0b895f3",
-          "version": "1.1.339"
+          "version": "1.1.348"
         }
       ],
       "normalization": "UTF-8, LF line endings"
@@ -197,6 +204,36 @@
         }
       ],
       "normalization": "Original bytes; JSON evidence uses UTF-8 LF."
+    },
+    {
+      "file": "calculator/compute-engine-MIT.txt",
+      "sha256": "f9270498fcb583f1a8aa4664e1986910d005303ff9c5cbab432bb4d1f292f225",
+      "normalization": "UTF-8, LF line endings; original license wording retained",
+      "sources": [
+        {
+          "source": "npm:@cortex-js/compute-engine@0.27.0/LICENSE"
+        }
+      ]
+    },
+    {
+      "file": "calculator/complex-esm-MIT.txt",
+      "sha256": "5bce81708ac83821fc48be1e97d89a5c8e733632ddb375d2c7101fb60dbfe6b2",
+      "normalization": "UTF-8, LF line endings; original license wording retained",
+      "sources": [
+        {
+          "source": "npm:complex-esm@2.1.1-esm1/LICENSE"
+        }
+      ]
+    },
+    {
+      "file": "calculator/decimal.js-MIT.txt",
+      "sha256": "528c29f424e6304e1dbda234067aa77d51c01202b1987d2cc2160473442f6035",
+      "normalization": "UTF-8, LF line endings; original license wording retained",
+      "sources": [
+        {
+          "source": "npm:decimal.js@10.6.0/LICENCE.md"
+        }
+      ]
     }
   ],
   "families": [

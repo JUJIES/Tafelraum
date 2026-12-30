@@ -1,3 +1,4 @@
+import { pdfJsWasmDirectory } from "./pdfjs-assets.ts";
 import { t } from "./i18n/translate.ts";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { CanvasImageAsset } from "./canvas/canvas-port";
@@ -53,33 +54,98 @@ async function loadPdfJs() {
   return pdfJsPromise;
 }
 
-async function imageFileToAsset(file: File): Promise<CanvasImageAsset> {
+export type ImportPixels = ImageBitmap | HTMLCanvasElement;
+// Borrowed pixels. Copy them synchronously if the preview outlives this call.
+export type ImportPreview = (pixels: ImportPixels) => void;
+
+async function imageFileToAsset(file: File, preview?: ImportPreview): Promise<CanvasImageAsset> {
   const bitmap = await createImageBitmap(file);
-  const asset: CanvasImageAsset = {
+  const { width: pixelWidth, height: pixelHeight } = bitmap;
+  try {
+    preview?.(bitmap);
+  } finally {
+    // The archive uses the original file. Release decoded pixels before FileReader runs.
+    bitmap.close();
+  }
+  return {
     id: assetId(),
     dataUrl: await blobToDataUrl(file),
     mimeType: file.type as CanvasImageAsset["mimeType"],
-    pixelHeight: bitmap.height,
-    pixelWidth: bitmap.width,
+    pixelHeight,
+    pixelWidth,
     source: {
       fileName: file.name,
       kind: "image",
     },
   };
-  bitmap.close();
-  return asset;
 }
 
-async function pdfFileToAssets(file: File): Promise<CanvasImageAsset[]> {
+// The worker exists before PDF.js can tell us whether the document is readable.
+async function withPdfDocument<T>(
+  data: ArrayBuffer,
+  read: (pdf: import("pdfjs-dist").PDFDocumentProxy) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const { getDocument } = await loadPdfJs();
-  const wasmUrl = new URL(`${import.meta.env.BASE_URL}pdfjs-wasm/`, window.location.origin).href;
-  const loadingTask = getDocument({
-    data: new Uint8Array(await file.arrayBuffer()),
-    wasmUrl,
+  signal?.throwIfAborted();
+  const task = getDocument({
+    data: new Uint8Array(data),
+    wasmUrl: new URL(import.meta.env.BASE_URL + pdfJsWasmDirectory, window.location.origin).href,
   });
-  const document = await loadingTask.promise;
-
+  let destruction: Promise<void> | undefined;
+  const destroy = () => destruction ??= task.destroy();
+  const cancel = () => { void destroy().catch(() => {}); };
+  signal?.addEventListener("abort", cancel, { once: true });
   try {
+    const pdf = await task.promise;
+    signal?.throwIfAborted();
+    return await read(pdf);
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    await destroy();
+  }
+}
+
+// WebKit can encode the entire PNG synchronously inside canvas.toBlob.
+// Reuse a worker for the sequential pages and keep the original canvas for fallback.
+function encodePage(worker: Worker, bitmap: ImageBitmap) {
+  return new Promise<Blob>((resolve, reject) => {
+    worker.onmessage = ({data}) => data instanceof Blob && data.type === "image/png" ? resolve(data) : reject();
+    worker.onerror = event => { event.preventDefault(); reject(); };
+    worker.onmessageerror = () => reject();
+    worker.postMessage(bitmap, [bitmap]);
+  });
+}
+
+async function pdfFileToAssets(file: File, preview?: ImportPreview): Promise<CanvasImageAsset[]> {
+  let worker: Worker | undefined;
+  let supported = typeof OffscreenCanvas !== "undefined" && typeof Worker !== "undefined";
+  async function encode(canvas: HTMLCanvasElement) {
+    preview?.(canvas);
+    preview = undefined;
+    if (supported) {
+      let bitmap: ImageBitmap | undefined;
+      try {
+        bitmap = await createImageBitmap(canvas);
+        worker ??= new Worker(new URL("./pdf-page-encoder.worker.ts", import.meta.url), {type: "module"});
+        return blobToDataUrl(await encodePage(worker, bitmap));
+      } catch {
+        supported = false;
+      } finally {
+        bitmap?.close();
+      }
+    }
+    return canvasToPngDataUrl(canvas);
+  }
+  try {
+    return await renderPdfPages(file, encode);
+  } finally {
+    worker?.terminate();
+  }
+}
+
+async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) => Promise<string>): Promise<CanvasImageAsset[]> {
+  return withPdfDocument(await file.arrayBuffer(), async (document) => {
     if (document.numPages > maxPdfPages) {
       throw new MaterialImportError(t("Das PDF hat {0} Seiten. Bitte höchstens {1} Seiten auf einmal importieren.", document.numPages, maxPdfPages));
     }
@@ -101,7 +167,7 @@ async function pdfFileToAssets(file: File): Promise<CanvasImageAsset[]> {
 
         assets.push({
           id: assetId(),
-          dataUrl: await canvasToPngDataUrl(canvas),
+          dataUrl: await encode(canvas),
           mimeType: "image/png",
           pixelHeight: canvas.height,
           pixelWidth: canvas.width,
@@ -116,25 +182,23 @@ async function pdfFileToAssets(file: File): Promise<CanvasImageAsset[]> {
       }
     }
     return assets;
-  } finally {
-    await loadingTask.destroy();
-  }
+  });
 }
 
 function isPdf(file: File) {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 }
 
-export async function materialFilesToCanvasImages(files: readonly File[]) {
+export async function materialFilesToCanvasImages(files: readonly File[], preview?: ImportPreview) {
   const assets: CanvasImageAsset[] = [];
 
   for (const file of files) {
     if (isPdf(file)) {
-      assets.push(...await pdfFileToAssets(file));
+      assets.push(...await pdfFileToAssets(file, preview));
       continue;
     }
     if (supportedImageTypes.has(file.type)) {
-      assets.push(await imageFileToAsset(file));
+      assets.push(await imageFileToAsset(file, preview));
       continue;
     }
     throw new MaterialImportError(t("„{0}“ ist kein unterstütztes Bild oder PDF.", file.name));
@@ -145,19 +209,7 @@ export async function materialFilesToCanvasImages(files: readonly File[]) {
 
 /** First-page rendition for a transient material preview without importing canvas assets. */
 export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortSignal) {
-  const { getDocument } = await loadPdfJs();
-  signal.throwIfAborted();
-  const task = getDocument({
-    data: new Uint8Array(data),
-    wasmUrl: new URL(`${import.meta.env.BASE_URL}pdfjs-wasm/`, window.location.origin).href,
-  });
-  let destruction: Promise<void> | undefined;
-  const destroy = () => destruction ??= task.destroy();
-  const cancel = () => { void destroy().catch(() => {}); };
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    const pdf = await task.promise;
-    signal.throwIfAborted();
+  return withPdfDocument(data, async (pdf) => {
     const page = await pdf.getPage(1);
     const original = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: Math.min(2, 960 / Math.max(original.width, original.height)) });
@@ -169,8 +221,5 @@ export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortS
     await page.render({ canvas, canvasContext: context, viewport }).promise;
     signal.throwIfAborted();
     return { src: await canvasToPngDataUrl(canvas), width: original.width, height: original.height, pages: pdf.numPages };
-  } finally {
-    signal.removeEventListener("abort", cancel);
-    await destroy();
-  }
+  }, signal);
 }

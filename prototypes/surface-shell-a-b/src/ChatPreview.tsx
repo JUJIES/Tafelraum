@@ -1,6 +1,7 @@
+import {ChatPreviewLoading, type PreviewKind} from './ChatPreviewLoading';
 import {useChatTransfer, type ChatMaterialOffer} from './chat-material-transfer';
 import {createContext, useContext, useLayoutEffect, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
-import {ArrowUpRight, Check, ExternalLink, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
+import {ArrowUpRight, Check, ExternalLink, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ChatReference} from './lesson-chat-client';
 import {ChatWorkspace, type WorkspaceMaterial} from './ChatWorkspace';
@@ -10,29 +11,63 @@ import {renderPdfMaterialPreview} from './material-import';
 import {interactivePreviewSize, LessonMaterialThumbnail} from './LessonMaterialPreview';
 import {openExternalWebUrl} from './canvas/external-link';
 
-// A material refresh can wake every mounted preview. Share only concurrent reads.
-export function chatMaterialLoader(lessonId: string) {
-  let pending: ReturnType<typeof loadLessonMaterials> | undefined;
-  return () => pending ??= loadLessonMaterials(lessonId).finally(() => { pending = undefined; });
+// A material refresh can wake every mounted preview. Resolve names and
+// equivalent copies once per concurrent read, never across archive revisions.
+function materialIndex(result: Awaited<ReturnType<typeof loadLessonMaterials>>) {
+  const materials = new Map(result.materials.map(item => [item.path, item]));
+  const identify = result.basis?.archivePath
+    ? lessonMaterialIdentities(result.materials, result.basis.archivePath) : undefined;
+  return {lessonId: result.lessonId, materials, identify};
+}
+
+export function chatMaterialLoader() {
+  type Read = {controller: AbortController; readers: number; result: Promise<ReturnType<typeof materialIndex>>};
+  const pending = new Map<string, Read>();
+  return (lessonId: string, signal: AbortSignal) => {
+    let read = pending.get(lessonId);
+    if (!read) {
+      const controller = new AbortController();
+      const result = loadLessonMaterials(lessonId, controller.signal).then(materialIndex).finally(() => {
+        if (pending.get(lessonId)?.controller === controller) pending.delete(lessonId);
+      });
+      read = {controller, readers: 0, result};
+      pending.set(lessonId, read);
+    }
+    const current = read;
+    current.readers++;
+    const release = () => {
+      if (--current.readers === 0 && pending.get(lessonId) === current) {
+        pending.delete(lessonId);
+        current.controller.abort();
+      }
+    };
+    signal.addEventListener('abort', release, {once: true});
+    return current.result.finally(() => signal.removeEventListener('abort', release));
+  };
 }
 
 export const ChatCanvas = createContext<{
-  lessonId: string;
+  active?: {lessonId: string; lookup: ReturnType<typeof lessonMaterialUsageLookup>};
   load: ReturnType<typeof chatMaterialLoader>;
-  lookup: ReturnType<typeof lessonMaterialUsageLookup>;
+  loadOther: ReturnType<typeof chatMaterialLoader>;
 } | undefined>(undefined);
 
 function CanvasCheck() {
   return <span className="chat-canvas-check" role="img" aria-label={t('Im Canvas')}>
-    <Check aria-hidden="true" size={14} strokeWidth={3.5}/>
+    <Check aria-hidden="true" size={12} strokeWidth={3}/>
   </span>;
 }
 
 // Defer previews from older replies. For private PDFs, also track when they leave the viewport.
-function useNearView(visibleOnly = false) {
+function useNearView({visibleOnly = false, available = true} = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
+    // A card can gain a preview later. Wait for a fresh intersection then.
+    if (!available) {
+      setNear(false);
+      return;
+    }
     if (!ref.current) return;
     const observer = new IntersectionObserver(([entry]) => {
       setNear(entry.isIntersecting);
@@ -40,18 +75,32 @@ function useNearView(visibleOnly = false) {
     }, {rootMargin: visibleOnly ? '0px' : '240px'});
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [visibleOnly]);
+  }, [visibleOnly, available]);
   return {ref, near};
 }
 
-function Preview({title, src, open, follow, children, action, pdf, onCanvas, material}: {
+export const defaultPreviewRatio = 16 / 10;
+
+export function previewLayout(ratio?: number) {
+  return {
+    style: ratio ? {'--page-ratio': ratio} as CSSProperties : undefined,
+    'data-page': ratio ? true : undefined,
+    'data-portrait': ratio && ratio <= 1 || undefined,
+  };
+}
+
+function Preview({title, src, open, follow, children, pdf, onCanvas, material, ratio, placeholder, near}: {
+  placeholder?: PreviewKind; near?: boolean;
+  ratio?: number;
   material?: WorkspaceMaterial;
   onCanvas?: boolean;
-  title: string; action?: boolean; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
+  title: string; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
   follow?: () => void; children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [pageRatio, setPageRatio] = useState<number>();
+  const [measuredRatio, setPageRatio] = useState<number>();
+  const pageRatio = measuredRatio ?? ratio;
+  const waitingForImage = placeholder === 'image' && !src;
   const opening = useRef<AbortController>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,7 +113,7 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas, mat
     const trigger = button.current;
     if (select && trigger) return () => select(current => current?.trigger === trigger ? undefined : current);
   }, [select, title, target?.kind]);
-  const label = select && target ? t('„{0}“ neben dem Chat öffnen', title) : follow ? t('{0} in der Stunde zeigen', title)
+  const label = waitingForImage ? t('Vorschau wird geladen…') : select && target ? t('„{0}“ neben dem Chat öffnen', title) : follow ? t('{0} in der Stunde zeigen', title)
     : open ? t('{0} im Browser öffnen', title) : t('{0} vergrößern', title);
   useEffect(() => () => opening.current?.abort(), []);
   async function activate() {
@@ -99,16 +148,16 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas, mat
     }
   }
   return <>
-    <button ref={button} className={action ? 'action-button chat-answer-key' : pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
-      style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}
-      data-page={pageRatio ? true : undefined} data-portrait={pageRatio && pageRatio <= 1 || undefined}
-      onLoadCapture={pdf || src ? event => {
+    <button ref={button} className={pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
+      {...previewLayout(pageRatio)}
+      data-reserved={placeholder} aria-busy={waitingForImage || undefined}
+      onLoadCapture={!placeholder && (pdf || src) ? event => {
         const image = event.target;
         if (image instanceof HTMLImageElement && image.naturalHeight) {
           setPageRatio(image.naturalWidth / image.naturalHeight);
         }
       } : undefined}
-      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy}
+      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy || waitingForImage}
       onClick={event => {
         if (!select || !target) return void activate();
         select({...target, title, trigger: event.currentTarget,
@@ -117,10 +166,11 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas, mat
           }});
       }}>
       {onCanvas && <CanvasCheck/>}
-      {children ?? (src ? <img src={src} alt="" draggable={false}/> : label)}
+      {placeholder && <ChatPreviewLoading kind={placeholder} animate={near} ready={!!src}/>}
+      {children ?? (src ? <img src={src} alt="" draggable={false}/> : placeholder ? null : label)}
     </button>
     {failed && <small role="alert">{t(pdf ? 'PDF konnte nicht geöffnet werden.' : 'Link konnte nicht geöffnet werden.')}</small>}
-    {!open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
+    {!waitingForImage && !open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
       onKeyDown={event => event.stopPropagation()} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <button type="button" className="action-button icon-only" aria-label={t('Schließen')} onClick={() => dialog.current?.close()}><X size={20}/></button>
       <img src={src} alt={title}/>
@@ -134,22 +184,22 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   reference: ChatReference; onOpen(ref: ChatReference): void; pdf?: boolean;
 }) {
   const {ref, near} = useNearView();
-  const canvas = useContext(ChatCanvas);
+  const reads = useContext(ChatCanvas);
+  const canvas = reads?.active;
   const workspace = useContext(ChatWorkspace);
   const [resolved, setResolved] = useState<{lessonId: string; material?: LessonMaterial;
     identity?: MaterialIdentity}>();
   const {lessonId, title} = reference;
-  const load = canvas?.lessonId === lessonId ? canvas.load : undefined;
+  const load = canvas?.lessonId === lessonId ? reads?.load : reads?.loadOther;
   const path = reference.kind === 'material' ? reference.path : undefined;
   const material = resolved?.lessonId === lessonId && resolved?.material?.path === path ? resolved.material : undefined;
   useEffect(() => {
     if (!near || !path) return;
     const controller = new AbortController();
-    void (load ? load() : loadLessonMaterials(lessonId, controller.signal)).then(result => {
+    void (load ? load(lessonId, controller.signal) : loadLessonMaterials(lessonId, controller.signal).then(materialIndex)).then(result => {
       if (controller.signal.aborted) return;
-      const material = result.materials.find(item => item.path === path);
-      const identity = material && result.lessonId === lessonId && result.basis?.archivePath
-        ? lessonMaterialIdentities(result.materials, result.basis.archivePath)(material) : undefined;
+      const material = result.materials.get(path);
+      const identity = material && result.lessonId === lessonId ? result.identify?.(material) : undefined;
       setResolved({lessonId, material, identity});
     }).catch(() => {}); // The normal reference action still handles removed items.
     return () => controller.abort();
@@ -157,9 +207,9 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   const transfer = useChatTransfer();
   // An archived result can have been deleted or replaced. Resolve its private
   // source again on drop, preserving which half of a worksheet pair was dragged.
-  const drag = artifact && path && canvas?.lessonId === lessonId ? transfer({...artifact, pdf: expectedPdf})
+  const drag = artifact && path && canvas?.lessonId === lessonId ? transfer({...artifact, title, material, pdf: expectedPdf})
     : material && path && canvas?.lessonId === lessonId ? transfer({
-    source: {path}, kind: material.kind === 'pdf' ? 'file' : material.kind, pdf: material.kind === 'pdf',
+    title, material, source: {path}, kind: material.kind === 'pdf' ? 'file' : material.kind, pdf: material.kind === 'pdf',
   }) : undefined;
   const match = material && resolved?.identity && canvas?.lessonId === lessonId ? canvas.lookup(resolved.identity) : undefined;
   const onCanvas = !!match;
@@ -206,10 +256,12 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   </div>;
 }
 
-export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, pdf = false, available = true}: {
-  title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; pdf?: boolean; available?: boolean;
+export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, posterOnly, pdf = false, available = true, ratio, worksheet}: {
+  worksheet?: boolean;
+  ratio?: number;
+  title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; posterOnly?: boolean; pdf?: boolean; available?: boolean;
 }) {
-  const {ref, near} = useNearView(pdf);
+  const {ref, near} = useNearView({visibleOnly: pdf, available});
   const [src, setSrc] = useState('');
   const [failed, setFailed] = useState(false);
   const shouldLoad = near && available && !src && !failed;
@@ -228,27 +280,41 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
         for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
         return (await renderPdfMaterialPreview(bytes.buffer, signal)).src;
       }
-      return imageSource(type, data);
+      const url = imageSource(type, data);
+      if (video || posterOnly) return url;
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image.src;
     }
     void load().then(next => { if (!signal.aborted) setSrc(next); })
       .catch(() => { if (!signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [shouldLoad, media, conversationId, id, connectionId, pdf]);
+  }, [shouldLoad, media, conversationId, id, connectionId, pdf, video, posterOnly]);
   const open = interactive || pdf ? (signal: AbortSignal) => openArtifact(conversationId, id, connectionId, signal).then(result => result.path) : undefined;
   const workspace = useContext(ChatWorkspace);
   const material: WorkspaceMaterial | undefined = interactive || video ? {
     kind: video ? 'video' : 'interactive',
-    load: signal => openArtifact(conversationId, id, connectionId, signal, undefined, true),
+    load: signal => openArtifact(conversationId, id, connectionId, signal, true),
   } : undefined;
+  if (posterOnly) return <div ref={ref} className="chat-video-poster" aria-hidden="true">
+    {src && <img src={src} alt="" draggable={false}/>}
+  </div>;
   const previewUnavailable = failed || !available;
+  // A late decode must not change row wrapping, even for older offers without dimensions.
+  const reservedRatio = !pdf && !video && available ? ratio ?? defaultPreviewRatio : undefined;
+  const kind = worksheet ? 'worksheet' : interactive ? 'interactive' : 'image';
+  const placeholder = reservedRatio && !failed ? kind : undefined;
   return <div ref={ref}>
-    {src || pdf || (material && previewUnavailable)
-      ? <Preview title={title} src={src} open={open} pdf={pdf} material={material}>
+    {src || pdf || material || placeholder
+      ? <Preview title={title} placeholder={placeholder} near={near} ratio={reservedRatio} src={src} open={open} pdf={pdf} material={material}>
         {pdf && !src ? <FileText size={24} aria-hidden="true"/>
+          : !src && !previewUnavailable && video ? <span className="chat-preview-loading" aria-hidden="true"/>
+          : placeholder ? undefined
           : material && !src && workspace ? <span className="chat-preview-fallback">{t(video ? 'Video' : 'Interaktives Material')}</span>
           : interactive && !src ? <ExternalLink size={20} aria-hidden="true"/> : undefined}
       </Preview>
-      : <small>{t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}</small>}
+      : <small>{t('Vorschau nicht verfügbar')}</small>}
     {pdf && !src && <small className="chat-pdf-thumbnail-status" role="status">
       {t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}
     </small>}
@@ -260,17 +326,10 @@ function imageSource(type: string, data: string) {
   return 'data:' + type + ';base64,' + data;
 }
 
-async function openArtifact(conversationId: string, artifactId: string, connectionId: string | undefined, signal: AbortSignal, role?: 'solution', embedded = false) {
+async function openArtifact(conversationId: string, artifactId: string, connectionId: string | undefined, signal: AbortSignal, embedded = false) {
   const result = await chatAction<{path: string; defaultViewport?: {width: number; height: number}}>(
-    'artifact-open', {conversationId, artifactId, role, embedded}, connectionId, signal);
+    'artifact-open', {conversationId, artifactId, embedded}, connectionId, signal);
   const url = new URL(result.path, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith('/__chat_material/')) throw Error();
   return result;
-}
-
-export function AnswerKey({title, id, connectionId, conversationId}: {
-  title: string; id: string; connectionId?: string; conversationId: string;
-}) {
-  return <Preview action title={t('Lösung zu „{0}“', title)}
-    open={signal => openArtifact(conversationId, id, connectionId, signal, 'solution').then(result => result.path)}><KeyRound aria-hidden="true"/></Preview>;
 }

@@ -5,8 +5,10 @@ import {tmpdir} from 'node:os';
 import {join, relative, resolve} from 'node:path';
 import {test} from 'node:test';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
+import {teachingAgentPrefix, teachingAgentProtocol} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {inspectEmbedded, openLabTeacher} from './canvas-browser.mjs';
+import {lessonFixture} from './test-support/lesson-fixture.mjs';
 import {connectLessons} from './lesson.mjs';
 import {attachment, attachmentInput} from './lesson-files.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
@@ -53,6 +55,30 @@ test('attachments report partial text and later PDF pages can be read and render
   const long = attachment({name: 'Quelle.txt', data: Buffer.from('a'.repeat(11_999) + '🌱Fortsetzung').toString('base64')});
   assert.match((await attachmentInput(long))[0].text, /"nextOffset":11999/);
   assert.match((await attachmentInput(long, {offset: 11_999}))[0].text, /🌱Fortsetzung$/);
+});
+
+test('archive search returns the matching PDF page and reads HTML from the authorised lesson', async t => {
+  const {lessons, workspace, archive, page} = await lessonFixture(t);
+  const {previousID: source, targetID: target} = lessons.seed;
+  const {basis} = await lessons.archiveCommand('materials', {lesson: source});
+  const path = 'Probe.pdf';
+  await writeFile(join(archive, basis.archivePath, path), pdf('Anfang', ...Array(7).fill('Mitte'), 'Messwerte auf Seite neun'));
+  const signal = AbortSignal.timeout(20000);
+  const search = withStudioTools({}, bindLesson(lessons, target), undefined, workspace, page,
+    {personal: true, collection: true, workMode: 'draft'});
+  const [found] = await search.call('search_materials', {query: 'Seite neun', lesson: source}, signal);
+  const hits = JSON.parse(found.text).matches;
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].page, 9);
+  assert.equal(hits[0].lesson, source);
+  assert.equal(hits[0].path, path);
+  assert.deepEqual(search.toolCalls[0].args, {});
+  const [html] = await search.call('search_materials', {query: 'Beobachtung begründen', lesson: source}, signal);
+  const [worksheet] = JSON.parse(html.text).matches;
+  assert.equal(worksheet.path, 'interaktiv/satzmuster');
+  assert.match(worksheet.excerpt, /eine Beobachtung nennen/);
+  const [preview] = await search.call('read_material', {lesson: worksheet.lesson, path: worksheet.path}, signal);
+  assert.match(JSON.parse(preview.text).text, /eine Beobachtung nennen/);
 });
 
 test('reads, copies, exports and inspects synthetic archive material through protected staging', {timeout: 45_000}, async t => {
@@ -148,6 +174,9 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const card = initial.materials.find(material => material.kind === 'interactive');
   const exportedCard = await exportMaterial({lessons, lesson: source, path: card.path, workspace, signal});
   const copied = await importPackage({lessons, lesson: target, directory: exportedCard.directory, workspace, signal});
+  assert.equal(receipts.at(-2).status, 'pending');
+  assert.equal(receipts.at(-2).path, 'interaktiv/' + card.id);
+  assert.equal(receipts.at(-1).path, receipts.at(-2).path);
   const material = copied.materials.find(item => item.id === card.id);
   const placed = await lessons.inspectCanvas(target);
   const phase = await lessons.beginWork(signal, 'canvas', target);
@@ -173,6 +202,8 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   }
   receipts.length = 0;
   await assert.rejects(lessons.beginWork(signal, 'canvas', target, 'stale-session'), /Lehreransicht/);
+  await assert.rejects(lessons.place({external, expectedLesson: target, expectedSession: 'stale-session', signal}), /Lehreransicht/);
+  assert.deepEqual(receipts, []);
   const approved = await lessons.beginWork(signal, 'canvas', target);
   const worksheet = await lessons.place({external, phase: approved, expectedRevision: current.state.revision, signal});
   assert.equal(worksheet.installed.length, 2);
@@ -291,11 +322,6 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
     const action = process.argv[2];
     const marker = ${JSON.stringify(join(root, 'phase'))};
     if (action === 'status') console.log(JSON.stringify({archiveRoot: ${JSON.stringify(archive)}}));
-    else if (action === 'context') console.log(JSON.stringify({context: {lessonId: 'target', ready: true}}));
-    else if (action === 'find') console.log(JSON.stringify({lessons: [{id: 'target', title: 'Test'}]}));
-    else if (action === 'resolve') console.log(JSON.stringify({lesson: {id: 'target'}}));
-    else if (action === 'materials') console.log(JSON.stringify({lesson: {id: 'target'}, lessonId: 'target',
-      basis: {scope: 'lesson'}, materials: [{path: 'A.pdf'}]}));
     else if (action === 'order') {
       const file = process.argv[process.argv.indexOf('--file') + 1];
       process.on('SIGTERM', () => { writeFileSync(marker, 'aborted'); process.exit(0); });
@@ -303,8 +329,25 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
       setTimeout(() => { writeFileSync(marker, 'committed'); }, 5000);
     }
   `);
+  // Read commands run inside the host against the lesson HTTP endpoints.
+  // Keep the delayed write in the separate CLI so abort still exercises SIGTERM.
+  const lesson = {id: 'target', title: 'Test', classId: 'class', subjectId: 'subject', seriesId: 'series'};
+  const sessions = teachingAgentPrefix + '/sessions';
+  const jobs = sessions + '/teacher/jobs';
   const server = createServer((request, response) => {
-    response.end(JSON.stringify({root, nodeBinary: process.execPath}));
+    const reply = data => response.end(JSON.stringify(data));
+    if (request.url === '/api/agent-kit') return reply({root, nodeBinary: process.execPath});
+    if (request.url === '/api/archive/status') return reply({available: true, archiveRoot: archive});
+    if (request.url === '/api/archive') return reply({classes: [{id: 'class', label: 'Klasse'}],
+      catalog: {subjects: [{id: 'subject', classId: 'class', label: 'Fach'}],
+        series: [{id: 'series', subjectId: 'subject', label: 'Reihe'}], lessons: [lesson]}});
+    if (request.url === '/api/archive/lessons/target/materials') return reply({
+      lessonId: 'target', basis: {scope: 'lesson'}, materials: [{path: 'A.pdf'}]});
+    if (request.url === sessions) return reply({sessions: [{id: 'teacher', protocol: teachingAgentProtocol}]});
+    if (request.url === jobs && request.method === 'POST') return reply({});
+    if (request.url.startsWith(jobs + '/')) return reply({status: 'completed',
+      result: {ok: true, context: {lessonId: 'target', ready: true}}});
+    response.writeHead(404).end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {server.close(); server.closeAllConnections();});
@@ -319,7 +362,7 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
   const changes = watch(root, {signal: AbortSignal.timeout(8000)});
   const order = {previousPaths: ['A.pdf'], paths: ['A.pdf']};
   const pending = adapter.call('archive_request', {action: 'order',
-    optionsJson: JSON.stringify({lesson: 'target', order})}, controller.signal);
+    options: {lesson: 'target', order}}, controller.signal);
   const rejected = assert.rejects(pending, {name: 'AbortError'});
   for await (const event of changes) {
     if (event.filename !== 'phase') continue;
@@ -330,4 +373,49 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
   await rejected;
   assert.equal(await readFile(marker, 'utf8'), 'aborted');
   assert.deepEqual(await readdir(staging), []);
+});
+
+test('chat requests pin one teacher and its canvas across workspace tools and reconnects', async t => {
+  const archive = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-bound-teacher-')));
+  t.after(() => rm(archive, {recursive: true, force: true}));
+  const views = ['first', 'second'].map(id => ({
+    id, protocol: 'tafelraum-teaching-agent-v1', canvasSessionId: id + '-board',
+  }));
+  let connected = [];
+  const lesson = {id: 'target', title: 'Test', classId: 'group', subjectId: 'subject', seriesId: 'series'};
+  const server = createServer((req, res) => {
+    const reply = value => res.end(JSON.stringify(value));
+    if (req.url === '/api/agent-kit') return reply({nodeBinary: process.execPath, root: resolve('.')});
+    if (req.url === '/api/archive/status') return reply({available: true, archiveRoot: archive});
+    if (req.url === '/api/archive') return reply({classes: [{id: 'group'}], catalog: {
+      subjects: [{id: 'subject', classId: 'group'}], series: [{id: 'series', subjectId: 'subject'}], lessons: [lesson],
+    }});
+    if (req.url === '/api/teaching-agent/sessions') return reply({sessions: connected});
+    if (req.url === '/api/canvas-agent/sessions') return reply({sessions: views.map(view =>
+      ({id: view.id + '-board', lessonId: 'target'}))});
+    const route = req.url.match(/^\/api\/(teaching|canvas)-agent\/sessions\/([^/]+)\/jobs/);
+    if (!route) { res.statusCode = 404; return reply({}); }
+    if (req.method === 'POST') return reply({});
+    const view = connected.find(item => item.id === route[2]);
+    return reply({status: 'completed', result: {ok: true, session: route[2],
+      context: {ready: true, lessonId: lesson.id, canvasSessionId: view?.canvasSessionId}}});
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const commands = await connectLessons({origin: 'http://127.0.0.1:' + server.address().port, archive});
+  await assert.rejects(commands.forTeacher(), /Keine Lehreransicht/);
+  connected = [views[0]];
+  const first = await commands.forTeacher();
+  connected = views;
+  await assert.rejects(commands.forTeacher(), /Mehrere Lehreransichten/);
+  const second = (await commands.forTeacher('second')).withWorkspace(archive);
+  assert.equal((await second.context()).canvasSessionId, undefined);
+  const results = await Promise.all([first.inspectCanvas('target'), second.inspectCanvas('target')]);
+  assert.deepEqual(results.map(result => result.session), ['first-board', 'second-board']);
+  views[1].canvasSessionId = undefined;
+  await assert.rejects(second.inspectCanvas('target'), /Verbindung zur Tafel/);
+  connected = [views[0]];
+  await assert.rejects(commands.forTeacher('second'), /nicht mehr verbunden/);
+  await assert.rejects(second.context());
+  await assert.rejects(second.archiveCommand('link', {lesson: 'target', link: 'https://example.test/'}), /nicht mehr verbunden/);
 });

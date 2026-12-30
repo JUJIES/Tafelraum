@@ -44,6 +44,51 @@ async function assertButtonStates(page,button){
  assert.deepEqual(await button.evaluate(inspect),focused,await button.textContent());
 }
 
+async function checkRoomSystemColors(room,hide) {
+ await room.emulateMedia({forcedColors:'active'});
+ await hide.focus();
+ await room.keyboard.press('Shift+Tab');
+ await room.keyboard.press('Tab');
+ assert.ok(await hide.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle==='solid'));
+ await hide.screenshot({animations:'disabled',path:path.join(output,'chromium-room-forced-focus.png')});
+ // The focus ring can survive while the mask itself disappears.
+ const glyph=await hide.locator('.fluent-toolbar-icon').screenshot({animations:'disabled'});
+ assert.ok(await room.evaluate(async encoded=>{
+  const image=await createImageBitmap(new Blob([Uint8Array.fromBase64(encoded)],{type:'image/png'}));
+  const ctx=new OffscreenCanvas(image.width,image.height).getContext('2d');
+  ctx.drawImage(image,0,0);
+  const pixels=ctx.getImageData(0,0,image.width,image.height).data;
+  return pixels.some((channel,index)=>Math.abs(channel-pixels[index%4])>100);
+ },glyph.toString('base64')),'The chevron must remain visible inside the focused button');
+ await room.emulateMedia({forcedColors:'none'});
+}
+
+async function checkNotesToggle(page,engine) {
+ const trigger=page.getByRole('button',{name:'Stundennotizen',exact:true});
+ const notes=page.getByRole('dialog',{name:'Stundennotizen'});
+ let reads=0;
+ const count=request=>{if(request.url().endsWith('/lesson-notes')&&request.method()==='GET')reads++;};
+ page.on('request',count);
+ await trigger.click();
+ await notes.getByRole('textbox',{name:'Stundennotizen'}).waitFor();
+ const initial=reads;
+ assert.ok(initial>0);
+ await trigger.locator('svg').click();
+ assert.equal(await trigger.getAttribute('aria-expanded'),'false',engine+' second click must close notes');
+ assert.equal(await notes.count(),0);
+ assert.equal(reads,initial);
+ page.off('request',count);
+ await trigger.press('Enter');
+ await notes.waitFor();
+ await page.keyboard.press('Escape');
+ await notes.waitFor({state:'detached'});
+ assert.ok(await trigger.evaluate(el=>el===document.activeElement));
+ await trigger.click();
+ await notes.getByRole('textbox',{name:'Stundennotizen'}).waitFor();
+ await page.mouse.click(5,5);
+ await notes.waitFor({state:'detached'});
+}
+
 try {
  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
  // Import once. WebKit reopens that archive and places the same entry a second time.
@@ -58,6 +103,7 @@ try {
   await page.goto(origin+'/?dev=1');
   const settings=page.getByRole('button',{name:'Einstellungen',exact:true});await settings.waitFor();
   assert.equal(await page.locator('.topbar-utility-group > .desktop-update-menu, .topbar-utility-group > .desktop-update-trigger').count(),0);
+  await checkNotesToggle(page,name);
   const boardSaved=()=>page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
   if(!placements){
@@ -70,6 +116,20 @@ try {
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
   const versionLabel=distribution.officialUpdates?'Version und Updates':'Version';
+  // Escape returns through the two layers, preserving a usable keyboard path.
+  await settings.focus();
+  await page.keyboard.press('Enter');
+  const help=page.getByRole('button',{name:'Tastenkürzel',exact:true});
+  await help.press('Enter');
+  const shortcuts=page.getByRole('dialog',{name:'Tastenkürzel',exact:true});
+  await shortcuts.waitFor();
+  await page.keyboard.press('Escape');
+  await shortcuts.waitFor({state:'hidden'});
+  assert.equal(await help.evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Escape');
+  await page.locator('.settings-popover').waitFor({state:'hidden'});
+  assert.equal(await settings.evaluate(el=>el===document.activeElement),true,'Escape returns keyboard focus to Settings');
+
   for(const [theme,width,height] of [['light',1440,1000],['dark',800,1000],['dark',800,320],['light',320,700]]) {
    await page.setViewportSize({width,height});await settings.click();
    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.getByRole('switch',{name:theme==='dark'?'Dunkles Design aktivieren':'Helles Design aktivieren',exact:true}).click();
@@ -78,21 +138,19 @@ try {
    assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
    assert.equal(await page.getByRole('heading',{name:'Unterrichtsassistent',exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).count(),0);
-   const themeControl=page.getByRole('combobox',{name:theme==='dark'?'Dunkles Design':'Helles Design',exact:true});
+   assert.equal(await page.locator('html').getAttribute('data-theme-variant'),theme==='dark'?'clear':'calm');
+   assert.equal(await page.locator('.settings-theme-variant').count(),0);
    await page.locator('.settings-popover').evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
-   const target=await themeControl.boundingBox();assert.ok(target.height>=48,JSON.stringify(target));
    const language=page.getByRole('combobox',{name:'Sprache',exact:true});
    const languageTarget=await language.boundingBox();assert.ok(languageTarget.height>=48,JSON.stringify(languageTarget));
-   assert.equal(languageTarget.width,target.width);
-   for(const control of [themeControl,language]) assert.equal(await control.evaluate(el=>{
+   for(const control of [language]) assert.equal(await control.evaluate(el=>{
     const wrapper=el.parentElement,box=wrapper.getBoundingClientRect(),visual=getComputedStyle(wrapper,'::before');
     return box.height-parseFloat(visual.top)-parseFloat(visual.bottom);
    }),36,'visible dropdown face is flatter while the native input retains its touch height');
-   assert.ok(target.width<=128,'dropdowns remain compact');
-   assert.equal(languageTarget.x,target.x,'dropdowns share the same column');
+   assert.ok(languageTarget.width<=128,'dropdowns remain compact');
    const appearance=page.locator('.settings-section').first();
-   assert.deepEqual(await appearance.locator('.settings-select-row > span:first-child').allTextContents(),['Design','Sprache']);
-   for(const control of [themeControl,language]){
+   assert.deepEqual(await appearance.locator('.settings-select-row > span:first-child').allTextContents(),['Sprache']);
+   for(const control of [language]){
     assert.equal(await control.evaluate(el=>{
      const box=el.getBoundingClientRect(),row=el.closest('.settings-select-row').getBoundingClientRect(),menu=el.closest('.settings-popover').getBoundingClientRect();
      return box.left>=row.left&&box.right<=row.right&&box.left>=menu.left&&box.right<=menu.right;
@@ -164,12 +222,21 @@ try {
   await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   const hide=room.getByRole('button',{name:'Werkzeugleiste ausblenden',exact:true});await hide.waitFor();
   await hide.focus();assert.equal(await hide.evaluate(el=>getComputedStyle(el).outlineStyle),'none','Room shares the ring-free button focus');
-  assert.equal(await hide.locator('.fluent-toolbar-icon').getAttribute('style'),await page.locator('.toolbar-visibility-button .fluent-toolbar-icon').getAttribute('style')); 
+  // Room keeps its floating chevron while the teacher controls use the panel icon.
+  const glyph=await hide.locator('.fluent-toolbar-icon').evaluate(async el=>{
+    const url=getComputedStyle(el).maskImage.match(/^url\(["']?(.+?)["']?\)$/)[1];
+    const svg=await (await fetch(url)).text();
+    return new DOMParser().parseFromString(svg,'image/svg+xml').querySelector('path').getAttribute('d');
+  });
+  const expected=await readFile(path.join(app,'node_modules/@fluentui/svg-icons/icons/chevron_down_24_regular.svg'),'utf8');
+  assert.equal(glyph,expected.match(/<path[^>]* d="([^"]+)"/)[1]);
+  assert.equal(await page.locator('.toolbar-visibility-button .lucide-panel-right-close').count(),1);
   assert.equal(await hide.evaluate(el=>getComputedStyle(el).color),await room.locator('.room-tools__drag').evaluate(el=>getComputedStyle(el).color));
   const position=await room.locator('.room-tools').boundingBox();
   await room.screenshot({path:path.join(output,name+'-room-toolbar.png'),animations:'disabled'});
   await hide.click();await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   assert.deepEqual(await room.locator('.room-tools').boundingBox(),position);
+  if(name==='chromium')await checkRoomSystemColors(room,hide);
   if(!await page.getByRole('region',{name:'Präsentieren',exact:true}).isVisible())await page.locator('.live-host-trigger').click();
   await page.getByRole('button',{name:'Beenden',exact:true}).click();
   await context.close();
@@ -182,6 +249,7 @@ try {
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>fn,invoke:async(cmd,args)=>{
     window.testCommands.push(cmd);
     if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
+    if(cmd==='room_display_inventory')return {pair:'test',selected:'2',devices:[{id:'1',name:'Pult'},{id:'2',name:'Klasse'}]};
     if(cmd==='plugin:app|version')return 'settings-test';
     if(cmd==='desktop_update_overview')return window.testOverview;
     if(cmd==='request_desktop_update_check'&&window.testUpdateError)throw Error('Synthetic update failure');
@@ -194,6 +262,24 @@ try {
   nativePage.on('pageerror',error=>errors.push(name+' native boundary: '+error.message));
   await nativePage.goto(origin+'/?dev=1');
   const nativeSettings=nativePage.getByRole('button',{name:'Einstellungen',exact:true});await nativeSettings.waitFor();
+  if(process.platform==='darwin'){
+   // The canvas takes initial focus on mount, which can interrupt the grip keypress in WebKit.
+   await nativePage.locator('.excalidraw canvas').first().waitFor();
+   await nativePage.locator('.toolbar .drag-handle').press('ArrowUp');
+   await nativePage.locator('html[data-toolbar="top"]').waitFor();
+   await nativePage.getByRole('button',{name:'Präsentieren',exact:true}).click();
+   const panel=nativePage.locator('.live-host-panel');
+   await panel.locator('select').waitFor();
+   const overlap=await panel.evaluate(el=>{
+    const bar=document.querySelector('.toolbar').getBoundingClientRect();
+    const heading=el.querySelector('h2').getBoundingClientRect();
+    const x=Math.max(bar.left,heading.left),right=Math.min(bar.right,heading.right);
+    const y=Math.max(bar.top,heading.top),bottom=Math.min(bar.bottom,heading.bottom);
+    return x<right && y<bottom && el.contains(document.elementFromPoint((x+right)/2,(y+bottom)/2));
+   });
+   assert.ok(overlap,'Presentation heading must be in front of the top toolbar');
+   await panel.getByRole('button',{name:'Schließen'}).click();
+  }
   await nativeSettings.click();
   if(process.platform==='darwin'){
    await nativePage.getByRole('region',{name:'Unterrichtsassistent',exact:true}).getByRole('button',{name:'Medien-API',exact:true}).waitFor();

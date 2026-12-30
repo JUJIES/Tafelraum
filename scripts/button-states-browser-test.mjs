@@ -17,7 +17,8 @@ import React from 'react';import {createRoot} from 'react-dom/client';
 import {DocumentImageEditor} from '/src/canvas/DocumentImageEditor.tsx';
 import {CanvasRecoveryDialog} from '/src/canvas/CanvasRecoveryDialog.tsx';
 import {MobileCaptureControls} from '/src/MobileCaptureControls.tsx';
-import {StudentNotes,CourseStudentsEditor} from '/src/StudentNotes.tsx';
+import {MaterialFocusButton,ShowMaterialButton} from '/src/canvas/CanvasQuickActionButtons.tsx';
+import {LessonNotes} from '/src/LessonNotes.tsx';
 import {ShortcutHelp} from '/src/ShortcutHelp.tsx';
 import {DistributionSettings} from '/src/DistributionSettings.tsx';
 import '/src/styles.css';
@@ -27,18 +28,22 @@ canvas.getContext('2d').fillRect(0,0,400,240);const source=canvas.toDataURL();
 const result={dataURL:source,width:400,height:240,rect:{x:0,y:0,width:1,height:1},uncertain:false};
 const anchor={left:30,right:450,top:70,bottom:90};
 const components={
+ quick:()=>h('div',{className:'image-quick-actions'},
+   h(MaterialFocusButton,{label:'Fokus',position:{x:120,y:120},focused:true,onClick:noop}),
+   h(MaterialFocusButton,{label:'Fokus',position:{x:180,y:120},focused:false,onClick:noop}),
+   h(ShowMaterialButton,{position:{x:240,y:120},showing:true,onClick:noop})),
+
  document:()=>h(DocumentImageEditor,{source,result,fixedRect:null,angle:0,mirrorX:false,mirrorY:false,saving:false,error:null,onCancel:noop,onApply:noop}),
  recovery:()=>h(CanvasRecoveryDialog,{resolve:noop}),
  capture:()=>h(MobileCaptureControls,{capture:{state:{session:{title:'Synthetic lesson',connected:true,savedCount:0}},busy:false,error:null,change:async()=>true},open:true,onClose:noop,lessonId:'synthetic',lessonTitle:'Synthetic lesson'}),
- notes:()=>h(StudentNotes,{lessonId:'synthetic',anchor,onClose:noop,onEditStudents:noop}),
- roster:()=>h(CourseStudentsEditor,{classId:'synthetic',anchor,onClose:noop}),
+ notes:()=>h(LessonNotes,{lessonId:'synthetic',anchor,onClose:noop}),
  shortcuts:()=>h(ShortcutHelp),ai:()=>h(DistributionSettings),
 };
 createRoot(document.getElementById('root')).render(h('div',{className:'app-shell'},h(components[kind])));
 </script></body></html>`;
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),server:{host:'127.0.0.1',port:0,watch:{ignored:['**/agent-kit/**','**/.agent-kit-*/**']}},plugins:[react(),{name:'button-audit',configureServer(vite){vite.middlewares.use((req,res,next)=>{
  if(req.url?.startsWith('/audit.html')){void vite.transformIndexHtml('/audit.html',html).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
- if(req.url?.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url.includes('sentence-check')?{supported:true,configured:true}:req.url.includes('student-notes')?{lessonId:'synthetic',classId:'synthetic',rows:[]}: {classId:'synthetic',revision:'fixture',students:[]}));return;}next();
+ if(req.url?.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url.includes('sentence-check')?{supported:true,configured:true}:{archiveKey:'test',lessonId:'synthetic',text:'',revision:null}));return;}next();
 });}}]});
 const results=[],errors=[];let browser;
 async function state(button){return button.evaluate(el=>{const s=getComputedStyle(el);return {outline:s.outlineStyle,background:s.backgroundColor,border:s.borderColor,color:s.color,filter:s.filter};});}
@@ -49,13 +54,27 @@ try{
   browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:1280,height:1000}});
   await context.route('**/*',route=>route.request().url().startsWith(origin)||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());
   const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));
-  for(const theme of ['light','dark'])for(const kind of ['document','recovery','capture','notes','roster','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
+  if(engineName==='chromium'){
+   await page.emulateMedia({forcedColors:'active'});
+   await page.goto(origin+'/audit.html?kind=shortcuts');
+   const trigger=page.getByRole('button',{name:'Tastenkürzel',exact:true});
+   await trigger.waitFor();
+   await page.keyboard.press('Tab');
+   assert.ok(await trigger.evaluate(el=>el.matches(':focus-visible')));
+   assert.equal((await state(trigger)).outline,'solid','System colors need a visible focus outline');
+   await page.keyboard.press('Enter');
+   const close=page.getByRole('button',{name:'Tastenkürzel schließen'});
+   await close.waitFor();
+   assert.ok(await close.evaluate(el=>el.matches(':focus-visible')));
+   assert.equal((await state(close)).outline,'solid');
+   await page.emulateMedia({forcedColors:'none'});
+  }
+  for(const theme of ['light','dark'])for(const kind of ['document','recovery','capture','notes','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
    await page.goto(origin+'/audit.html?kind='+kind);await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    if(kind==='shortcuts')await page.getByRole('button',{name:'Tastenkürzel',exact:true}).click();
    if(kind==='ai')await page.getByRole('button',{name:'Medien-API',exact:true}).click();
    const dialog=page.getByRole('dialog');await dialog.waitFor();
-   if(kind==='notes')await dialog.getByRole('button',{name:'Namen hinterlegen',exact:true}).waitFor();
-   if(kind==='roster')await dialog.locator('input').first().waitFor();
+   if(kind==='notes')await dialog.getByRole('textbox',{name:'Stundennotizen',exact:true}).waitFor();
    if(kind==='ai')await dialog.getByText('Hinterlegt',{exact:true}).waitFor();
    const buttons=dialog.locator('button:enabled:not(.document-image-handle):not([aria-pressed="true"])');
    let count=0;
@@ -76,8 +95,25 @@ try{
    assert.ok(count>0,kind);results.push({engine:engineName,theme,kind,buttons:count});
    await page.mouse.move(0,0);await page.screenshot({path:path.join(output,`${engineName}-${theme}-${kind}.png`),animations:'disabled'});
   }
+  for(const theme of ['light','dark']){
+   await page.goto(origin+'/audit.html?kind=quick');
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   const focused=page.locator('.image-center-button[aria-pressed="true"]');
+   const neutral=page.locator('.image-center-button[aria-pressed="false"]');
+   const shown=page.locator('.image-focus-button');
+   await shown.waitFor();
+   await page.mouse.move(0,0);await settle(shown);const disabled=await state(shown),rest=await state(focused);
+   await shown.hover();await settle(shown);assert.deepEqual(await state(shown),disabled);
+   await neutral.hover();await settle(neutral);const hover=await state(neutral);
+   await focused.hover();await settle(focused);const active=await state(focused);
+   assert.notEqual(active.background,rest.background,engineName+'/'+theme+': selected controls need a visible hover state');
+   assert.notEqual(active.background,hover.background,engineName+'/'+theme+': hovering a focused item must retain its selected surface');
+   await page.mouse.move(0,0);await page.keyboard.press('Tab');await focused.focus();await settle(focused);
+   assert.deepEqual(await state(focused),active,engineName+'/'+theme+': focus and hover must preserve the same selected surface');
+   results.push({engine:engineName,theme,kind:'quick',buttons:3});
+  }
   await browser.close();browser=null;
  }
  assert.deepEqual(errors,[]);await writeFile(path.join(output,'report.json'),JSON.stringify({profile:distribution.profile,results},null,2)+'\n');
- console.log(`${distribution.profile}: ${results.length} actual dialog/theme/browser cases, ${results.reduce((n,r)=>n+r.buttons,0)} button checks passed`);
+ console.log(`${distribution.profile}: ${results.length} component/theme/browser cases, ${results.reduce((n,r)=>n+r.buttons,0)} button checks passed`);
 }finally{await browser?.close();await server.close();await rm(temporary,{recursive:true,force:true});}

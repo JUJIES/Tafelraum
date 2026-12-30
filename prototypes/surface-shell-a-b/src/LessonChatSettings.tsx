@@ -1,19 +1,44 @@
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
-import {ChevronDown, ChevronRight, Trash2} from 'lucide-react';
-import {useState} from 'react';
+import {ChevronDown, ChevronRight, Globe, Smartphone, Trash2} from 'lucide-react';
+import QRCode from 'qrcode';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {chatAction, lessonChatMode, useLessonChat, type LessonChat} from './lesson-chat-client';
 import {t} from './i18n';
 import {openExternalWebUrl} from './canvas/external-link';
+
+function DeviceLoginQr({url}: {url: string}) {
+  const [image, setImage] = useState('');
+  useEffect(() => {
+    let active = true;
+    // Keep the manual link available if local rendering fails.
+    void QRCode.toDataURL(url, {scale: 10, margin: 4, errorCorrectionLevel: 'M'})
+      .then(data => { if (active) setImage(data); }).catch(() => {});
+    return () => { active = false; };
+  }, [url]);
+  return image ? <img src={image} alt={t('QR-Code zur Geräteanmeldung bei OpenAI')}/> : null;
+}
 
 export function LessonChatSettings({chat, onAgentRights}: {
   chat: LessonChat; onAgentRights?(trigger: HTMLButtonElement): void;
 }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
-  if (!lessonChatMode) return null;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [choosing, setChoosing] = useState(false);
   const fixture = lessonChatMode === 'fixture';
   const personal = lessonChatMode === 'personal';
   const phase = chat.status?.phase;
+  const pending = phase === 'authorizing';
+  const canChoose = personal && !chat.connected && !chat.status?.canDisconnect;
+  const showDialog = personal && (pending || (choosing && canChoose && phase !== 'unavailable'));
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (showDialog && !element?.open) element?.showModal();
+    if (!showDialog) element?.close();
+    if (pending || !showDialog) setChoosing(false);
+  }, [showDialog, pending]);
+  if (!lessonChatMode) return null;
+  const device = pending ? chat.status?.device : undefined;
   const status = fixture ? t('Testmodell · Mit synthetischem Archiv verbunden')
     : phase === 'disconnecting' || (working && chat.connected) ? t('Verbindung wird getrennt …')
     : chat.connected ? chatRecipient(chat)
@@ -21,19 +46,23 @@ export function LessonChatSettings({chat, onAgentRights}: {
     : phase === 'authorizing' ? t('Warte auf Zustimmung …')
     : phase === 'unavailable' ? t('Der Assistent ist gerade nicht erreichbar.')
     : chat.status?.detail ? t(chat.status.detail) : '';
-  const blocked = working || !phase || phase === 'unavailable' || (chat.busy && !chat.connected)
+  const blocked = lessonChatMode === 'practice' || working || !phase || phase === 'unavailable' || (chat.busy && !chat.connected)
     || phase === 'verifying' || phase === 'disconnecting';
   const actionLabel = chat.connected ? t('ChatGPT trennen') : t('ChatGPT verbinden');
 
-  async function change(action: 'connect' | 'disconnect') {
+  async function change(action: 'connect' | 'device' | 'cancel' | 'disconnect') {
     setWorking(true);
     setError('');
     try {
-      if (action === 'disconnect') {
+      if (action === 'cancel') {
+        await chatAction('login-cancel', {attemptId: chat.status?.attemptId});
+      } else if (action === 'disconnect') {
+        if (chat.status?.memoryConfigured && !window.confirm(t('ChatGPT trennen und die lokalen Codex-Erinnerungen löschen? Deine Gespräche bleiben erhalten.'))) return;
         await chatAction('logout', {}, chat.connected ? chat.connectionId : undefined);
       } else {
         if (personal && phase === 'disabled') await chatAction('enable');
-        const {authorizationUrl} = await chatAction<{authorizationUrl?: string}>('login', {});
+        const {authorizationUrl} = await chatAction<{authorizationUrl?: string}>('login',
+          action === 'device' ? {type: 'chatgptDeviceCode'} : {});
         if (!authorizationUrl) return;
         if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
         else location.assign(authorizationUrl);
@@ -42,16 +71,58 @@ export function LessonChatSettings({chat, onAgentRights}: {
     finally { setWorking(false); chat.refresh(); }
   }
 
+  function cancel() {
+    if (working) return;
+    if (pending && chat.status?.attemptId) void change('cancel');
+    else if (!pending) setChoosing(false);
+  }
+
   return <div className="lesson-chat-settings">
     <button className="settings-option lesson-chat-account" type="button" role="switch"
       aria-checked={chat.connected} aria-label={actionLabel} aria-describedby={status ? 'chat-account-status' : undefined}
-      title={actionLabel} disabled={fixture || blocked} onClick={() => void change(chat.connected ? 'disconnect' : 'connect')}>
+      title={actionLabel} disabled={fixture || blocked || pending} aria-haspopup={canChoose ? 'dialog' : undefined}
+      onClick={() => {
+        if (canChoose) { setError(''); setChoosing(true); }
+        else void change(chat.connected ? 'disconnect' : 'connect');
+      }}>
       <span>ChatGPT{status && <small id="chat-account-status" role="status">{status}</small>}</span>
       <span className="settings-option-switch" aria-hidden="true"><span/></span>
     </button>
+    {personal && <dialog ref={dialog} className="lesson-chat-access chat-login" aria-labelledby="chat-login-title"
+      onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); cancel(); }}>
+      <h2 id="chat-login-title">{t('Mit ChatGPT verbinden')}</h2>
+      {device ? <div className="lesson-chat-device" role="status">
+        <DeviceLoginQr key={device.verificationUrl} url={device.verificationUrl}/>
+        <span>{t('Scanne den QR-Code oder öffne den Link. Gib dort den Gerätecode ein.')}</span>
+        <a href={device.verificationUrl} target="_blank" rel="noopener noreferrer" onClick={event => {
+          if (!('__TAURI_INTERNALS__' in window)) return;
+          event.preventDefault();
+          void openExternalWebUrl(device.verificationUrl).catch(reason => setError(reason.message));
+        }}>{device.verificationUrl}</a>
+        <code>{device.userCode}</code>
+        <small>{t('Teile den Code mit niemandem.')}</small>
+      </div> : pending || phase === 'verifying' ? <p role="status">{status}</p> :
+        <div className="chat-login-options">
+          <button type="button" disabled={blocked} onClick={() => void change('connect')}>
+            <Globe size={32} aria-hidden="true"/>
+            <strong>{t('Im Browser anmelden')}</strong>
+            <small>{t('Auf diesem Mac fortfahren')}</small>
+          </button>
+          <button type="button" disabled={blocked} onClick={() => void change('device')}>
+            <Smartphone size={32} aria-hidden="true"/>
+            <strong>{t('Mit Gerätecode anmelden')}</strong>
+            <small>{t('Auf einem anderen Gerät bestätigen')}</small>
+          </button>
+        </div>}
+      {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
+      <button className="chat-login-cancel" type="button" disabled={working || (pending && !chat.status?.attemptId)}
+        onClick={cancel}>{pending ? t('Anmeldung abbrechen') : t('Abbrechen')}</button>
+    </dialog>}
+    {!personal && pending && chat.status?.attemptId && <button className="settings-option" disabled={working}
+      onClick={cancel}>{t('Anmeldung abbrechen')}</button>}
     {!chat.connected && !fixture && chat.status?.canDisconnect && <button className="settings-option"
       type="button" disabled={blocked} onClick={() => void change('disconnect')}>{t('ChatGPT trennen')}</button>}
-    {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
+    {!showDialog && error && t(error) !== status && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
     {chat.connected && onAgentRights && (personal || chat.collection !== undefined) &&
       <AgentRightsEntry chat={chat} settings onOpen={onAgentRights}/>}
     {chat.connected && personal && chat.connectionId &&

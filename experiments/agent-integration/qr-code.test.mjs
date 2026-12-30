@@ -94,9 +94,8 @@ test('a real checked worksheet decodes in screen and print proofs through the pr
   const lessons = {context: async () => ({ready: false})};
   const author = await createKitAuthoring({kit: {root, revision: 'synthetic', nodeBinary: process.execPath}, workspace: staging,
     sourceWorkspace: workspace, lessons, allowPrivateDraft: true, navigation: true});
-  t.after(() => author.close());
   const studio = withStudioTools(author, lessons, {}, workspace, undefined, {personal: true, workMode: 'draft', offerMaterial() {}});
-  const stage = studio.call('stage_worksheet_pair', {worksheetPath: 'sheet', solutionPath: 'key', revision: false}, signal);
+  const stage = studio.call('stage_worksheet_pair', {worksheetPath: 'sheet', solutionPath: 'key'}, signal);
   const [_, print] = await Promise.all([stage, run('read_qr_code', {page: 'worksheet-print'}, studio)]);
   assert.deepEqual(print.codes.map(item => item.text), [text]);
   const {proofs} = await author.worksheetOffer();

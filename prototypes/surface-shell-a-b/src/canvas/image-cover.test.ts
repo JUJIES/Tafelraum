@@ -6,6 +6,9 @@ import {
   forgetImageCover,
   imageCoverRectToScene,
   imagePointToNormalized,
+  indexImageCover,
+  coverSceneElements,
+  selectionAfterCoverChange,
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
@@ -156,4 +159,57 @@ test("ignores malformed remembered cover data", () => {
       },
     },
   }), null);
+});
+
+test("a fresh cover index retains the first live matching cover in scene order", () => {
+  const first = {customData: {role: "image-cover", imageId: "a"}, isDeleted: false};
+  const second = {...first};
+  const other = {customData: {...first.customData, imageId: "b"}, isDeleted: false};
+  const scene = [{...first, isDeleted: true}, {customData: {imageId: "a"}}, first, second, other];
+  const scan = () => {
+    const covers = new Map<string, typeof scene[number]>();
+    for (const element of scene) indexImageCover(covers, element);
+    return covers;
+  };
+  assert.equal(scan().get("a"), first);
+  first.isDeleted = true;
+  assert.equal(scan().get("a"), second);
+  assert.equal(scan().get("b"), other);
+});
+
+test("cover previews preserve target order, duplicate and orphan covers, excluding unrelated or deleted elements", () => {
+  const cover = (id: string, imageId: string) => ({ id, customData: { role: "image-cover", imageId } });
+  const scene = [
+    cover("front", "target"), { id: "ink" }, { id: "target" }, cover("back", "target"),
+    { ...cover("removed", "ink"), isDeleted: true }, cover("orphan", "gone"), { id: "gone", isDeleted: true },
+  ];
+  const covers = new Map<string, typeof scene[number]>();
+  for (const element of scene) indexImageCover(covers, element);
+  assert.deepEqual(coverSceneElements(scene, covers).map(item => item.id), ["front", "target", "back", "orphan"]);
+  assert.equal(covers.get("target"), scene[0]);
+});
+
+test("Jade keeps the crop and dock edge of earlier finishes when reopening a board", () => {
+  const rect = { x: 0.25, y: 0, width: 0.75, height: 1 };
+  for (const finish of [undefined, "glass", "opaque", "pigment"]) {
+    const memory = { version: 1, edge: "right", rect, finish };
+    const customData = { tafelraumImageCoverMemory: memory };
+    assert.deepEqual(recallImageCover({ customData }), { edge: "right", rect });
+    assert.equal(memory.finish, finish);
+  }
+});
+
+test("batch cover changes retain live selection and attach only covers of selected targets", () => {
+  const elements = [
+    { id: "sheet" }, { id: "note" }, { id: "other" },
+    { id: "sheetMask", customData: { role: "image-cover", imageId: "sheet" } },
+    { id: "otherMask", customData: { role: "image-cover", imageId: "other" } },
+    { id: "removed", isDeleted: true, customData: { role: "image-cover", imageId: "sheet" } },
+  ];
+  const selected = { sheet: true, note: true, removed: true };
+  assert.deepEqual(selectionAfterCoverChange(elements, selected, ["sheet"], false),
+    { sheet: true, note: true, sheetMask: true });
+  assert.deepEqual(selectionAfterCoverChange(elements, selected, ["sheet"], true), {});
+  assert.deepEqual(selectionAfterCoverChange(elements, selected, "sheet", false), {});
+  assert.deepEqual(selectionAfterCoverChange(elements, { other: true }, ["sheet"], false), {});
 });

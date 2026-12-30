@@ -1,3 +1,4 @@
+import {ChatPreviewLoading} from './ChatPreviewLoading';
 import {createContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent} from 'react';
 import {Minus, Plus, RotateCcw, X} from 'lucide-react';
 import {t} from './i18n';
@@ -14,6 +15,7 @@ export function useChatZoom() {
   });
   function change(step: number) {
     const next = step ? Math.min(max, Math.max(min, size + step)) : defaultSize;
+    if (next === size) return;
     setSize(next);
     writeBrowserCache(sizeKey, String(next));
   }
@@ -53,10 +55,11 @@ export function ChatZoom({size, change}: ReturnType<typeof useChatZoom>) {
   }}>
     <button className="action-button" type="button" aria-expanded={open} aria-label={t('Chat-Schriftgröße')}
       title={t('Chat-Schriftgröße')} onClick={() => setOpen(!open)}>Aa</button>
+    {/* Keep focus at either limit so Escape still reaches the zoom menu. */}
     {open && <div className="chat-zoom-controls">
-      <button className="action-button icon-only" type="button" disabled={size === min} aria-label={t('Schrift verkleinern')} onClick={() => change(-1)}><Minus size={17}/></button>
+      <button className="action-button icon-only" type="button" aria-disabled={size === min} aria-label={t('Schrift verkleinern')} onClick={() => change(-1)}><Minus size={17}/></button>
       <output>{size} px</output>
-      <button className="action-button icon-only" type="button" disabled={size === max} aria-label={t('Schrift vergrößern')} onClick={() => change(1)}><Plus size={17}/></button>
+      <button className="action-button icon-only" type="button" aria-disabled={size === max} aria-label={t('Schrift vergrößern')} onClick={() => change(1)}><Plus size={17}/></button>
       <button className="action-button icon-only" type="button" aria-label={t('Zurücksetzen')} title={t('Zurücksetzen')} onClick={() => change(0)}><RotateCcw size={16}/></button>
     </div>}
   </div>;
@@ -74,6 +77,7 @@ export const ChatWorkspace = createContext<Dispatch<SetStateAction<ChatSelection
 // Scaling the existing frame preserves its media clock and form state.
 function InteractivePreview({source, title}: {source: Source; title: string}) {
   const stage = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
   const [scale, setScale] = useState(1);
   const viewport = source.defaultViewport;
   useLayoutEffect(() => {
@@ -85,9 +89,17 @@ function InteractivePreview({source, title}: {source: Source; title: string}) {
     return () => observer.disconnect();
   }, [viewport]);
   return <div className="chat-side-stage" ref={stage}>
-    <iframe title={title} src={source.path} sandbox="allow-scripts" referrerPolicy="no-referrer"
+    {!ready && <SideLoading kind="interactive"/>}
+    <iframe title={title} onLoad={() => setReady(true)} data-ready={ready || undefined} src={source.path} sandbox="allow-scripts" referrerPolicy="no-referrer"
       allow="camera 'none'; microphone 'none'; geolocation 'none'"
       style={viewport ? {width: viewport.width, height: viewport.height, transform: 'scale(' + scale + ')'} : undefined}/>
+  </div>;
+}
+
+function SideLoading({kind}: {kind: WorkspaceMaterial['kind']}) {
+  return <div className="chat-side-loading" role="status">
+    {kind !== 'video' && <ChatPreviewLoading kind={kind}/>}
+    <span className={kind === 'video' ? undefined : 'sr-only'}>{t('Vorschau wird geladen…')}</span>
   </div>;
 }
 
@@ -116,7 +128,7 @@ export function ChatSidePreview({selection, close}: {selection: ChatSelection; c
       <button type="button" ref={closeButton} className="action-button icon-only" aria-label={t('Materialvorschau schließen')} onClick={close}><X size={18}/></button>
     </header>
     {failed ? <p role="alert">{t('Vorschau nicht verfügbar')}</p>
-      : !source ? <p role="status">{t('Vorschau wird geladen…')}</p>
+      : !source ? <SideLoading kind={selection.kind}/>
       : selection.kind === 'interactive' ? <InteractivePreview source={source} title={selection.title}/>
       : selection.kind === 'video' ? <video controls playsInline preload="metadata" aria-label={selection.title} src={source.path} onError={() => setFailed(true)}/>
       : <img alt={selection.title} src={source.path} onError={() => setFailed(true)}/>}

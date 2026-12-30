@@ -1,6 +1,6 @@
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
-import { getInteractiveHtmlPlacementSize } from "./interactive-html-embed";
-import { htmlPagePlacement } from "./interactive-html-pages";
+import { displaySize } from "./material-drop-size";
+import { interactiveHtmlCornerRadius } from "./interactive-html-embed";
 import { convertToExcalidrawElements, FONT_FAMILY, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, FileId, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { CanvasAudioAsset, CanvasImageAsset, CanvasInteractiveHtmlAsset, CanvasLink, CanvasTheme, CanvasVideoAsset, CanvasYouTubeAsset } from "./canvas-port";
@@ -12,8 +12,6 @@ import { canvasLinkPresentation } from "./canvas-link";
 
 // Shared material geometry and engine inputs for teacher placement and agent commands.
 const importedImageGap = 56;
-const importedImageMaxHeight = 720;
-const importedImageMaxWidth = 920;
 const videoPlayerRoundness = { type: 3 as const, value: 14 };
 
 export function canvasImageFiles(assets: readonly CanvasImageAsset[]): BinaryFileData[] {
@@ -21,24 +19,6 @@ export function canvasImageFiles(assets: readonly CanvasImageAsset[]): BinaryFil
     created: Date.now(), dataURL: asset.dataUrl as BinaryFileData["dataURL"],
     id: asset.id as FileId, mimeType: asset.mimeType,
   }));
-}
-
-export function interactiveHtmlMaterialSize(asset: CanvasInteractiveHtmlAsset) {
-  return asset.print?.layout === "shared-pages"
-    ? htmlPagePlacement(asset.print.orientation)
-    : getInteractiveHtmlPlacementSize(asset.defaultViewport, asset.print);
-}
-
-export function displaySize(asset: Pick<CanvasImageAsset, "pixelWidth" | "pixelHeight">) {
-  const scale = Math.min(
-    importedImageMaxWidth / asset.pixelWidth,
-    importedImageMaxHeight / asset.pixelHeight,
-    1,
-  );
-  return {
-    height: asset.pixelHeight * scale,
-    width: asset.pixelWidth * scale,
-  };
 }
 
 export function createImageElements(assets: readonly CanvasImageAsset[], x: number, y: number, centerY = false) {
@@ -55,7 +35,7 @@ export function createImageElements(assets: readonly CanvasImageAsset[], x: numb
             height: size.height,
             fileId: asset.id as FileId,
             status: "saved" as const,
-            roundness: asset.source.kind === "image" ? { type: 3 as const, value: 20 } : null,
+            roundness: { type: 3 as const, value: asset.source.kind === "pdf-page" ? interactiveHtmlCornerRadius : 20 },
             customData: {
               archiveMaterialPath: asset.source.archiveMaterialPath,
               assetId: asset.id,
@@ -141,7 +121,7 @@ export function createInteractiveHtmlElement(
     fillStyle: "solid" as const,
     opacity: 100,
     roughness: 0,
-    roundness: { type: 3 as const, value: 14 },
+    roundness: { type: 3 as const, value: interactiveHtmlCornerRadius },
     strokeColor: "transparent",
     strokeWidth: 1,
   }]);
@@ -216,8 +196,8 @@ export function createYouTubeElement(asset: CanvasYouTubeAsset, x: number, y: nu
   } as YouTubeMaterialElement;
 }
 
-export function createCanvasLinkElements(link: CanvasLink, x: number, y: number, theme: CanvasTheme) {
-  const presentation = canvasLinkPresentation(link.label, theme);
+export function createCanvasLinkElements(link: CanvasLink, x: number, y: number, theme: CanvasTheme, background?: string) {
+  const presentation = canvasLinkPresentation(link.label, theme, background);
   const [container, text] = convertToExcalidrawElements([{
     type: "rectangle" as const,
     x,

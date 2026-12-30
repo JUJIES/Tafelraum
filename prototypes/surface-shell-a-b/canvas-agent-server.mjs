@@ -6,6 +6,7 @@ async function body(req){let size=0,parts=[];for await(const chunk of req){size+
 /** RAM-only transport. It never reads or writes a lesson or replays delivered work. */
 export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000,prefix='/api/canvas-agent',protocol=canvasAgentProtocol,readCommand=readCanvasAgentCommand}={}){
  const sessions=new Map();
+ let closed=false;
  const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
  function current(id){const s=sessions.get(id);if(!s||now()-s.seen>leaseMs){if(s){s.wake?.();sessions.delete(id);}return null;}return s;}
  // Keep full replies for recent lookups. Older IDs stay reserved until this
@@ -83,6 +84,7 @@ export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000
   const url=new URL(req.url??'/','http://local');if(!url.pathname.startsWith(prefix+'/'))return next();
   // Custom header prevents form/opaque-sandbox requests; exact Origin defeats other local ports.
   if(!isLocalAgentRequest(req.headers))return reply(res,403,{error:'Lokaler Agentzugriff nicht erlaubt.'});
+  if(closed){res.setHeader('Connection','close');return reply(res,503,{error:'Lehreransicht nicht mehr verbunden.'});}
   try{
    if(url.pathname===prefix+'/sessions'&&req.method==='GET'){
     const entries=[...sessions.keys()].flatMap(id=>{const s=current(id);return s?.ready?[{id,lessonId:s.lessonId,title:s.title,protocol,
@@ -116,7 +118,9 @@ export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000
     if(s.polling)return reply(res,409,{error:'Lehreransicht wartet bereits.'});s.seen=now();s.polling=true;s.ready=true;
     try{
      if(!s.activities.size&&![...s.jobs.values()].some(j=>j.status==='queued'))await new Promise(resolve=>{const timer=setTimeout(done,pollMs);function disconnected(){s.ready=false;done();}function done(){clearTimeout(timer);res.off('close',disconnected);if(s.wake===done)s.wake=null;resolve();}s.wake=done;res.once('close',disconnected);});
-     if(res.destroyed)return;s.seen=now();expireJobs(s);const j=[...s.jobs.values()].find(j=>j.status==='queued');const extra=s.activities.size?{activities:[...s.activities.values()]}:{};s.activities.clear();
+     if(res.destroyed)return;
+     if(closed){res.setHeader('Connection','close');return reply(res,200,{job:null});}
+     s.seen=now();expireJobs(s);const j=[...s.jobs.values()].find(j=>j.status==='queued');const extra=s.activities.size?{activities:[...s.activities.values()]}:{};s.activities.clear();
      if(!j)return reply(res,200,{job:null,...extra});
      j.status='delivered';
      const {command}=j;
@@ -160,7 +164,7 @@ export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000
    return reply(res,405,{error:'Methode nicht erlaubt.'});
   }catch(e){if(!res.headersSent)reply(res,400,{error:e.message});}
  };
- return {middleware,capture,close(){for(const s of sessions.values())wake(s);sessions.clear();}};
+ return {middleware,capture,close(){closed=true;for(const s of sessions.values())wake(s);sessions.clear();}};
 }
 export function createTeachingAgentBroker(options={}){return createCanvasAgentBroker({...options,prefix:teachingAgentPrefix,protocol:teachingAgentProtocol,readCommand:readTeachingAgentCommand});}
 export function canvasAgentPlugin(){let broker;return{name:'tafelraum-canvas-agent',configureServer(server){broker=createCanvasAgentBroker();server.middlewares.use(broker.middleware);server.httpServer?.once('close',()=>broker.close());},configurePreviewServer(server){const b=createCanvasAgentBroker();server.middlewares.use(b.middleware);server.httpServer?.once('close',()=>b.close());}};}

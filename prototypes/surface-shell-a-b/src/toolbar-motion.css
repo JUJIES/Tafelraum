@@ -1,0 +1,337 @@
+/* Each slot owns the space it consumes on the teacher canvas. The teacher
+   wrapper uses display: contents, so interpolate on the workspace itself. */
+@property --dock-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --dock-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --dock-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --dock-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --shared-strip { syntax: "<number>"; inherits: false; initial-value: 0; }
+
+/* An independent fold moves just 12 px. When the rail is shared,
+   its split and the dock offset must follow the moving sidebar. */
+.app-shell { --tool-motion: 140ms ease-out; }
+/* Only the dock and its rails share the sidebar clock. Changing the
+   inherited value on the shell also restyles the full conversation. */
+.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat])
+  :is(.workspace, .toolbar, .toolbar-recall, .archive-edge, .lesson-chat-edge) {
+  --tool-motion: var(--panel-motion);
+}
+.app-shell .lesson-chat-teacher-shell > .workspace {
+  transition: --dock-left var(--tool-motion), --dock-right var(--tool-motion),
+    --dock-top var(--tool-motion), --dock-bottom var(--tool-motion), background-color 180ms ease;
+}
+[data-dock="left"] > .workspace { --dock-left: var(--dock-size); }
+[data-dock="right"] > .workspace { --dock-right: var(--dock-size); }
+[data-dock="top"] > .workspace { --dock-top: var(--dock-size); }
+[data-dock="bottom"] > .workspace { --dock-bottom: var(--dock-size); }
+[data-folded-dock="left"] > .workspace { --dock-left: 48px; }
+[data-folded-dock="right"] > .workspace { --dock-right: 48px; }
+[data-folded-dock="top"] > .workspace { --dock-top: 48px; }
+[data-folded-dock="bottom"] > .workspace { --dock-bottom: 48px; }
+:root[data-archive="closed"] [data-folded-dock="left"] > .workspace { --dock-left: 0px; }
+[data-lesson-chat="closed"] [data-folded-dock="right"] > .workspace { --dock-right: 0px; }
+
+/* With stops at 0 (shared rail), 48px and --dock-size, the smaller
+   remainder is the distance from the lower stop. The workspace moves
+   the input origin while its child keeps the larger bitmap. */
+@supports (width: mod(9px, 2px)) {
+  .app-shell .lesson-chat-teacher-shell > .workspace {
+    --dock-clip-left: min(mod(var(--dock-left), var(--dock-size)), mod(var(--dock-left), 48px));
+    --dock-clip-top: min(mod(var(--dock-top), var(--dock-size)), mod(var(--dock-top), 48px));
+    --dock-clip-right: min(mod(var(--dock-right), var(--dock-size)), mod(var(--dock-right), 48px));
+    --dock-clip-bottom: min(mod(var(--dock-bottom), var(--dock-size)), mod(var(--dock-bottom), 48px));
+  }
+}
+
+.app-shell .toolbar {
+  border: none;
+  background: transparent;
+  transition: opacity 140ms ease, translate var(--tool-motion);
+}
+.app-shell .toolbar.is-concealed {
+  filter: none;
+  translate: var(--fold-shift);
+  transition: opacity 100ms ease, translate var(--tool-motion);
+}
+:root[data-toolbar="left"] .app-shell .toolbar { --arrive: translateX(-20px); --fold-shift: -9px 0; }
+:root[data-toolbar="right"] .app-shell .toolbar { --arrive: translateX(20px); --fold-shift: 9px 0; }
+:root[data-toolbar="top"] .app-shell .toolbar { --arrive: translateY(-20px); --fold-shift: 0 -9px; }
+:root[data-toolbar="bottom"] .app-shell .toolbar { --arrive: translateY(20px); --fold-shift: 0 9px; }
+.app-shell .toolbar[data-preview] { opacity: .48; }
+:root[data-toolbar="left"] .app-shell .toolbar[data-preview="left"],
+:root[data-toolbar="right"] .app-shell .toolbar[data-preview="right"],
+:root[data-toolbar="top"] .app-shell .toolbar[data-preview="top"],
+:root[data-toolbar="bottom"] .app-shell .toolbar[data-preview="bottom"] { opacity: 1; }
+
+.dock-departure {
+  position: fixed;
+  pointer-events: none;
+  overflow: clip;
+  z-index: 24;
+}
+.dock-departure > span { position: absolute; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 7px; }
+.dock-departure[data-side="left"] { --depart: translateX(-12px); }
+.dock-departure[data-side="right"] { --depart: translateX(12px); }
+.dock-departure[data-side="top"] { --depart: translateY(-12px); }
+.dock-departure[data-side="bottom"] { --depart: translateY(12px); }
+
+.app-shell .toolbar-recall {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  isolation: isolate;
+  animation: none;
+  transition: --shared-strip var(--tool-motion), opacity 110ms 35ms ease;
+}
+:root .app-shell .toolbar-recall[inert] {
+  opacity: 0;
+  pointer-events: none;
+  transition: --shared-strip var(--tool-motion), opacity 85ms ease;
+}
+:root:is([data-toolbar="bottom"],[data-toolbar="top"]) .app-shell .toolbar-recall {
+  height: 48px;
+  left: var(--archive-offset);
+  right: var(--canvas-right);
+  transform: none;
+}
+:root[data-toolbar="bottom"] .app-shell .toolbar-recall { bottom: 0; }
+:root[data-toolbar="top"] .app-shell .toolbar-recall { top: 68px; }
+:root:is([data-toolbar="left"],[data-toolbar="right"]) .app-shell .toolbar-recall {
+  --settle: calc(var(--shared-strip) * (1.45 - .45 * var(--shared-strip)));
+  width: 48px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  top: calc(68px + (50% - 34px) * var(--settle));
+  bottom: 0;
+}
+:root[data-toolbar="left"] .app-shell .toolbar-recall { left: calc(var(--archive-offset) - 48px * var(--shared-strip)); }
+:root[data-toolbar="right"] .app-shell .toolbar-recall { right: calc(var(--canvas-right) - 48px * var(--shared-strip)); }
+/* The dock belongs to the teacher shell. Its recall button and archive
+   edge are inside it, the assistant panel is its sibling. Avoid watching
+   every canvas mutation through a :has() on the entire app. */
+:root[data-archive="closed"] [data-folded-dock="left"] :is(.toolbar-recall, .archive-edge),
+.app-shell[data-lesson-chat="closed"] [data-folded-dock="right"] .toolbar-recall,
+.app-shell[data-lesson-chat="closed"] [data-folded-dock="right"] ~ .lesson-chat-panel .lesson-chat-edge {
+  --shared-strip: 1;
+}
+.app-shell :is(.archive-edge,.lesson-chat-edge) {
+  transition: --shared-strip var(--tool-motion);
+}
+.app-shell .lesson-chat-edge { bottom: calc(50% * var(--shared-strip)); }
+.app-shell .archive-edge { bottom: calc((50% - 34px) * var(--shared-strip)); }
+.app-shell :is(.archive-edge,.lesson-chat-edge)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 1px;
+  background: var(--line-strong);
+  opacity: clamp(0, (var(--shared-strip) - .68) / .32, 1);
+}
+
+/* Only complete 48px targets fit between the two paging actions. */
+:root .app-shell .toolbar[data-pages] .toolbar-items {
+  flex: 0 0 var(--tool-page);
+  gap: 0;
+  scroll-snap-type: both mandatory;
+}
+:root .app-shell .toolbar[data-pages] .toolbar-items button { scroll-snap-align: start; margin: 0; }
+:root .app-shell .toolbar[data-pages] .toolbar-divider { flex: 0 0 0; position: relative; margin: 0; }
+:root .app-shell .toolbar[data-pages] .toolbar-divider::before {
+  content: "";
+  position: absolute;
+  inset: 10px auto 10px 0;
+  width: 1px;
+  background: var(--line);
+}
+:root:is([data-toolbar="left"],[data-toolbar="right"]) .app-shell .toolbar[data-pages] .toolbar-divider::before {
+  inset: 0 10px auto;
+  height: 1px;
+  width: auto;
+}
+:root:is([data-toolbar="left"],[data-toolbar="right"]) .toolbar[data-pages] .toolbar-items { margin-block: auto; }
+:root:is([data-toolbar="top"],[data-toolbar="bottom"]) .toolbar[data-pages] .toolbar-items { margin-inline-end: auto; }
+:root[data-toolbar="left"] .toolbar-visibility-button svg { transform: rotate(180deg); }
+:root[data-toolbar="top"] .toolbar-visibility-button svg { transform: rotate(-90deg); }
+:root[data-toolbar="bottom"] .toolbar-visibility-button svg { transform: rotate(90deg); }
+.app-shell .drag-handle svg { transition: transform 210ms ease; }
+:root:is([data-toolbar="left"],[data-toolbar="right"]) .drag-handle svg,
+.toolbar[data-preview="left"] + .dock-hint svg, .toolbar[data-preview="right"] + .dock-hint svg { transform: rotate(90deg); }
+
+/* The gradient points to the candidate edge. Hand off to the arriving
+   tools instead of carrying a bright rule across the moving canvas. */
+.dock-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  background: linear-gradient(to var(--fade),
+    color-mix(in srgb, var(--highlight) 32%, transparent), transparent 26px);
+}
+.dock-preview[data-arrived] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .dock-preview { transition: opacity var(--control-hover); }
+  @starting-style { .dock-preview { opacity: 0; } }
+}
+.dock-preview[data-side="left"] { --fade: right; }
+.dock-preview[data-side="right"] { --fade: left; }
+.dock-preview[data-side="top"] { --fade: bottom; }
+.dock-preview[data-side="bottom"] { --fade: top; }
+.dock-hint, .dock-menu {
+  z-index: 41;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+}
+.dock-hint:not([hidden]) {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.dock-hint svg { color: var(--highlight, var(--accent)); }
+.dock-menu { position: absolute; padding: 5px; width: 158px; }
+:root[data-toolbar="top"] .dock-menu { left: 5px; top: calc(100% + 6px); }
+:root[data-toolbar="bottom"] .dock-menu { left: 5px; bottom: calc(100% + 6px); }
+:root[data-toolbar="left"] .dock-menu { left: calc(100% + 6px); top: 5px; }
+:root[data-toolbar="right"] .dock-menu { right: calc(100% + 6px); top: 5px; }
+.dock-menu button {
+  width: 100%; min-height: 48px; padding: 0 14px; background: transparent; color: var(--text);
+  font: inherit; border: 0; border-radius: 8px; text-align: start; cursor: pointer;
+}
+.dock-menu button:is(:hover,:focus-visible,[aria-pressed="true"]) { background: var(--toolbar-strong); }
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .lesson-chat-teacher-shell > .workspace, .app-shell .toolbar, .app-shell .toolbar.is-concealed,
+  :root .app-shell .toolbar-recall, :root .app-shell .toolbar-recall[inert],
+  .app-shell :is(.archive-edge,.lesson-chat-edge), .app-shell .drag-handle svg { transition: none; }
+}
+
+.toolbar .tool-group {
+  position: relative;
+}
+.dock-departure > .departing-indicator,
+.tool-indicator {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  left: 0;
+  bottom: 0;
+  width: 22px;
+  height: 3px;
+  border-radius: 20px;
+  background: var(--highlight, var(--accent));
+  transform-origin: center;
+}
+:root[data-toolbar="bottom"] .tool-indicator {
+  top: 0;
+  bottom: auto;
+}
+:root:is([data-toolbar="left"], [data-toolbar="right"]) .tool-indicator {
+  top: 0;
+  bottom: auto;
+  width: 3px;
+  height: 22px;
+}
+:root[data-toolbar="left"] .tool-indicator {
+  left: auto;
+  right: 0;
+}
+.toolbar .tool-button.live-clip-tool[aria-pressed="true"] {
+  color: var(--success);
+}
+.toolbar .laser-tool-wrap button svg.wand-gesture {
+  overflow: visible;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.55;
+}
+.wand-gesture path,
+.cover-tool .lids,
+.canvas-history-actions circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wand-gesture .stick {
+  transform-box: view-box;
+  transform-origin: 4.4px 19.8px;
+}
+.cover-tool .slash,
+.lesson-notes-trigger path[pathLength] {
+  stroke-dasharray: 1;
+}
+nav.toolbar button svg:is(.clip-gesture, .puzzle-gesture) {
+  overflow: visible;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.5;
+}
+nav.toolbar button svg.center-gesture {
+  overflow: visible;
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.75;
+}
+nav.toolbar button svg.camera {
+  stroke-width: 1.65;
+}
+.camera circle {
+  vector-effect: non-scaling-stroke;
+}
+.toolbar .tool-group [data-tool] {
+  position: relative;
+}
+.toolbar .tool-group svg.primary-art {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  overflow: visible;
+  opacity: 0;
+  pointer-events: none;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.55;
+}
+.toolbar .tool-group [data-tool] > .primary-art {
+  z-index: 0;
+}
+.toolbar .tool-group [data-tool]:not([data-tool="hand"]) > :first-child {
+  position: relative;
+  z-index: 1;
+}
+[data-tool="selection"] .primary-art rect {
+  transform-box: fill-box;
+  transform-origin: left top;
+}
+[data-tool="eraser"] .primary-art path {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+nav.toolbar button svg.material-gesture {
+  overflow: visible;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.5;
+}
+.material-gesture g path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.toolbar [data-tool="hand"] svg.primary-art {
+  opacity: 1;
+}

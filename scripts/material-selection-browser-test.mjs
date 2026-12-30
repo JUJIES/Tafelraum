@@ -50,7 +50,18 @@ try{
    await projectedFrameClick(frame,page,frame.getByRole('button',{name:'Abspielen',exact:true}));await frame.waitForFunction(()=>window.tafelraumPlayback.getStatus().playing);await frame.evaluate(()=>window.tafelraumPlayback.execute({type:'pause'}));assert.equal((await element()).x,before.x);record('Language Bite: Play remains interactive while selected');
   }
   if(id==='worksheet'&&!touch){
-   await page.mouse.click(point.x,point.y);await settle();const handle=page.getByRole('button',{name:'Arbeitsblatt proportional skalieren',exact:true});await handle.waitFor();const hb=await handle.boundingBox(),base=await element();await drag(hb.x+hb.width/2,hb.y+hb.height/2,35,50);await page.waitForFunction(w=>window.clipFixture.api.getSceneElements().find(e=>!e.isDeleted&&e.customData?.materialKind==='interactive-html').width>w,base.width);await page.evaluate(()=>window.clipFixture.port.undo());await page.waitForFunction(w=>Math.abs(window.clipFixture.api.getSceneElements().find(e=>!e.isDeleted&&e.customData?.materialKind==='interactive-html').width-w)<.01,base.width);record('Worksheet corner still resizes proportionally, Undo restores');
+   await page.mouse.click(point.x,point.y);await settle();const handle=page.getByRole('button',{name:'Arbeitsblatt proportional skalieren',exact:true});await handle.waitFor();const hb=await handle.boundingBox(),base=await element();
+   await page.mouse.move(hb.x+hb.width/2,hb.y+hb.height/2);
+   await page.mouse.down();
+   await page.mouse.move(hb.x+30,hb.y+35,{steps:4});
+   const preview=await element();
+   assert.ok(preview.width>base.width);
+   await handle.dispatchEvent('lostpointercapture',{pointerId:9876});
+   assert.equal((await element()).width,preview.width,'Another pointer cannot cancel the active resize');
+   await page.evaluate(()=>window.dispatchEvent(new FocusEvent('blur')));
+   await page.mouse.up();
+   assert.equal((await element()).width,base.width,'Blur discards the resize before a late release');
+   await drag(hb.x+hb.width/2,hb.y+hb.height/2,35,50);await page.waitForFunction(w=>window.clipFixture.api.getSceneElements().find(e=>!e.isDeleted&&e.customData?.materialKind==='interactive-html').width>w,base.width);await page.evaluate(()=>window.clipFixture.port.undo());await page.waitForFunction(w=>Math.abs(window.clipFixture.api.getSceneElements().find(e=>!e.isDeleted&&e.customData?.materialKind==='interactive-html').width-w)<.01,base.width);record('Worksheet corner still resizes proportionally, Undo restores');
   }
   const materialBounds=await page.locator('.interactive-html-canvas-frame').boundingBox();
   const actionButtons=page.locator('.interactive-material-quick-actions button');await actionButtons.first().waitFor();

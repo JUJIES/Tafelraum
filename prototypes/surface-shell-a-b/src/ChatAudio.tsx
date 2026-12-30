@@ -9,7 +9,7 @@ const formats = new Map([
   ['audio/ogg', 'ogg'], ['audio/webm', 'webm'], ['audio/flac', 'flac'],
 ]);
 type Clip = {name?: string; type: string; data: string};
-type Props = {title: string; id: string; chat: LessonChat; speech?: boolean;
+type Props = {title: string; id: string; chat: Pick<LessonChat, 'connectionId' | 'conversation' | 'isCurrent'>; speech?: boolean;
   onLocate?: () => void; draggable?: boolean; onDragStart?: DragEventHandler<HTMLDivElement>};
 
 function time(value: number) {

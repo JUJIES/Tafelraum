@@ -32,6 +32,7 @@ export type ImageCoverHandle =
 export type ImageCoverEdge = "left" | "right" | "top" | "bottom";
 
 export type ImageCoverMemory = {
+  closedRect?: ImageCoverRect;
   edge: ImageCoverEdge;
   rect: ImageCoverRect;
 };
@@ -57,24 +58,29 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+export function imageCoverTarget(element: { customData?: Record<string, unknown> }) {
+  const data = element.customData;
+  return data?.role === imageCoverRole && typeof data.imageId === "string" ? data.imageId : undefined;
+}
+
 export function isImageCoverElement(element: { customData?: Record<string, unknown> }) {
-  return element.customData?.role === imageCoverRole
-    && typeof element.customData.imageId === "string";
+  return imageCoverTarget(element) !== undefined;
 }
 
 export function imageCoverBelongsTo(element: { customData?: Record<string, unknown> }, imageId: string) {
-  return isImageCoverElement(element) && element.customData?.imageId === imageId;
+  return imageCoverTarget(element) === imageId;
 }
 
 export function rememberImageCover(
   customData: Record<string, unknown> | null | undefined,
   rect: ImageCoverRect,
   edge: ImageCoverEdge,
+  closedRect?: ImageCoverRect,
 ) {
   return {
     ...customData,
     [imageCoverMemoryKey]: {
-      edge,
+      ...(closedRect?{closedRect}:{}),edge,
       rect: constrainImageCoverRect(rect),
       version: 1,
     },
@@ -84,7 +90,7 @@ export function rememberImageCover(
 export function recallImageCover(element: { customData?: Record<string, unknown> }): ImageCoverMemory | null {
   const stored = element.customData?.[imageCoverMemoryKey];
   if (!stored || typeof stored !== "object") return null;
-  const candidate = stored as { edge?: unknown; rect?: unknown; version?: unknown };
+  const candidate = stored as { closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
   if (candidate.version !== 1 || !isImageCoverEdge(candidate.edge) || !candidate.rect || typeof candidate.rect !== "object") {
     return null;
   }
@@ -93,6 +99,7 @@ export function recallImageCover(element: { customData?: Record<string, unknown>
     return null;
   }
   return {
+    ...(candidate.closedRect&&[candidate.closedRect.x,candidate.closedRect.y,candidate.closedRect.width,candidate.closedRect.height].every(isFiniteNumber)?{closedRect:constrainImageCoverRect(candidate.closedRect)}:{}),
     edge: candidate.edge,
     rect: constrainImageCoverRect(rect as ImageCoverRect),
   };
@@ -253,9 +260,43 @@ export function constrainImageCoverGeometry(image: ImageGeometry, cover: ImageGe
   return imageCoverRectToScene(image, constrainImageCoverRect(sceneCoverToImageRect(image, cover)));
 }
 
+export function indexImageCover<T extends {isDeleted?: boolean; customData?: Record<string, unknown>}>(
+  covers: Map<string, T>, element: T,
+) {
+  if (element.isDeleted) return;
+  const target = imageCoverTarget(element);
+  if (target !== undefined && !covers.has(target)) covers.set(target, element);
+}
+
+// A cover index only retains the first cover per target. Include every live
+// cover for repair, in scene order, even when its target is absent.
+export function coverSceneElements<T extends { id: string; isDeleted?: boolean; customData?: Record<string, unknown> }>(
+  elements: readonly T[], covers: ReadonlyMap<string, T>,
+) {
+  return elements.filter(element => !element.isDeleted && (covers.has(element.id) || isImageCoverElement(element)));
+}
+
 export function getImageCover(elements: readonly ExcalidrawElement[], imageId: ExcalidrawElement["id"]) {
   return elements.find((element) => (
     !element.isDeleted
     && imageCoverBelongsTo(element, imageId)
   )) ?? null;
+}
+
+// A batch keeps the current selection and includes newly attached covers.
+// Single toggles, removal and a selection that moved on clear the selection.
+export function selectionAfterCoverChange(
+  elements: readonly { id: string; isDeleted?: boolean; customData?: Record<string, unknown> }[],
+  selected: Readonly<Record<string, boolean>>,
+  request: string | string[],
+  discard: boolean,
+) {
+  const ids: Record<string, true> = {};
+  if (discard || !Array.isArray(request) || !request.some((id) => selected[id])) return ids;
+  for (const element of elements) {
+    if (element.isDeleted) continue;
+    const target = imageCoverTarget(element);
+    if (selected[element.id] || (target !== undefined && selected[target])) ids[element.id] = true;
+  }
+  return ids;
 }

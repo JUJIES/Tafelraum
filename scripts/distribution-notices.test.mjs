@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,cp,rm,copyFile,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,cp,rm,copyFile,symlink,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -101,7 +101,10 @@ async function runtimeFixture(t) {
  await f.file('runtime-licenses/node/LICENSE','complete original Node license');
  await f.file('runtime-licenses/node/provenance.json',{version:process.version,sha256:hash('complete original Node license')});
  await mkdir(path.join(resources,'runtime'),{recursive:true});
- await copyFile(process.execPath,path.join(resources,'runtime',process.platform==='win32'?'node.exe':'node'));
+ // The fixture only runs --version. Windows symlinks may require elevated privileges.
+ const runtime=path.join(resources,'runtime');
+ if(process.platform==='win32') await copyFile(process.execPath,path.join(runtime,'node.exe'));
+ else await symlink(process.execPath,path.join(runtime,'node'));
  return {...f,resources};
 }
 
@@ -128,4 +131,24 @@ test('teacher build must contain the complete local runtime font set, not only C
  assert.equal((await checkWebLicenseNotices(f.root,{built:'app'})).bundledFonts,1);
  await rm(path.join(f.root,'dist/fonts/Assistant/regular.woff2'));
  await assert.rejects(checkWebLicenseNotices(f.root,{built:'app'}),{code:'ENOENT'});
+});
+
+test('third-party notices match the direct app packages in the npm lockfile',async()=>{
+ const lock=JSON.parse(await readFile(new URL('../prototypes/surface-shell-a-b/package-lock.json',import.meta.url),'utf8'));
+ const notices=await readFile(new URL('../THIRD_PARTY_NOTICES.md',import.meta.url),'utf8');
+ const expected=[];
+ for(const group of ['dependencies','devDependencies']){
+  for(const name of Object.keys(lock.packages[''][group])){
+   const {version,license}=lock.packages['node_modules/'+name];
+   expected.push([name,version,license,group]);
+  }
+ }
+ const recorded=[];
+ for(const line of notices.split('\n')){
+  const [,label,version,license,use]=line.split('|').map(cell=>cell.trim());
+  if(!use?.startsWith('App, ')) continue;
+  const name=label.replace(/^\[([^\]]+)\]\(.+\)$/, '$1').replace(/^`(.+)`$/, '$1');
+  recorded.push([name,version,license,use.split(', ')[1]]);
+ }
+ assert.deepEqual(recorded.sort(),expected.sort());
 });

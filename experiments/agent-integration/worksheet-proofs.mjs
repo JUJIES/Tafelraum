@@ -1,5 +1,6 @@
-import {randomUUID} from 'node:crypto';
-import {mkdtemp, open, readFile, rm, stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {createHash, randomUUID} from 'node:crypto';
+import {mkdtemp, open, readFile, realpath, rm, stat} from 'node:fs/promises';
 import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {
   archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialSnapshot,
@@ -87,14 +88,15 @@ export async function bindWorksheetProofs({workspace, assets, sources, versions,
   const files = new Set();
   const members = [];
   for (const [index, role] of roles.entries()) {
-    const {plannedPages, actualPages, notes, images} = reports[index];
+    const {plannedPages, actualPages, notes, images, exercised} = reports[index];
     const member = {role, source: localSources[index], version: versions[index],
       plannedPages, actualPages, notes: [...notes], images: []};
     if (!positivePage(plannedPages) || !positivePage(actualPages)) {
       throw Error(`Ungültiger Seitenumfang für „${roleLabels[role]}“.`);
     }
+    if (exercised) member.notes.unshift('Im Prüfbrowser erfolgreich bediente Felder: ' + exercised + '.');
     const pages = new Map(kinds.map(kind => [kind, new Set()]));
-    for (const {file, kind, page} of images) {
+    for (const {file, kind, page, attention} of images) {
       const numbers = pages.get(kind);
       if (typeof file !== 'string' || !/^[^/\\:\0]+\.png$/i.test(file) || files.has(file.toLowerCase())
           || !numbers || !positivePage(page) || numbers.has(page)) {
@@ -103,7 +105,7 @@ export async function bindWorksheetProofs({workspace, assets, sources, versions,
       files.add(file.toLowerCase());
       numbers.add(page);
       const output = await bindImage(workspace, archiveMaterialPath(assetFolder, file), signal);
-      member.images.push({kind, page, ...output});
+      member.images.push({kind, page, ...output, ...(attention && {attention:true})});
     }
     const print = pages.get('print');
     if (print.size !== actualPages || [...print].some(page => page > actualPages) || !pages.get('screen').has(1)) {
@@ -134,7 +136,18 @@ function describePages(member, kind) {
     : undefined;
 }
 
-export async function worksheetProofReply(proofs, signal) {
+export async function verifyWorksheetProofs({workspace, members}, signal) {
+  for (const member of members) {
+    await verifySource(workspace, member, signal);
+    for (const image of member.images) {
+      if (!await matchingPreviewSize(workspace, image.path, image.version, maxImageBytes, signal)) {
+        throw Error('Prüfbild fehlt oder wurde verändert. Prüfe das Paar erneut.');
+      }
+    }
+  }
+}
+
+export async function worksheetProofReply(proofs, signal, previews = new Map(), previous) {
   signal?.throwIfAborted();
   const {workspace, members} = proofs;
   const checkWorkspace = await bindMaterialDirectory(workspace);
@@ -147,10 +160,24 @@ export async function worksheetProofReply(proofs, signal) {
   const labels = [];
   for (const member of members) {
     for (const kind of ['screen', 'print']) {
-      const image = member.images.find(image => image.kind === kind && image.page === 1);
+      // One screen slot per role. Prefer evidence of actual field use.
+      // Keep the blank screen available on demand and the print cover intact.
+      const preferred = kind === 'screen' ? 'filled' : 'print';
+      const image = member.images.find(item => item.kind === preferred && item.attention && item.automatic)
+        ?? member.images.find(item => item.kind === preferred && item.page === 1 && item.automatic)
+        ?? member.images.find(item => item.kind === kind && item.page === 1);
       if (image?.automatic) {
-        images.push(await readProofImage(workspace, image, signal));
-        labels.push(`${roleLabels[member.role]} ${kindLabels[kind]} 1`);
+        const block = await readProofImage(workspace, image, signal);
+        const label = `${roleLabels[member.role]} ${kindLabels[image.kind]} ${image.page}`;
+        // File versions include generated filenames. Compare the verified PNG itself.
+        const digest = createHash('sha256').update(block.imageUrl).digest('hex');
+        previews.set(label, digest);
+        if (previous?.get(label) === digest) {
+          summary.push(label + ' unverändert, vorige Ansicht gilt weiter.');
+        } else {
+          images.push(block);
+          labels.push(label);
+        }
       }
     }
     await verifySource(workspace, member, signal);
@@ -160,7 +187,7 @@ export async function worksheetProofReply(proofs, signal) {
   return [{type: 'inputText', text: [
     'Technische Vorprüfung und verfügbare Renderbelege.',
     ...summary,
-    `Beleg-ID ${proofs.id}. Öffne weitere oder hier nicht gezeigte Ansichten einzeln mit view_proof. Verwende page aus der Übersicht, number für die Seitennummer und proofId für diese Fassung.`,
+    `Beleg-ID ${proofs.id}. Beigefügte Bilder direkt prüfen. Für fehlende Details view_proof mit einer Hauptansicht und höchstens drei weiteren Ansichten nutzen.`,
     labels.length ? 'Beigefügte Bilder in Reihenfolge: ' + labels.join(', ') + '.' : 'Dieser Antwort sind keine Bilder beigefügt.',
     'Beurteile Lesbarkeit, Seitengestaltung, Schreibflächen, Aufgabenstruktur, Vollständigkeit und Übereinstimmung von Arbeitsblatt und Lösung an den relevanten Ansichten.',
   ].join('\n')}, ...images];
@@ -168,23 +195,45 @@ export async function worksheetProofReply(proofs, signal) {
 
 export async function viewWorksheetProof(proofs, args, signal) {
   signal?.throwIfAborted();
-  const match = /^(worksheet|solution)-(screen|print|filled)$/.exec(args.page);
-  const page = args.number === undefined ? 1 : args.number;
   if (!proofs || (args.proofId !== undefined && args.proofId !== proofs.id)) {
     throw Error('Diese Prüffassung ist nicht verfügbar. Verwende die Beleg-ID des aktuellen oder zuletzt gespeicherten Paars.');
   }
-  if (!match || !positivePage(page)) throw Error('Wähle die Rolle, die Ansicht und eine Seitennummer ab 1.');
-  const member = proofs.members.find(member => member.role === match[1]);
-  const image = member?.images.find(image => image.kind === match[2] && image.page === page);
-  if (!image) throw Error(`Für ${roleLabels[match[1]]}, ${kindLabels[match[2]]}, Seite ${page} gibt es kein Prüfbild.`);
-
+  const {additional = [], crop} = args;
+  if (!Array.isArray(additional) || additional.length > 3 || (crop !== undefined && (additional.length || !crop
+      || !['x','y','width','height'].every(key => Number.isInteger(crop[key]) && crop[key] >= 0 && crop[key] <= 8192)
+      || !crop.width || !crop.height))) throw Error('Wähle bis zu vier Ansichten oder einen Ausschnitt.');
+  const selected = [args,...additional].map(view => {
+    const match = /^(worksheet|solution)-(screen|print|filled)$/.exec(view?.page);
+    const page = view?.number === undefined ? 1 : view.number;
+    if (!match || !positivePage(page)) throw Error('Wähle die Rolle, die Ansicht und eine Seitennummer ab 1.');
+    const member = proofs.members.find(member => member.role === match[1]);
+    const image = member?.images.find(image => image.kind === match[2] && image.page === page);
+    if (!image) throw Error(`Für ${roleLabels[match[1]]}, ${kindLabels[match[2]]}, Seite ${page} gibt es kein Prüfbild.`);
+    return {member, image};
+  });
   const checkWorkspace = await bindMaterialDirectory(proofs.workspace);
-  await verifySource(proofs.workspace, member, signal);
-  const block = await readProofImage(proofs.workspace, image, signal);
-  await verifySource(proofs.workspace, member, signal);
+  const members = new Set(selected.map(item => item.member));
+  for (const member of members) await verifySource(proofs.workspace, member, signal);
+  const blocks = [];
+  for (const {image} of selected) blocks.push(await readProofImage(proofs.workspace, image, signal));
+  if (crop || additional.length) {
+    // Only decode verified snapshots in the existing offline raster sandbox.
+    const {raster} = await import('./image-raster.mjs');
+    const work = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-proof-'));
+    try {
+      const options = crop ? {action:'edit', regions:[crop]}
+        : {action:'sheet', columns:2, width:540, height:680, padding:4};
+      const images = blocks.map(block => block.imageUrl.split(',')[1]);
+      const {files} = await raster(images, options, signal ?? AbortSignal.timeout(30000), work, proofs.workspace);
+      blocks.splice(0, blocks.length, {type:'inputImage', imageUrl:'data:image/png;base64,' + files[0].png});
+    } finally {
+      await rm(work, {recursive:true, force:true});
+    }
+  }
+  for (const member of members) await verifySource(proofs.workspace, member, signal);
   await checkWorkspace();
   signal?.throwIfAborted();
-  return [block];
+  return blocks;
 }
 
 // Offer creation consumes the original expected version. The archive/chat

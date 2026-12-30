@@ -5,6 +5,8 @@ that you can share, and a question such as “What do you notice?”
 
 ## 1. Choose how to start
 
+In Public desktop builds from this source, select the graduation cap and **Willkommen im Tafelraum** for a guided introduction in German. It uses a temporary classroom and a simulated assistant. Exit to return to your original board.
+
 | Route | What you need | What happens to your work |
 | --- | --- | --- |
 | [Online demo](https://tafelraum-demo.jujies.app/?lesson=volcanoes) | A browser; no account or installation | Example lessons; reload restores the example. Your own imports and agent connections are unavailable. |

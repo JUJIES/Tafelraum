@@ -180,6 +180,46 @@ test('only the last 24 diagnostic summaries survive a reopen, without removing m
   assert.equal(messages.at(-1).diagnostics.durationMs, 24);
 });
 
+test('completed and interrupted turns settle outstanding receipts before reopening', async t => {
+  const {files, reopen} = await fixture(t);
+  const chats = await createConversations(files);
+  const id = chats.selectedId;
+  const effects = [{id: 'unknown', kind: 'place', status: 'pending', lessonId: 'lesson:B'}];
+  const steering = [{id: randomUUID(), text: 'Hinweis', status: 'pending'}];
+  for (const status of ['completed', 'interrupted']) {
+    await chats.putTurn(id, turn(status, {status: 'running', effects, steering}));
+    assert.equal(chats.get(id).messages.at(-1).effects[0].status, 'pending');
+    await chats.putTurn(id, turn(status, {status, effects, steering}));
+    const saved = (await reopen()).get(id).messages.at(-1);
+    assert.deepEqual(saved.effects, [{...effects[0], status: 'uncertain'}]);
+    assert.deepEqual(saved.steering, [{...steering[0], status: 'uncertain'}]);
+  }
+});
+
+test('first send names the topic locally while preserving questions and manual titles on reload', async t => {
+  const {files, reopen} = await fixture(t);
+  const chats = await createConversations(files);
+  for (const [question, expected, custom] of [
+    ['Erstelle für Klasse 6 zum Thema „Tau am Glas“ ein einseitiges Arbeitsblatt mit Skizze.', 'Tau am Glas'],
+    ['Erstelle zum Thema Kondensation ein Arbeitsblatt für Klasse 6.', 'Kondensation'],
+    ['Übung zur Fotosynthese mit Lösungen', 'Fotosynthese'],
+    ['Create a worksheet on lunar phases for year 6.', 'lunar phases'],
+    ['Wie entsteht Tau?', 'Wie entsteht Tau?'],
+    ['Erstelle ein Quiz zum Wasserkreislauf', 'Eigene Reihe', 'Eigene Reihe'],
+    ['Erstelle ein Quiz zum Wasserkreislauf', 'Neues Gespräch', 'Neues Gespräch'],
+  ]) {
+    const id = await chats.change({op: 'create', title: custom});
+    await chats.putTurn(id, turn('first', {question}));
+    await chats.putTurn(id, turn('second', {question: 'Ganz anderes Thema'}));
+    const saved = (await reopen()).get(id);
+    assert.equal(saved.title, expected);
+    assert.equal(saved.messages[0].question, question);
+  }
+  const id = await chats.change({op: 'create'});
+  await chats.putTurn(id, turn('long', {question: 'Erstelle eine ausführliche Übersicht der verschiedenen Aggregatzustände des Wassers'}));
+  assert.equal(chats.get(id).title, 'ausführliche Übersicht der verschiedenen…');
+});
+
 test('turns keep their position and private metadata and recovery cannot interrupt a live owner', async t => {
   const {root, archive, files, reopen} = await fixture(t);
   const chats = await createConversations(files);
@@ -334,4 +374,29 @@ test('V2 leaf links, selection links and swapped private directory are rejected'
   await mkdir(folder, {mode: 0o700});
   await assert.rejects(chats.change({op: 'select', conversationId: id}), /ausgetauscht/);
   assert.deepEqual(await readdir(folder), []);
+});
+
+test('manual overview order survives edits and reopening without changing selection or conversation revisions', async t => {
+  const {reopen} = await fixture(t);
+  const chats = await reopen();
+  const first = chats.selectedId;
+  const second = await chats.change({op: 'create'});
+  const other = await reopen();
+  const previous = chats.list().map(item => item.id);
+  const ids = [...previous].reverse();
+  const before = chats.get(first);
+  await assert.rejects(chats.change({op: 'order', previous, ids: [first, first]}));
+  await chats.change({op: 'order', previous, ids});
+  await assert.rejects(other.change({op: 'order', previous, ids}));
+  assert.deepEqual(chats.get(first), before);
+  assert.equal(chats.selectedId, second);
+  await chats.change({op: 'rename', conversationId: ids[1], revision: chats.get(ids[1]).revision, title: 'Neuer Titel'});
+  const restored = await reopen();
+  assert.deepEqual(restored.list().map(item => item.id), ids);
+  assert.equal(restored.selectedId, second);
+  const added = await restored.change({op: 'create'});
+  assert.deepEqual(restored.list().map(item => item.id), [added, ...ids]);
+  await assert.rejects(restored.change({op: 'order', previous: ids, ids: previous}));
+  await restored.change({op: 'trash', conversationId: first, revision: restored.get(first).revision});
+  await assert.rejects(restored.change({op: 'order', previous: [added, second], ids: [first, added]}));
 });

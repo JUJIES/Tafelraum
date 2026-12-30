@@ -1,0 +1,146 @@
+/* The vertical assistant rail already rotates the icon. Keep its orientation
+   during the pulse and avoid stacking two glows on the whole control. */
+.lesson-chat-edge[data-guide-icon] > svg {
+  transform: rotate(90deg);
+  filter: none;
+}
+
+.welcome-preview,
+.welcome-hint {
+  position: absolute;
+  color: var(--text);
+  background: var(--toolbar);
+  box-shadow: var(--shadow-soft);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px;
+  font-size: 15px;
+}
+.welcome-preview {
+  right: 3vw;
+  bottom: 14vh;
+  display: grid;
+  gap: 12px;
+}
+.welcome-preview strong,
+.welcome-hint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.welcome-preview strong {
+  font-size: 14px;
+}
+.welcome-room {
+  justify-items: center;
+  width: max(215px, min(25vw, 36vh));
+  box-sizing: border-box;
+}
+.welcome-page {
+  width: 100%;
+  height: min(47vh, 30vw);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: start center;
+}
+.welcome-page iframe {
+  border: 0;
+  border-radius: 6px;
+  aspect-ratio: 210 / 297;
+  height: auto;
+  width: min(100%, 33vh);
+  display: block;
+}
+.welcome-room[data-enlarged="true"] {
+  width: min(76vw, 820px);
+  right: max(12vw, calc(50% - 410px));
+  bottom: 21vh;
+  box-shadow: var(--shadow-soft), 0 0 0 150vmax #061b254d;
+}
+.welcome-room[data-enlarged="true"] .welcome-page {
+  height: min(39vh, 320px);
+}
+.welcome-room[data-enlarged="true"] iframe {
+  width: 100%;
+  transform: translateY(-11%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-room {
+    transition: width 480ms ease, bottom 480ms ease, box-shadow 380ms ease;
+  }
+  .student .welcome-room { transition: right 480ms ease, width 480ms ease, bottom 480ms ease, box-shadow 380ms ease; }
+  .welcome-page { transition: height 480ms ease; }
+  .welcome-page iframe { transition: transform 480ms ease, width 480ms ease; }
+}
+.welcome-hint {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 104px;
+  padding: 8px 14px;
+}
+.welcome-hint kbd {
+  font: inherit;
+  background: var(--toolbar-strong);
+  border: 1px solid var(--line);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+/* The desktop lesson picker also loads this stylesheet. Scope relational
+   selectors to the practice document before looking for a guide overlay. */
+@media (prefers-reduced-motion: no-preference) {
+  body:where(.practice):has(.pil[data-tutorial='welcome']) .lesson-controls {
+    transition: left 300ms ease, width 300ms ease;
+  }
+}
+
+/* The practice composer is inert, but shows the connected desktop controls. */
+.lesson-chat-composer[inert] :is(.chat-attach, .chat-dictation, textarea):disabled { opacity: 1; }
+
+/* Keep controls clear of the active sidebar and the settings preview. */
+:root[data-archive='open'] body:where(.practice):has(.pil[data-tutorial='welcome']) .lesson-controls {
+  left: calc((100% + var(--archive-panel-width)) / 2);
+  width: min(820px, 100vw - var(--archive-panel-width) - 24px);
+}
+body:where(.practice):has(.pil[data-tutorial='welcome']:is(.settings:is([data-beat='connect'], [data-beat='gear'], [data-beat='account'], [data-beat='example'],
+  [data-beat='assistant'], [data-beat='modelList'], [data-beat='modelEffort'], [data-beat='models'], [data-beat='quota']), .assistant, [data-beat='chatIntro'])) .lesson-controls {
+  left: calc((100% - 406px) / 2);
+  width: min(820px, 100vw - 420px);
+}
+@media (max-width: 1140px) {
+  :root[data-archive='open'] body:where(.practice):has(.pil[data-tutorial='welcome']) .lesson-controls-id,
+  body:where(.practice):has(.pil[data-tutorial='welcome']:is(.settings, .assistant, [data-beat='chatIntro'])) .lesson-controls-id {
+    display: none;
+  }
+}
+
+/* The initial scene may paint empty image tiles before its assets arrive.
+   Reveal the new board only after the guided lesson selection is ready. */
+body:where(.practice):has(.pil.lesson[data-tutorial='welcome'][data-beat='opening']) .workspace .canvas-engine {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:where(.practice):has(.pil.lesson[data-tutorial='welcome']:not([data-beat='opening'])) .workspace .canvas-engine {
+    transition: opacity 320ms ease-out;
+  }
+}
+
+/* The camera reserves the caption area. Fade any adjacent board objects that
+   would still peek into that space when following the current material. */
+body:where(.practice):has(.pil[data-tutorial='welcome']):has(.lesson-controls p) .workspace .canvas-engine {
+  mask-image: linear-gradient(transparent 114px, black 150px);
+}
+
+/* Only tint the guide spot. Its bounds track the teacher's solution
+   page and its normal exit fade carries the wash out of the scene. */
+.pil:is(.keySheet[data-beat='private'], .view[data-beat='private'], .answers, .student[data-beat='back']) .guide-spot {
+  background-color: color-mix(in srgb, var(--canvas) 34%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .guide-spot { transition: background-color 720ms ease-out; }
+}
+
+/* Let the pointer reach the controls while demonstrating the step selector. */
+.pil.bar[data-tutorial='welcome'][data-paused='false'] {
+  z-index: 100002;
+}

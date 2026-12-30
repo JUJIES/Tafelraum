@@ -1,6 +1,7 @@
 import { t, useUiLocale } from "../i18n";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  AudioLines,
   ChevronDown,
   Gauge,
   Pause,
@@ -11,6 +12,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { getAudioPlayerViewportScale } from "./audio-embed";
+import { surfaceScale } from "./surface-scale";
 
 export type AudioCanvasPlayerFrame = {
   angle: number;
@@ -77,6 +79,8 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
     const audio = audioRef.current;
     if (!audio) return;
     audio.volume = volume;
+    // A media reload resets playbackRate to defaultPlaybackRate.
+    audio.defaultPlaybackRate = speed;
     audio.playbackRate = speed;
   }, [speed, volume]);
 
@@ -119,7 +123,7 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
     transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
     width: frame.width,
   } as CSSProperties;
-  const surfaceStyle = { transform: `scale(${scale})` } as CSSProperties;
+  const { zoom, transformScale } = surfaceScale(scale);
 
   return (
     <div
@@ -129,7 +133,7 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
     >
       <div
         className="audio-canvas-player__surface"
-        style={surfaceStyle}
+        style={{ zoom, transform: `scale(${transformScale})` }}
         onContextMenu={(event) => {
           if (isAudioControlTarget(event.target)) return;
           onContextMenu(event, frame.elementId);
@@ -172,6 +176,7 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
               <div
                 className="audio-canvas-player__meta"
               >
+                <AudioLines size={17} aria-hidden="true"/>
                 <strong title={frame.fileName}>{displayTitle(frame.fileName)}</strong>
                 <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
               </div>

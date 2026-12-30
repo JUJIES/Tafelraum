@@ -5,6 +5,47 @@
 **Stand:** 9. September 2026
 **Status:** lokaler Paketslice und synchronisierter Live-Zustand umgesetzt; iPad-/Touchprüfung offen
 
+## Scrollen bei vergrößerter Darstellung
+
+Oberhalb der logischen Originalgröße meldet `useInteractiveHtmlDensity`
+in der Lehrer- und Raumansicht auf Desktop-WebKit am Mac den Scrollmodus
+auch an ältere lokale HTML-Pakete. Die eingebettete Brücke führt Rad- und
+Touchbewegungen am Dokument oder an Textfeldern über die DOM-Scrollposition
+aus. Die native Scrollleiste ist dann ausgeblendet. Der bisherige Platz
+bleibt für den Umbruch reserviert. Bei Normalgröße gilt wieder das
+Browserverhalten. Fremde Apps und Touchgeräte behalten ihren eigenen Weg.
+Die Darstellung verändert weder Archivdateien noch Druckvorlagen.
+
+Bei der Abnahme das tatsächliche Mac-Fenster nach Zoom und Wiederherstellen
+prüfen. Ein internes WebKit-Abbild kann scharf sein, während das Fenster
+Treppchen zeigt. Der Browsertest `interactive-html-density.browser.mjs`
+prüft synthetische Eingaben und ersetzt keine Gestenprüfung am Gerät.
+
+## Anzeigedichte
+
+Neue Arbeitsblätter und digitale Materialien verwenden reguläres HTML und
+SVG. Das gilt auch für das [Temperaturdiagramm](../agent-examples/starter-chart/index.html).
+Sie benötigen weder eine Dichteangabe noch eine zusätzliche Skalierung der
+Seite. Die optionale Angabe `native` bleibt gültig. Bestehende Pakete mit
+`data-tafelraum-surface` behalten ihren Darstellungsweg. Druckbare Materialien
+benötigen weiterhin die Druckprüfung. Der optionale Schalter `--require-density`
+prüft ausdrücklich deklarierte Pakete und dient insbesondere dem Canvas-Test.
+
+- `"displayDensity":"v1"` für eigene Zeichenebenen. Die App liefert nur für
+  diesen Einstieg die Bildschirmregeln für `data-tafelraum-paint` und die
+  Anzeigehilfe mit. Canvas benötigt einen passiven Wrapper und
+  `window.tafelraumDisplay.redraw(density)`. Eingaben am äußeren Ziel erfassen.
+  Aus dem Modell neu zeichnen, die logischen Maße beibehalten.
+- Der lokale Renderer meldet nach dem Laden Bereitschaft. Oberhalb von 1×
+  fordert jedes Fenster nach 100 ms Zoomruhe für sichtbare Objekte 2× an.
+  Bei voller Abdeckung, unsichtbarem Dokument, außerhalb der Ansicht oder
+  bei höchstens 1× geht es auf 1× zurück. Die Dichte gehört nicht in
+  `tafelraumLive`. Kein pauschales Skalieren des Dokuments.
+- [Beispiele und Prüfung](../../.agents/skills/tafelraum-interactive-html/display-density.md).
+  Die statische Prüfung erkennt deklarierte Schnittstellen und typische
+  Canvas-Nutzung. Dynamische Konstruktionen und echte Schärfe zusätzlich
+  im Zielrenderer prüfen.
+
 ## Zweck und Grenze
 
 ### HTML auf beiden Flächen, echtes Video als Ausnahme (D-295,28.10.2026)
@@ -54,13 +95,30 @@ pausieren. Start/Ende übergeben pausierten Zustand weiterhin über den bestehen
 Handshake; Wiederherstellung startet nichts automatisch. Laufzeitstatus und
 Medienuhr gehören nicht ins Archiv.
 
+**Fehler beim Filmstart · 16.12.2026**
+
+Bei älteren Playern meldet die Lehreransicht ihren eigenen aktuellen Zustand.
+Die Brücke übernimmt ihn ohne Rückanwendung an denselben Player, weil eine
+Wiederherstellung das Video pausieren kann. Explizite Mirror-Befehle behalten
+die bisherige Zustandsübergabe.
+
+Bei einem vom Paket über `getFullscreenTarget()` ausgewiesenen Video mit
+`<source>` kann WebKit nach einem Quellenfehler trotz offener Play-Anfrage
+`paused=false` melden. Bei erschöpften Quellen versucht die Ausgabe nach
+400 ms einmal den Start über die Paket-API. Dafür müssen Freigabe, Befehl
+und Video noch aktuell sein. Bei erneutem Fehler pausiert die Ausgabe und
+meldet den Fehler über den vorhandenen Status. Die Lehreransicht zeigt
+einen lokalisierten Hinweis ohne paketgelieferte Fehlertexte.
+Der Test mit zwei Filmszenen in `interactive-html-playback.test.mjs` prüft auch
+Szenenwechsel, Pause und Ablauf der Freigabe mit synthetischen Daten.
+
 **Ausnahme sind native Materialobjekte `video` (MP4) und `youtube`:** Im Room-Modus
 wird der Lehrerdecoder/Anbieterframe entfernt und durch gemeinsame Controls ersetzt.
 Genau ein hörbarer Player läuft im Room. Nummerierte Play/Pause/Seek/Volume-Befehle
 und bestätigter Status mit Generation/Ziel/Revision/Sequenz benutzen den vorhandenen
 lokalen Room-Kanal. Seek benennt die gewünschte Play/Pause-Lage ausdrücklich;
 Volume verursacht keinen Seek. Rückmeldungen sind keine neuen Playbefehle. Eine
-2,5s-Output-Lease begrenzt Verbindungsverlust, Zielwechsel pausiert alte Ausgabe,
+2,5s-Output-Lease begrenzt Verbindungsverlust, laufender MP4-Ton bleibt beim Wechsel zum Arbeitsblatt erhalten,
 Wiederverbinden/Room-Ende starten nicht automatisch. Passive Vorschauen laden keinen
 weiteren Videodecoder. Clip-/Vollbildziel, Geometrie und Archivpfade bleiben bestehen.
 Audio-Material allein bleibt am Lehrer und ändert kein Room-Ziel. Anbieter-Apps
@@ -113,6 +171,8 @@ Ein HTML-Arbeitsblatt kann unabhängig von `live` und Inhaltsspeicherung eine dr
 ```
 
 `entry` verweist auf eine vorhandene lokale HTML-Datei im Paket. `orientation` ist `portrait` oder `landscape`. Dieselbe explizite Fähigkeit legt den sichtbaren Materialframe auf dem Lehrercanvas auf die vollständige A4-Proportion in dieser Ausrichtung fest; wenig genutzter Platz bleibt dadurch als Blattfläche sichtbar, statt das Material scheinbar ins Querformat zu stauchen. Der Vorlagenmodus lädt beim Drucken bewusst eine frische, skriptfreie Paketdarstellung: Eingaben, Quizstände und gespeicherter Canvas-Instanzzustand werden nicht übernommen. Tafelraum öffnet synchron eine eigene Druckansicht, sperrt dort Paketskripte und Netzverbindungen und startet aus dieser Ansicht den Systemdialog; bleibt dessen automatischer Start browserbedingt aus, ist dieselbe Ansicht mit einer direkten Druckaktion bedienbar. Spiele und andere Materialien ohne sinnvolle Papierausgabe lassen `print` weg und erhalten weder Druckbutton noch Papierformatzwang. Bildschirm- und Drucklayout trennt das Paket weiterhin über `@media print` und `@page`; auf dem Bildschirm füllt es den von Tafelraum vorgegebenen vollständigen Blattrahmen responsiv und randlos. Mehrseitige Vorlagen sind erlaubt; das Paket setzt dafür stabile Seitengrenzen und wird im echten Systemdialog auf beabsichtigte Seitenzahl, fehlende Leerblätter und abgeschnittene Inhalte geprüft. Tafelraum errät oder erzeugt keine fachlichen Seitenumbrüche. Im Safari-/Mac-Hauptdokument-Druckpfad werden ausschließlich für das Druckmedium die feste Canvas-Dokumenthöhe und ihre Überlaufbegrenzung aufgehoben (D-241). Sonst können korrekt deklarierte Folgeseiten abgeschnitten werden. Paket-Seitenränder und Seitengrenzen bleiben maßgeblich.
+
+Beim Druck im Hauptfenster sammelt `interactive-html-print.ts` Stylesheets aus Kopf und Inhalt in Dokumentreihenfolge. Sie gelten nur für den Druck. Die Medienbedingungen der Vorlage bleiben dabei wirksam. So kann das Arbeitsblatt die Lehrertafel während der Druckvorbereitung weder ausblenden noch verschieben.
 
 Beim Top-Level-Druck ergänzen HTML und Body der Vorlage einfache Klassen (außer `tafelraum-*`), gültige Sprach- und Richtungsangaben sowie einfache `data-print-*`-Werte. Vorhandene Hostattribute haben Vorrang. IDs, Inline-Stile und Ereignisattribute der Wurzelelemente werden nicht übertragen. Die Ergänzungen werden nach Druck oder Abbruch entfernt. Der Chromium-Nachweis prüft Original und Top-Level-Aufbereitung getrennt. Er ersetzt keine native Druckabnahme.
 
@@ -188,6 +248,8 @@ Der Installer liest die stundenspezifische `materialBasis`, validiert das gesamt
 Das native transparente Canvasobjekt besitzt Position, Größe, Drehung, Auswahl, Verlauf und Archivprovenienz. `InteractiveHtmlCanvasFrame` leitet daraus einen isolierten Iframe ab. Die 48-Pixel-Griffleiste gehört Tafelraum und verschiebt den vollständigen Materialverbund. Im Handmodus bleiben semantische Controls und deklarierte Pointerflächen beim Frame; ein Drag auf neutralem Inhaltshintergrund verschiebt dagegen die Canvas-Kamera. Auswahl gibt den vollständigen Frame direkt frei. Unmodifiziertes Scrollen bleibt beim Inhalt, solange dessen getroffener Scrollbereich in Gestenrichtung noch bewegt werden kann. Am Rand oder ohne internen Überlauf übernimmt der vorhandene Canvas-Panpfad dieselbe Geste. `Ctrl`/`⌘` plus Rad/Trackpad nutzt unabhängig davon die punktzentrierte Canvas-Zoomrechnung. Die Sandbox meldet außerdem nur den aktuellen Root-Dokument-Scrollstand an den Elternframe. Eine neu über dem HTML erzeugte Canvasannotation merkt sich diesen Stand als materialgebundenen Anker; ihre sichtbare SVG-Projektion gleicht spätere Dokumentbewegungen flüchtig aus. Es entsteht keine zweite Positionswahrheit. Beim direkten Auswählen einer solchen Projektion übernimmt der Canvas wieder den Tastaturfokus, sodass Rücktaste beziehungsweise Entf, Undo und Redo denselben nativen Pfad wie bei Bild- und PDF-Annotationen verwenden.
 
 Der Frame läuft mit `sandbox="allow-scripts"` ohne `allow-same-origin`, `no-referrer`, gesperrten Geräteberechtigungen und restriktiver CSP. Der Server liefert ausschließlich validierte Paketpfade, setzt `nosniff` und zeigt bei fehlendem Paket eine echte Fehlerfläche. Beliebige fremde HTML-Inhalte gelten damit nicht automatisch als sicher oder unterstützt.
+
+Room übernimmt den Tafelzoom direkt. Die Zustandsbrücke positioniert Namensschild und Textmarkierung der Gegenseite absolut im Dokument und aktualisiert sie beim Scrollen. Fixierte Ebenen können in WebKit den gesamten vergrößerten Frame unscharf machen. Die logische Inhaltsbreite bleibt beim Tafelzoom erhalten.
 
 ## Lokaler Inhaltszustand
 

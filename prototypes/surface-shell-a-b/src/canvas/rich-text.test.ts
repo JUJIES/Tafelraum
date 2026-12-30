@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
-import { adaptiveTextColors, themeRichText, alignRichText, richTextAlignment, hasBulletedParagraph, layoutRichText, readRichText, rebaseRichText, richTextFromNative, scaleRichText, styleRichText } from "./rich-text.ts";
-import { richTextOffsetAtPoint } from "./rich-text-selection.ts";
+import { adaptiveTextColors, themeRichText, alignRichText, richTextAlignment, hasBulletedParagraph, layoutRichText, paintRichText, readRichText, rebaseRichText, richTextFromNative, scaleRichText, styleRichText } from "./rich-text.ts";
+import { richTextOffsetAtPoint, transformBulletedLines } from "./rich-text-selection.ts";
 
 const source = { text: "Alpha\nBeta", strokeColor: "#111111", fontFamily: 6, fontSize: 28, textAlign: "left" } as ExcalidrawTextElement;
 
@@ -146,4 +146,69 @@ test("corner scaling preserves mixed span proportions, marks and authored text",
   assert.equal(large.runs[1].style.fontSize,256);
   assert.ok(Math.abs(large.runs[0].style.fontSize/large.runs[1].style.fontSize-28/42)<1e-10);
   assert.ok(readRichText(large));
+});
+
+test("toggling a multiline list preserves individual marks and paragraph alignment", () => {
+  const text = "Alpha\n  Beta\n\nGamma";
+  const plain = richTextFromNative({ ...source, text });
+  const marked = styleRichText(plain, 1, 4, { underline: true });
+  const original = alignRichText(styleRichText(marked, 8, 12, { fontSize: 42 }), 8, 12, "right");
+  const toggle = (value: string) => transformBulletedLines(value, 0, value.length).replacement;
+  const listed = rebaseRichText(original, toggle(text));
+  assert.equal(listed.text, "• Alpha\n  • Beta\n\n• Gamma");
+  assert.deepEqual(listed.paragraphs.map(p => p.align), ["left", "right", "left", "left"]);
+  assert.equal(listed.runs.find(run => run.style.underline)?.start, 3);
+  assert.deepEqual(readRichText(JSON.parse(JSON.stringify(listed))), listed);
+  assert.deepEqual(rebaseRichText(listed, toggle(listed.text)), original);
+});
+
+test("removing pasted bullets with nonbreaking spaces preserves each item's formatting", () => {
+  const text = "•\u00a0Alpha\n•\u00a0Beta";
+  const marked = styleRichText(richTextFromNative({ ...source, text }), 3, 5, { underline: true });
+  const result = rebaseRichText(marked, transformBulletedLines(text, 0, text.length).replacement);
+  assert.equal(result.text, "Alpha\nBeta");
+  assert.equal(result.runs.find(run => run.style.underline)?.start, 1);
+});
+
+test('repeated glyphs share width inside one style and respect font changes and UTF-16 offsets', () => {
+  const previous = globalThis.document;
+  const measured: string[] = [];
+  const context = {
+    font: '',
+    measureText(value: string) {
+      measured.push(value);
+      return {width: this.font.includes('42px') ? 20 : 10};
+    },
+  };
+  Object.defineProperty(globalThis, 'document', {configurable:true, value:{
+    createElement: () => ({getContext: () => context}),
+  }});
+  try {
+    const text = 'aa😀😀aa';
+    const rich = richTextFromNative({...source, text, originalText:text} as ExcalidrawTextElement);
+    const styled = styleRichText(rich, 6, 8, {fontSize:42});
+    const line = layoutRichText(styled, 500, true, 1.2).lines[0];
+    assert.deepEqual(measured, ['a', '😀', 'a']);
+    assert.deepEqual(line.chars.map(c => c.width), [10,10,10,10,20,20]);
+    assert.deepEqual(line.chars.map(c => c.start), [0,1,2,4,6,7]);
+  } finally {
+    if (previous === undefined) delete (globalThis as {document?: Document}).document;
+    else Object.defineProperty(globalThis, 'document', {configurable:true, value:previous});
+  }
+});
+
+test("text previews use each font’s native alphabetic baseline at the same line height", () => {
+  const baselines: number[] = [];
+  const context = {
+    fillText(_value: string, _x: number, y: number) { baselines.push(y); },
+  } as CanvasRenderingContext2D;
+  const chars = [5, 6, 8].map((fontFamily, start) => ({
+    value: "A", start, end: start + 1, width: 10,
+    style: { ...richTextFromNative(source).runs[0].style, fontSize: 20, fontFamily },
+  }));
+  paintRichText(context, { width: 30, height: 40, lines: [
+    { chars, x: 0, y: 10, width: 30, height: 30, align: "left", start: 0, end: 3 },
+  ] });
+  assert.equal(context.textBaseline, "alphabetic");
+  assert.deepEqual(baselines.map(y => Math.round(y * 100)), [3012, 3158, 3000]);
 });

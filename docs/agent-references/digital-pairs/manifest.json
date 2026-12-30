@@ -1,0 +1,11 @@
+{
+  "format": "tafelraum-interactive-html",
+  "schemaVersion": 1,
+  "id": "digital-pairs",
+  "title": "Was gehört zusammen?",
+  "entry": "index.html",
+  "defaultViewport": {
+    "width": 960,
+    "height": 680
+  }
+}

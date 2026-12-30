@@ -27,6 +27,7 @@ typedef NS_ENUM(uint8_t, BoardPointerReport) {
 
 @interface TRRoomBoard : NSObject {
     IOHIDDeviceRef _device;
+    IOHIDManagerRef _returnMonitor;
     uint8_t _report[64];
     BOOL _pressed;
     BOOL _observing;
@@ -78,7 +79,12 @@ static NSString *displayUUID(CGDirectDisplayID display) {
 
 - (void)disconnect {
     self.permissionBlocked = NO;
-    _pressed = NO;
+    if (_pressed) {
+        _pressed = NO;
+        // A synthesized mouseUp would commit unfinished edits in the web view.
+        [self.view evaluateJavaScript:@"window.dispatchEvent(new Event('tafelraum-board-disconnect'))"
+                    completionHandler:nil];
+    }
     if (!_device) return;
     IOHIDDeviceUnscheduleFromRunLoop(_device, CFRunLoopGetMain(), kCFRunLoopCommonModes);
     IOReturn result = IOHIDDeviceClose(_device, kIOHIDOptionsTypeSeizeDevice);
@@ -89,6 +95,11 @@ static NSString *displayUUID(CGDirectDisplayID display) {
 
 - (void)stop {
     _observing = NO;
+    if (_returnMonitor) {
+        IOHIDManagerUnscheduleFromRunLoop(_returnMonitor, CFRunLoopGetMain(), kCFRunLoopCommonModes);
+        CFRelease(_returnMonitor);
+        _returnMonitor = NULL;
+    }
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
@@ -108,13 +119,17 @@ static NSString *displayUUID(CGDirectDisplayID display) {
     if (![self connected]) [self connect];
 }
 
+- (void)scheduleReconcile {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reconcile) object:nil];
+    [self performSelector:@selector(reconcile) withObject:nil afterDelay:0.6 inModes:@[NSRunLoopCommonModes]];
+}
+
 // The teacher leaving fullscreen also generates display notifications.
 // Only the confirmed Room window determines whether the board stays attached.
 - (void)displayChanged:(NSNotification *)note {
     [self reconcile];
     if (!_observing || [self connected]) return;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reconcile) object:nil];
-    [self performSelector:@selector(reconcile) withObject:nil afterDelay:0.6 inModes:@[NSRunLoopCommonModes]];
+    [self scheduleReconcile];
 }
 
 - (void)receive:(const uint8_t *)bytes {
@@ -141,10 +156,33 @@ static NSString *displayUUID(CGDirectDisplayID display) {
     else [view mouseUp:event];
 }
 
+static void matched(void *context, IOReturn result, void *sender __unused, IOHIDDeviceRef device __unused) {
+    if (result == kIOReturnSuccess) [(__bridge TRRoomBoard *)context displayChanged:nil];
+}
+
+- (void)watchForReturn {
+    if (_returnMonitor) return;
+    // Observe matching devices without opening or scheduling their input reports.
+    _returnMonitor = IOHIDManagerCreate(NULL, kIOHIDManagerOptionIndependentDevices);
+    if (!_returnMonitor) return;
+    IOHIDManagerSetDeviceMatchingMultiple(_returnMonitor, (__bridge CFArrayRef)boardMatches());
+    IOHIDManagerRegisterDeviceMatchingCallback(_returnMonitor, matched, (__bridge void *)self);
+    IOHIDManagerScheduleWithRunLoop(_returnMonitor, CFRunLoopGetMain(), kCFRunLoopCommonModes);
+}
+
+- (void)deviceLost {
+    if (!_observing || !self.connected) return;
+    [self disconnect];
+    [self watchForReturn];
+    // A transient report failure may not be followed by a new device match.
+    [self scheduleReconcile];
+}
+
 static void input(void *context, IOReturn result, void *sender __unused, IOHIDReportType type __unused,
                   uint32_t reportID, uint8_t *bytes, CFIndex length) {
     TRRoomBoard *board = (__bridge TRRoomBoard *)context;
-    if (result != kIOReturnSuccess) { [board stop]; return; }
+    if (!board.connected) return;
+    if (result != kIOReturnSuccess) { [board deviceLost]; return; }
     // Both send buttons and little-endian absolute X/Y. T3k appends a wheel byte.
     CFIndex expectedLength = board.pointerReport == BoardPointerHabilience ? 7 : 6;
     if (reportID == board.pointerReport && length == expectedLength && bytes[0] == reportID)
@@ -152,7 +190,7 @@ static void input(void *context, IOReturn result, void *sender __unused, IOHIDRe
 }
 
 static void removed(void *context, IOReturn result __unused, void *sender __unused) {
-    [(__bridge TRRoomBoard *)context stop];
+    [(__bridge TRRoomBoard *)context deviceLost];
 }
 
 - (void)connect {

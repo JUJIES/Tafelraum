@@ -5,7 +5,9 @@ export function useChatInput(value: string, mounted: boolean, fontSize?: number)
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const field = input.current;
-    if (!field || !mounted) return;
+    // Native sizing follows wrapping, zoom and placeholder changes without
+    // forcing layout on each key. Older WebViews still need the measured path.
+    if (!field || !mounted || CSS.supports('field-sizing', 'content')) return;
     let width = 0;
     let frame = 0;
     const fit = () => {

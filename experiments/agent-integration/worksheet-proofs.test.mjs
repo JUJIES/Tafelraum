@@ -6,7 +6,7 @@ import test from 'node:test';
 import {copyMaterialSource} from './workspace-material.mjs';
 import {
   bindWorksheetProofs, describeStoredProofs, preserveWorksheetProofs,
-  viewWorksheetProof, worksheetPreview, worksheetProofReply,
+  verifyWorksheetProofs, viewWorksheetProof, worksheetPreview, worksheetProofReply,
 } from './worksheet-proofs.mjs';
 
 const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQEfkKAAFdAR7yRzTpAAAAAElFTkSuQmCC', 'base64');
@@ -49,6 +49,14 @@ async function setup(t, counts = [1, 1]) {
   return {workspace, assets, sources, versions, reports};
 }
 
+test('reuse requires intact proof files even for pages outside the automatic preview', async t => {
+  const options = await setup(t, [2, 1]);
+  const proofs = await bindWorksheetProofs(options);
+  await verifyWorksheetProofs(proofs);
+  await writeFile(join(options.assets, 'worksheet-print-2.png'), red);
+  await assert.rejects(verifyWorksheetProofs(proofs), /Prüfbild fehlt oder wurde verändert/);
+});
+
 for (const counts of [[2, 1], [1, 2]]) {
   test(`reopens the numbered ${counts.join('+')} role-specific views after serialization`, async t => {
     const options = await setup(t, counts);
@@ -60,7 +68,7 @@ for (const counts of [[2, 1], [1, 2]]) {
     assert.match(summary.text, new RegExp(proofs.id));
     assert.ok(!summary.text.includes(options.workspace));
     assert.ok(!summary.text.includes(options.versions[0]));
-    assert.deepEqual(attached, [blue, blue, red, red].map(inputImage));
+    assert.deepEqual(attached, [green, blue, red, red].map(inputImage));
     assert.deepEqual(await viewWorksheetProof(reopened, {page: longerRole + '-print', number: 2, proofId: proofs.id}),
       [inputImage(counts[0] === 2 ? blue : red)]);
     assert.deepEqual(await viewWorksheetProof(reopened, {page: 'worksheet-filled'}), [inputImage(green)]);
@@ -115,7 +123,7 @@ test('indexes a large PNG and only includes it in an explicit single-page reply'
   const [summary, ...attached] = await worksheetProofReply(proofs);
   assert.match(summary.text, /A4-Druck 1 \(page: "worksheet-print"\)/);
   assert.doesNotMatch(summary.text.split('\n').at(-2), /Arbeitsblatt A4-Druck 1/);
-  assert.deepEqual(attached, [blue, red, red].map(inputImage));
+  assert.deepEqual(attached, [green, red, red].map(inputImage));
   assert.deepEqual(await viewWorksheetProof(proofs, {page: 'worksheet-print'}), [inputImage(large)]);
 });
 
@@ -259,4 +267,47 @@ test('propagates cancellation of proof preservation', async t => {
   const request = await offer(t, options, proofs);
   await assert.rejects(preserveWorksheetProofs({...request, signal: AbortSignal.abort()}), {name: 'AbortError'});
   assert.equal((await readdir(request.directory)).length, 2);
+});
+
+test('combines only verified pages and crops without re-rendering', {skip: process.platform !== 'darwin'}, async t => {
+  const options = await setup(t, [2,1]);
+  const proofs = await bindWorksheetProofs(options);
+  const args = {page:'worksheet-print',additional:[{page:'worksheet-filled',number:2},{page:'solution-screen'}]};
+  const [grid] = await viewWorksheetProof(proofs,args);
+  assert.equal(grid.type, 'inputImage');
+  assert.deepEqual(await viewWorksheetProof(proofs,{...args,number:1}), [grid]);
+  await assert.rejects(viewWorksheetProof(proofs,{...args,additional:Array(4).fill(args.additional[0])}), /vier Ansichten/);
+  const next = await bindWorksheetProofs(options);
+  assert.equal((await viewWorksheetProof(next,args))[0].type,'inputImage');
+  const bytes = Buffer.from(grid.imageUrl.split(',')[1],'base64');
+  assert.equal(bytes.readUInt32BE(16),1080);
+  assert.equal(bytes.readUInt32BE(20),1360);
+  const crop = {x:0,y:0,width:1,height:1};
+  const [detail] = await viewWorksheetProof(proofs,{page:'worksheet-print',crop});
+  assert.equal(Buffer.from(detail.imageUrl.split(',')[1],'base64').readUInt32BE(16),1);
+  await assert.rejects(viewWorksheetProof(proofs,{...args,crop}),/Ausschnitt/);
+  await writeFile(join(options.assets,'solution-screen-1.png'),green);
+  await assert.rejects(viewWorksheetProof(next,args),/verändert/);
+});
+
+test('the first filled screen replaces a redundant blank preview without hiding the blank original', async t => {
+  const proofs = await bindWorksheetProofs(await setup(t, [1,1]));
+  const [summary, screen, print] = await worksheetProofReply(proofs);
+  assert.match(summary.text, /Testantworten 1/);
+  assert.deepEqual(screen, inputImage(green));
+  assert.deepEqual(print, inputImage(blue));
+  assert.deepEqual(await viewWorksheetProof(proofs, {page:'worksheet-screen'}), [inputImage(blue)]);
+});
+
+test('flagged views use existing slots and leave the archive cover unchanged', async t => {
+  const options = await setup(t, [2,1]);
+  for (const image of options.reports[0].images) {
+    if (image.page === 2 && image.kind !== 'screen') image.attention = true;
+  }
+  const proofs = await bindWorksheetProofs(options);
+  const [summary, ...attached] = await worksheetProofReply(proofs);
+  assert.equal(attached.length, 4);
+  assert.deepEqual(attached[0], inputImage(green));
+  assert.match(summary.text, /Testantworten 2.*A4-Druck 2/);
+  assert.equal(worksheetPreview(proofs).path, 'proof/worksheet-print-1.png');
 });

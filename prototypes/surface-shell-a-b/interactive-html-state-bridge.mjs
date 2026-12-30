@@ -259,6 +259,16 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
     if (!(event.target instanceof Element) || !event.target.closest(fieldSelector)) reportFocus(null);
   }, true);
 
+  // A fixed overlay can force WebKit to rasterize the entire iframe at 1x.
+  // Resolve the document origin in viewport coordinates, including a positioned
+  // body and scrolling. refreshFocusGeometry keeps the overlays aligned.
+  const placePeerOverlay = (element, x, y) => {
+    element.style.left = element.style.top = "0px";
+    const origin = element.getBoundingClientRect();
+    element.style.left = `${x - origin.left}px`;
+    element.style.top = `${y - origin.top}px`;
+  };
+
   const renderPeerText = () => {
     peerTextOverlay?.remove(); peerTextOverlay = null;
     const presence = peerPresence;
@@ -286,18 +296,18 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
     peerTextOverlay = document.createElement("div");
     peerTextOverlay.id = "tafelraum-peer-text";
     peerTextOverlay.setAttribute("aria-hidden", "true");
-    Object.assign(peerTextOverlay.style, { position: "fixed", pointerEvents: "none", zIndex: "2147483646", overflow: "hidden",
-      left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`,
-      clipPath: `inset(${top - box.top}px ${box.right - right}px ${box.bottom - bottom}px ${left - box.left}px)` });
+    Object.assign(peerTextOverlay.style, { position: "absolute", pointerEvents: "none", zIndex: "2147483646", overflow: "hidden",
+      width: `${right - left}px`, height: `${bottom - top}px` });
     for (const rect of localPresence.rects) {
       const mark = document.createElement("div");
       mark.setAttribute(presence.caret ? "data-tafelraum-peer-caret" : "data-tafelraum-peer-selection", "");
       mark.setAttribute(`data-tafelraum-${peerRole}-${presence.caret ? "caret" : "selection"}`, "");
-      Object.assign(mark.style, { position: "absolute", left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
-        width: `${rect.width * 100}%`, height: `${rect.height * 100}%`, background: peerRole === "student" ? presence.caret ? "#176eaa" : "#176eaa4d" : presence.caret ? "#a9472c" : "#d765424d" });
+      Object.assign(mark.style, { position: "absolute", left: `${box.left - left + rect.x * box.width}px`, top: `${box.top - top + rect.y * box.height}px`,
+        width: `${rect.width * box.width}px`, height: `${rect.height * box.height}px`, background: peerRole === "student" ? presence.caret ? "#176eaa" : "#176eaa4d" : presence.caret ? "#a9472c" : "#d765424d" });
       peerTextOverlay.append(mark);
     }
     document.body.append(peerTextOverlay);
+    placePeerOverlay(peerTextOverlay, left, top);
   };
 
   const showPeerFocus = (key, presence = peerPresence, active = peerActive, role = peerRole) => {
@@ -314,11 +324,11 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
       style.id = "tafelraum-peer-focus-style";
       style.textContent = '[data-tafelraum-peer-focus]{outline:3px solid #d76542 !important;outline-offset:2px !important}'
         + '[data-tafelraum-peer-focus=student]{outline-color:#176eaa!important}'
-        + '#tafelraum-peer-focus-badge{position:fixed;z-index:2147483647;pointer-events:none;display:block;'
+        + '#tafelraum-peer-focus-badge{position:absolute;z-index:2147483647;pointer-events:none;display:block;'
         + 'padding:3px 7px;border-radius:6px;background:#a9472c;color:#fff;box-shadow:0 2px 8px #0003;'
         + 'font:600 12px/18px system-ui,sans-serif;white-space:nowrap}'
         + '[data-tafelraum-peer-caret]{animation:tafelraum-teacher-blink 1s steps(1,end) infinite}'
-        + '@keyframes tafelraum-teacher-blink{50%{opacity:0}}'
+        + '@keyframes tafelraum-teacher-blink{50%{background-color:transparent}}'
         + '@media(prefers-reduced-motion:reduce){[data-tafelraum-peer-caret]{animation:none}}';
       document.head.append(style);
     }
@@ -339,8 +349,9 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
       return;
     }
     peerBadge.style.display = "block";
-    peerBadge.style.left = `${Math.max(4, Math.min(Math.max(4, innerWidth - 82), rect.right - 78))}px`;
-    peerBadge.style.top = `${rect.top >= 28 ? rect.top - 27 : Math.min(innerHeight - 25, rect.bottom + 4)}px`;
+    placePeerOverlay(peerBadge,
+      Math.max(4, Math.min(Math.max(4, innerWidth - 82), rect.right - 78)),
+      rect.top >= 28 ? rect.top - 27 : Math.min(innerHeight - 25, rect.bottom + 4));
     renderPeerText();
   };
   const refreshFocusGeometry = () => { releaseCoveredFocus(); scheduleFocusReport(); if (peerKey) showPeerFocus(peerKey); };
@@ -444,4 +455,31 @@ export function installInteractiveHtmlStateBridge(inertRoot) {
     const connected = connect();
     if ((apiKind === "package" && connected) || attempts >= 100) window.clearInterval(timer);
   }, 50);
+}
+
+// Serialized into the opted-in entry only. No transport through tafelraumLive.
+export function installInteractiveHtmlDensityBridge() {
+  // Native WKWebView resolves viewport units inside a CSS-zoomed subtree
+  // against the reduced viewport. Read the unscaled iframe once per resize.
+  const surface = document.querySelector("body > div[data-tafelraum-surface]");
+  if (surface) {
+    const resize = () => {
+      surface.style.setProperty("--tafelraum-width", window.innerWidth + "px");
+      surface.style.setProperty("--tafelraum-height", window.innerHeight + "px");
+    };
+    resize();
+    window.addEventListener("resize", resize);
+  }
+  let current = 1;
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent || event.data?.type !== "tafelraum:display-density") return;
+    const density = event.data.density;
+    if ((density !== 1 && density !== 2) || density === current) return;
+    current = density;
+    document.documentElement.dataset.tafelraumDensity = String(density);
+    window.tafelraumDisplay?.redraw(density);
+  });
+  window.addEventListener("load", () => {
+    window.parent.postMessage({ type: "tafelraum:density-ready" }, "*");
+  }, { once: true });
 }

@@ -6,11 +6,19 @@ export const agentKitFormat='tafelraum-agent-kit-v1';
 export const runtimePackage = 'prototypes/surface-shell-a-b/package.json';
 const generatedFiles = ['README.md', 'AGENTS.md', runtimePackage];
 const referenceIndex = 'docs/agent-references/files.json';
+const chartStarter = ['manifest.json','index.html'].map(file=>'docs/agent-examples/starter-chart/'+file);
+const displayGuide = '.agents/skills/tafelraum-interactive-html/display-density.md';
 const templateReference = '.agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md';
 const realtimeSpeech = 'scripts/lesson-realtime.mjs';
+const delegationGuide = 'docs/agent-examples/SUBAGENTS.md';
 const dialogueGuide = 'docs/agent-examples/dialogue/GUIDE.md';
 const dialogueExample = ['README.md','change-of-plans.mp3','ben-abc.mp3','mia-cde.mp3']
  .map(name => 'docs/agent-examples/dialogue/' + name);
+export const videoExamples = [
+ 'examples/tauchgang.js','examples/diagramm.js',
+ ...['wetter','lauf','flaeche','satz','faehre'].map(id=>'animationstechniken/'+id+'.js'),
+].map(name=>'docs/agent-video/'+name);
+const videoPreviews = videoExamples.map(name=>'docs/agent-video/previews/'+path.posix.basename(name,'.js')+'.png');
 const maxFiles = 256;
 const maxFileBytes = 2 * 1024 * 1024;
 const sha256 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -30,9 +38,9 @@ export function agentKitFilesFor(referenceFiles) {
   ...['README.md','LAYOUT.md','PROVENANCE.md','overview.png','files.json',...referenceFiles].map(name=>'docs/agent-references/'+name),
   'LICENSE',
   'scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs',realtimeSpeech,
-  ...['README.md','FORMAT.md','FALLKARTEN.md','examples/tauchgang.js','examples/diagramm.js',
+  ...['README.md','FORMAT.md','FALLKARTEN.md','animationstechniken/README.md',
      'player/index.html','player/player.css','player/player.js'].map(name=>'docs/agent-video/'+name),
-    ...['README.md','wetter.js','lauf.js','flaeche.js','satz.js','faehre.js'].map(name=>'docs/agent-video/animationstechniken/'+name),
+  ...videoExamples, ...videoPreviews,
   'scripts/tafelraum-unterricht.mjs','scripts/tafelraum-canvas-agent.mjs',
   'scripts/check-interactive-material.mjs','scripts/install-interactive-material.mjs',
   'scripts/create-archive-backup.mjs','scripts/verify-archive-backup.mjs','scripts/prune-archive-backups.mjs',
@@ -42,13 +50,15 @@ export function agentKitFilesFor(referenceFiles) {
   templateReference,
   '.agents/skills/tafelraum-canvas-vorbereiten/references/layout.md',
   '.agents/skills/tafelraum-interactive-html/shared-pages.css',
+  displayGuide,
   'docs/design/00_UI_UX_STYLEGUIDE.md','docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md',
   'docs/implementation/02_VERTRAG_INTERAKTIVE_MATERIALPROJEKTION.md',
   'docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md',
   'docs/implementation/03_BACKUP_UND_WIEDERHERSTELLUNG_LOKAL.md',
   'docs/implementation/45_CANVAS_AGENT.md','docs/implementation/47_TEACHING_AGENT.md',
   'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md',
-  'docs/agent-examples/README.md','docs/agent-examples/MEDIEN.md',dialogueGuide,...dialogueExample,
+  'docs/agent-examples/README.md','docs/agent-examples/MEDIEN.md',delegationGuide,dialogueGuide,...dialogueExample,
+  ...chartStarter,
   ...['starter-worksheet','starter-interactive'].flatMap(name=>['manifest.json','index.html'].map(file=>'docs/agent-examples/'+name+'/'+file)),
  ];
  const targets = [...files, ...generatedFiles];
@@ -76,7 +86,7 @@ export function validateAgentKitManifest(manifest, referenceFiles, {replacement=
   const speech = ['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
   const animations = [...required].filter(name => name.startsWith('docs/agent-video/animationstechniken/'));
   const archivePaths = 'prototypes/surface-shell-a-b/archive-material-paths.mjs';
-  for (const group of [[templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
+  for (const group of [chartStarter, [displayGuide], videoPreviews, [delegationGuide], [templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
    if (!legacy && group.some(name => present.has(name))) break;
    for (const name of group) required.delete(name);
   }

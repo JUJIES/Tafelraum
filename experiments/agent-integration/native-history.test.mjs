@@ -7,6 +7,7 @@ import {chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, sym
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {connectAppServer, openCodexAccount} from './app-server.mjs';
+import {createLiveTurn} from './live-turn.mjs';
 import {vendor} from './host-layout.mjs';
 import {readJson} from './read-json.mjs';
 import {restoreRollout, saveRollout} from './native-history.mjs';
@@ -102,8 +103,15 @@ test('the bundled server isolates conversations and resumes the last saved turn 
   const root = await mkdtemp(join(await realpath(tmpdir()), 'native-switch-'));
   const binary = await realpath(vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'));
   const inputs = [];
+  let pending;
   const peer = createServer(async (req, res) => {
     inputs.push(JSON.stringify((await readJson(req, 2 * 1024 * 1024)).input));
+    if (pending) {
+      res.writeHead(200, {'Content-Type': 'text/event-stream'}).flushHeaders();
+      pending.stopByUser();
+      pending = undefined;
+      return;
+    }
     const id = randomUUID();
     const item = {type: 'message', role: 'assistant', id, content: [{type: 'output_text', text: 'Confirmed'}]};
     const usage = {input_tokens: 1000, input_tokens_details: {cached_tokens: 400}, output_tokens: 100, total_tokens: 1100};
@@ -160,6 +168,24 @@ test('the bundled server isolates conversations and resumes the last saved turn 
   assert.match(inputs.at(-1), /SYNTHETIC_NEXT/);
   assert.doesNotMatch(inputs.at(-1), /SYNTHETIC_UNSAVED|SYNTHETIC_OTHER/);
   assert.deepEqual(counts, [1000, 1000, 1000, 1000, 1000]);
+
+  // A user stop must survive both an immediate follow-up and a new process.
+  const agentBeforeStop = await connectAppServer({binary, kit, home, workspace: await mkdtemp(join(root, 'stop-')),
+    persistent: true, resumeThread: id, chatgpt: {rpc, model: 'gpt-6.3-astra', async verifyAccount() {}}});
+  for (const text of ['SYNTHETIC_CHANGE_MAP', 'SYNTHETIC_CONTINUE']) {
+    pending = createLiveTurn(basename(home), text, []);
+    const result = await agentBeforeStop.turn({conversationId: basename(home), text, context: {}, liveTurn: pending,
+      author: {evidence() {}, close() {}}});
+    assert.equal(result.interrupted, true);
+    assert.equal(result.nativeInterrupted, true);
+    await agentBeforeStop.save();
+    assert.equal(inputs.at(-1).split('SYNTHETIC_CHANGE_MAP').length, 2);
+  }
+  await agentBeforeStop.close();
+  await rpc.close();
+  rpc = await login();
+  assert.equal(await run(home, 'SYNTHETIC_QUESTION', id), id);
+  assert.match(inputs.at(-1), /SYNTHETIC_CHANGE_MAP.*SYNTHETIC_CONTINUE.*SYNTHETIC_QUESTION/);
 
   // A 0.1.148 thread used the fixture name even for the lesson sandbox.
   // Produce a genuine old rollout and resume it with today's permissions.

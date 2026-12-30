@@ -10,6 +10,13 @@ text as an editable draft and does not upload audio or send the draft
 automatically. The material window position belongs to the local app profile
 and is separate from lessons and chat accounts.
 
+[Desktop performance diagnostics](DESKTOP_PERFORMANCE.md) are off by default.
+An optional one-time start flag lives in the teacher's local preferences.
+The eight most recent runs stay in the app data folder under `performance`,
+outside the archive. Reports contain activity times, aggregate counts,
+resource use and UI timings. They exclude teaching content and are never
+sent to an external service. Treat the reports as private.
+
 ## Where are my lessons?
 
 | Route | Confirmed lesson storage | Before removing it |
@@ -29,6 +36,11 @@ The archive keeps the catalogue, saved boards, original imported materials and
 associated files. Browser storage also holds caches and unconfirmed drafts.
 Clearing browser data can discard those drafts. Changing browser, profile or
 origin can make a pending draft unavailable even when the saved archive remains.
+
+During a session the teacher window can retain recent pen outlines and
+their stroke coordinates and pressures in memory to speed up return visits.
+This includes strokes from a lesson you have left or deleted until eviction
+or page reload. This cache creates no files and sends no data to the assistant.
 
 ## What does “private lesson notes” mean?
 
@@ -223,6 +235,12 @@ backups and is purged with the conversation. Transfers require the original
 recipient. Only an explicit import creates an independent lesson material.
 Deleting a chat does not delete that material. Earlier name-only entries
 cannot recover file bytes.
+
+Direct text attachments also have a private conversation copy for follow-up
+requests. The same recipient can reopen a recent source in that conversation.
+These copies are included in backups and purged with the conversation. They
+are not material cards. Text saved as lesson context follows the existing
+lesson context lifecycle.
 New exchanges carry a local recipient fingerprint and known source dependencies.
 On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.
@@ -233,7 +251,14 @@ private local copy of model history including tool outputs. The copy is under
 `_private/lesson-agent/native-threads`, backed up with the archive and removed
 on permanent conversation deletion. Before reuse, the host checks the same
 verified account, tool configuration and current source rights. The saved
-history can include sensitive tool results and audio.
+history can include sensitive tool results and audio. A teacher stop
+confirmed by Codex may keep the thread available after restart.
+
+The model can delegate parts of a lesson task to native agents. They may
+receive previous messages and tool outputs, including sound, and share the
+same writable temporary folder. A fresh task omits the conversation history
+but does not isolate files. Delegation can increase ChatGPT usage. Only the
+writing thread can request Tafelraum tools and teacher approvals.
 
 The personal Mac assistant uses Codex sign-in and the macOS Keychain.
 Closing the app keeps the login. A private profile outside the archive
@@ -242,6 +267,33 @@ On restart the host checks that same identity before reconnecting. Temporary
 Codex files are cleaned up separately. Credentials stay outside archive
 backups. Permissions and protected offers from the previous login system
 do not transfer automatically.
+
+The brain button in the personal Mac assistant offers **Aus meiner Arbeit
+lernen**. It starts off. Opting in retains native conversations, tool results
+and derived memories in the private Tafelraum login profile outside the
+archive. This is separate from the personal Codex app. ChatGPT can process
+those records and receive summaries in later chats, increasing usage. This
+can include sensitive details from previously shared materials. No additional
+archive access is granted. Revoking source access cannot retract previously
+learned details. The overview shows only summarized preferences.
+
+Switching off stops new learning and recall requests. Existing records stay
+on disk and work already submitted may finish. Permanent deletion removes
+the associated native threads. Other sources remain and the shared summary
+can take hours to change. Reset removes tracked sources and native memories
+and turns learning off. Continuing a saved conversation can supply old
+context again. The profile survives normal restarts while the verified login
+is retained. Disconnecting, disabling the service or losing the login
+binding removes that profile. Archive conversations remain intact.
+
+After an interrupted session, a legacy scratch folder whose identity cannot
+be fully verified after a Mac volume number change may remain in the private
+account folder as `recovered-<uuid>`. Treat it as sensitive local chat data.
+The assistant starts with fresh scratch. Archive search and work mode now
+survive volume renumbering where directory birth times are available. If an
+old setting no longer matches at first use, check **Agentenrechte** and the
+work mode again. Recheck permissions before using an older build, which
+reads only its own settings.
 
 Use **ChatGPT trennen** to remove the local binding and request logout.
 If the app cannot confirm revocation, check the ChatGPT account settings.
@@ -254,7 +306,9 @@ the current conversation to the newly connected ChatGPT account. The same
 rules apply after restarting the app or changing accounts. Current access
 and the recorded source proofs still govern which text can be restored.
 The cold start has a 128 KiB text budget. Raw tool traces and old attachment
-payloads are excluded from this restoration.
+payloads are excluded from this restoration. For consecutive interruptions
+at the end of the chat, only the original teacher messages can be restored
+as text, and only for the same verified recipient.
 For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.
@@ -351,6 +405,27 @@ signed builds requires separate evidence.
    copy and restore the complete backup to the same edition's archive location.
    Replace the folder deliberately; do not merge archives or overwrite a running
    archive. Reopen and check the lessons and materials you need.
+
+**Restoring in the same profile.** After the first successful catalogue
+sync, a clean browser copy follows the restored archive. Close the app and
+server before replacing the folder so that images are checked again.
+Keep both folders until you verify the boards and original materials.
+Before your first rollback with this version, open and finish syncing the
+current archive. Older, unmarked profiles still use the one-time import
+of browser-only titles. Pending edits can also be replayed. Clearing
+browser storage can destroy unsaved recovery data.
+
+**Before switching to an older app**, resolve any board recovery prompts
+and verify the latest edits in the archive using the current app. Older
+builds that request IndexedDB version 3 cannot open a version 4 cache.
+If an edit is missing, reopen the newer app in the same profile and origin
+before editing further. Keep the profile intact. An archive backup alone
+cannot recover changes that only reached the browser.
+
+Keep the complete board folder. The optional `board/viewport.json` holds
+the latest teacher camera for the matching drawing. Without it the lesson
+opens at the position embedded in the last full scene save. The board and
+materials remain readable by older versions, which ignore this view file.
 
 For scripted backups, developers can use the existing
 [backup tools](../scripts/README.md) with an **explicit** `--archive-root` and

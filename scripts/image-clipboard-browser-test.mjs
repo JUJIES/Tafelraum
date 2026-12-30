@@ -93,18 +93,62 @@ try {
   await canvas.waitFor();
   await canvas.hover({ position: { x: 440, y: 340 } });
 
+  const sourceTitle = catalog.catalog.lessons[0].title;
+  const sourceLesson = page.getByRole('button', {name: sourceTitle, exact: true});
+  if (!await sourceLesson.isVisible()) await page.getByRole('button', {name: 'Unterricht öffnen'}).click();
   const targetAssets = '**/api/archive/lessons/lesson-target/assets';
-  const failAssetWrite = route => route.request().method() === 'PUT'
-    ? route.fulfill({status:500, json:{error:'Synthetic target asset write failure'}})
-    : route.continue();
+  const failure = Promise.withResolvers();
+  const failAssetWrite = async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    await failure.promise;
+    await route.fulfill({status:500, json:{error:'Synthetic target asset write failure'}});
+  };
   await page.route(targetAssets, failAssetWrite);
-  await page.evaluate(() => window.pasteImage(true));
+  try {
+    await Promise.all([
+      page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/lesson-target/assets')),
+      page.evaluate(() => window.pasteImage(true)),
+    ]);
+    await sourceLesson.click();
+  } finally { failure.resolve(); }
   await page.getByText('Synthetic target asset write failure', {exact:true}).waitFor();
   assert.ok(!(await readJson(path.join(lessonDir('lesson-target'), 'board/scene.json')))?.elements.some(element => element.type === 'image' && !element.isDeleted));
   await page.unroute(targetAssets, failAssetWrite);
+  assert.ok(await page.getByRole('heading', {name: 'Clipboard Testziel', exact: true}).isVisible());
+  await canvas.hover({ position: { x: 440, y: 340 } });
 
-  await page.evaluate(() => window.pasteImage(true));
-  const { images: [copied] } = await waitForImages('lesson-target', 1);
+  // The switch must include the PNG fingerprint lookup before the archive write even starts.
+  await page.evaluate(async () => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'clipboard-test.png') {
+        File.prototype.arrayBuffer = read;
+        await new Promise(resolve => { window.releaseClipboardRead = resolve; });
+      }
+      return read.call(this);
+    };
+    await window.pasteImage(true);
+  });
+  await page.waitForFunction(() => !!window.releaseClipboardRead);
+  try {
+    await sourceLesson.click();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await page.getByRole('heading', {name: 'Clipboard Testziel', exact: true}).isVisible(),
+      'Switching must wait for the clipboard file read');
+  } finally { await page.evaluate(() => window.releaseClipboardRead()); }
+  await page.getByRole('heading', {name: sourceTitle, exact: true}).waitFor();
+  const saved = await readJson(path.join(lessonDir('lesson-target'), 'board/scene.json'));
+  const savedImages = saved?.elements.filter(element => element.type === 'image' && !element.isDeleted);
+  assert.equal(savedImages?.length, 1, 'The target board must contain the pasted image before leaving');
+  if (!await targetLesson.isVisible()) await page.getByRole('button', {name: 'Unterricht öffnen'}).click();
+  const [board] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/lesson-target/board') && response.request().method() === 'GET'),
+    targetLesson.click(),
+  ]);
+  await page.getByRole('heading', {name: 'Clipboard Testziel', exact: true}).waitFor();
+  const images = (await board.json()).elements.filter(element => element.type === 'image' && !element.isDeleted);
+  assert.deepEqual(images.map(image => image.id), savedImages.map(image => image.id));
+  const [copied] = images;
   assert.equal(copied.fileId, original.fileId);
   assert.equal(copied.width, original.width);
   assert.equal(copied.height, original.height);
@@ -126,7 +170,7 @@ try {
   const result = await assetRead;
   assert.ok(result.ok());
   assert.ok((await result.json()).files.some(file => file.id === copied.fileId));
-  console.log(`${distribution.profile}/${engine}: external PNG import, same-lesson copy, failed target write and retry, target material and asset persistence, fresh browser load passed`);
+  console.log(`${distribution.profile}/${engine}: external PNG import, same-lesson copy, failed target write and retry during a lesson switch, target material and asset persistence, fresh browser load passed`);
 } finally {
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));

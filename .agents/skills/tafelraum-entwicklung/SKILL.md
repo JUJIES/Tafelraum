@@ -5,10 +5,9 @@ description: Develop, debug or review Tafelraum application code and tests. Find
 
 # Tafelraum development
 
-Use the matching row of the [change map](../../../docs/ARCHITECTURE.md#change-map).
-Follow an existing action from its entry point to the owner of the changed value.
-For a local edit, stop there and run the relevant check. For visible changes
-use [UI review](../tafelraum-ui-review/SKILL.md).
+Use the [change map](../../../docs/ARCHITECTURE.md#change-map) to locate the
+owner of a change when unclear. Reuse an established trace for unchanged code.
+Run the relevant check. For visible changes use [UI review](../tafelraum-ui-review/SKILL.md).
 
 ## When crossing a boundary
 

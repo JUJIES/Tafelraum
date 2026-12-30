@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -56,6 +57,7 @@ test("Windows atomic board replacement tolerates short locks and preserves data 
     assert.equal(JSON.parse(await readFile(file,'utf8')).testValue,2);
     await lock();const failed=await put(next,3);assert.equal(failed.status,500);assert.equal(JSON.parse(await readFile(file,'utf8')).testValue,2);
     assert.equal((await fetch(url)).headers.get('ETag'),next,'failed replacement preserves revision');
+    assert.deepEqual(await readdir(path.dirname(file)), ["scene.json"], "failed replacement leaves no temporary board");
     await release();assert.equal((await put(revision,4)).status,409,'retry never bypasses stale-write protection');
     assert.equal((await put(next,3)).status,200,'normal write remains possible after lock release');
   } finally {if(locker)await release();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}
@@ -180,6 +182,29 @@ test("catalog saves keep unchanged entity documents and histories stable", async
     assert.notEqual(await readFile(lessonPath, "utf8"), firstDocuments[3]);
     assert.equal((await directoryEntries(path.join(lessonRoot, ".history"))).length, 1);
     assert.equal((await directoryEntries(path.join(archiveRoot, "_history", "archive"))).length, 2);
+
+    // A later batch must repair missing and malformed lesson projections
+    // without replacing intact files or recording another catalog edit.
+    const expanded = structuredClone(changedCatalog);
+    for (let i = 1; i <= 16; i++) {
+      const { materialBasis, ...lesson } = expanded.lessons[0];
+      expanded.lessons.push({ ...lesson, id: "extra-" + i });
+    }
+    const save = async catalog => {
+      const response = await fetch(origin + "/api/archive", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog }),
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const many = await save(expanded);
+    const extra = i => path.join(path.dirname(lessonRoot), "extra-" + i, "lesson.json");
+    await unlink(extra(8));
+    await writeFile(extra(16), "{");
+    const repaired = await save(many.catalog);
+    assert.equal(repaired.updatedAt, many.updatedAt);
+    for (const i of [8, 16]) assert.equal(JSON.parse(await readFile(extra(i), "utf8")).id, "extra-" + i);
+    assert.deepEqual(await directoryEntries(path.join(path.dirname(extra(1)), ".history")), []);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await rm(archiveRoot, { recursive: true, force: true });
@@ -765,6 +790,47 @@ test("class creation and rename preserve catalog, concurrent classes and stale c
   }
 });
 
+test("a slow upload leaves other lessons usable and publishes only complete material", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const created = await api("/lessons", "POST", {...createInput, lessonId: "other"});
+  assert.equal(created.status, 201);
+  const list = await api("/lessons/lesson-start/materials");
+  const directory = path.join(root, (await list.json()).basis.archivePath);
+  await mkdir(directory, {recursive:true});
+  const release = Promise.withResolvers();
+  async function* chunks() {
+    yield "first";
+    await release.promise;
+    yield "second";
+  }
+  const upload = fetch(list.url + "/file?name=slow.png", {method:"PUT", body:chunks(), duplex:"half"});
+  try {
+    const deadline = AbortSignal.timeout(3000);
+    while (!(await readdir(directory)).some(name => name.startsWith(".upload-"))) {
+      deadline.throwIfAborted();
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const other = await fetch(new URL("../other/materials", list.url), {signal: AbortSignal.timeout(3000)});
+    assert.equal(other.status, 200);
+    const during = await fetch(list.url, {signal: AbortSignal.timeout(3000)});
+    assert.deepEqual((await during.json()).materials, []);
+    // A faster upload may claim the same name while the first one is still streaming.
+    const fast = await fetch(list.url + "/file?name=slow.png", {
+      method: "PUT", body: "complete", signal: AbortSignal.timeout(3000),
+    });
+    assert.equal(fast.status, 201);
+  } finally {
+    release.resolve();
+    await upload;
+  }
+  assert.equal((await upload).status, 201);
+  const saved = await (await upload).json();
+  assert.equal(saved.material.path, "slow – Kopie.png");
+  assert.equal(await readFile(path.join(directory, "slow.png"), "utf8"), "complete");
+  assert.equal(await readFile(path.join(directory, saved.material.path), "utf8"), "firstsecond");
+  assert.ok(!(await readdir(directory)).some(name => name.startsWith(".upload-")));
+});
+
 test("Word upload is rejected and existing Word renditions remain PDF material", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "tafelraum-legacy-word-"));
   const catalog = emptyCatalog();
@@ -881,6 +947,14 @@ test("archive material removal cleans all referencing boards and blocks stale re
     const histories = await readdir(path.join(root, ".history", "removed-materials"));
     assert.equal(histories.length, 1);
     assert.equal(await readFile(path.join(root, ".history", "removed-materials", histories[0], "Audio.mp3"), "utf8"), "source bytes");
+    const removalFile = path.join(archiveRoot, ".material-removals.json");
+    const recorded = await readFile(removalFile);
+    await writeFile(path.join(root, "Audio.mp3"), "restored source");
+    const search = await (await fetch(origin + "/lessons/lesson-test/materials?readOnly=1")).json();
+    assert.deepEqual(search.materials.map(item => item.path), ["Audio.mp3", "Keep.png"]);
+    assert.equal((await materialRevocations(archiveRoot)).get(sourcePath), revoked);
+    assert.deepEqual(await readFile(removalFile), recorded);
+    await rm(path.join(root, "Audio.mp3"));
     const upload = await fetch(`${origin}/lessons/lesson-test/materials/file?name=Audio.mp3`, {method: "PUT", body: "new source"});
     assert.equal(upload.status, 201);
     assert.equal((await (await fetch(`${origin}/material-removals`)).json()).removals.length, 0);
@@ -891,7 +965,20 @@ test("archive material removal cleans all referencing boards and blocks stale re
     await mkdir(path.join(root, "interaktiv", "test"), {recursive: true});
     await writeFile(path.join(root, "interaktiv", "test", "manifest.json"), JSON.stringify({format: "tafelraum-interactive-html", schemaVersion: 1, id: "test", title: "Test", entry: "index.html", defaultViewport: {width: 800, height: 600}}));
     await writeFile(path.join(root, "interaktiv", "test", "index.html"), "<!doctype html><title>Test</title>");
+    // Native paste renames the innermost group. Later notes use the copy's own ID.
+    const current = await fetch(boardUrl);
+    const copied = await current.json();
+    copied.elements.push(
+      {id: "sheet", type: "rectangle", groupIds: ["pasted", "outer", "tafelraum-image-annotations:sheet"],
+        customData: {materialKind: "interactive-html", archiveMaterialPath: path.posix.join(path.posix.dirname(sourcePath), "interaktiv/test")}},
+      {id: "pasted-note", type: "text", groupIds: ["pasted", "outer"]},
+      {id: "later-note", type: "text", groupIds: ["tafelraum-image-annotations:sheet"]},
+      {id: "other", type: "text", groupIds: ["outer"]},
+    );
+    const put = await fetch(boardUrl, {method: "PUT", headers: {"Content-Type": "application/json", "If-Match": current.headers.get("etag")}, body: JSON.stringify(copied)});
+    assert.equal(put.status, 200);
     assert.equal((await remove("interaktiv/test")).status, 200);
+    assert.deepEqual((await (await fetch(boardUrl)).json()).elements.map(e => e.id), ["unrelated", "other"]);
     assert.equal((await fetch(`${origin}/lessons/lesson-test/materials/interactive/test/index.html`)).status, 404);
   } finally {
     await new Promise(resolve => server.close(resolve));
@@ -927,6 +1014,28 @@ test("removal preserves unrelated groups and scopes remembered IDs to their less
   assert.deepEqual(pruneRemovedMaterials({...cleaned, clips: original.clips}, [record], "lesson-a").clips, [{number: 2}]);
   const other = {elements: [{id: "owner", type: "image", customData: {archiveMaterialPath: "material/b.png"}}]};
   assert.equal(pruneRemovedMaterials(other, [record], "lesson-b"), other);
+});
+
+test("uploading identical material under a filesystem alias keeps the stored path and display name", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const route = "/lessons/lesson-start/materials";
+  const upload = name => api(route + "/file?name=" + encodeURIComponent(name), "PUT", "same bytes");
+  const original = await (await upload("Aufgabe.png")).json();
+  assert.equal((await api(route, "PATCH", {path: original.material.path,
+    previousDisplayName: original.material.name, displayName: "Einstieg"})).status, 200);
+  const alias = "aufgabe.PNG";
+  const aliasPath = path.join(root, path.dirname(original.archiveMaterialPath), alias);
+  const sameFile = await readFile(aliasPath).then(() => true, error => {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  });
+  const retry = await upload(alias);
+  assert.equal(retry.status, sameFile ? 200 : 201);
+  const result = await retry.json();
+  assert.equal(result.material.path, sameFile ? original.material.path : alias);
+  assert.equal(result.material.displayName, sameFile ? "Einstieg" : undefined);
+  const {materials} = await (await api(route)).json();
+  assert.equal(materials.length, sameFile ? 1 : 2);
 });
 
 test("material display names persist by source path for every kind without changing sources, order or boards", async () => {
@@ -1100,6 +1209,85 @@ async function openCanvasArchive(t) {
   return { root, api };
 }
 
+test("conditional agent reads verify current catalog bytes even for same-size changes", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const archive = JSON.parse(await readFile(file, "utf8"));
+  archive.catalog.lessons[0].title = "Übung – Größe";
+  // The change sits beyond a full read block. The title must round-trip on a miss.
+  const original = " ".repeat(310_001) + JSON.stringify(archive);
+  const stamp = new Date("2026-01-01T00:00:00Z");
+  const replace = async text => {
+    await writeFile(file, text);
+    await utimes(file, stamp, stamp);
+  };
+  const get = revision => api("", "GET", undefined, {
+    "X-Tafelraum-Agent": "1", ...(revision && {"If-None-Match": revision}),
+  });
+  const tag = bytes => `"sha256-${createHash("sha256").update(bytes).digest("hex")}"`;
+  await replace(original);
+  const revision = tag(original);
+  const first = await get(revision);
+  assert.equal(first.status, 200, "a caller-supplied digest alone cannot skip validation");
+  assert.equal(first.headers.get("etag"), revision);
+  assert.deepEqual(await first.json(), archive);
+  const repeats = await Promise.all([get(revision), get(revision), get(revision)]);
+  for (const response of repeats) {
+    assert.equal(response.status, 304);
+    assert.equal(response.headers.get("etag"), revision);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  const ui = await api("", "GET", undefined, {"If-None-Match": revision});
+  assert.equal(ui.status, 200);
+  assert.deepEqual(await ui.json(), archive);
+
+  const changed = original.replace("Größe", "Grüße");
+  assert.equal(Buffer.byteLength(original), Buffer.byteLength(changed));
+  await replace(changed);
+  const fresh = await get(revision);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.headers.get("etag"), tag(changed));
+  assert.equal((await fresh.json()).catalog.lessons[0].title, "Übung – Grüße");
+  assert.equal((await get(tag(changed))).status, 304);
+  const invalid = "!" + changed.slice(1);
+  await replace(invalid);
+  assert.equal((await get(tag(changed))).status, 500);
+  assert.equal((await get(tag(invalid))).status, 500);
+});
+
+test("conditional agent reads retry a truncated catalog and fail closed on a second interruption", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const original = await readFile(file, "utf8");
+  await writeFile(file, original + " ".repeat(310_001));
+  const headers = {"X-Tafelraum-Agent": "1"};
+  const initial = await api("", "GET", undefined, headers);
+  const read = prototype.read;
+  let truncate = true;
+  let interrupted = false;
+  t.mock.method(prototype, "read", async function (buffer, start, length, offset) {
+    if (interrupted) return {bytesRead: 0, buffer};
+    const result = await read.call(this, buffer, start, length, offset);
+    if (truncate && offset === 0) {
+      truncate = false;
+      await writeFile(file, original);
+    }
+    return result;
+  });
+  const conditional = etag => api("", "GET", undefined, {...headers, "If-None-Match": etag});
+  const fresh = await conditional(initial.headers.get("etag"));
+  assert.equal(fresh.status, 200);
+  assert.notEqual(fresh.headers.get("etag"), initial.headers.get("etag"));
+  assert.deepEqual(await fresh.json(), JSON.parse(original));
+  interrupted = true;
+  const unstable = await conditional(fresh.headers.get("etag"));
+  assert.equal(unstable.status, 500);
+  assert.match((await unstable.json()).error, /während des Lesens geändert/);
+});
+
 test("catalog reads discard an interrupted snapshot and reject a second change", async t => {
   const {root, api} = await openCanvasArchive(t);
   const file = path.join(root, "archive.json");
@@ -1194,20 +1382,57 @@ test("failed adoption keeps a multi-lesson copy out of the catalog until retry",
     catalog.lessons.push({ ...original, id });
     assert.ok((await api(`/lessons/${id}/assets`, "PUT", { files: [file] })).ok);
   }
+  const board = "/lessons/first-copy/board";
+  const saved = await api(board, "PUT", { elements: [], value: 1 }, { "If-None-Match": "*" });
+  assert.equal(saved.status, 200);
   const parent = path.join(root, "faecher", original.subjectId, "reihen", original.seriesId, "stunden");
   await mkdir(parent, { recursive: true });
   const obstacle = path.join(parent, copies[1]);
   await writeFile(obstacle, "synthetic filesystem failure");
   assert.equal((await api("", "PUT", { catalog })).status, 500);
   assert.deepEqual((await (await api("")).json()).catalog.lessons.map(l => l.id), [original.id]);
+  // The pending browser catalogue can reopen the first copy before the retry.
+  const reopened = await api(board);
+  assert.equal(reopened.status, 200, "the first confirmed board must still be readable after the second adoption fails");
+  assert.equal(reopened.headers.get("etag"), saved.headers.get("etag"));
+  assert.deepEqual((await (await api("/lessons/first-copy/assets", "POST", { fileIds: [file.id] })).json()).files, [file]);
+  const edited = await api(board, "PUT", { elements: [], value: 2 }, { "If-Match": reopened.headers.get("etag") });
+  assert.equal(edited.status, 200);
   await unlink(obstacle);
+  // A failure in the publication itself must return all newly moved folders, too.
+  const history = path.join(root, "_history", "archive");
+  await mkdir(path.dirname(history), { recursive: true });
+  await writeFile(history, "synthetic history failure");
+  assert.equal((await api("", "PUT", { catalog })).status, 500);
+  assert.equal((await api(board)).headers.get("etag"), edited.headers.get("etag"));
+  await unlink(history);
   assert.ok((await api("", "PUT", { catalog })).ok);
+  assert.equal((await (await api(board)).json()).value, 2);
   for (const id of copies) {
     const response = await api(`/lessons/${id}/assets`, "POST", { fileIds: [file.id] });
     assert.deepEqual((await response.json()).files, [file]);
   }
 });
 
+
+test("retrying a registered image preserves its manifest filename and readable bytes", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const assets = path.join(root, "_unassigned", "stunden", "existing-image", "assets");
+  const endpoint = "/lessons/existing-image/assets";
+  const asset = { fileId: "photo", fileName: "photo.jpeg", mimeType: "image/jpeg", created: 1 };
+  await mkdir(assets, { recursive: true });
+  await writeFile(path.join(assets, asset.fileName), Buffer.from([255, 216, 255, 217]));
+  await writeFile(path.join(assets, "manifest.json"), JSON.stringify({ schemaVersion: 1, assets: [asset] }));
+  const read = async () => {
+    const response = await api(endpoint, "POST", { fileIds: [asset.fileId] });
+    assert.equal(response.status, 200);
+    return (await response.json()).files;
+  };
+  const original = await read();
+  assert.equal(original.length, 1);
+  assert.equal((await api(endpoint, "PUT", { files: original })).status, 200);
+  assert.deepEqual(await read(), original);
+});
 
 test("asset retry repairs an unregistered partial write and protects committed bytes", async t => {
   const { root, api } = await openCanvasArchive(t);
@@ -1446,6 +1671,26 @@ test("full catalog sync preserves equivalent JSON and repairs damaged projection
   assert.equal(await readFile(path.join(history, entries[0]), "utf8"), "{damaged");
 });
 
+test("catalog retries keep untouched records and order while legacy writes still replace shared entries", async t => {
+  const { api } = await openCanvasArchive(t);
+  const draft = (await (await api("")).json()).catalog;
+  const subject = draft.subjects[0];
+  const sibling = { ...subject, id: "another" };
+  draft.subjects.push(sibling);
+  draft.subjectOrderByClassId[subject.classId] = [subject.id, sibling.id];
+  const remote = structuredClone(draft);
+  remote.subjects[0].label = "Updated elsewhere";
+  remote.subjectOrderByClassId[subject.classId].reverse();
+  assert.equal((await api("", "PUT", { catalog: remote })).status, 200);
+  sibling.label = "My edit";
+  const save = catalogChanges => api("", "PUT", { catalog: draft, catalogChanges, trashChanges: [] });
+  assert.equal((await save("subjects:another")).status, 400);
+  const {catalog} = await (await save(["subjects:another"])).json();
+  assert.deepEqual(catalog.subjects.map(item => item.label), ["Updated elsewhere", "My edit"]);
+  assert.deepEqual(catalog.subjectOrderByClassId, remote.subjectOrderByClassId);
+  assert.deepEqual((await (await save(undefined)).json()).catalog.subjects, draft.subjects);
+});
+
 test("stale catalog edits keep unrelated trash and hidden IDs across delete and restore", async t => {
   const { api } = await openCanvasArchive(t);
   const initial = (await (await api("")).json()).catalog;
@@ -1465,6 +1710,167 @@ test("stale catalog edits keep unrelated trash and hidden IDs across delete and 
   assert.deepEqual((await put({ ...initial, trash: [series] }, ["series:series-start"])).trash, [lesson, series]);
   assert.deepEqual((await put(initial, ["lesson:lesson-start"])).trash, [series]);
   assert.deepEqual((await put(deleted, [])).trash, [series]);
+});
+
+test("an externally changed scene must validate even with a matching ETag", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const board = { schemaVersion: 1, elements: [] };
+  const saved = await api(url, "PUT", board, { "If-None-Match": "*" });
+  assert.equal(saved.status, 200);
+  const { revision } = await saved.json();
+  const original = await readFile(file);
+  const invalid = Buffer.from(original);
+  invalid[0] = 0x21;
+  await writeFile(file, invalid);
+  const external = `"sha256-${createHash("sha256").update(invalid).digest("hex")}"`;
+  const changed = { ...board, elements: [{ id: "edit", type: "text" }] };
+  const refused = await api(url, "PUT", changed, { "If-Match": external });
+  assert.equal(refused.status, 500);
+  assert.deepEqual(await readFile(file), invalid);
+
+  await writeFile(file, original);
+  assert.equal((await api(url, "PUT", changed, { "If-Match": external })).status, 409);
+  assert.equal((await api(url, "PUT", changed, { "If-Match": revision })).status, 200);
+  assert.deepEqual(await (await api(url, "GET")).json(), changed);
+});
+
+test("identical board requests recheck removals and never reuse a filtered encoding", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const removalFile = path.join(root, ".material-removals.json");
+  const record = { lessonId: "lesson-start", fileName: "sheet.png", archiveMaterialPath: "material/sheet.png" };
+  const keep = { id: "label", type: "text", text: "keep" };
+  const board = { schemaVersion: 1, elements: [
+    { id: "sheet", type: "image", customData: { archiveMaterialPath: record.archiveMaterialPath } },
+    { id: "note", type: "freedraw", groupIds: ["tafelraum-image-annotations:sheet"] },
+    keep,
+  ] };
+  const save = async headers => {
+    const response = await api(url, "PUT", board, headers);
+    assert.equal(response.status, 200);
+    return (await response.json()).revision;
+  };
+  const revision = await save({ "If-None-Match": "*" });
+  assert.equal(await save({ "If-Match": revision }), revision);
+
+  // The removal list changes while both the request and scene file stay the same.
+  await writeFile(removalFile, JSON.stringify({ schemaVersion: 1, removals: [record] }));
+  assert.deepEqual((await (await api(url)).json()).elements, [keep]);
+  const filtered = await save({ "If-Match": revision });
+  assert.notEqual(filtered, revision);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).elements, [keep]);
+  await writeFile(removalFile, JSON.stringify({ schemaVersion: 1, removals: [] }));
+  assert.equal(await save({ "If-Match": filtered }), revision);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), board);
+});
+
+test("a confirmed retry still rejects replacement and deletion outside the server", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const board = { elements: [], value: 1 };
+  const first = await api(url, "PUT", board, { "If-None-Match": "*" });
+  const revision = (await first.json()).revision;
+  const retry = () => api(url, "PUT", board, { "If-Match": revision });
+  const external = { ...board, value: 2 };
+  await writeFile(file, JSON.stringify(external, null, 2) + "\n");
+  assert.equal((await retry()).status, 409);
+  assert.deepEqual(await (await api(url)).json(), external);
+  await rm(file);
+  assert.equal((await retry()).status, 409);
+  assert.equal((await api(url)).status, 404);
+});
+
+test("dense board saves confirm the exact bytes and still guard identical retries", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const board = { schemaVersion: 1, elements: [
+    { id: "label", type: "text", text: "Größe 📐" },
+    { id: "ink", type: "freedraw", points: Array.from({ length: 4096 }, (_, i) => [i / 8, Math.sin(i)]) },
+  ] };
+  const saved = await api(url, "PUT", board, { "If-None-Match": "*" });
+  assert.equal(saved.status, 200);
+  const { revision } = await saved.json();
+  const bytes = await readFile(file);
+  assert.deepEqual(bytes, Buffer.from(`${JSON.stringify(board, null, 2)}\n`));
+  assert.equal(revision, `"sha256-${createHash("sha256").update(bytes).digest("hex")}"`);
+  assert.deepEqual(await (await api(url)).json(), board);
+  const retry = await api(url, "PUT", board, { "If-Match": revision });
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).revision, revision);
+  assert.equal((await api(url, "PUT", board, { "If-Match": '"stale"' })).status, 409);
+
+  // Simulate different, valid JSON reaching disk. Never confirm it as the requested scene.
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const write = prototype.writeFile;
+  t.mock.method(prototype, "writeFile", function () {
+    return write.call(this, JSON.stringify({ elements: [], external: true }));
+  }, { times: 1 });
+  const changed = await api(url, "PUT", { elements: [] }, { "If-Match": revision });
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).code, "board_revision_conflict");
+});
+
+test("interrupted board writes leave room for retry and preserve the confirmed revision", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const first = await api(url, "PUT", { elements: [], value: 1 }, { "If-None-Match": "*" });
+  const revision = (await first.json()).revision;
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board");
+  const save = () => api(url, "PUT", { elements: [], value: 2 }, { "If-Match": revision });
+  const handle = await open(path.join(folder, "scene.json"), "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const original = prototype.writeFile;
+  const write = t.mock.method(prototype, "writeFile", async function (contents, options) {
+    await original.call(this, contents.slice(0, 10), options);
+    throw Object.assign(new Error("No space left on device"), { code: "ENOSPC" });
+  }, { times: 1 });
+  assert.equal((await save()).status, 500);
+  assert.equal(write.mock.callCount(), 1);
+  assert.deepEqual(await readdir(folder), ["scene.json"]);
+  const confirmed = await api(url);
+  assert.equal(confirmed.headers.get("etag"), revision);
+  assert.equal((await confirmed.json()).value, 1);
+  assert.equal((await save()).status, 200);
+});
+
+test("board history checks actual modification times beyond the first batch of names", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const history = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/.history/board");
+  let revision;
+  const save = async scrollX => {
+    const headers = revision ? { "If-Match": revision } : { "If-None-Match": "*" };
+    const response = await api("/lessons/lesson-start/board", "PUT", { elements: [], viewport: { scrollX } }, headers);
+    assert.equal(response.status, 200);
+    revision = (await response.json()).revision;
+  };
+  await save(1);
+  await mkdir(history, { recursive: true });
+  const old = new Date(Date.now() - 3_600_000);
+  for (let i = 0; i < 35; i++) {
+    const name = path.join(history, `scene-2099-${i}.json`);
+    await writeFile(name, "{}");
+    await utimes(name, old, old);
+  }
+  // An older name was just restored. The normal throttle must still apply.
+  const restored = path.join(history, "scene-2000-restored.json");
+  await writeFile(restored, "{}");
+  await save(2);
+  assert.equal((await readdir(history)).length, 36);
+  await utimes(restored, old, old);
+  await save(3);
+  await save(4);
+  const names = await readdir(history);
+  assert.equal(names.length, 37);
+  const copy = names.find(name => !name.startsWith("scene-2099-") && name !== path.basename(restored));
+  assert.equal(JSON.parse(await readFile(path.join(history, copy), "utf8")).viewport.scrollX, 2);
 });
 
 test("explicit recovery protects the current version even when the first save is identical", async t => {
@@ -1556,4 +1962,197 @@ test("a lost delete acknowledgement cannot undo another tab's subsequent restore
   assert.equal(retried.lessons[0].title, "B");
   const fresh = { ...deletion, deletedAt: "2026-12-06T09:05:00.000Z" };
   assert.deepEqual((await save([fresh], "B")).trash, [fresh]);
+});
+
+test("board and asset routes share a lazy catalogue lookup and reread same-size replacements", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const source = await readFile(file, "utf8");
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const read = prototype.readFile;
+  let reads = 0;
+  t.mock.method(prototype, "readFile", async function (...args) {
+    const bytes = await read.apply(this, args);
+    if (bytes === source) reads++;
+    return bytes;
+  });
+  const board = "/lessons/lesson-start/board";
+  const assets = "/lessons/lesson-start/assets";
+  const create = value => api(board, "PUT", {elements: [], value}, {"If-None-Match": "*"});
+  assert.equal((await create("original")).status, 200);
+  assert.equal(reads, 1);
+  assert.equal((await (await api(board)).json()).value, "original");
+  assert.equal((await api(assets, "POST", {fileIds: []})).status, 200);
+  assert.equal(reads, 1, "warm routing retains only lesson coordinates");
+  assert.equal((await api("")).status, 200);
+  assert.equal(reads, 2, "a full catalogue read always sees the file");
+
+  const moved = source.replaceAll("series-start", "series-other");
+  assert.notEqual(source, moved);
+  assert.equal(source.length, moved.length);
+  await writeFile(file + ".new", moved);
+  await rename(file + ".new", file);
+  assert.equal((await api(board)).status, 404);
+  assert.equal((await create("moved")).status, 200);
+  await writeFile(file, source + "\n");
+  assert.equal((await (await api(board)).json()).value, "original");
+  assert.equal(reads, 2);
+});
+
+test("warm routing fails closed on broken catalogues, unsafe coordinates and links", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const source = await readFile(file, "utf8");
+  const board = "/lessons/lesson-start/board";
+  const save = () => api(board, "PUT", {elements: []}, {"If-None-Match": "*"});
+  assert.equal((await api(board)).status, 404);
+  for (const invalid of ["{", "{}", JSON.stringify({...JSON.parse(source), catalog: {lessons: "bad"}}),
+    source.replaceAll("series-start", "..")]) {
+    await writeFile(file, invalid);
+    assert.equal((await save()).status, 500);
+  }
+  await unlink(file);
+  assert.equal((await save()).status, 500);
+  await writeFile(file + ".original", source);
+  await link(file + ".original", file);
+  assert.equal((await save()).status, 500);
+  await unlink(file);
+  if (process.platform !== "win32") {
+    await symlink(file + ".original", file);
+    assert.equal((await save()).status, 500);
+    await unlink(file);
+  }
+  await rename(file + ".original", file);
+  assert.equal((await save()).status, 200, "failed writes never reached a previous or fallback path");
+});
+
+test("concurrent canvas reads adopt a previously unknown lesson after external registration", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  const board = id => "/lessons/" + id + "/board";
+  const ids = ["lesson-start", "late"];
+  for (const id of ids) {
+    assert.equal((await api(board(id), "PUT", {elements: [], id}, {"If-None-Match": "*"})).status, 200);
+  }
+  const staged = path.join(root, "_unassigned", "stunden", "late", "board", "scene.json");
+  assert.equal(JSON.parse(await readFile(staged, "utf8")).id, "late");
+  doc.catalog.lessons.push({...doc.catalog.lessons[0], id: "late"});
+  await writeFile(file + ".new", JSON.stringify(doc));
+  await rename(file + ".new", file);
+  const concurrent = await Promise.all([...ids, ...ids].map(async id => (await (await api(board(id))).json()).id));
+  assert.deepEqual(concurrent, [...ids, ...ids]);
+  await assert.rejects(readFile(staged), {code: "ENOENT"});
+  const adopted = path.join(root, "faecher/subject-start/reihen/series-start/stunden/late/board/scene.json");
+  assert.equal(JSON.parse(await readFile(adopted, "utf8")).id, "late");
+});
+
+test("view-only confirmations preserve board bytes and reject stale, malformed and unguarded views", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board");
+  const file = path.join(folder, "scene.json");
+  const view = path.join(folder, "viewport.json");
+  const scene = {schemaVersion: 1, elements: [{id: "box"}], viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}};
+  const viewport = {scrollX: -89.5, scrollY: 77, zoom: {value: 1.25}};
+  const first = await api(url, "PUT", scene, {"If-None-Match": "*"});
+  const revision = first.headers.get("etag");
+  const headers = {"If-Match": revision};
+  const bytes = await readFile(file);
+  const post = data => api(url, "POST", data, headers);
+  assert.equal((await api(url, "POST", {viewport})).status, 428);
+  assert.equal((await post({viewport, elements: []})).status, 400);
+  assert.equal((await post({viewport: {...viewport, zoom: {value: 0}}})).status, 400);
+  assert.equal((await post({viewport})).status, 200);
+  assert.deepEqual(await (await post({})).json(), {saved: true, revision});
+  assert.deepEqual(await readFile(file), bytes);
+  assert.deepEqual(await (await api(url)).json(), {...scene, viewport});
+  const oldView = await readFile(view);
+  const next = {...scene, elements: []};
+  const second = await api(url, "PUT", next, headers);
+  assert.equal(second.status, 200);
+  assert.equal((await post({viewport})).status, 409);
+  await writeFile(view, oldView);
+  assert.deepEqual(await (await api(url)).json(), next);
+  await writeFile(view, "{");
+  assert.deepEqual(await (await api(url)).json(), next);
+  assert.equal((await api(url, "DELETE", undefined, {"If-Match":second.headers.get("etag")})).status, 200);
+  assert.equal((await post({viewport})).status, 409);
+  assert.deepEqual(await readdir(folder), []);
+});
+
+test("batched Canvas assets escape metadata, preserve manifest order and fail before sending partial JSON", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const endpoint = "/lessons/batched/assets";
+  const files = Array.from({ length: 6 }, (_, index) => ({
+    id: "file-" + index, created: index, mimeType: "image/png",
+    label: 'Übung "A" 🖍\n\\', nested: {dataURL: '", "extra": true'},
+    dataURL: "data:image/png;base64," + Buffer.alloc(index + 1, 255).toString("base64"),
+  }));
+  assert.ok((await api(endpoint, "PUT", { files })).ok);
+  const read = () => api(endpoint, "POST", { fileIds: ["file-5", "missing", ...files.map(f => f.id)] });
+  const result = await read();
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await result.json(), { files });
+  await rm(path.join(root, "_unassigned", "stunden", "batched", "assets", "file-5.png"));
+  const missing = await read();
+  assert.equal(missing.ok, false);
+  assert.ok((await missing.json()).error);
+});
+
+test("neighbor image reads respect budgets, staging and byte replacement under the same ID", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const target = "/lessons/lesson-start";
+  const assets = target + "/assets";
+  const prepare = async () => (await (await api(assets, "POST", {prepareImages:true})).json()).files;
+  const png = (id, width, height, size = 52000) => {
+    const bytes = Buffer.alloc(size);
+    Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(bytes);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return {id, created: 1, mimeType:"image/png", dataURL:"data:image/png;base64," + bytes.toString("base64")};
+  };
+  const files = [png("big",5000,5000), png("first",3000,3000), png("second",2000,2000),
+    png("small",20,20,400), png("orphan",50,50)];
+  assert.ok((await api(assets, "PUT", {files})).ok);
+  const elements = files.map(({id}) => ({type:"image", fileId:id, isDeleted:id === "orphan"}));
+  assert.ok((await api(target + "/board", "PUT", {elements}, {"If-None-Match":"*"})).ok);
+  const [image, ...others] = await prepare();
+  assert.equal(image.id, "first");
+  assert.deepEqual(others, []);
+  const read = async () => (await (await api(assets, "POST", {
+    fileIds:["first"], prepared:[{id:image.id, version:image.version}],
+  })).json()).files[0];
+  assert.deepEqual(await read(), {id:"first", created:1, mimeType:"image/png"});
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/assets");
+  const changed = png("first", 3001, 3000);
+  await writeFile(path.join(folder, "first.png"), Buffer.from(changed.dataURL.split(",")[1], "base64"));
+  assert.deepEqual(await read(), changed);
+  const staged = path.join(root, "_unassigned/stunden/lesson-start");
+  await mkdir(staged, {recursive:true});
+  assert.deepEqual(await prepare(), []);
+  assert.deepEqual(await readdir(staged), []);
+});
+
+test("preparation accepts a bounded JPEG and ignores excessive bytes, file count and unsupported images", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const target = "/lessons/lesson-start";
+  const jpeg = Buffer.alloc(51200);
+  Buffer.from("ffd8ffe000040000ffc000110802800320", "hex").copy(jpeg);
+  const file = id => ({id, mimeType:"image/jpeg", dataURL:"data:image/jpeg;base64," + jpeg.toString("base64")});
+  const files = [file("large"), file("normal"), file("ignored"),
+    {id:"vector",mimeType:"image/svg+xml",dataURL:"data:image/svg+xml;base64,PHN2Zy8+"}];
+  assert.ok((await api(target + "/assets", "PUT", {files})).ok);
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/assets");
+  const {assets} = JSON.parse(await readFile(path.join(folder, "manifest.json"), "utf8"));
+  const large = await open(path.join(folder, assets[0].fileName), "r+");
+  try { await large.truncate(13 * 1024 * 1024); } finally { await large.close(); }
+  const ids = ["large", "normal", "vector", ...Array.from({length:9}, (_,i) => "missing-" + i), "ignored"];
+  const elements = ids.map(fileId => ({type:"image", fileId}));
+  assert.ok((await api(target + "/board", "PUT", {elements}, {"If-None-Match":"*"})).ok);
+  const response = await api(target + "/assets", "POST", {prepareImages:true});
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual((await response.json()).files.map(item => item.id), ["normal"]);
 });

@@ -1,3 +1,4 @@
+import {workAnchor} from './agent-layout.ts';
 import {sceneCoordsToViewportCoords} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {PendingMaterial} from './agent-materials';
@@ -43,4 +44,28 @@ export function previewAgentMaterials(api:ExcalidrawImperativeAPI,root:HTMLEleme
     unsubscribe();
     layer.remove();
   };
+}
+
+/** One quiet corner while a native edit waits for fonts or pending saves. */
+export function previewAgentWork(api:ExcalidrawImperativeAPI,root:HTMLElement|null,
+  command:Extract<import('../../canvas-agent-protocol.mjs').AgentCommand,{type:'apply'}>){
+  if(!root||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return ()=>{};
+  const events=new AbortController();
+  const mark=document.createElement('div');
+  mark.className='agent-work-anchor';
+  mark.setAttribute('aria-hidden','true');
+  const timer=window.setTimeout(()=>{
+    const anchor=workAnchor(command.operations,api.getSceneElements());
+    if(!anchor||!root.isConnected)return;
+    const rect=root.getBoundingClientRect();
+    const point=sceneCoordsToViewportCoords({sceneX:anchor.x,sceneY:anchor.y},api.getAppState());
+    if(point.x<rect.left||point.y<rect.top||point.x>=rect.right||point.y>=rect.bottom)return;
+    mark.style.left=point.x-rect.left-5+'px';
+    mark.style.top=point.y-rect.top-5+'px';
+    root.appendChild(mark);
+  },350);
+  const clear=()=>{window.clearTimeout(timer);events.abort();mark.remove();};
+  for(const name of ['pointerdown','wheel','keydown'])window.addEventListener(name,clear,{capture:true,passive:true,signal:events.signal});
+  const unsubscribe=api.onScrollChange(clear);
+  return ()=>{unsubscribe();clear();};
 }

@@ -5,9 +5,14 @@ They might test a prediction by changing a variable, compare outcomes by
 rearranging items, or revise a choice after seeing feedback. Pick an interaction
 that fits the learning goal and make the result visible on the canvas.
 
-Use either package as a technical reference. If you reuse code, work in a
+Use a starter package as a technical reference. If you reuse code, work in a
 separate directory with a new package ID.
 
+- [Temperature chart](starter-chart/index.html) uses native SVG for the line,
+  axes and labels on screen and in print. The table exposes the values.
+  Verify wrapping and field geometry after replacing the content.
+  Two labelled answers travel through Room and leave blank space in print.
+  Update the path, table, scale and labels together when changing the data.
 - [Worksheet](starter-worksheet/manifest.json) shows ordinary form fields and a
   shared A4 screen and print layout. Tafelraum's form bridge handles field state.
 - [Interactive activity](starter-interactive/manifest.json) shows how a choice
@@ -26,11 +31,13 @@ Run the package checks from the checkout or agent kit root:
 
 ```sh
 node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-worksheet --require-print
+node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-chart --require-print
 node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-interactive
 ```
 
-For optional design ideas, see the [worksheet references](../agent-references/README.md)
-and [images and speech](MEDIEN.md). Both packages are covered by the project
+For design ideas, see [digital activities](../agent-references/README.md#digitale-aktivitäten),
+[worksheet references](../agent-references/README.md)
+and [images and speech](MEDIEN.md). All three starters are covered by the project
 licence and contain no personal data or third-party assets.
 
 ## Adding a reference

@@ -1,4 +1,6 @@
-const imageAnnotationGroupPrefix = "tafelraum-image-annotations:";
+import { isImageAnnotationGroupId } from "../../material-removal.mjs";
+export { imageAnnotationGroupId, isImageAnnotationGroupId, materialAnnotationGroupIds } from "../../material-removal.mjs";
+
 export const shapeAnnotationGroupPrefix = "tafelraum-shape-annotations:";
 
 type GroupedCanvasElement = {
@@ -10,33 +12,58 @@ type GroupedCanvasElement = {
   type: string;
 };
 
+export function readCanvasSelection<T extends {id: string; isDeleted?: boolean}>(
+  elements: readonly T[],
+  state: {selectedElementIds: Readonly<Record<string, boolean>>; selectedGroupIds: Readonly<Record<string, boolean>>},
+) {
+  return {
+    selectedElements: Object.keys(state.selectedElementIds).length
+      ? elements.filter(element => !element.isDeleted && state.selectedElementIds[element.id])
+      : [],
+    selectedGroupIds: Object.keys(state.selectedGroupIds).filter(id => state.selectedGroupIds[id]),
+  };
+}
+
+// Quick actions belong to a selected material, never to an old group left in the editor state.
+export function selectedMaterialTarget<T extends Pick<GroupedCanvasElement, "groupIds" | "isDeleted">>(
+  selected: readonly T[],
+  groupIds: readonly string[],
+  matches: (element: T) => boolean,
+): T | null {
+  if (selected.length === 1) return !selected[0].isDeleted && matches(selected[0]) ? selected[0] : null;
+  for (const id of groupIds) {
+    const target = selected.find(element => !element.isDeleted && element.groupIds.includes(id) && matches(element));
+    if (target) return target;
+  }
+  return null;
+}
+
+// Resolve each in-progress annotation once, even when several worksheets overlap.
+export function pendingAnnotationsByTarget(
+  liveElements: ReadonlyMap<string, {x: number; y: number; width: number; height: number}>,
+  pendingIds: ReadonlySet<string>,
+  targetAt: (center: {x: number; y: number}) => {id: string} | null,
+) {
+  const targets = new Map<string, Set<string>>();
+  for (const id of pendingIds) {
+    const candidate = liveElements.get(id);
+    if (!candidate) continue;
+    const target = targetAt({
+      x: candidate.x + candidate.width / 2, y: candidate.y + candidate.height / 2,
+    });
+    if (!target) continue;
+    const ids = targets.get(target.id) ?? new Set<string>();
+    ids.add(id);
+    targets.set(target.id, ids);
+  }
+  return targets;
+}
+
 const independentShapeTypes = new Set(["diamond", "ellipse", "rectangle"]);
 
 export function isIndependentMaterialAnnotation(element:Pick<GroupedCanvasElement,'type'|'customData'|'containerId'>) {
   return (element.type==='text'&&!element.containerId)||element.type==='freedraw'
     ||(element.type==='line'&&['ink-pen','marker-ribbon'].includes(String(element.customData?.role)));
-}
-
-export function imageAnnotationGroupId(imageId: string) {
-  return `${imageAnnotationGroupPrefix}${imageId}`;
-}
-
-// Native paste renames the innermost material group. Later annotations
-// can already use the ID-based group on that same pasted sheet.
-export function materialAnnotationGroupIds(material: {
-  id: string;
-  groupIds?: readonly string[];
-  customData?: Record<string, unknown>;
-}) {
-  const canonical = imageAnnotationGroupId(material.id);
-  const kind = material.customData?.materialKind;
-  const inner = material.groupIds?.[0];
-  return (kind === "interactive-html" || kind === "youtube") && inner && inner !== canonical
-    ? [inner, canonical] : [canonical];
-}
-
-export function isImageAnnotationGroupId(groupId: string) {
-  return groupId.startsWith(imageAnnotationGroupPrefix);
 }
 
 export function shapeAnnotationGroupId(shapeId: string) {

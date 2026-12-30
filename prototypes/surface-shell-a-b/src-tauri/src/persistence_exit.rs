@@ -62,10 +62,7 @@ pub async fn flush(app: &AppHandle) -> Result<(), String> {
     if let Ok(mut pending) = state.pending.lock() {
         if pending.as_ref().map(|entry| entry.0) == Some(id) { pending.take(); }
     }
-    result.map_err(|error| {
-        release(app);
-        format!("{error}\nTafelraum bleibt geöffnet.")
-    })
+    result.map_err(|error| format!("{error}\nTafelraum bleibt geöffnet."))
 }
 
 pub fn release(app: &AppHandle) { let _ = app.emit_to("main", "tafelraum-exit-released", ()); }

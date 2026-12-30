@@ -100,12 +100,20 @@
           "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
         },
         {
+          "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/LICENSE_PDFJS_QUICKJS",
+          "sha256": "7fdaed3d938f3dfce7189db07e74773c23789143a55db81a95d09dcbfda267b0"
+        },
+        {
           "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/LICENSE_QCMS",
           "sha256": "36d847ae882f6574ebc72f56a4f354e4f104fde4a584373496482e97d52d31bc"
         },
         {
+          "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/LICENSE_QUICKJS",
+          "sha256": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
+        },
+        {
           "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json",
-          "sha256": "ad9fe67d8df570996b16ba5addfa8bb0e150f163f5182503753bd833aea2af4f"
+          "sha256": "8673da1cb000cc14f6d89736fc5e064379d89142e22a3976afe33d997744e9fa"
         },
         {
           "file": "prototypes/surface-shell-a-b/public/licenses/rrweb-2.2.0-MIT.txt",
@@ -119,15 +127,19 @@
       "files": [
         {
           "file": "prototypes/surface-shell-a-b/src/icons/NOTICE.md",
-          "sha256": "2c6f9718bd53da95750911a12fc7f931335e2a7a9d6bc78a1b8acf1831568d5d"
+          "sha256": "fffdb4b0123bf80b5444342c99e2e16b55f33d1f51ee8bbcee2b4201d173c7f2"
         },
         {
           "file": "prototypes/surface-shell-a-b/src/icons/FluentToolbarIcon.tsx",
-          "sha256": "361ac0d76d8072b3e0cae23b670440f4da4f85e10c952a5bd37ba81a6cc09d25"
+          "sha256": "3d7c65e8c00d48808c70cef1ae9a7ef2d180dbec040c15b1172b40fbc483bd36"
         },
         {
           "file": "prototypes/surface-shell-a-b/src/icons/ColoredPencilIcon.tsx",
-          "sha256": "b0d7c80d99a4557da86a64eb0618c8849a1ec7fce5220421e086882a07b2fa81"
+          "sha256": "3623037234f62ac762030f94574dab0477bd9db1a176f265ebf8f635506379e8"
+        },
+        {
+          "file": "prototypes/surface-shell-a-b/src/icons/tool-art.ts",
+          "sha256": "8ec00b700407b4fcf3b084da2c869d6ad726635707815500dc0ee8422def7735"
         }
       ]
     },
@@ -141,7 +153,7 @@
         },
         {
           "file": "prototypes/surface-shell-a-b/runtime-licenses/node/provenance.json",
-          "sha256": "eaa9f794f984430d7e1402cb2e7327d20dc6559f7801c824db0646dabfd1ceb9"
+          "sha256": "69838e544a4dc14c74a4a35f190412d6e30d12caca9e5c43db4ccfcd19102c51"
         }
       ]
     },
@@ -152,6 +164,20 @@
         {
           "file": "prototypes/surface-shell-a-b/document-image/LICENSE.DocRes",
           "sha256": "2fa58d878abc9ea7b2e4780e736eb45c904ace4cb167504b8549210f3d32df1e"
+        }
+      ]
+    },
+    {
+      "id": "excalidraw-r27",
+      "description": "Excalidraw 0.18.1 with the Tafelraum editor changes, MIT. See docs/ENGINE_LAB.md.",
+      "files": [
+        {
+          "file": "third-party/excalidraw/r27.tgz",
+          "sha256": "a02e545bfd6f53e8982216c25d5068d8a7a6f60fe24edc396dc32b2de7f20379"
+        },
+        {
+          "file": "third-party/excalidraw/r27.patch",
+          "sha256": "b9bc8e2777d96f36be2859438e9275d9c30736ef3728dec6d79d86ee45f01f2d"
         }
       ]
     }

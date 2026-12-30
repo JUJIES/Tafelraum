@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Was gehört zusammen?</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#102b46;background:#eef3f6;font:600 clamp(18px,min(2.35vw,3.55vh),38px)/1.2 system-ui,sans-serif}
+main{width:min(100%,170vh);margin:auto;height:100dvh;min-height:540px;display:grid;grid-template-rows:auto auto 1fr auto;gap:2.2vh;padding:0 3.6vw 2.6vh}
+header,footer,.station,.meter,.label{display:flex;align-items:center}
+header,footer{justify-content:space-between}
+header{background:#102b46;color:white;box-shadow:0 0 0 100vw #102b46;clip-path:inset(0 -100vw);padding:1.55vh 0;font-weight:750;font-size:.9em}
+.station{letter-spacing:.065em;gap:.75em}
+.station svg{width:2em;height:2em}
+.meter{gap:.65em;font-variant-numeric:tabular-nums}
+#track{display:flex;gap:.25em}
+#track i{width:1.4em;height:.52em;border-radius:2px;background:#546981}
+#track .lit{background:#ffd450}
+h1{font-size:1.72em;letter-spacing:-.035em;margin:0 0 .18em;font-weight:800}
+p{margin:0;font-weight:530}
+.columns{display:grid;grid-template-columns:38% 20% 42%;min-height:0}
+.board{display:grid;grid-template-rows:auto 1fr;gap:1vh}
+.label{justify-content:space-between;letter-spacing:.13em;text-transform:uppercase;font-size:.8em;font-weight:800;color:#364f65}
+.label span:last-child{width:42%}
+#words,#meanings{display:grid;grid-template-rows:repeat(4,1fr);gap:1.5vh}
+button{color:inherit;font:inherit;cursor:pointer;background:white;border:2px solid #8199ae;border-radius:.37em;touch-action:manipulation;min-height:48px}
+button:focus-visible{outline:4px solid #d54500;outline-offset:3px}
+.columns button{position:relative;font-size:clamp(22px,min(3.55vw,5.25vh),62px);font-weight:750;display:flex;align-items:center;justify-content:center;letter-spacing:-.02em;line-height:1.1;box-shadow:0 .09em #c5d2dd;padding:.1em .14em}
+.columns button::after{position:absolute;content:"";width:.44em;height:.44em;border:.09em solid #52718d;background:white;border-radius:50%;z-index:2}
+#words button::after{right:-.35em}
+#meanings button::after{left:-.35em}
+.columns button[aria-pressed=true]{background:#ffd450;border-color:#102b46;box-shadow:0 .09em #102b46}
+.columns button[aria-pressed=true]::after{background:#102b46;border-color:#102b46}
+.columns button:disabled{background:var(--pale);color:var(--ink);border-color:var(--ink);cursor:default;opacity:1;box-shadow:none;-webkit-text-fill-color:currentColor}
+.columns button:disabled::after{border-color:var(--ink);background:var(--ink)}
+.badge{font-size:.72em;display:inline-flex;align-items:center;justify-content:center;color:white;background:var(--ink);border-radius:.32em;min-width:2.1em;padding:.22em;margin-right:.42em}
+#routes{width:100%;height:100%;overflow:visible}
+footer{gap:.6em;border-top:2px solid #b0c2d2;padding-top:1.7vh}
+output{display:flex;align-items:center;font-size:1.02em;gap:.55em;font-weight:750}
+output::before{content:"→";display:grid;place-items:center;min-width:1.55em;height:1.55em;background:#102b46;color:white;border-radius:50%;font-weight:800}
+main[data-mode=start] output::before{content:"↑"}
+main[data-mode=error] output{color:#972f14}
+main[data-mode=error] output::before{content:"!";background:#ad330f}
+main[data-mode=good] output{color:#056346}
+main[data-mode=good] output::before{content:"✓";background:#056346}
+#reset{padding:.44em .82em;border-color:#526b81;font-size:.93em;font-weight:650}
+@media(max-width:720px){main{padding-inline:3vw}.columns{grid-template-columns:37% 14% 49%}.label span:last-child{width:49%}.columns button{font-size:4vw}.station{font-size:.78em}#track{display:none}header{font-size:.85em}h1{font-size:1.4em}.label{font-size:.72em}footer{font-size:.87em}}
+</style>
+<main>
+<header>
+<span class="station" lang="en"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="8" fill="#ffd450"/><g fill="#102b46"><rect x="10" y="5" width="24" height="27" rx="6"/><path d="M15 31h4l-5 8H9zm10 0h4l6 8h-5z"/><path d="M14 34h17v2H14z"/></g><g fill="#ffd450"><rect x="14" y="12" width="16" height="9" rx="2"/><circle cx="16" cy="26" r="2"/><circle cx="28" cy="26" r="2"/><rect x="19" y="8" width="6" height="2" rx="1"/></g></svg>ENGLISH · AT THE STATION</span>
+<div class="meter"><span id="track" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="progress"></span></div>
+</header>
+<section><h1>Was gehört zusammen?</h1>
+<p>Tippe links auf ein englisches Wort, dann rechts auf die Bedeutung.</p></section>
+<div class="board"><div class="label"><span>Englisch</span><span>Deutsch</span></div>
+<div class="columns"><div id="words" lang="en"></div><svg aria-hidden="true" id="routes"></svg><div id="meanings"></div></div></div>
+<footer><output id="message" aria-live="polite"></output><button id="reset">Neustart</button></footer>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const words = ['track', 'ticket', 'delay', 'exit']
+const meanings = ['Gleis', 'Fahrkarte', 'Verspätung', 'Ausgang']
+const initial = () => ({selected:null, matched:[], retry:false})
+let state = initial()
+const index = n => Number.isInteger(n) && n >= 0 && n < words.length
+function valid(s) {
+  return s && Array.isArray(s.matched) && s.matched.length <= words.length &&
+    s.matched.every(index) && new Set(s.matched).size === s.matched.length &&
+    (s.selected === null || (index(s.selected) && !s.matched.includes(s.selected))) &&
+    typeof s.retry === 'boolean' && (!s.retry || s.selected !== null)
+}
+function choose(id, i) {
+  if (state.matched.includes(i)) return
+  if (id === 'words') return commit({...state, selected:i, retry:false})
+  if (state.selected === null) return
+  if (state.selected !== i) return commit({...state, retry:true})
+  commit({selected:null, matched:[...state.matched, i], retry:false})
+}
+for (const [id, order] of [['words',[0,1,2,3]], ['meanings',[2,3,1,0]]]) {
+  for (const i of order) {
+    const button = document.createElement('button')
+    button.id = id + i
+    button.onclick = () => choose(id, i)
+    el(id).append(button)
+  }
+}
+const palette=[['#056451','#d5f3e7'],['#1b4fa6','#e1edff'],['#8e3b0a','#ffead4'],['#70358e','#f3e5ff']]
+function lines(){
+ const svg=el('routes'),box=svg.getBoundingClientRect()
+ svg.replaceChildren()
+ const mid=b=>{const r=b.getBoundingClientRect();return r.top+r.height/2-box.top}
+ state.matched.forEach((i,j)=>{
+  const w=box.width,y=mid(el('words'+i)),z=mid(el('meanings'+i))
+  for(const [color,size] of [['#eef3f6',14],[palette[j][0],7]]){
+   const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+   path.setAttribute('d','M0 '+y+' C'+.48*w+' '+y+' '+.52*w+' '+z+' '+w+' '+z)
+   path.setAttribute('fill','none')
+   path.setAttribute('stroke',color)
+   path.setAttribute('stroke-width',size)
+   svg.append(path)
+  }
+ })
+}
+function render(){
+ const n=state.matched.length
+ el('progress').textContent=n+' / 4 Paare'
+ Array.from(el('track').children).forEach((item,i)=>item.classList.toggle('lit',i<n))
+ const picked=state.selected!==null
+ document.querySelector('main').dataset.mode=n===4?'good':state.retry?'error':picked?'pick':n?'good':'start'
+ el('message').textContent=n===4?'Geschafft! Alle Paare stimmen.':state.retry?'Noch nicht. Was passt zu „'+words[state.selected]+'“?':picked?'Was bedeutet „'+words[state.selected]+'“?':n?'Richtig! Wähle das nächste Wort.':'Beginne mit einem Wort links.'
+ words.forEach((word,i)=>{
+  const pos=state.matched.indexOf(i)
+  for(const id of ['words','meanings']){
+   const b=el(id+i)
+   b.textContent=id==='words'?word:meanings[i]
+   b.disabled=pos>=0
+   if(pos>=0){
+    b.style.setProperty('--ink',palette[pos][0])
+    b.style.setProperty('--pale',palette[pos][1])
+    const badge=document.createElement('span')
+    badge.className='badge'
+    badge.textContent='✓ '+(pos+1)
+    b.prepend(badge)
+   }
+  }
+  el('words'+i).setAttribute('aria-pressed',String(state.selected===i))
+ })
+ lines()
+}
+new ResizeObserver(lines).observe(el('routes'))
+function commit(next) {
+  state = next
+  render()
+  window.dispatchEvent(new CustomEvent('tafelraum:statechange'))
+}
+el('reset').onclick = () => commit(initial())
+window.tafelraumLive = {
+  getState: () => structuredClone(state),
+  applyState(value) {
+    if (!valid(value)) return
+    state = structuredClone(value)
+    render()
+  }
+}
+render()
+</script>
+</html>

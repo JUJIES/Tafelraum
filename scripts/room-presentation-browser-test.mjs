@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts';
-import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
+import {createArchiveMiddleware, renderInteractiveMaterialHtml} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 
 const root = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.meta.url));
@@ -42,7 +42,8 @@ try {
     errors.push(url.pathname);
     return route.abort();
   });
-  await context.route(origin+'/api/archive/lessons/synthetic-clips/materials/interactive/live-canvas-html/index.html*',
+  const worksheetURL = origin+'/api/archive/lessons/synthetic-clips/materials/interactive/live-canvas-html/index.html*';
+  await context.route(worksheetURL,
     route => route.fulfill({contentType:'text/html',body:'<!doctype html><style>html{background:#ff00ff}</style><main>Room cover fixture</main>'}));
   const host = await context.newPage();
   const button = (page,name) => page.getByRole('button',{name,exact:true});
@@ -59,6 +60,9 @@ try {
   await clip.click();
   assert.equal(await clip.getAttribute('aria-pressed'),'true');
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.active),false);
+  const liveFrame = host.locator('.clip-frame.is-active');
+  const timerShow = button(host, 'Timer zeigen');
+  await expect(liveFrame).toHaveCount(0);
   const opened = host.waitForEvent('popup');
   await button(host,'Raumansicht starten').click();
   const room = await opened;
@@ -66,6 +70,9 @@ try {
     const {ready,target} = window.clipFixture.room.state;
     return ready && target.kind === 'material' && target.number === 3;
   });
+  await expect(liveFrame.locator('.clip-number')).toHaveText('3');
+  await expect(timerShow).toHaveAttribute('aria-pressed','true');
+  await expect(room.locator('.clip-frame, .timer-widget__show')).toHaveCount(0);
   // Exercise the actual Room tool grip. The bottom-centred toolbar overlaps the fitted timer.
   await button(room,'Werkzeugleiste einblenden').click();
   const grip = room.locator('.room-tools__drag');
@@ -74,17 +81,58 @@ try {
   await room.mouse.down();
   await room.mouse.move(100,120,{steps:12});
   await room.mouse.up();
+  const moved = await grip.boundingBox();
+  assert.ok(Math.abs(moved.y + moved.height / 2 - 120) < 3, 'grip follows the drag');
+  await grip.press('ArrowDown');
+  assert.equal((await grip.boundingBox()).y, moved.y + 24);
+  await grip.press('ArrowUp');
+  await button(room,'Werkzeugleiste ausblenden').click();
+  await button(room,'Werkzeugleiste einblenden').click();
+  assert.equal((await grip.boundingBox()).y, moved.y, 'toolbar keeps its position after folding');
+  // The teacher can still be erasing when a student changes the timer on the display.
+  await button(host, 'Radierer').click();
+  await host.mouse.move(370, 650);
+  await host.mouse.down();
+  await host.mouse.move(425, 650);
+  const timerSound = () => host.evaluate(() => window.clipFixture.api.getSceneElements()
+    .find(element => element.customData?.timerDurationSeconds).customData.timerSoundEnabled);
+  const before = await timerSound();
+  assert.equal(await host.evaluate(() => window.clipFixture.port.inspectAgentCanvas().busy), true, 'agent sees active eraser');
+  await host.evaluate(() => {
+    const channel = window.clipFixture.room.channel;
+    const receive = event => {
+      if (event.data.type !== 'timer-action') return;
+      channel.removeEventListener('message', receive);
+      window.timerActionReceived = true;
+    };
+    channel.addEventListener('message', receive);
+  });
+  await button(room.locator('.timer-widget'), before ? 'Alarm ausschalten' : 'Alarm einschalten').click();
+  await host.waitForFunction(() => window.timerActionReceived);
+  assert.equal(await timerSound(), before, 'Room must wait for the active teacher eraser');
+  await host.mouse.up();
+  await expect.poll(timerSound).toBe(!before);
+  await button(host, 'Hand').click();
   await room.locator('.timer-widget__start').click();
-  await button(host.locator('.timer-widget'),'Pause').click();
-  await button(room.locator('.timer-widget'),'Weiter').waitFor();
+  await button(host.locator('.timer-widget'),'Pausieren').click();
+  await button(room.locator('.timer-widget'),'Fortsetzen').waitFor();
   console.log('The preselected timer clip starts directly and both windows control one timer.');
 
   await button(host,'Inhalt ausblenden').click();
   await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await expect(liveFrame).toHaveCount(0);
+  await expect(timerShow).toHaveAttribute('aria-pressed','false');
+  // Direct presentation reuses the saved outline without selecting its cue.
+  await timerShow.click();
+  await expect(liveFrame.locator('.clip-number')).toHaveText('3');
+  await expect(host.locator('.clip-material-outline')).toHaveCount(1);
+  assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.cueId), undefined);
+  await button(host,'Inhalt ausblenden').click();
   await button(host,/^Room Canvas,/).click();
   await button(host,'Tafelfläche live zeigen').click();
   await host.waitForFunction(() => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind === 'canvas');
   await button(host,'Raumvorschau').click();
+  await expect(liveFrame).toHaveCount(0);
   const preview = host.locator('.student-preview.is-room');
   await preview.locator('.timer-widget').waitFor();
   const pointer = '.live-laser-overlay';
@@ -126,12 +174,14 @@ try {
   };
   await expect.poll(centrePixel).toEqual([255,0,255]);
 
-  const actions = host.locator('.interactive-material-quick-actions');
-  await button(actions, 'Abdeckung hinzufügen').click();
+  await button(host, 'Abdecken').click();
   await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
   assert.equal(await iframe.isVisible(), false);
-  await expect.poll(centrePixel).toEqual([62,72,84]);
-  await button(actions, 'Abdeckung entfernen').click();
+  await expect.poll(async () => {
+    const [red,green,blue] = await centrePixel();
+    return green > red && blue > red && green < 245;
+  }, {message:'Opaque jade must replace the magenta worksheet in Room'}).toBe(true);
+  await button(host, 'Aufdecken').click();
   await iframe.contentFrame().locator('main').waitFor();
   await expect.poll(centrePixel).toEqual([255,0,255]);
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');
@@ -151,6 +201,47 @@ try {
   });
   assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
   console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
+
+  const actions = host.locator('.interactive-material-quick-actions');
+  const showMaterial = button(actions, 'Material zeigen');
+  await showMaterial.press('Space');
+  const showing = button(actions, 'Material wird gezeigt');
+  await expect(showing).toBeDisabled();
+  await expect(showing).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect(liveFrame.locator('.clip-material-outline')).toHaveCount(1);
+  await expect(liveFrame.locator('.clip-number')).toHaveCount(0);
+  await expect(showing).toHaveAttribute('aria-pressed','true');
+  await expect(showing).toHaveAttribute('title','Material wird gezeigt');
+  await host.waitForFunction(()=>window.clipFixture.room.state.ready &&
+    window.clipFixture.room.state.target.kind==='material');
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+
+  // Returning from another material reuses the teacher's instance ID but mounts
+  // a fresh Room document. Hold its response until the clip camera has settled.
+  await clip.click();
+  await worksheet.waitFor({state:'detached'});
+  await host.waitForFunction(() => window.clipFixture.room.state.ready);
+  const worksheetResponse = Promise.withResolvers();
+  await room.route(worksheetURL, async route => {
+    await worksheetResponse.promise;
+    const body = renderInteractiveMaterialHtml({}, '<!doctype html><main style="height:2500px">Worksheet</main>',
+      {entry:'index.html'}, 'index.html', new URL(route.request().url()));
+    await route.fulfill({contentType:'text/html', body});
+  }, {times:1});
+  try {
+    const requested = room.waitForRequest(worksheetURL);
+    await host.evaluate(() => {
+      const {api, room} = window.clipFixture;
+      const {id,x,y,width,height} = api.getSceneElements().find(e => e.customData?.materialKind === 'interactive-html');
+      room.showClip({id:'html-cover',number:8,x,y,width,height},{elementId:id,x:0,y:380});
+    });
+    await requested;
+    await room.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await host.evaluate(() => window.clipFixture.room.state.ready), false, 'Wait for the new Room document');
+  } finally { worksheetResponse.resolve(); }
+  await host.waitForFunction(() => window.clipFixture.room.state.ready);
+  await expect.poll(() => iframe.contentFrame().locator('main').evaluate(() => window.scrollY)).toBe(380);
+  console.log(engine.name()+': returning to a worksheet waits for its new document and restores the clip offset.');
 
   await room.evaluate(() => {
     const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
@@ -192,6 +283,17 @@ try {
       scene?.assetIds.length === 1 && room.pendingPreview?.revision === scene.revision;
   });
   const imageURL = () => room.evaluate(() => [...window.roomRasterURLs]);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  await host.evaluate(() => {
+    const {api} = window.clipFixture;
+    const image = api.getSceneElements().find(e => e.type === 'image');
+    api.updateScene({appState:{selectedElementIds:{[image.id]:true},selectedGroupIds:{}}});
+  });
+  await button(host, 'Abdecken').click();
+  const jade = room.locator('.jade-layer .jade-mask:not(.leaving)');
+  await jade.waitFor();
+  await button(host, 'Aufdecken').click();
+  await jade.waitFor({state:'detached'});
   await expect.poll(centrePixel).toEqual([18,168,100]);
   const initialURLs = await imageURL();
   assert.equal(initialURLs.length,1);
@@ -269,6 +371,30 @@ try {
     return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
       scene?.generation === generation && scene.revision > revision && scene.assetIds[0] === assetIds[0];
   },previous);
+
+  // Moving the sheet publishes a fresh scene but must not invalidate
+  // StudentPreview's object URLs for the unchanged public raster.
+  await host.evaluate(() => window.clipFixture.room.setCanvas());
+  await host.waitForFunction(() => {
+    const {room} = window.clipFixture;
+    const preview = room.getPreviewSnapshot();
+    return room.state.ready && preview?.scene.presentation?.mode === 'free' && preview.assets.length === 1;
+  });
+  const beforeMove = await host.evaluateHandle(() => window.clipFixture.room.getPreviewSnapshot());
+  await host.evaluate(() => {
+    const {api} = window.clipFixture;
+    api.updateScene({elements:api.getSceneElements().map(element => element.type === 'image'
+      ? {...element, x:element.x + 12, version:element.version + 1, versionNonce:element.versionNonce + 1}
+      : element)});
+  });
+  await host.waitForFunction(before => {
+    const current = window.clipFixture.room.getPreviewSnapshot();
+    return current?.scene.revision > before.scene.revision &&
+      current.scene.elements[0].x === before.scene.elements[0].x + 12;
+  },beforeMove);
+  assert.equal(await host.evaluate(before =>
+    window.clipFixture.room.getPreviewSnapshot().assets === before.assets, beforeMove),true);
+  await beforeMove.dispose();
 
   await room.close();
   await host.waitForFunction(() => !window.clipFixture.room.state.active);

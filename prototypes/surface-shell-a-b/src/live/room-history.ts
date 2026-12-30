@@ -1,7 +1,7 @@
 import { newElementWith } from '@excalidraw/excalidraw';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 
-type Change={id:string;before:ExcalidrawElement|null;after:ExcalidrawElement|null;version:number};
+type Change={id:string;before:ExcalidrawElement|null;after:ExcalidrawElement|null;version:number;restoreVersion:number|undefined};
 type Entry=Change[];
 const maxRoomActions=50;
 export type RoomHistoryState={undo:boolean;redo:boolean};
@@ -26,7 +26,8 @@ export class RoomActionHistory {
   recordChanges(changes:{before:ExcalidrawElement|null;after:ExcalidrawElement|null}[]){
     if(!changes.length)return;
     this.undoStack.push(changes.map(change=>({id:(change.after??change.before)!.id,
-      before:change.before,after:change.after,version:(change.after??change.before)!.version})));
+      before:change.before,after:change.after,version:(change.after??change.before)!.version,
+      restoreVersion:change.before?.version})));
     if(this.undoStack.length>maxRoomActions)this.undoStack.splice(0,this.undoStack.length-maxRoomActions);
     this.redoStack=[];
   }
@@ -62,9 +63,11 @@ export class RoomActionHistory {
     for(const [id,version] of nextVersions){
       const previous=[...source].reverse().find(candidate=>candidate.some(change=>change.id===id));
       const matching=previous?.find(change=>change.id===id);
-      if(matching)matching.version=version;
+      // Only consecutive Room edits share a version boundary. An intervening
+      // teacher edit may be hidden below another object's history entry.
+      if(matching && matching.version===changes.get(id)!.restoreVersion)matching.version=version;
     }
-    target.push(entry.map(change=>({...change,version:nextVersions.get(change.id)!})));
+    target.push(entry.map(change=>({...change,restoreVersion:change.version,version:nextVersions.get(change.id)!})));
     return next;
   }
 }

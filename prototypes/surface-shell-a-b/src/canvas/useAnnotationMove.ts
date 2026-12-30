@@ -1,8 +1,10 @@
+import { flushSync } from "react-dom";
 import { CaptureUpdateAction, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { flushSync } from "react-dom";
+import { commitCanvasGesture } from "./commit-canvas-gesture";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { annotationAfterIndependentMove, annotationScrollProjection, independentAnnotationMovePatch } from "./annotation-move";
 import { getCanvasAnnotationEditingGroupId } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
@@ -94,18 +96,14 @@ export function useAnnotationMove(
           x:settled.x,y:settled.y,groupIds:[...settled.groupIds],customData:settled.customData,
         });
         annotationMoveDrag.current = null;
-        // Record the entire independent gesture (position and binding) as one undo step.
-        flushSync(() => api.updateScene({
-          elements: api.getSceneElements().map(element => element.id === drag.elementId ? drag.startElement : element),
-          captureUpdate: CaptureUpdateAction.EVENTUALLY,
-        }));
         event.preventDefault();
         event.stopPropagation();
-        api.updateScene({
-          elements: api.getSceneElements().map((element) => element.id === drag.elementId ? movedElement! : element),
-          appState: {editingGroupId: getCanvasAnnotationEditingGroupId(movedElement)},
-          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-        });
+        // Pointer-up can coincide with the last painted preview. Give the
+        // committed move its own revision even when those coordinates match.
+        const final = newElementWith(movedElement, {}, true);
+        commitCanvasGesture(api, [drag.startElement],
+          elements.map(element => element.id === drag.elementId ? final : element),
+          { editingGroupId: getCanvasAnnotationEditingGroupId(final) });
       } else if (!drag.preservesNativeClick) {
         event.preventDefault();
         event.stopPropagation();
@@ -115,11 +113,9 @@ export function useAnnotationMove(
       if (!drag.moved) api.updateScene({appState:{selectedElementIds:{...api.getAppState().selectedElementIds}},captureUpdate:CaptureUpdateAction.NEVER});
     };
 
-    const cancelAnnotationMove = (event: PointerEvent) => {
+    const cancelAnnotationMove = (event: PointerEvent | FocusEvent) => {
       const drag = annotationMoveDrag.current;
-      if (!api || !drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!api || !drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       annotationMoveDrag.current = null;
       setProjectedAnnotationDragId(null);
       api.updateScene({
@@ -129,14 +125,7 @@ export function useAnnotationMove(
       });
     };
 
-    window.addEventListener("pointermove", continueAnnotationMove, true);
-    window.addEventListener("pointerup", finishAnnotationMove, true);
-    window.addEventListener("pointercancel", cancelAnnotationMove, true);
-    return () => {
-      window.removeEventListener("pointermove", continueAnnotationMove, true);
-      window.removeEventListener("pointerup", finishAnnotationMove, true);
-      window.removeEventListener("pointercancel", cancelAnnotationMove, true);
-    };
+    return listenCanvasDrag(continueAnnotationMove, finishAnnotationMove, cancelAnnotationMove);
   }, [api, interactiveHtmlScrollOffsets, transformDragThreshold]);
 
   return { beginAnnotationMove, getMovingAnnotationId, projectedAnnotationDragId };

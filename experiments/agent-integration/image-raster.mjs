@@ -21,7 +21,7 @@ export async function raster(images, options, signal, root, workspace) {
   }
 }
 
-async function processImages({images, options: o}) {
+export async function processImages({images, options: o}) {
   const fail = message => { throw Error('Bildwerkzeug: ' + message); };
   const integer = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
   const canvas = (w,h) => {
@@ -233,7 +233,15 @@ async function processImages({images, options: o}) {
       ctx.scale((o.mirror?-1:1)*dw/frameWidth,dh/frameHeight);
       ctx.rotate(angle);
       ctx.filter='contrast('+(o.contrast ?? 1)+') brightness('+(o.brightness ?? 1)+')';
-      ctx.drawImage(source,x,y,width,height,-width/2,-height/2,width,height);
+      // Resampling a source rectangle can blend pixels from the next cell.
+      // Give transformed crops their own edges before applying the filter.
+      const crop=(width!==w || height!==h) && (angle || dw!==width || dh!==height)
+        ? await createImageBitmap(source,x,y,width,height) : null;
+      try {
+        ctx.drawImage(crop ?? source,crop ? 0 : x,crop ? 0 : y,width,height,-width/2,-height/2,width,height);
+      } finally {
+        crop?.close();
+      }
       await emit(ctx);
     }
   }

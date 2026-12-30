@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vom Samen zur Pflanze</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#123e36;background:#f8f6ec;font:clamp(18px,min(2.22vw,3.8vh),32px)/1.26 system-ui,sans-serif}
+main{width:min(100%,1650px);margin:auto;min-height:100vh;display:flex;flex-direction:column;padding:4.2vh 3vw 4vh;gap:2.6vh}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:.8em}
+header{color:#236550;font-size:max(17px,.76em);font-weight:770;letter-spacing:.11em}
+#progress{letter-spacing:normal;display:flex;align-items:center;gap:.65em}
+#progress:before{content:'';width:.58em;height:.58em;border-radius:100%;margin-left:3em;background:currentColor;box-shadow:-.86em 0,-1.72em 0,-2.58em 0}
+h1{font:700 clamp(38px,min(5.2vw,8vh),72px)/1.1 Georgia,serif;letter-spacing:-.03em;margin:0}
+p{margin:.45em 0 0}
+button{color:inherit;background:white;font:inherit;font-weight:700;min-height:54px;padding:.55em .9em;border-radius:.56em;border:2px solid #37685c;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid #1370c0;outline-offset:3px}
+#reset{font-size:max(18px,.85em);background:transparent}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:1.55vw;flex:1}
+#cards button{background:#fff;overflow:hidden;border:2px solid #94aba0;text-align:left;position:relative;padding:0;display:grid;grid-template-rows:1fr minmax(5em,auto);font-weight:660;letter-spacing:-.02em;box-shadow:0 4px 0 #203c3012}
+#cards .figure{min-height:21vh;position:relative;display:block;background:linear-gradient(#c9e6de,#eef3ce 46%,#a46743 46%,#764029)}
+.figure svg{display:block;width:100%;height:100%;position:absolute}
+.number{position:absolute;left:.37em;top:.37em;display:grid;place-items:center;min-width:1.52em;min-height:1.52em;border-radius:100%;background:#123e36;color:white;font-size:1.16em;font-weight:780;line-height:1}
+.label{padding:.52em .62em .6em;hyphens:auto}
+#cards button[aria-pressed=true]{color:white;background:#075890;border-color:#075890;box-shadow:0 0 0 4px #075890}
+#cards [aria-pressed=true] .number{background:#075890}
+#cards button.hint{border-color:#99420b;box-shadow:0 0 0 3px #99420b;background:#ffedc5}
+.hint .number{background:#99420b}
+footer{padding-top:2.2vh;border-top:2px solid #bbcabd}
+#check{background:#0b5243;color:white;white-space:nowrap;border-color:#0b5243}
+output{font-weight:670;display:flex;gap:.5em;align-items:center}
+output:before{content:'⇄';font-size:1.6em}
+main[data-mode=choose] output{color:#075890}
+main[data-mode=hint] output{color:#8e3906}
+main[data-mode=hint] output:before{content:'?'}
+main[data-mode=ok] output{color:#11643b}
+main[data-mode=ok] output:before{content:'✓'}
+main[data-mode=ok] #cards button{border-color:#237551;background:#e1f3db}
+@media(max-width:850px){#cards{grid-template-columns:repeat(2,1fr);gap:14px}#cards button{grid-template-columns:40% 1fr;grid-template-rows:auto;align-items:stretch}#cards .figure{min-height:152px}.label{align-self:center}.number{font-size:1em}.row,footer{flex-wrap:wrap}}
+@media(max-width:610px){#cards{grid-template-columns:1fr}#reset{font-size:17px}header{font-size:14px}#progress:before{display:none}h1{font-size:33px}}
+</style>
+<main>
+<header><span>BIOLOGIE · KEIMUNG</span><span id="progress"></span></header>
+<div><div class="row"><h1>Vom Samen zur Pflanze</h1><button id="reset">↺ Neustart</button></div>
+<p>Tippe zwei Karten an, um ihre Plätze zu tauschen.</p></div>
+<div id="cards"></div>
+<footer><output id="message" aria-live="polite"></output><button id="check">Reihenfolge prüfen</button></footer>
+</main>
+<script>
+function drawing(stage){
+  const soil = '<path fill="#9a5938" d="M-120 95Q30 84 87 93T340 93V260H-120Z"/><path fill="#7e432f" d="M-120 135Q50 164 160 148T340 163V260H-120Z"/>'
+    +Array.from({length:34},(_,i)=>'<ellipse cx="'+(i*59%224)+'" cy="'+(102+i*47%91)+'" rx="'+(2+i%4)+'" ry="'+(1+i%3)+'" fill="'+['#603423','#cb8954','#dda065'][i%3]+'"/>').join('')
+  const bean = '<path fill="#af4229" stroke="#572d20" stroke-width="3" d="M-47 -12C-38 -44 43 -43 49 -6C54 29 24 40 4 25Q-6 15 -13 24C-35 42 -57 17 -47 -12Z"/><path fill="#dc7040" d="M-44 -9C-34 -40 32 -40 44 -10Q40 14 18 12Q-6 4 -19 13Q-44 24 -44 -9"/><path d="M-30 -15Q-22 -23 -6 -23" stroke="#ffa66a" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M-10 20Q-2 14 8 21" stroke="#ffe0a2" stroke-width="5" stroke-linecap="round" fill="none"/>'
+  const split = '<path fill="#ffefba" stroke="#6b341f" stroke-width="2" d="M-19 28L-9 10L-17 1L0 -16L-6 0L5 9L-3 20Z"/>'
+  const rain = [73,112,151].map((x,i)=>'<path transform="translate('+x+' '+(i===1?22:47)+')" d="M0 0 C-35 44 35 44 0 0" fill="#1482ba" stroke="#065b91" stroke-width="2"/><path d="M-5 24l2 -6" transform="translate('+x+' '+(i===1?22:47)+')" stroke="white" stroke-width="3" stroke-linecap="round"/>').join('')
+  const root = '<path fill="#fff1bc" d="M105 132C109 150 84 160 99 173Q116 183 100 200Q107 185 92 179C70 163 99 148 94 132Z"/>'
+  const plant = '<g stroke="#ffedbc" fill="none" stroke-linecap="round"><path d="M113 88Q108 126 116 147T111 199" stroke-width="6"/><path stroke-width="3" d="M110 109Q91 128 65 122L53 129M111 121Q131 139 143 122L171 126M113 140L83 158L63 153M115 151L140 167L153 165M117 170L91 184"/></g><path d="M113 94Q104 56 122 30" stroke="#336727" stroke-width="8" fill="none"/><g stroke="#254e23" stroke-width="2.5"><path d="M114 51Q118 -3 193 12Q177 66 114 51" fill="#57972e"/><path d="M112 55Q106 12 51 24Q65 67 112 55" fill="#86b736"/><path d="M111 79C69 90 61 47 91 61Z M111 80C148 94 164 52 136 62Z" fill="#b8cb4f"/></g><path d="M76 35L114 54L171 23" stroke="#254e23" stroke-width="3" fill="none"/>'
+  return '<svg aria-hidden="true" viewBox="0 0 220 205">'+soil+(stage===3?plant:
+    (stage===0?rain:'')+'<g transform="translate(111 '+(stage===2?121:132)+') rotate(-12) scale('+(stage===0?.81:1.07)+')">'+bean+(stage?split:'')+'</g>'+(stage===2?root:''))+'</svg>'
+}
+
+const el = id => document.getElementById(id)
+const steps = ['Der trockene Bohnensamen nimmt Wasser auf.', 'Die Samenschale platzt auf.',
+  'Die erste Wurzel tritt aus.', 'Der Spross wächst aus der Erde.']
+const initial = () => ({order:[2,0,3,1], selected:null, checked:false})
+let state = initial()
+const index = n => Number.isInteger(n) && n >= 0 && n < steps.length
+function valid(s) {
+  return s && Array.isArray(s.order) && s.order.length === steps.length &&
+    s.order.every(index) && new Set(s.order).size === steps.length &&
+    (s.selected === null || index(s.selected)) && typeof s.checked === 'boolean'
+}
+function select(i) {
+  const {selected, order} = state
+  if (selected === null) return commit({order, selected:i, checked:false})
+  const next = [...order]
+  next[i] = order[selected]
+  next[selected] = order[i]
+  commit({order:next, selected:null, checked:false})
+}
+steps.forEach((_, i) => {
+  const card = document.createElement('button')
+  card.id = 'step'+i
+  card.onclick = () => select(i)
+  el('cards').append(card)
+})
+el('check').onclick = () => commit({...state, selected:null, checked:true})
+function render() {
+  const first = state.order.findIndex((step,i) => step !== i)
+  document.querySelector('main').dataset.mode = state.checked ? (first<0?'ok':'hint') : (state.selected===null?'start':'choose')
+  el('progress').textContent = '4 Schritte'
+  el('message').textContent = state.checked ?
+    (first < 0 ? 'Richtig. Erkläre den ersten Schritt.' : 'Überdenke Schritt ' + (first+1) + '. Was muss vorher passieren?') :
+    state.selected === null ? 'Welche Karte soll ihren Platz wechseln?' : 'Wähle den Tauschpartner.'
+  state.order.forEach((step,i) => {
+    const card = el('step'+i)
+    card.classList.toggle('hint',state.checked && first===i)
+    card.innerHTML = '<span class="figure">'+drawing(step)+'</span><span class="number">'+(i+1)+'</span><span class="label">'+steps[step]+'</span>'
+    el('step'+i).setAttribute('aria-pressed', String(state.selected === i))
+  })
+}
+
+function commit(next) {
+  state = next
+  render()
+  window.dispatchEvent(new CustomEvent('tafelraum:statechange'))
+}
+el('reset').onclick = () => commit(initial())
+window.tafelraumLive = {
+  getState: () => structuredClone(state),
+  applyState(value) {
+    if (!valid(value)) return
+    state = structuredClone(value)
+    render()
+  }
+}
+render()
+</script>
+</html>

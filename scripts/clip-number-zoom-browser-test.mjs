@@ -24,6 +24,199 @@ const server = await createServer({
     s.middlewares.use((request,response,next) => archive(request,response,next));
   }}],
 });
+// Inspect the contour itself. The wrapper must never animate the number or handles.
+async function checkClipOutline(page, kind, reduced = false) {
+  const active = page.locator('.clip-frame.is-active');
+  await active.waitFor();
+  const lines = await page.locator('.clip-frame').evaluateAll(frames => frames.map(frame => {
+    const material = frame.querySelector('.clip-material-outline');
+    const line = material ? getComputedStyle(material) : getComputedStyle(frame, '::before');
+    return { kind: material ? 'material' : 'area', live: frame.classList.contains('is-active'),
+      style: line.borderTopStyle, weight: parseFloat(line.borderTopWidth),
+      motion: line.animationName, wrapper: getComputedStyle(frame).animationName };
+  }));
+  assert.equal(lines.find(line => line.live)?.kind, kind);
+  for (const line of lines) {
+    assert.equal(line.style, 'solid');
+    assert.equal(line.weight, line.live ? 3 : 1);
+    assert.equal(line.motion, line.live && !reduced ? 'clip-breathe' : 'none');
+    assert.equal(line.wrapper, 'none');
+  }
+}
+
+// Creating and replaying a clip must leave the drawing alone. A synthetic
+// keyboard command would be visible to unrelated shortcut handlers.
+async function checkClipHistory(page) {
+  const keys = await page.evaluateHandle(() => {
+    const seen = [];
+    const watch = event => { if (!event.isTrusted) seen.push(event.key); };
+    window.addEventListener('keydown', watch, true);
+    return () => { window.removeEventListener('keydown', watch, true); return seen; };
+  });
+  const persisted = () => page.evaluate(async () => {
+    await window.clipFixture.port.flushPersistence();
+    return (await (await fetch('/api/archive/lessons/lesson-start/board')).json()).clips ?? [];
+  });
+  await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
+  await page.mouse.move(90,160); await page.mouse.down();
+  await page.mouse.move(445,660,{steps:10}); await page.mouse.up();
+  const area = page.getByRole('button', {name:'Clip 1 zeigen',exact:true});
+  await area.waitFor();
+  const first = await persisted();
+  assert.equal(first.length, 1);
+  const scene = await page.evaluateHandle(() => window.clipFixture.api.getSceneElements());
+  await page.evaluate(() => window.clipFixture.port.undo());
+  await area.waitFor({state:'detached'});
+  assert.deepEqual(await persisted(), []);
+  await page.evaluate(() => window.clipFixture.port.redo());
+  await area.waitFor();
+  assert.deepEqual(await persisted(), first);
+  assert.ok(await scene.evaluate(elements => window.clipFixture.api.getSceneElements() === elements));
+  assert.deepEqual(await keys.evaluate(stop => stop()), []);
+  await scene.dispose();
+  await keys.dispose();
+  return area;
+}
+
+async function checkCameraRendering(page) {
+  const result = await page.evaluate(async () => {
+    const {sameImageAppearanceFrames, sameElementFocusFrames, sameShapeShadowFrames} =
+      await import('/src/canvas/canvas-element-frames.ts');
+    const box = {elementId:'a', angle:0, centerX:55, centerY:62, width:100, height:50,
+      viewportWidth:800, viewportHeight:600, cornerRadius:5, opacity:1, shapeType:'ellipse'};
+    const resized = {...box, viewportWidth:900};
+    const {interactiveHtmlCanvasWheel} = await import('/src/canvas/interactive-html-embed.ts');
+    const {api} = window.clipFixture;
+    const start = api.getAppState();
+    const point = {x:140, y:100};
+    const root = {left:start.offsetLeft, top:start.offsetTop};
+    const camera = () => {
+      const {zoom,scrollX,scrollY,shouldCacheIgnoreZoom} = api.getAppState();
+      return [zoom.value, scrollX, scrollY, shouldCacheIgnoreZoom];
+    };
+    const initial = camera();
+    for (const deltaY of [3,3,-3,-3]) {
+      api.applyWheel(interactiveHtmlCanvasWheel({
+        type:'tafelraum:interactive-zoom', deltaX:0, deltaY,
+      }, point, root));
+    }
+    // Wheel deltas share a queued update. Observe the committed camera.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      initial, current:camera(),
+      image:sameImageAppearanceFrames([box],[resized]),
+      focus:sameElementFocusFrames([box],[resized]),
+      shape:sameShapeShadowFrames([box],[resized]),
+      changes:[{centerX:60},{cornerRadius:0},{angle:1},{opacity:0},{elementId:'b'},{width:120}]
+        .map(change => sameImageAppearanceFrames([box],[{...box,...change}])),
+    };
+  });
+  assert.equal(result.image,true);
+  assert.equal(result.shape,false);
+  assert.equal(result.focus,false);
+  assert.ok(result.changes.every(same => !same));
+  assert.equal(result.current[3], true);
+  for (let i=0;i<3;i++) assert.ok(Math.abs(result.initial[i]-result.current[i]) < 1e-8);
+  await page.waitForFunction(() => !window.clipFixture.api.getAppState().shouldCacheIgnoreZoom);
+}
+
+// The editor unit tests run without frame throttling. Start a real drag,
+// then deliver four absolute points in one frame and release after paint.
+async function checkPanBurst(page) {
+  const canvas = page.locator('.canvas-engine canvas.interactive');
+  await canvas.hover({position:{x:400,y:278}});
+  const before = await page.evaluate(() => {
+    window.addEventListener('pointerdown', e => {
+      window.panStart = {pointerId:e.pointerId,x:e.clientX,y:e.clientY};
+    }, {once:true,capture:true});
+    const {scrollX,scrollY,zoom} = window.clipFixture.api.getAppState();
+    return {scrollX,scrollY,zoom:zoom.value};
+  });
+  await page.mouse.down({button:'middle'});
+  try {
+    await canvas.evaluate(async el => {
+      const {pointerId,x,y}=window.panStart;
+      for (let k=1;k<=4;k++) {
+        el.dispatchEvent(new PointerEvent('pointermove',{
+          bubbles:true, cancelable:true, pointerId, pointerType:'mouse',
+          isPrimary:true, buttons:4, button:-1, clientX:x+k*5, clientY:y+k*3,
+        }));
+      }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+  } finally {
+    await page.mouse.up({button:'middle'});
+  }
+  const delta = await page.evaluate(({scrollX,scrollY,zoom}) => {
+    const current = window.clipFixture.api.getAppState();
+    return [(current.scrollX-scrollX)*zoom,(current.scrollY-scrollY)*zoom];
+  },before);
+  assert.deepEqual(delta.map(Math.round),[20,12]);
+  await page.evaluate(({scrollX,scrollY})=>{
+    window.clipFixture.api.updateScene({appState:{scrollX,scrollY}});
+    delete window.panStart;
+  },before);
+  await page.waitForFunction(({scrollX,scrollY})=>{
+    const current = window.clipFixture.api.getAppState();
+    return current.scrollX===scrollX && current.scrollY===scrollY;
+  },before);
+}
+
+async function checkWorksheetPan(page,teacherHtml,settled,sheetScroll,savedView) {
+  // A worksheet moves with the board. Hold its actual release message so
+  // both engines exercise the case where a camera reset arrives first.
+  await page.getByRole('button',{name:'Hand',exact:true}).click();
+  const iframe=page.locator('.interactive-html-canvas-frame iframe');
+  await iframe.evaluate(el=>{
+    const hold=event=>{
+      if(event.source!==el.contentWindow || event.data?.type!=='tafelraum:interactive-pan'
+        || event.data.phase!=='end') return;
+      window.removeEventListener('message',hold,true);
+      event.stopImmediatePropagation();
+      window.worksheetRelease=event.data;
+    };
+    window.addEventListener('message',hold,true);
+  });
+  const bounds=await iframe.boundingBox();
+  const x=Math.round(bounds.x+bounds.width*.35), y=Math.round(bounds.y+bounds.height*.4);
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+80,y+48,{steps:20});
+  await page.mouse.up();
+  await page.waitForFunction(({scrollX,scrollY})=>{
+    const state=window.clipFixture.api.getAppState();
+    return window.worksheetRelease && Math.abs(state.scrollX-scrollX-80)<.1
+      && Math.abs(state.scrollY-scrollY-48)<.1;
+  },settled);
+  assert.equal(await teacherHtml.evaluate(main=>main.ownerDocument.defaultView.scrollY),sheetScroll);
+  const release=await page.evaluate(view=>{
+    window.clipFixture.api.updateScene({appState:view});
+    const message=window.worksheetRelease;
+    delete window.worksheetRelease;
+    return message;
+  },savedView);
+  const restored=view=>{
+    const current=window.clipFixture.api.getAppState();
+    return current.zoom.value===view.zoom.value && current.scrollX===view.scrollX && current.scrollY===view.scrollY;
+  };
+  await page.waitForFunction(restored,savedView);
+  await iframe.evaluate(el=>{
+    window.releaseDelivered=new Promise(resolve=>{
+      const received=event=>{
+        if(event.source!==el.contentWindow || event.data?.type!=='tafelraum:interactive-pan'
+          || event.data.phase!=='end') return;
+        window.removeEventListener('message',received);
+        requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)));
+      };
+      window.addEventListener('message',received);
+    });
+  });
+  await teacherHtml.evaluate((el,message)=>el.ownerDocument.defaultView.parent.postMessage(message,'*'),release);
+  await page.waitForFunction(()=>window.releaseDelivered);
+  await page.evaluate(()=>{delete window.releaseDelivered;});
+  assert.ok(await page.evaluate(restored,savedView),'A late release must not move the new camera');
+}
+
 async function checkRoomCameraReturn(page) {
   const ready = kind => page.waitForFunction(kind => {
     const {state} = window.clipFixture.room;
@@ -58,10 +251,15 @@ async function checkRoomCameraReturn(page) {
     const shared = await camera();
     assert.ok(shared.zoom > previousZoom);
     assert.equal(shared.zoom > 3, aboveToolbarLimit);
+    // Compare the final raster with the immediately restored Room frame.
+    // The teacher and receiver may still be scaling different cached rasters
+    // during the last wheel event. Camera coordinates above must already match.
+    await page.waitForFunction(() => !window.clipFixture.api.getAppState().shouldCacheIgnoreZoom);
     const sharedPixels = await roomPixels();
 
     await page.keyboard.press('1');
     await ready('clip');
+    await checkClipOutline(page, 'area', true);
     const clipPixels = await roomPixels();
     assert.ok(clipPixels !== sharedPixels, 'The receiver shows the selected clip');
     await page.mouse.move(850,760);
@@ -111,12 +309,10 @@ try {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&inlineRoom');
       await page.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
+      await checkCameraRendering(page);
+      await checkPanBurst(page);
       await page.getByRole('button', {name:'Testinhalt',exact:true}).click();
-      await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
-      await page.mouse.move(90,160); await page.mouse.down();
-      await page.mouse.move(445,660,{steps:10}); await page.mouse.up();
-      const area = page.getByRole('button', {name:'Clip 1 zeigen',exact:true});
-      await area.waitFor();
+      const area = await checkClipHistory(page);
       await page.getByRole('button', {name:'Testbild',exact:true}).click();
       await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.type === 'image' && !e.isDeleted));
       await page.evaluate(() => {
@@ -142,7 +338,7 @@ try {
         if (theme === 'dark') await page.getByRole('button', {name:'Theme wechseln',exact:true}).click();
         for (const zoom of [.1,.25,.5,1,2,3]) {
           await page.evaluate(zoom => window.clipFixture.api.updateScene({appState:{zoom:{value:zoom},scrollX:0,scrollY:0}}), zoom);
-          await page.waitForFunction(zoom => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-number-scale') === Math.min(1,zoom), zoom);
+          await page.waitForFunction(zoom => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-control-scale') === Math.min(1,zoom), zoom);
           const metrics = await page.locator('.clip-number').evaluateAll(buttons => buttons.map(button => {
             const hit = button.getBoundingClientRect(), badge = button.querySelector('.clip-number-badge'), rect = badge.getBoundingClientRect();
             const style = getComputedStyle(badge);
@@ -155,7 +351,20 @@ try {
             assert.ok(Math.abs(item.height - item.width) < .01);
             assert.equal(item.fontSize,24);
           }
-          results.push({engine,theme,zoom,metrics});
+          const moveButton = page.locator('.clip-move');
+          if (zoom === .5) {
+            await moveButton.hover();
+            assert.equal(await moveButton.evaluate(button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)');
+          }
+          const grip = await moveButton.evaluate(button => {
+            const hit = button.getBoundingClientRect();
+            const tile = button.querySelector('.clip-move-badge').getBoundingClientRect();
+            return [hit.width, hit.height, tile.width, tile.height, tile.right - hit.right, tile.top - hit.top];
+          });
+          assert.deepEqual(grip.slice(0,2), [48,48]);
+          assert.ok(Math.abs(grip[2] - metrics[0].width) < .01 && Math.abs(grip[3] - metrics[0].height) < .01);
+          assert.ok(grip.slice(4).every(offset => Math.abs(offset) < .01));
+          results.push({engine,theme,zoom,metrics,grip});
           if ([.25,.5,1,2].includes(zoom)) await page.screenshot({path:out + `${engine}-${theme}-${zoom}.png`});
         }
       }
@@ -196,6 +405,7 @@ try {
       // Room renders from local asset URLs like the teacher preview, but a
       // zoomed Room clip has its own bounded, interactive camera.
       await page.waitForFunction(() => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='clip');
+      await checkClipOutline(page, 'area');
       const roomFrame=page.frameLocator('#clip-fixture-room');
       await roomFrame.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
       const hand=roomFrame.getByRole('button',{name:'Hand',exact:true});
@@ -235,7 +445,8 @@ try {
       await material.focus(); await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelector('[aria-label="Materialclip 99 zeigen"]').getAttribute('aria-pressed') === 'true');
       await page.waitForFunction(() => window.clipFixture.room.state.ready && document.querySelector('.clip-frame.is-active'));
-      await page.screenshot({path:out + engine + '-active-overview.png'});
+      await checkClipOutline(page, 'material');
+      await page.screenshot({path:out + engine + '-active-overview.png', animations:'disabled'});
       // Menu remains reachable at overview zoom; Escape and deletion/undo retain
       // the existing clip data path.
       await material.locator('..').click({button:'right'});
@@ -250,7 +461,11 @@ try {
       await material.locator('..').click({button:'right'});
       await page.getByRole('menuitem', {name:'Entfernen',exact:true}).click();
       assert.equal(await material.count(),0);
-      await page.getByRole('button', {name:'Clip-Änderung rückgängig',exact:true}).click();
+      await page.evaluate(() => window.clipFixture.port.undo());
+      await material.waitFor();
+      await page.evaluate(() => window.clipFixture.port.redo());
+      await material.waitFor({state:'detached'});
+      await page.evaluate(() => window.clipFixture.port.undo());
       await material.waitFor();
 
       // The first room document opens but never runs its receiver, as with a
@@ -281,7 +496,7 @@ try {
       await page.evaluate(() => window.clipFixture.api.updateScene({
         appState:{zoom:{value:1},scrollX:0,scrollY:0,selectedElementIds:{}},
       }));
-      await page.waitForFunction(() => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-number-scale') === 1);
+      await page.waitForFunction(() => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-control-scale') === 1);
       const pdf = await page.evaluate(async () => {
         const {api,port} = window.clipFixture;
         const image = api.getSceneElements().find(element => element.type === 'image');
@@ -297,9 +512,30 @@ try {
       const layer = await page.locator('.clip-layer').boundingBox();
       const pageX = layer.x + pdf.x, pageY = layer.y + pdf.y;
       await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
+      const hover = page.locator('.clip-layer > .clip-material-outline.is-preview');
       await page.mouse.move(pageX+50,pageY+55);
+      await hover.waitFor();
+      const bounds = await hover.boundingBox();
+      assert.ok(Math.abs(bounds.x - pageX) < 1 && Math.abs(bounds.y - pageY) < 1);
+      await page.mouse.move(layer.x+15,layer.y+20);
+      await hover.waitFor({state:'detached'});
+      await page.mouse.move(pageX+50,pageY+55);
+      await hover.waitFor();
       await page.mouse.down();
+      // A held click and a small tremor must not paint an area badge over the page.
+      const areaFrames = page.locator('.clip-frame:not(.is-material)');
+      const painted = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await painted();
+      assert.equal(await areaFrames.count(), 1, 'No provisional clip on press');
+      await page.mouse.move(pageX+54,pageY+58);
+      await painted();
+      assert.equal(await areaFrames.count(), 1, 'No provisional clip within click tolerance');
+      assert.deepEqual(await hover.boundingBox(), bounds);
       await page.mouse.move(pageX+250,pageY+170,{steps:10});
+      await painted();
+      assert.equal(await hover.count(), 0);
+      assert.equal(await areaFrames.count(), 2, 'A deliberate drag previews the area before release');
       await page.mouse.up();
       const pdfClip = page.getByRole('button', {name:'Clip 2 zeigen',exact:true});
       const frame = pdfClip.locator('xpath=../..');
@@ -360,6 +596,34 @@ try {
       },{clientX:700,clientY:400}));
       const teacherHtml = page.frameLocator('.interactive-html-canvas-frame iframe').locator('main');
       await teacherHtml.waitFor();
+      // A real sandboxed worksheet sends separate postMessage tasks. No delta
+      // may disappear, and changing the board zoom must not scroll the page.
+      const savedView = await page.evaluate(() => {
+        const {scrollX,scrollY,zoom} = window.clipFixture.api.getAppState();
+        return {scrollX,scrollY,zoom};
+      });
+      await page.evaluate(() => window.clipFixture.api.updateScene({appState:{zoom:{value:1}}}));
+      await page.waitForFunction(() => window.clipFixture.api.getAppState().zoom.value===1);
+      const sendBurst = deltaY => teacherHtml.evaluate((main,deltaY)=>{
+        for (let n=0;n<3;n++) main.dispatchEvent(new WheelEvent('wheel',{
+          bubbles:true, cancelable:true, clientX:80, clientY:100, deltaY, ctrlKey:true,
+        }));
+      },deltaY);
+      const sheetScroll = await teacherHtml.evaluate(main=>main.ownerDocument.defaultView.scrollY);
+      await sendBurst(2);
+      await page.waitForFunction(()=>window.clipFixture.api.getAppState().zoom.value===.94);
+      await sendBurst(-2);
+      await page.waitForFunction(()=>{
+        const state=window.clipFixture.api.getAppState();
+        return state.zoom.value===1 && !state.shouldCacheIgnoreZoom;
+      });
+      assert.equal(await teacherHtml.evaluate(main=>main.ownerDocument.defaultView.scrollY),sheetScroll);
+      const settled = await page.evaluate(()=>{
+        const {scrollX,scrollY}=window.clipFixture.api.getAppState();
+        return {scrollX,scrollY};
+      });
+      assert.ok(Math.abs(settled.scrollX-savedView.scrollX)<.01 && Math.abs(settled.scrollY-savedView.scrollY)<.01);
+      await checkWorksheetPan(page,teacherHtml,settled,sheetScroll,savedView);
       await page.evaluate(async () => {
         const {getInteractiveHtmlScroll} = await import('/src/canvas/interactive-html-live.ts');
         window.readTeacherHtmlOffset = () => {
@@ -459,6 +723,30 @@ try {
       }, pdf.id);
       await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
       await page.waitForFunction(() => window.clipFixture.room.state.ready);
+      await page.evaluate(()=>window.clipFixture.room.setCanvas());
+      await page.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==="canvas");
+      // A teacher at 10% zoom can still see the entire sheet near the left
+      // edge. A smaller Room display needs to fit below 10% to show it too.
+      const sharedCamera = await page.evaluate(() => {
+        const {api}=window.clipFixture;
+        const {zoom,scrollX,scrollY}=api.getAppState();
+        api.updateScene({appState:{zoom:{value:.1},scrollX:0,scrollY:0}});
+        return {zoom,scrollX,scrollY};
+      });
+      await page.waitForFunction(() => {
+        const {room,api}=window.clipFixture;
+        return room.getPreviewSnapshot()?.scene.viewport.width === api.getAppState().width * 10;
+      });
+      await page.waitForFunction(() => {
+        const doc=document.querySelector('#clip-fixture-room').contentDocument;
+        const sheet=doc.querySelector('[data-room-material-id]')?.getBoundingClientRect();
+        const {viewport,materials}=window.clipFixture.room.getPreviewSnapshot().scene;
+        const maxWidth=materials[0].width * doc.documentElement.clientWidth / viewport.width;
+        return sheet && sheet.width > 0 && sheet.width <= maxWidth + 1 &&
+          sheet.left >= 0 && sheet.top >= 0 && sheet.right <= doc.documentElement.clientWidth &&
+          sheet.bottom <= doc.documentElement.clientHeight;
+      },undefined,{timeout:3000});
+      await page.evaluate(appState=>window.clipFixture.api.updateScene({appState}),sharedCamera);
       await page.keyboard.press('1');
       await page.waitForFunction(() => window.clipFixture.room.state.target.clip?.number === 1);
       await page.getByRole('button',{name:'Stift',exact:true}).click();

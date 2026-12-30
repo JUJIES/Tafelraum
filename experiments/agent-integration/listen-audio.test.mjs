@@ -28,6 +28,9 @@ test('native samples observe access, snapshot boundaries and source lifetime', {
   await writeFile(join(workspace, 'broken.mp3'), 'invalid audio');
   const invoke = (args, access = {audioStaging}, signal = new AbortController().signal) =>
     withStudioTools({}, {}, {}, workspace, undefined, access).call('listen_to_audio', args, signal);
+  for (const invalid of [undefined, '', {path}]) {
+    await assert.rejects(invoke({path: invalid}), /JSON.parse.*files\[i\].path/);
+  }
   await assert.rejects(invoke({path}, {}), /keine Audioeingaben/);
   await assert.rejects(invoke({path}, {audioStaging}, AbortSignal.abort()), {name: 'AbortError'});
   for (const args of [{path: '../outside.wav'}, {path: 'linked.wav'}, {path: '/private.wav'},
@@ -126,4 +129,34 @@ test('measure_speech compares the same spoken words across edits and reports sou
   }
   await assert.rejects(withStudioTools({}, {}, {}, workspace).call('measure_speech', {path}, new AbortController().signal), /Arbeitsbereich/);
   assert.deepEqual(await readdir(audioStaging), []);
+});
+
+test('edit speech in the workspace preserves originals and returns measured joins', async t => {
+  const {mediaRuntime} = await import('./host-layout.mjs');
+  if (!mediaRuntime) return t.skip('Requires the staged ffmpeg runtime');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'speech-edit-')));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const workspace = join(root,'scratch'), attachmentStaging = join(root,'staging');
+  await mkdir(workspace); await mkdir(attachmentStaging);
+  const tools = withStudioTools({}, {}, {}, workspace, undefined, {attachmentStaging, audioStaging: attachmentStaging});
+  const edit = async clips => JSON.parse((await tools.call('edit_speech',{clips},new AbortController().signal))[0].text);
+  const path = 'source.wav', pcm = Buffer.alloc(48000);
+  for (let i=0; i<24000; i++) pcm.writeInt16LE(Math.round(6000*Math.sin(i/9)),2*i);
+  const bytes = Buffer.concat([waveHeader(24000,pcm.length),pcm]);
+  await writeFile(join(workspace,path),bytes);
+  const slower = await edit([{path,tempo:0.9}]);
+  assert.ok(slower.durationSeconds > 1.05 && slower.durationSeconds < 1.16);
+  const mix = await edit([{path,durationSeconds:0.25,pauseAfter:1},{path:slower.path},{path,startSeconds:0.75}]);
+  const out = await readFile(join(workspace,mix.path));
+  const [sample] = await tools.call('listen_to_audio', {path: mix.path, durationSeconds: 0.25}, AbortSignal.timeout(10000));
+  assert.equal(sample.type, 'inputAudio');
+  assert.match(sample.audioUrl, /^data:audio\/wav;base64,/);
+  assert.equal(mix.timeline[1].startSeconds,1.25);
+  assert.deepEqual(out.subarray(44,12044),pcm.subarray(0,12000));
+  assert.deepEqual(out.subarray(12044,60044),Buffer.alloc(48000));
+  assert.deepEqual(out.subarray(-12000),pcm.subarray(-12000));
+  assert.deepEqual(await readFile(join(workspace,path)),bytes);
+  for (const field of [{path:'../source.wav'},{tempo:0},{pauseAfter:-1},{url:'http://invalid'}])
+    await assert.rejects(edit([{path,...field}]));
+  assert.deepEqual(await readdir(attachmentStaging),[]);
 });

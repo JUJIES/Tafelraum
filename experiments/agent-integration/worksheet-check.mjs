@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {materialCheckModule, printHostModule} from './host-layout.mjs';
-import {launchIsolated, serveSnapshotAsset} from './material-browser.mjs';
+import {launchIsolated, serveSnapshotAsset, verifyMaterialZoom} from './material-browser.mjs';
 
 const {checkPrintedPdf} = await import(materialCheckModule);
 const {printHost} = await import(printHostModule);
@@ -50,8 +50,8 @@ export async function openScreen(context, directory, manifest) {
 
 // Use the mounted product DOM for print geometry. The screen survey uses the
 // same checks inside the original document, where interactive changes can run.
-async function survey(page, print) {
-  return page.evaluate(async ({marker, print}) => {
+async function survey(page, print, answers) {
+  return page.evaluate(async ({marker, print, answers}) => {
     const sections = [...document.querySelectorAll(marker)];
     const visible = element => element instanceof Element && element.checkVisibility({
       checkOpacity: true, checkVisibilityCSS: true,
@@ -142,6 +142,13 @@ async function survey(page, print) {
       height: document.documentElement.scrollHeight,
       clipped: [...clipped], displaced: [...displaced],
       brokenImages: images.filter((_, index) => !loaded[index]).map(image => [inPage(image), identify(image)]),
+      samples: answers?.map(({id, value}) => {
+        const field = fields.find(element => element.id === id);
+        if (!field) return null;
+        return {page: inPage(field), box: rect(field),
+          changed: (field.isContentEditable ? field.innerText : field.value) !== value,
+          scroll: field.scrollWidth > field.clientWidth + 2 || field.scrollHeight > field.clientHeight + 2};
+      }),
       defaults: print ? fields.flatMap(element => {
         if (element.isContentEditable && element.innerText.trim()) return [identify(element)];
         if (element.matches('input[type=radio],input[type=checkbox]')) return element.checked ? [identify(element)] : [];
@@ -151,7 +158,7 @@ async function survey(page, print) {
         return [];
       }) : [],
     };
-  }, {marker, print});
+  }, {marker, print, answers});
 }
 
 function verifySections(view, mode, expected) {
@@ -178,6 +185,7 @@ async function screenProofs(page, view, kind, context) {
   // Shared pages normally run down the document. Include surrounding content
   // and gaps in their captures. For a side-by-side screen layout use section bounds.
   const stacked = view.sections.every((section, index) => !index || section.top >= view.sections[index - 1].bottom - 1);
+  const clips = [];
   if (!stacked && kind === 'screen') context.notes.push('Bildschirm: Seiten stehen nebeneinander oder überlappen sich. Die Bilder zeigen die einzelnen Seitenabschnitte.');
   for (const [index, section] of view.sections.entries()) {
     const x = stacked ? 0 : Math.max(0, Math.floor(section.left));
@@ -188,10 +196,13 @@ async function screenProofs(page, view, kind, context) {
     if (width > maxImageEdge || height > maxImageEdge || width < 1 || height < 1) {
       throw Error(`Bildschirm Seite ${index + 1}: Der Bildausschnitt liegt außerhalb des Renderbudgets (${width} × ${height} Pixel).`);
     }
+    const clip = {x, y, width, height};
+    clips.push(clip);
     await context.image(kind, index + 1, path => page.screenshot({
-      path, fullPage: true, clip: {x, y, width, height}, animations: 'disabled', timeout: operationTimeout,
+      path, fullPage: true, clip, animations: 'disabled', timeout: operationTimeout,
     }));
   }
+  return clips;
 }
 
 const formFields = 'textarea,input,select,[contenteditable]:not([contenteditable=false])';
@@ -203,14 +214,30 @@ const excludedTypes = new Set(['button', 'submit', 'reset', 'image', 'hidden', '
 const shortAnswer = 'Kurze Probeantwort';
 const longAnswer = 'Eine längere Probeantwort mit mehreren Wörtern und einem vollständigen Satz. Weitere Details ergänzen diese Antwort.';
 
-async function exerciseFields(page, notes) {
+function answerMap(answers) {
+  const values = new Map();
+  if (answers === undefined) return values;
+  if (!Array.isArray(answers) || !answers.length || answers.length > 24) throw Error('Erwartet werden 1–24 Testantworten.');
+  for (const answer of answers) {
+    if (typeof answer?.id !== 'string' || !answer.id.trim() || answer.id.length > 100 || values.has(answer.id)
+        || typeof answer.value !== 'string' || !answer.value.trim() || answer.value.length > 1000) {
+      throw Error('Testantworten benötigen eindeutige Feld-IDs und 1–1000 Zeichen.');
+    }
+    values.set(answer.id, answer.value);
+  }
+  return values;
+}
+
+async function exerciseFields(page, notes, answers) {
   const fields = await page.locator(formFields).all();
   let filled = 0;
+  let candidates = 0;
   let locked = 0;
   for (const field of fields) {
     const meta = await field.evaluate(element => ({
       type: element.localName === 'input' ? element.type : element.localName,
       label: (element.getAttribute('aria-label') || element.id || element.getAttribute('name') || element.localName).slice(0, 100),
+      id: element.id,
       required: element.required || element.getAttribute('aria-required') === 'true',
       maxLength: element.maxLength,
       inputMode: element.inputMode,
@@ -234,6 +261,7 @@ async function exerciseFields(page, notes) {
       page: [...document.querySelectorAll('[data-tafelraum-page]')].indexOf(element.closest('[data-tafelraum-page]')) + 1,
     }));
     if (excludedTypes.has(meta.type)) continue;
+    candidates++;
     if (!await field.isVisible()) {
       if (meta.required) notes.push(`Seite ${meta.page || '?'}: Pflichtfeld „${meta.label}“ im Ausgangszustand verborgen. Prüfe den zugehörigen Bedienweg im Browser.`);
       continue;
@@ -261,6 +289,10 @@ async function exerciseFields(page, notes) {
         const text = meta.type === 'textarea' || meta.editable || ['text', 'search', 'password'].includes(meta.type);
         const digits = text && ['numeric', 'decimal'].includes(meta.inputMode);
         const samples = meta.numeric ?? (digits ? ['42', '17'] : text ? [shortAnswer, longAnswer] : [sampleByType[meta.type] ?? '0']);
+        if (answers.has(meta.id) && text) {
+          samples.push(answers.get(meta.id));
+          answers.delete(meta.id);
+        }
         for (const sample of samples) {
           const value = meta.maxLength >= 0 ? sample.slice(0, meta.maxLength) : sample;
           if (!value) throw Error('Das Feld erlaubt keine Eingabe.');
@@ -295,11 +327,49 @@ async function exerciseFields(page, notes) {
       throw Error(`Bildschirm Seite ${meta.page || '?'}: Feld „${meta.label}“: ${reason}`, {cause: error});
     }
   }
+  if (answers.size) notes.push('Keine bearbeitbaren Textfelder für Testantworten: ' + [...answers.keys()].join(', '));
   if (locked) notes.push(`${locked} sichtbare optionale Felder sind deaktiviert oder schreibgeschützt.`);
-  return filled;
+  return {filled, candidates};
 }
 
-export async function checkWorksheet({browser, printScript, root, nodeBinary, path, assets, role, signal}) {
+// The regular PDF remains the blank template. Only probe print CSS on the
+// disposable browser page after its filled screen capture.
+async function reviewAnswers(page, testAnswers, fields, clips, notes, focus) {
+  const ids = testAnswers.map(a => a.id);
+  await page.emulateMedia({media:'print'});
+  const hidden = await page.evaluate(ids => ids.map(id => {
+    const field = document.getElementById(id);
+    if (!field) return true;
+    const style = getComputedStyle(field);
+    return !field.getClientRects().length || style.visibility !== 'visible' || style.opacity === '0'
+      || style.color.endsWith(', 0)') || style.webkitTextFillColor.endsWith(', 0)');
+  }), ids);
+  const printOnly = [];
+  for (const [i, field] of fields.entries()) {
+    if (!field || !field.page) continue;
+    if (!field.changed && !field.scroll) {
+      if (hidden[i]) printOnly.push(ids[i]);
+      continue;
+    }
+    const clip = clips[field.page - 1];
+    const x = Math.max(0, Math.floor(field.box.left) - clip.x - 6);
+    const y = Math.max(0, Math.floor(field.box.top) - clip.y - 6);
+    const width = Math.min(clip.width - x, Math.ceil(field.box.right) - clip.x - x + 6);
+    const height = Math.min(clip.height - y, Math.ceil(field.box.bottom) - clip.y - y + 6);
+    const issues = [];
+    if (field.changed) issues.push('Testantwort verändert oder gekürzt');
+    if (field.scroll) issues.push('Feldinhalt braucht Scrollraum');
+    focus.filled ??= field.page;
+    if (hidden[i]) issues.push('Feld im Browserdruck ausgeblendet, Leervorlage kann beabsichtigt sein');
+    notes.push('Seite ' + field.page + ', ' + ids[i] + ': ' + issues.join(' · ')
+      + (width > 0 && height > 0 ? '. worksheet-filled crop ' + JSON.stringify({x, y, width, height}) : ''));
+  }
+  if (printOnly.length) notes.push('Nur im Browserdruck ausgeblendet: ' + printOnly.join(', ') + '. Leervorlage am Druckbild prüfen.');
+}
+
+export async function checkWorksheet({browser, printScript, root, nodeBinary, path, assets, role, testAnswers, signal}) {
+  const answers = answerMap(testAnswers);
+  const focus = {};
   if (role !== 'worksheet' && role !== 'solution') throw Error('Ungültige Rolle für die Arbeitsblattprüfung.');
   const deadline = AbortSignal.timeout(90_000);
   const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -353,6 +423,11 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
     await printer.render(pdf);
     const margins = await checkPrintedPdf(pdf, plannedPages, manifest.print.orientation, command);
     for (let number = 1; number <= margins.length; number++) {
+      const {bottom} = margins[number - 1];
+      if (bottom < 11) {
+        focus.print ??= number;
+        notes.push('Druck Seite ' + number + ': Unterer Rand ' + bottom + ' mm. Prüfe den Abstand zum Seitenende.');
+      }
       await report.image('print', number, path => exec('pdftoppm', [
         '-f', String(number), '-l', String(number), '-r', '90', '-singlefile', '-png', pdf, path.slice(0, -4),
       ], command));
@@ -364,24 +439,33 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
     active.throwIfAborted();
     context.setDefaultTimeout(operationTimeout);
     const {page, errors} = await openScreen(context, path, manifest);
+    await verifyMaterialZoom(page, manifest);
     const screen = await survey(page, false);
     verifySections(screen, 'Bildschirm', plannedPages);
     for (const [index, section] of screen.sections.entries()) {
       const printed = new Set(print.sections[index].text);
       if (section.text.some(text => !printed.has(text))) {
+        focus.print = index + 1;
         notes.push(`Seite ${index + 1}: Bildschirmtext fehlt in der Druckansicht. Prüfe die beiden Bilder auf beabsichtigte Unterschiede.`);
       }
     }
     await screenProofs(page, screen, 'screen', report);
-    if (await exerciseFields(page, notes)) {
-      const filled = await survey(page, false);
+    const {filled: exercised, candidates} = await exerciseFields(page, notes, answers);
+    if (exercised) {
+      const filled = await survey(page, false, testAnswers);
       verifySections(filled, 'Bildschirm mit Testantwort', plannedPages);
-      await screenProofs(page, filled, 'filled', report);
-    } else notes.push('Im geöffneten Bildschirmzustand war kein Feld für Testantworten bedienbar.');
+      const clips = await screenProofs(page, filled, 'filled', report);
+      if (testAnswers) await reviewAnswers(page, testAnswers, filled.samples, clips, notes, focus);
+    } else if (role === 'worksheet' || candidates) {
+      notes.push('Im geöffneten Bildschirmzustand war kein Feld für Testantworten bedienbar.');
+    }
     if (errors.length) throw Error(errors[0]);
     active.throwIfAborted();
     succeeded = true;
-    return {plannedPages, actualPages: margins.length, images, notes};
+    for (const image of images) {
+      if (image.page === focus[image.kind]) image.attention = true;
+    }
+    return {plannedPages, actualPages: margins.length, images, notes, exercised};
   } catch (error) {
     if (signal?.aborted) signal.throwIfAborted();
     const label = role === 'worksheet' ? 'Arbeitsblatt' : 'Lösung';

@@ -1,4 +1,4 @@
-import {getRoomVideoStatus,sendRoomVideoCommand} from './room-video-status.ts';
+import {clearRoomVideoStatus,getRoomVideoStatus,reportRoomVideoStatus,sendRoomVideoCommand} from './room-video-status.ts';
 import assert from 'node:assert/strict';
 import test, {mock} from 'node:test';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
@@ -7,6 +7,26 @@ import {roomTargetContainsMedia,roomTargetMedia} from './room-media-presentation
 const video={id:'video-1',type:'rectangle',version:1,isDeleted:false,x:100,y:100,width:640,height:360,angle:0,groupIds:[],
   customData:{materialKind:'video',sourceTitle:'Test',sourceLessonId:'lesson-1',sourceMaterialPath:'material/test.mp4'}} as unknown as ExcalidrawElement;
 const crop:RoomTarget={kind:'clip',clip:{id:'clip-2',number:2,x:250,y:120,width:300,height:220}};
+test('paused video snapshots stay stable until a change or a new command receipt', t=>{
+  t.after(clearRoomVideoStatus);
+  const paused={playing:false,position:13,volume:.4,duration:20};
+  const get=()=>getRoomVideoStatus(video.id);
+  reportRoomVideoStatus(video.id,paused,4);
+  reportRoomVideoStatus(video.id,{...paused},4);
+  assert.equal(get(),paused);
+  reportRoomVideoStatus(video.id,{...paused},5);
+  assert.notEqual(get(),paused);
+  for(const field of [{duration:22},{volume:.3},{position:12},{playing:true}]){
+    const changed={...paused,...field};
+    reportRoomVideoStatus(video.id,changed,5);
+    assert.equal(get(),changed);
+    reportRoomVideoStatus(video.id,paused,5);
+    assert.equal(get(),paused);
+  }
+  clearRoomVideoStatus();
+  assert.equal(get(),null);
+});
+
 test('Play retains a partially visible video crop, excluding unrelated, deleted and audio targets',()=>{
   assert.equal(roomTargetContainsMedia(crop,video),true);
   assert.equal(roomTargetContainsMedia(crop,{...video,x:900}),false);
@@ -16,7 +36,7 @@ test('Play retains a partially visible video crop, excluding unrelated, deleted 
   assert.equal(roomTargetContainsMedia({kind:'material',id:video.id,title:'Test'},video),true);
   assert.equal(roomTargetMedia([video,{...video,id:'video-2'}],crop,'video-2')?.id,'video-2');
 });
-mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},newElementWith:(element:object,update:object)=>({...element,...update}),convertToExcalidrawElements:(values:unknown[])=>values}});
+mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},newElementWith:(element:object,update:object)=>({...element,...update}),newFreeDrawElement:(value:object)=>value,newLinearElement:(value:object)=>value}});
 let waitForProjection: (()=>Promise<void>) | undefined;
 mock.module(new URL('./public-projection.ts',import.meta.url).href,{namedExports:{
   getPublicViewport:()=>({x:0,y:0,width:1000,height:800}),
@@ -317,3 +337,54 @@ for (const timing of ['retry', 'queued', 'in flight'] as const) {
     });
   }
 }
+
+test('Room forwards camera motion immediately, bounds source checks and gives real edits priority',async()=>{
+  const beforeWindow=Object.getOwnPropertyDescriptor(globalThis,'window'),beforeChannel=globalThis.BroadcastChannel;
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{open:()=>({closed:false,close:()=>{},focus:()=>{}})}});
+  globalThis.BroadcastChannel=Channel as any;
+  mock.timers.enable({apis:['setTimeout','setInterval','Date']});
+  const host=new RoomCanvasHost();
+  const elements=[{...video}];
+  let notify:(hint?:'camera')=>void=()=>{},scroll=()=>{};
+  let checks=0;
+  let active=false;
+  const api={
+    getSceneElements:()=>elements,getSceneElementsIncludingDeleted:()=>elements,
+    getFiles:()=>{checks++;return {};},
+    getAppState:()=>({viewBackgroundColor:'#fff',width:1000,height:800,isResizing:active}),
+    onChange:(cb:(...args:unknown[])=>void)=>{notify=hint=>cb(elements,{}, {},hint);return ()=>{};},
+    onScrollChange:(cb:()=>void)=>{scroll=cb;return ()=>{};},
+  };
+  const advance=async(ms:number)=>{mock.timers.tick(ms);await new Promise<void>(resolve=>setImmediate(resolve));};
+  try {
+    host.attach(api as any,'lesson-1');await host.start();host.setCanvas();
+    const channel=Channel.current,channelId=(host as any).channelId;
+    channel.receive({type:'ready',channel:channelId,width:1920,height:1080});
+    await advance(100);
+    const first=channel.sent.filter(message=>message.type==='frame').at(-1).scene;
+    channel.receive({type:'shown',channel:channelId,generation:first.generation,revision:first.revision});
+    notify();await advance(33);checks=0;
+    const cameras=()=>channel.sent.filter(message=>message.type==='camera').length;
+    const start=cameras();
+    for(let i=0;i<10;i++){scroll();notify('camera');await advance(10);}
+    assert.equal(cameras()-start,10);
+    assert.equal(checks,0);
+    await advance(100);
+    assert.equal(checks,1,'even the last pan is checked');
+    notify('camera');await advance(10);
+    elements[0].x+=20;
+    notify();notify('camera');await advance(23);
+    assert.equal(checks,2,'a real edit preempts the camera timer');
+    await advance(100);
+    const latest=channel.sent.filter(message=>message.type==='frame').at(-1).scene;
+    assert.ok(latest.revision>first.revision);
+    assert.equal(latest.elements[0].x,elements[0].x);
+    active=true;notify('camera');await advance(33);
+    assert.equal(checks,3,'active editing takes the full path');
+    active=false;notify('camera');host.attach(null,'next');await advance(250);
+    assert.equal(checks,3,'detaching the editor cancels pending checks');
+  } finally {
+    host.stop();mock.timers.reset();globalThis.BroadcastChannel=beforeChannel;
+    if(beforeWindow)Object.defineProperty(globalThis,'window',beforeWindow);else Reflect.deleteProperty(globalThis,'window');
+  }
+});

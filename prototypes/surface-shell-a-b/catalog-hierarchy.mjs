@@ -62,3 +62,49 @@ export function mergeTrashChanges(existing, incoming, keys) {
   const touched = item => changed.has(`${item.kind}:${item.id}`);
   return [...existing.filter(item => !touched(item)), ...incoming.filter(touched)];
 }
+
+const records = ["subjects", "series", "lessons"];
+const orders = ["subjectOrderByClassId", "seriesOrderBySubjectId", "lessonOrderBySeriesId"];
+
+// Each edit owns a record or a sibling order. Trash has separate delete/restore semantics.
+export function catalogChangeKeys(before, after) {
+  const keys = [];
+  const changed = (a, b) => a !== b && JSON.stringify(a) !== JSON.stringify(b);
+  for (const field of records) {
+    if (before[field] === after[field]) continue;
+    const previous = new Map(before[field].map(item => [item.id, item]));
+    for (const item of after[field]) {
+      if (changed(previous.get(item.id), item)) keys.push(field + ":" + item.id);
+    }
+  }
+  for (const field of orders) {
+    if (before[field] === after[field]) continue;
+    for (const [id, ids] of Object.entries(after[field])) {
+      if (changed(before[field][id], ids)) keys.push(field + ":" + id);
+    }
+  }
+  return keys;
+}
+
+// Keep additions from either side. Older clients without edit keys send a full draft.
+export function mergeCatalogEntries(current, incoming, keys) {
+  const edited = keys === undefined ? null : new Set(keys);
+  const owns = (field, id) => !edited || edited.has(field + ":" + id);
+  const result = {};
+  for (const field of records) {
+    const merged = new Map(current[field].map(item => [item.id, item]));
+    for (const item of incoming[field]) {
+      if (!merged.has(item.id) || owns(field, item.id)) merged.set(item.id, item);
+    }
+    result[field] = [...merged.values()];
+  }
+  for (const field of orders) {
+    const merged = {...current[field]};
+    for (const [id, ids] of Object.entries(incoming[field])) {
+      const confirmed = current[field][id] ?? [];
+      merged[id] = [...new Set(owns(field, id) ? [...ids, ...confirmed] : [...confirmed, ...ids])];
+    }
+    result[field] = merged;
+  }
+  return result;
+}

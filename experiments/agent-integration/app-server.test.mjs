@@ -5,8 +5,10 @@ import {mkdir, mkdtemp, realpath, rm, symlink, writeFile} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {createPoll} from './test-support/poll.mjs';
 import {test} from 'node:test';
-import {connectAppServer, toolDiagnostic} from './app-server.mjs';
+import {connectAppServer, nativeCatalogue, threadTools, nativeToolVersion, toolDiagnostic} from './app-server.mjs';
+import {mediaRuntime} from './host-layout.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 
 const server = `import assert from 'node:assert/strict';
@@ -32,6 +34,17 @@ for await (const line of createInterface({input: process.stdin})) {
   const packet = JSON.parse(line);
   const {id, method, params} = packet;
   if (method === 'initialize') send({id, result: {}});
+  if (method === 'thread/start' || method === 'thread/resume') {
+    const sections = params.developerInstructions.split('## Kommunikation und Antwortverhalten');
+    assert.equal(sections.length, 2);
+    const communication = sections[1];
+    assert.match(communication, /gewünschte Details haben Vorrang.*gewünschten Tiefe/);
+    assert.match(communication, /Statuszeile.*ohne Ankündigung.*Entscheidung.*Hindernis/);
+    assert.match(communication, /kurze, unterscheidbare Titel/);
+    assert.match(communication, /Dateilisten.*routinemäßige Abschlussfragen/);
+    assert.match(communication, /höchstens zwei kurzen Sätzen.*wesentliche Änderung/);
+    assert.match(communication, /Quellen, Warnungen und offene Einschränkungen.*Melde Fehler.*tatsächliche Prüfungen und offene Abnahmen getrennt/);
+  }
   if (method === 'thread/start') {
     assert.match(params.developerInstructions, /standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung/);
     assert.match(params.developerInstructions, /ausdrücklich gewünschte andere Ausgabe hat Vorrang/);
@@ -89,14 +102,7 @@ for await (const line of createInterface({input: process.stdin})) {
   }
 }`;
 
-async function until(get) {
-  for (let i = 0; i < 200; i++) {
-    const value = get();
-    if (value) return value;
-    await delay(10);
-  }
-  assert.fail('Kein erwarteter Zustand vom synthetischen App Server');
-}
+const until = createPoll({attempts: 200, intervalMs: 10});
 
 async function fixture(t, resumeThread) {
   const root = await mkdtemp(join(tmpdir(), 'tafelraum-app-server-'));
@@ -122,7 +128,7 @@ test('native questions and steering stay in one turn, with the proper final answ
   const liveTurn = createLiveTurn('conversation', 'Anfang', []);
   const author = {evidence() {}, close() {}};
   const turn = agent.turn({conversationId: 'conversation', text: 'Anfang', author, liveTurn, context: {}});
-  const pending = await until(() => liveTurn.snapshot('conversation').pending);
+  const pending = await until('native question', () => liveTurn.snapshot('conversation').pending);
   assert.deepEqual(pending.questions.map(item => item.id), ['topic']);
   assert.match(liveTurn.snapshot('conversation').answer, /Nebenfrage zum Arbeitsblatt.*Welches Thema/s);
   assert.doesNotMatch(liveTurn.snapshot('conversation').answer, /Keine Anzeige/);
@@ -130,7 +136,7 @@ test('native questions and steering stay in one turn, with the proper final answ
   assert.equal(liveTurn.snapshot('conversation').pending.id, pending.id);
   assert.equal(liveTurn.answer(pending.id, {topic: 'Wasser'}), true);
   assert.equal(liveTurn.answer(pending.id, 'Zu spät'), false);
-  await until(() => liveTurn.snapshot('conversation').answer.includes('Bearbeitung läuft'));
+  await until('progress after answering', () => liveTurn.snapshot('conversation').answer.includes('Bearbeitung läuft'));
   await assert.rejects(liveTurn.steer({id: randomUUID(), text: 'Ablehnen'}), {steeringUncertain: false});
   await liveTurn.steer({id: randomUUID(), text: 'Aufgabe kürzen'});
   assert.equal((await turn).text, 'Aufgabe gekürzt');
@@ -155,7 +161,9 @@ test('an unanswered native question pauses the turn deadline and interrupt sends
   t.mock.timers.tick(1_200_000);
   assert.equal(liveTurn.snapshot('conversation').pending.id, pending.id);
   liveTurn.stop();
-  assert.equal((await turn).interrupted, true);
+  const result = await turn;
+  assert.equal(result.interrupted, true);
+  assert.equal(result.nativeInterrupted, undefined);
   assert.equal(liveTurn.snapshot('conversation').pending, undefined);
 });
 
@@ -193,6 +201,7 @@ test('the turn deadline stops local waits and retains confirmed work as interrup
   t.mock.timers.tick(360_000);
   const result = await turn;
   assert.equal(result.interrupted, true);
+  assert.equal(result.nativeInterrupted, undefined);
   assert.match(result.text, /Zeitgrenze des Auftrags erreicht/);
   assert.equal(result.applied, applied);
   assert.equal(agent.stopped, true);
@@ -237,7 +246,7 @@ test('native stream retries survive local reads but stop after a potential effec
           events.emit('rpc:turn/started', {threadId, turn: {id: turnId}});
           for (const tool of tools) await rpc.activeTurn({id: tool, method: 'item/tool/call',
             params: {threadId, turnId, tool, arguments: args}});
-          await delay(0);
+          await until('all native tool replies', () => replies.length === tools.length);
           assert.deepEqual(replies, tools);
           for (let i = 0; i < 3; i++) events.emit('rpc:error', {threadId, turnId, willRetry: true});
           if (!interrupts) {
@@ -278,7 +287,19 @@ test('image authoring only grants read access to bundled imagegen documents', {
       async request(method, params) {
         assert.equal(method, 'thread/start');
         settings = params.config.permissions.tafelraum_lesson;
-        assert.equal(params.developerInstructions.includes('imagegen'), mediaEnabled);
+        assert.doesNotMatch(params.developerInstructions, /imagegen|VideoToolbox|libmp3lame|MJPEG/);
+        assert.equal(params.developerInstructions.includes('automation.media.enabled'), mediaEnabled);
+        const generate = params.dynamicTools.find(group => group.name === 'media')?.tools.find(tool => tool.name === 'generate_image');
+        assert.equal(Boolean(generate), mediaEnabled);
+        if (generate) assert.match(generate.description, /imagegen.*No CLI or API fallback.*references/);
+        assert.equal(settings.filesystem[kit.root], 'read');
+        assert.ok(params.developerInstructions.includes(JSON.stringify(kit.root)));
+        assert.doesNotMatch(params.developerInstructions, /overview=true/);
+        const search = params.dynamicTools.find(group => group.name === 'kit').tools.find(tool => tool.name === 'search_kit');
+        assert.match(search.description, /overview=true/);
+        assert.equal(search.inputSchema.properties.paths.maxItems, 6);
+        assert.equal(search.inputSchema.properties.previewPaths.maxItems, 4);
+        assert.deepEqual(search.inputSchema.required, []);
         return {model, modelProvider: 'openai', cwd: params.cwd, thread: {id: 'demo'},
           activePermissionProfile: {id: 'tafelraum_lesson'}, sandbox: {type: 'workspaceWrite', networkAccess: false}};
       }};
@@ -347,19 +368,25 @@ test('native image tool is scoped to the image-capable personal thread and compl
   await writeFile(join(workspace,'agent-kit.json'),JSON.stringify({revision:'test',files:[]}));
   for (const [personal,imageInput,imageApproval] of [[true,true,true],[false,true,true],[true,false,true],[true,true,false]]) {
     const enabled=personal && imageInput && imageApproval;
+    const liveTurn=createLiveTurn('test','test',[]);
     const events=new EventEmitter();
     const seen=[];
     const turn={id:'turn',status:'completed'};
     const rpc={events,provider:'openai',send(){},async request(method,params){
       if (method==='thread/start') {
         assert.equal(params.config.features?.image_generation,enabled || undefined);
-        assert.equal(params.dynamicTools.some(tool=>tool.name==='image_assets'),imageInput);
+        assert.equal(params.dynamicTools.some(group=>group.tools?.some(tool=>tool.name==='image_assets')),imageInput);
         return {model:'test',modelProvider:'openai',cwd:workspace,thread:{id:'main'},
           activePermissionProfile:{id:'tafelraum_lesson'},sandbox:{type:'workspaceWrite',networkAccess:false}};
       }
       if (method==='turn/start') {
         events.emit('rpc:turn/started',{threadId:'main',turn});
         const item={type:'imageGeneration',id:'generated',status:'completed',result:'generated-bytes'};
+        events.emit('rpc:item/started',{threadId:'main',turnId:'old',item});
+        assert.equal(liveTurn.snapshot('test').activities,undefined);
+        events.emit('rpc:item/started',{threadId:'main',turnId:'turn',item});
+        assert.deepEqual(liveTurn.snapshot('test').activities,enabled ? [{kind:'image',status:'running'}] : undefined);
+        assert.equal(liveTurn.snapshot('test').previewKinds?.[0], enabled ? 'image' : undefined);
         for (const turnId of ['old','turn','turn']) events.emit('rpc:item/completed',{threadId:'main',turnId,item});
         await rpc.activeTurn({id:42,method:'item/tool/call',params:{threadId:'main',turnId:'turn',tool:'image_assets',arguments:{}}});
         events.emit('rpc:item/completed',{threadId:'main',turnId:'turn',item:{type:'agentMessage',text:'Fertig'}});
@@ -372,8 +399,129 @@ test('native image tool is scoped to the image-capable personal thread and compl
       personal,navigation:true,imageInput,imageApproval});
     const author={evidence(){},close(){},async receiveNativeImage(item){await delay(5);seen.push(item.result)},
       async call(){seen.push('call');return []},async offerNativeImages(){seen.push('offer');return 1}};
-    await agent.turn({conversationId:'test',context:{},text:'test',author});
+    await agent.turn({conversationId:'test',context:{},text:'test',author,liveTurn});
+    assert.deepEqual(liveTurn.snapshot('test').activities,enabled ? [{kind:'image',status:'ended'}] : undefined);
     assert.deepEqual(seen,enabled ? ['generated-bytes','call','offer'] : ['call']);
     await agent.close();
   }
+});
+
+test('native delegation keeps effects, questions and replies on the writing thread', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'lesson-delegation-'));
+  t.after(() => rm(workspace, {recursive:true, force:true}));
+  await writeFile(join(workspace,'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
+  const events = new EventEmitter();
+  const turn = {id:'turn',status:'completed'};
+  const rejected = [];
+  const inputs = [];
+  const rpc = {events, provider:'openai', send(response) { rejected.push(response); },
+    async request(method, params) {
+      if (method === 'thread/start') {
+        assert.equal(params.config.agents.enabled, true);
+        assert.equal(params.config.features.multi_agent_v2, true);
+        assert.equal(params.config.agents.max_depth, 1);
+        assert.ok(params.developerInstructions.includes('docs/agent-examples/SUBAGENTS.md'));
+        assert.equal(params.dynamicTools.some(tool => tool.name === 'review_material'), false);
+        assert.ok(params.dynamicTools.some(tool => tool.name === 'inspect_chat_result'));
+        assert.ok(params.dynamicTools.find(tool => tool.name === 'canvas').tools.some(tool => tool.name === 'edit_canvas'));
+        return {model:'test',modelProvider:'openai',cwd:workspace,thread:{id:'main'},
+          activePermissionProfile:{id:'tafelraum_lesson'},sandbox:{type:'workspaceWrite',networkAccess:false}};
+      }
+      if (method === 'turn/start') {
+        inputs.push(params.input);
+        assert.equal(params.additionalContext.mode.kind, 'application');
+        assert.equal(params.additionalContext.active.kind, 'untrusted');
+        assert.equal(Object.hasOwn(params.additionalContext, 'review'), false);
+        events.emit('rpc:turn/started',{threadId:'main',turn});
+        const emit = (threadId,item) => events.emit('rpc:item/completed',{threadId,turnId:'turn',item});
+        emit('main',{type:'subAgentActivity',kind:'started',agentThreadId:'child'});
+        events.emit('rpc:turn/started',{threadId:'child',turn});
+        for (const method of ['item/tool/call','item/tool/requestUserInput']) {
+          await rpc.activeTurn({id:randomUUID(),method,params:{threadId:'child',turnId:'turn',tool:'synthesize_speech',arguments:{}}});
+        }
+        emit('main',{type:'agentMessage',text:'Fertig'});
+        emit('child',{type:'agentMessage',text:'Intern'});
+        events.emit('rpc:turn/completed',{threadId:'child',turn});
+        events.emit('rpc:turn/completed',{threadId:'main',turn});
+        return {turn};
+      }
+      assert.equal(method,'thread/unsubscribe');
+    }};
+  const agent = await connectAppServer({workspace, kit:{root:workspace,revision:'test'}, navigation:true,
+    chatgpt:{rpc,model:'test',async verifyAccount() {}}, checkAccess:async () => true});
+  const run = teamwork => agent.turn({teamwork,conversationId:'test',context:{active:{id:'lesson'}},text:'Test',
+    liveTurn:createLiveTurn('test','test',[]),author:{evidence(){},close(){},call(){assert.fail();}}});
+  const result = await run(true);
+  assert.equal(result.text,'Fertig');
+  assert.equal(rejected.length,2);
+  assert.ok(rejected.every(reply => reply.error));
+  await run(false);
+  assert.match(inputs[0][0].text, /^Test\n\nNur für diesen Auftrag: Nutze native Subagenten/);
+  assert.deepEqual(inputs[1], [{type:'text', text:'Test'}]);
+  await agent.close();
+});
+
+test('native namespaces preserve the authorized catalogue and version the exact tool surface', () => {
+  const options = {navigation:true, authoring:true, mediaEnabled:true, imageInput:true, audioInput:true, canvasCapture:true};
+  const tools = threadTools(options);
+  const registered = nativeCatalogue(tools);
+  assert.ok(!registered.some(t => t.name === 'websites'));
+  const browser = nativeCatalogue(threadTools({...options, browserEnabled:true})).find(t => t.name === 'websites');
+  assert.deepEqual(browser.tools.map(t => [t.name, t.deferLoading]), [['web_browser', true]]);
+  const edit = registered.find(t => t.name === 'canvas').tools.find(t => t.name === 'edit_canvas');
+  const operations = edit.inputSchema.properties.command.properties.operations;
+  assert.equal(operations.maxItems, 100);
+  for (const type of ['shape','arrow','line','style']) assert.ok(operations.items.properties.type.enum.includes(type));
+  assert.equal(edit.outputSchema.properties.created.additionalProperties.items.type, 'string');
+  assert.equal(edit.inputSchema.properties.command.type, 'object');
+  const state = edit.outputSchema.properties.state.properties;
+  assert.equal(edit.outputSchema.properties.replaced.additionalProperties.type, 'string');
+  assert.equal(edit.outputSchema.properties.selectionOnly.type, 'boolean');
+  assert.equal(state.selectedIds.items.type, 'string');
+  assert.ok(state.revision && state.clips.items.properties.number && state.objects.items.properties.materialPath);
+  const sources = registered.find(group => group.name === 'sources').tools;
+  const archive = sources.find(tool => tool.name === 'archive_request').outputSchema.properties;
+  assert.ok(archive.context.properties.lessonId && archive.lessons.items.properties.breadcrumb);
+  assert.ok(sources.find(tool => tool.name === 'lesson_status').outputSchema.properties.active.properties.ready);
+  const flat = registered.flatMap(group => group.tools ?? [group]);
+  assert.ok(!flat.some(t => t.name === 'begin_worksheet'));
+  assert.ok(!threadTools({authoring:true}).some(t => t.name === 'begin_worksheet'));
+  const visual = [...flat, ...browser.tools].filter(t => t.outputSchema?.properties.images);
+  assert.deepEqual(visual.map(t => t.name).sort(), ['image_assets', 'inspect_canvas', 'lesson_context', 'read_material',
+    'revise_worksheet', 'search_kit', 'stage_worksheet', 'stage_worksheet_pair', 'view_canvas', 'view_proof', 'web_browser']);
+  assert.ok(visual.every(t => t.outputSchema.required.includes('images')));
+  assert.deepEqual(flat.map(t => t.name).sort(), tools.map(t => t.name).sort());
+  assert.ok(flat.every(t => t.type === 'function'));
+  for (const [group, names] of Object.entries({
+    sources: ['lesson_status', 'archive_request', 'export_material', 'search_lesson_chats', 'lesson_context'],
+    kit: ['search_kit', 'read_kit'],
+    materials: ['inspect_canvas', 'view_canvas'],
+    canvas: ['edit_canvas','undo_canvas'],
+  })) {
+    const members = registered.find(t => t.name === group).tools;
+    for (const name of names) assert.ok(members.some(t => t.name === name), name);
+  }
+  for (const name of ['search_materials', 'read_material']) {
+    assert.ok(registered.some(t => t.name === name && !t.deferLoading), name);
+  }
+  for (const group of registered.filter(t => t.type === 'namespace')) {
+    assert.ok(group.tools.length && group.tools.every(t => t.deferLoading));
+  }
+  const media = registered.find(t => t.name === 'media').tools;
+  for (const name of ['generate_image', 'synthesize_speech', 'listen_to_audio']) assert.ok(media.some(t => t.name === name));
+  const localMedia = nativeCatalogue(threadTools({...options, mediaEnabled:false}))
+    .find(t => t.name === 'media').tools;
+  for (const name of ['listen_to_audio', ...(mediaRuntime ? ['edit_speech'] : [])]) {
+    const tool = localMedia.find(t => t.name === name);
+    assert.ok(tool?.deferLoading && tool.description.includes('tools.media__' + name));
+  }
+  assert.equal(media.some(t => t.name === 'edit_speech'), Boolean(mediaRuntime));
+  assert.equal(localMedia.some(t => t.name === 'edit_speech'), Boolean(mediaRuntime));
+  const restricted = {...options, mediaEnabled:false, audioInput:false};
+  const subset = nativeCatalogue(threadTools(restricted)).find(t => t.name === 'media').tools;
+  assert.ok(!subset.some(t => ['generate_image', 'synthesize_speech', 'listen_to_audio'].includes(t.name)));
+  assert.notEqual(nativeToolVersion(options), nativeToolVersion(restricted));
+  assert.deepEqual(nativeCatalogue([]), []);
 });

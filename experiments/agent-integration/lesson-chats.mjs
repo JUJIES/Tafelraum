@@ -167,20 +167,22 @@ function checkedDraft(draft) {
   ...(clientTurnId !== undefined ? {clientTurnId} : {})};
 }
 
-function interrupted(exchange) {
-  return {...exchange, status: 'interrupted', interrupted: true,
-    ...(exchange.effects && {effects: exchange.effects.map(effect => effect.status === 'pending'
-      ? {...effect, status: 'uncertain'} : effect)}),
-    ...(exchange.steering && {steering: finalizeSteering(exchange.steering)})};
+function settleReceipts(entries) {
+  return entries.map(entry => entry.status === 'pending' ? {...entry, status: 'uncertain'} : entry);
 }
 
-function finalizeSteering(steering) {
-  return steering.map(entry => entry.status === 'pending' ? {...entry, status: 'uncertain'} : entry);
+// Only a running turn can still receive confirmation. Use the same rule for
+// normal completion, explicit interruption and recovery after process loss.
+function settleTurn(exchange, status = exchange.status) {
+  if (status === 'running') return exchange;
+  return {...exchange, status, ...(status === 'interrupted' && {interrupted: true}),
+    ...(exchange.effects && {effects: settleReceipts(exchange.effects)}),
+    ...(exchange.steering && {steering: settleReceipts(exchange.steering)})};
 }
 
 export async function createConversations(files) {
   const records = new Map((await files.conversations()).map(([id, record]) => [id, checkedRecord(id, record)]));
-  let selection = await files.conversationSelection();
+  let {selection, order} = await files.conversationView();
   let pending = Promise.resolve();
   let skippedLegacy = 0;
   const owner = {pid: process.pid, id: randomUUID(), storeId: files.conversationStoreId};
@@ -229,7 +231,7 @@ export async function createConversations(files) {
         || ownerIsAlive(record.runningOwner, owner.storeId)) continue;
     const {runningOwner, ...recovered} = record;
     await write({...recovered, revision: record.revision + 1,
-      messages: record.messages.map(message => message.turnId && message.status === 'running' ? interrupted(message) : message)}, record);
+      messages: record.messages.map(message => message.turnId && message.status === 'running' ? settleTurn(message, 'interrupted') : message)}, record);
   }
 
   function get(id) {
@@ -243,15 +245,18 @@ export async function createConversations(files) {
     if (record) return {id, revision: record.revision, draftVersion: record.draftVersion, status: record.status};
   }
 
-  function list() {
+  function list(manual = true) {
+    // Stable sort leaves new conversations above the ordered rows, newest first.
+    const rank = new Map((manual ? order : []).map((id, index) => [id, index]));
     return [...records.values()].filter(record => statuses.includes(record.status)).sort(byActivity('updatedAt'))
+      .sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1))
       .map(({id, title, revision, status, createdAt, updatedAt, legacyLessonId}) =>
         ({id, title, revision, status, createdAt, updatedAt, ...(legacyLessonId !== undefined && {legacyLessonId})}));
   }
 
   function selectedId() {
     if (get(selection)) return selection;
-    const available = list();
+    const available = list(false);
     return available.find(record => record.status === 'active')?.id
       ?? available.find(record => record.status === 'archived')?.id;
   }
@@ -263,6 +268,16 @@ export async function createConversations(files) {
 
   const change = input => serialize(async () => {
     const {op, conversationId, revision, title, confirmed, draft, draftVersion} = input;
+    if (op === 'order') {
+      const {ids, previous} = input;
+      const visible = list().filter(item => item.status !== 'trash');
+      const requested = new Set(Array.isArray(ids) ? ids : []);
+      if (!Array.isArray(previous) || previous.length !== visible.length || !Array.isArray(ids)
+        || ids.length !== visible.length || visible.some(({id}, i) => previous[i] !== id || !requested.has(id))) throw stale();
+      if (!await files.orderConversations(order, ids)) throw stale();
+      order = [...ids];
+      return selectedId();
+    }
     if (op === 'create') {
       const record = newConversation(randomUUID());
       if (title !== undefined) {
@@ -340,8 +355,7 @@ export async function createConversations(files) {
     if (previous && (previous.requestHash !== exchange.requestHash
         || (previous.status !== 'running' && exchange.status === 'running'))) throw stale();
     const messages = [...record.messages];
-    const next = structuredClone(exchange.status === 'interrupted' ? interrupted(exchange) : exchange);
-    if (next.status === 'completed' && next.steering) next.steering = finalizeSteering(next.steering);
+    const next = structuredClone(settleTurn(exchange));
     if (index < 0) messages.push(next);
     else messages[index] = next;
     if (next.diagnostics && !previous) {
@@ -354,7 +368,7 @@ export async function createConversations(files) {
     }
     const nextRecord = {...record, messages, revision: record.revision + 1, updatedAt: new Date().toISOString()};
     if (!record.messages.length && record.title === defaultTitle && !record.customTitle) {
-      nextRecord.title = questionTitle(exchange.question) || defaultTitle;
+      nextRecord.title = conversationTitle(exchange.question) || defaultTitle;
     }
     if (next.status === 'running') nextRecord.runningOwner = owner;
     else delete nextRecord.runningOwner;
@@ -423,6 +437,13 @@ export async function createConversations(files) {
   }
 
   return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
+    // A different board only changes the projection of adopted materials.
+    // Keep message text, draft files and native thread data out of this read.
+    adoptedRows(id) {
+      return structuredClone(get(id)?.messages.flatMap(({status, recipient, dependencies, artifacts, uploads}, index) =>
+        status !== 'running' && (artifacts?.some(item => item.adoption) || uploads?.some(item => item.adoption))
+          ? [{index, recipient, dependencies, artifacts, uploads}] : []) ?? []);
+    },
     nativeState(id) {
       const last = get(id)?.messages.at(-1);
       return {inFlight: last?.status === 'running', generation: last?.nativeThread?.generation};
@@ -433,6 +454,21 @@ export async function createConversations(files) {
 
 function questionTitle(question) {
   return question.trim().replace(/\s+/g, ' ').slice(0, 100);
+}
+
+// Name new conversations locally on first send. Keep the original question
+// in the exchange and the historic import policy in questionTitle.
+function conversationTitle(question) {
+  const text = question.trim().replace(/\s+/gu, ' ');
+  const topic = text.match(/\b(?:zum Thema|Thema:|on the topic of|topic:)\s+(.+)/iu)?.[1]
+    ?? text.match(/(?:^|\s)(?:Arbeitsblatt|Übung|Unterrichtsstunde|Quiz|worksheet|exercise|lesson)\s+(?:über|zum|zur|zu|on|about)\s+(.+)/iu)?.[1];
+  const subject = topic?.match(/^[„“"«]([^“”"»]+)[“”"»]/u)?.[1]
+    ?? topic?.split(/[,;!?]|\.(?: |$)| (?:mit|für|with|for|ein(?:e|en)? (?:Arbeitsblatt|Quiz|Übung|Stunde)|an? (?:worksheet|quiz|exercise|lesson)) /iu)[0].trim();
+  const title = subject || text.replace(/^(?:bitte |please )?(?:erstelle?|mache?|gestalte|plane|create|make|prepare) (?:mir |me )?(?:bitte )?(?:ein(?:e|en)? |an? )?(?=\S)/iu, '');
+  const chars = Array.from(title);
+  if (chars.length <= 42) return title;
+  const prefix = chars.slice(0, 41).join('');
+  return (/\s/u.test(chars[41]) ? prefix.trimEnd() : prefix.replace(/\s+\S*$/u, '') || prefix) + '…';
 }
 
 function checkedTitle(title) {

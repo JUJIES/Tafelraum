@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getImageQuickActionLayout, getTextEntryMinimumWidth } from "./image-quick-actions.ts";
+import { getImageQuickActionLayout } from "./image-quick-actions.ts";
 
 const base = {
   actionCount: 5,
@@ -88,7 +88,7 @@ test("places the three video actions outside the player", () => {
   assert.deepEqual(layout.points.map((point) => point.x), [361, 400, 439]);
 });
 
-test("text actions stay in a row above or below even when the text box is narrow", () => {
+test("horizontal action rows honor the requested sides even for narrow objects", () => {
   const text = { ...base, actionCount: 3, width: 36, height: 48, sidePreference: ["bottom", "top"] as const };
   const below = getImageQuickActionLayout(text);
   assert.equal(below.side, "bottom");
@@ -103,23 +103,6 @@ test("text actions stay in a row above or below even when the text box is narrow
     obstacles: [{ left: 200, right: 600, top: 475, bottom: 600 }] });
   assert.equal(aboveToolbar.side, "top");
   assert.ok(aboveToolbar.points.every(point => point.y + text.buttonSize / 2 < 430 - text.height / 2));
-});
-
-test("a new text line fits three centered actions at desktop and touch zoom", () => {
-  for (const { buttonSize, gap, zoom } of [
-    { buttonSize: 32, gap: 7, zoom: 0.4 },
-    { buttonSize: 32, gap: 7, zoom: 1.5 },
-    { buttonSize: 48, gap: 8, zoom: 0.8 },
-  ]) {
-    const lineWidth = getTextEntryMinimumWidth(zoom, buttonSize, gap) * zoom;
-    const groupWidth = 3 * buttonSize + 2 * gap;
-    const layout = getImageQuickActionLayout({ ...base, actionCount: 3, buttonSize, gap,
-      centerX: 400, centerY: 200, width: lineWidth, height: 40, sidePreference: ["bottom", "top"] });
-    assert.ok(lineWidth - groupWidth >= 24 - 0.001);
-    assert.equal(layout.points[1].x, 400);
-    assert.ok(layout.points[0].x - buttonSize / 2 >= 400 - lineWidth / 2);
-    assert.ok(layout.points[2].x + buttonSize / 2 <= 400 + lineWidth / 2);
-  }
 });
 
 test("material actions sit beside the lower portion of a landscape object", () => {
@@ -146,4 +129,17 @@ test("material actions retain their edge gap when rotated and avoid an occupied 
   for (const point of layout.points) {
     assert.ok(point.x >= 20 && point.x <= 780 && point.y >= 20 && point.y <= 580);
   }
+});
+
+test("equally obstructed sides keep the requested order until a clearer side wins", () => {
+  const input = {
+    ...base, width: 200, height: 200,
+    obstacles: [{ left: 0, top: 0, right: 800, bottom: 600 }],
+  };
+  assert.equal(getImageQuickActionLayout({ ...input, sidePreference: ["left", "right"] }).side, "left");
+  assert.equal(getImageQuickActionLayout({ ...input, sidePreference: ["right", "left"] }).side, "right");
+  assert.equal(getImageQuickActionLayout({
+    ...input, sidePreference: ["right", "left", "top"],
+    obstacles: [{ left: 0, top: 200, right: 800, bottom: 600 }],
+  }).side, "top");
 });

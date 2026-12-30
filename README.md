@@ -84,6 +84,8 @@ The lesson assistant uses **ChatGPT** through Codex. Tafelraum gives it tools to
 - **Make materials.** Draft a worksheet with answer fields, a quiz or an interactive HTML activity. The kit includes working examples, layout references and checks for the material format.
 - **Prepare the board.** Place materials, text and shapes, arrange them together and set up numbered clips. Open the result, move anything by hand and choose when to show each clip.
 
+**Check desktop performance** under **Settings → Performance diagnostics**. [Record and compare local reports](docs/DESKTOP_PERFORMANCE.md).
+
 **Connect ChatGPT** under **Settings → Teaching assistant** where the lesson assistant is available. Open a lesson and use the assistant beside the board. The whiteboard also works without an account. [Lesson assistant and supported operations](docs/AGENT_WORKFLOW.md)
 
 ### Optional Media API
@@ -125,6 +127,8 @@ cd Tafelraum/prototypes/surface-shell-a-b
 npm ci
 npm start
 ```
+
+The [Excalidraw fork](docs/ENGINE_LAB.md) is included in this repository. Keep the whole checkout when installing dependencies.
 
 Open the local address printed in the terminal. Tafelraum creates an empty lesson archive on first launch. If the interface opens in German, choose **Einstellungen → Sprache → English**. For a first lesson, drop a picture onto the board and write a question next to it.
 

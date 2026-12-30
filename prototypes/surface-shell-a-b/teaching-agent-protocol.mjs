@@ -47,6 +47,33 @@ export function readTeachingAgentCommand(value) {
   return {type:'openLesson',lessonId:value.lessonId,expectedLessonId:value.expectedLessonId,expectedRevision:value.expectedRevision};
 }
 
+export const validMaterialPaths = paths => Array.isArray(paths) && paths.length <= 10000
+  && paths.every(item => typeof item === "string" && item.length > 0 && item.length <= 4096)
+  && new Set(paths).size === paths.length;
+
+// Both lists have already been checked for unique paths.
+export function matchesMaterialInventory(paths, current) {
+  const inventory = new Set(current);
+  return paths.length === current.length && paths.every(item => inventory.has(item));
+}
+
+export function validMaterialDisplayName(value) {
+  return typeof value === "string" && value.trim().length > 0 && value.trim().length <= 160
+    && !/[\u0000-\u001f\u007f]/u.test(value);
+}
+
+export function normalizeScheduledFor(value) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error("Unterrichtsdatum muss YYYY-MM-DD sein oder fehlen.");
+  }
+  const date = new Date(`${value}T12:00:00Z`);
+  if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value) {
+    throw new Error("Unterrichtsdatum ist ungültig.");
+  }
+  return value;
+}
+
 const normalized = value => String(value ?? '').normalize('NFC').trim().toLocaleLowerCase('de-DE');
 const matches = (entry, selector) => !selector || entry.id === selector || normalized(entry.label ?? entry.title) === normalized(selector);
 

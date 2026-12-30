@@ -44,6 +44,7 @@ try {
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
   browser = await chromium.launch({headless:true, args:['--autoplay-policy=no-user-gesture-required']});
   const context = await browser.newContext({viewport:{width:1440,height:1000}, hasTouch:true});
+  let failuresLeft = 1;
   const mp4Load = Promise.withResolvers();
   const youtubeLoad = Promise.withResolvers();
   context.setDefaultTimeout(15000);
@@ -55,7 +56,13 @@ try {
     return route.abort();
   });
   await context.route('**/api/archive/lessons/synthetic-clips/materials/file**', async route => {
-    if (new URL(route.request().frame().url()).pathname === '/room.html') await mp4Load.promise;
+    if (new URL(route.request().frame().url()).pathname === '/room.html') {
+      await mp4Load.promise;
+      if (failuresLeft > 0) {
+        failuresLeft--;
+        return route.fulfill({status:503,body:'Unavailable'});
+      }
+    }
     await route.continue();
   });
   await context.route('https://www.youtube-nocookie.com/embed/**', async route => {
@@ -96,10 +103,83 @@ try {
   }, {kind,id});
   await host.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&theme=dark');
   await host.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
+  const checkIconStrokes = async player => {
+    const icons = await player.locator('svg.lucide').evaluateAll(nodes => nodes.map(icon => ({
+      stroke:getComputedStyle(icon).strokeWidth,
+      action:!!icon.closest('.audio-canvas-player__actions, .local-video-canvas-player button'),
+    })));
+    assert.ok(icons.filter(icon => icon.action).length >= 3);
+    for (const {stroke, action} of icons) {
+      assert.ok(stroke.endsWith('%') && Math.abs(parseFloat(stroke) - 100*(action ? 1.9 : 2)/24) < .001,
+        'Player icon must retain the Lucide viewBox stroke at every zoom, got ' + stroke);
+    }
+  };
+  const zoomPlayer = (value, x = 500, y = 330) => host.evaluate(({value,x,y}) => {
+    const { api } = window.clipFixture;
+    api.updateScene({appState:{zoom:{value},scrollX:500/value-x,scrollY:330/value-y}});
+  }, {value,x,y});
+  await button(host,'Testaudio').click();
+  const audio = host.locator('.audio-canvas-player');
+  await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio')?.readyState >= 1);
+  await button(audio,'Wiedergabe einstellen').click();
+  const rate = audio.getByRole('combobox');
+  await rate.selectOption('0.75');
+  await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio').playbackRate===.75);
+  await host.evaluate(()=>{
+    const {api}=window.clipFixture;
+    api.updateScene({elements:api.getSceneElements().map(e => e.customData?.materialKind==='audio'
+      ? {...e,version:e.version+1,versionNonce:e.versionNonce+1,customData:{...e.customData,sourceMaterialPath:'audio/next.mp3'}} : e)});
+  });
+  await host.waitForFunction(()=>{
+    const player=document.querySelector('.audio-canvas-player audio');
+    return player.currentSrc.includes('next.mp3') && player.readyState>=1;
+  });
+  assert.equal(await audio.locator('audio').evaluate(a=>a.playbackRate),Number(await rate.inputValue()));
+  record('Audio player speed matches the selected rate after changing sources');
+  await button(audio,'Wiedergabe einstellen').click();
+  const audioSurface = audio.locator('.audio-canvas-player__surface');
+  const media = audio.locator('audio');
+  await media.evaluate(el => {el.muted=true;});
+  await button(audio,'Abspielen').click();
+  await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio').currentTime > 0);
+  const started = await media.evaluate(el => el.currentTime);
+  // The fixture uses a compact 250px audio frame with a 460px design grid.
+  for (const [value,width] of [[3,750],[0.8,200],[2,500]]) {
+    await zoomPlayer(value,135,414);
+    await host.waitForFunction(w=>document.querySelector('.audio-canvas-player').offsetWidth===w,width);
+    assert.ok(Math.abs((await audioSurface.boundingBox()).width-width)<1);
+    await checkIconStrokes(audio);
+    const transform = await audioSurface.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).a);
+    assert.ok(Math.abs(transform-Math.min(width/460,1))<.001);
+    assert.ok(await media.evaluate(el=>!el.paused && el.playbackRate===.75));
+  }
+  await host.waitForFunction(t=>document.querySelector('.audio-canvas-player audio').currentTime > t,started);
+  await button(audio,'Pausieren').click();
+  await audio.getByRole('slider',{name:'Wiedergabeposition'}).click();
+  await host.waitForFunction(()=>{
+    const player=document.querySelector('.audio-canvas-player audio');
+    return player.paused && !player.seeking && Math.abs(player.currentTime-player.duration/2)<1;
+  });
+  await zoomPlayer(1);
+  record('Audio zoom retains playback, control hits and layout resolution above design size');
   await button(host,'Testinhalt').click();
   await button(host,'Testvideo').click();
   const local = host.locator('.local-video-canvas-player');
   await host.waitForFunction(() => document.querySelector('.local-video-canvas-player video')?.readyState >= 1);
+  const surface = local.locator('.local-video-canvas-player__surface');
+  await zoomPlayer(1.5);
+  await host.waitForFunction(() => document.querySelector('.local-video-canvas-player').offsetWidth === 960);
+  assert.equal((await surface.boundingBox()).width, 960);
+  assert.equal(await surface.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a), 1);
+  await checkIconStrokes(local);
+  await button(local,'Vollbild').click();
+  await host.waitForFunction(() => document.fullscreenElement);
+  assert.equal(await surface.evaluate(el => Number(getComputedStyle(el).zoom)), 1);
+  await button(local,'Vollbild verlassen').click();
+  await host.waitForFunction(() => !document.fullscreenElement);
+  assert.equal((await surface.boundingBox()).width, 960);
+  await zoomPlayer(1);
+  record('Local video enlarges at layout resolution and restores the zoomed surface after fullscreen');
   await local.locator('video').evaluate(v => { v.currentTime = 3; });
   await host.waitForFunction(() => {
     const v = document.querySelector('.local-video-canvas-player video');
@@ -135,7 +215,8 @@ try {
     const v = document.querySelector('.room-media video');
     return Math.abs(v.currentTime-13)<.3 && !v.seeking && Math.abs(v.volume-.25)<.01;
   });
-  record('Delayed MP4 applies seek, pause and volume before playback');
+  assert.equal(failuresLeft,0);
+  record('A failed initial MP4 load retries with queued seek, pause and volume intact');
   await button(controls,'Abspielen').tap();
   await room.waitForFunction(() => {
     const v = document.querySelector('.room-media video');
@@ -158,10 +239,11 @@ try {
     const material = api.getSceneElements().find(element => element.customData?.materialKind === 'video');
     api.updateScene({appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{},editingGroupId:null}});
   });
-  await button(host, 'Abdeckung hinzufügen').click();
+  await button(host, 'Abdecken').click();
   await room.locator('.room-media.is-fully-covered').waitFor();
   assert.equal(await video.isVisible(), false);
-  await button(host, 'Abdeckung entfernen').click();
+  await room.locator('.jade-layer .jade-mask').waitFor();
+  await button(host, 'Aufdecken').click();
   await video.waitFor();
   await waitForTarget('material');
   record('The native MP4 cover hides and reveals the Room player in the same material view');
@@ -237,6 +319,51 @@ try {
   await host.evaluate(() => { window.clipFixture.room.channel.postMessage = window.originalPost; });
   record('An expired host lease pauses the output before the video ends');
 
+  const expiredPosition = await video.evaluate(v=>v.currentTime);
+  const resetOutput = async () => {
+    await host.evaluate(() => window.clipFixture.room.waitForClip());
+    await waitForTarget('waiting');
+    await video.waitFor({state:'detached'});
+  };
+  await resetOutput();
+  failuresLeft = 1;
+  await button(controls,'Abspielen').click();
+  await waitForTarget('material');
+  await room.waitForFunction(() => document.querySelector('.room-media video')?.currentTime > 0
+    && !document.querySelector('.room-media video').paused);
+  assert.equal(failuresLeft,0);
+  assert.ok(Math.abs(await video.evaluate(v=>v.currentTime)-expiredPosition)<.5,'retry preserves the paused position');
+  record('A transient failure recovers from a single teacher Play');
+
+  await resetOutput();
+  failuresLeft = 5;
+  await button(controls,'Abspielen').click();
+  await room.waitForFunction(() => Boolean(document.querySelector('.room-media video')?.error));
+  await showWorksheet();
+  await video.waitFor({state:'detached'});
+  await host.waitForTimeout(600);
+  assert.equal(failuresLeft,4,'a clip switch cancels the pending retry');
+  record('Switching to another clip during a failed start leaves no hidden player');
+
+  failuresLeft = 3;
+  await button(controls,'Abspielen').click();
+  const alert = host.locator('.live-host-error');
+  await alert.waitFor();
+  assert.match(await alert.innerText(),/Video konnte im Raumfenster/);
+  await host.waitForTimeout(700);
+  assert.equal(failuresLeft,1,'stop after one retry');
+  assert.ok(await button(controls,'Abspielen').isVisible(),'a failed start must clear the pending Pause button');
+  await host.screenshot({path:out+'teacher-load-error.png'});
+  failuresLeft = 0;
+  await button(controls,'Abspielen').click();
+  await waitForTarget('material');
+  await room.waitForFunction(() => !document.querySelector('.room-media video')?.paused);
+  await alert.waitFor({state:'hidden'});
+  record('Permanent failure opens teacher feedback and Play reloads the same video');
+
+  await button(controls,'Pausieren').click();
+  await room.waitForFunction(() => document.querySelector('.room-media video')?.paused);
+  const pausedPosition = await video.evaluate(v=>v.currentTime);
   await button(host,'Test-YouTube').click();
   const yt = host.locator('.room-video-controller').filter({hasText:'Test YouTube'});
   await yt.waitFor();
@@ -302,7 +429,12 @@ try {
   await host.locator('.room-video-controller').waitFor({state:'detached'});
   await local.locator('video').waitFor();
   assert.ok(await local.locator('video').evaluate(v => v.paused));
+  await host.waitForFunction(()=>document.querySelector('.local-video-canvas-player video').readyState >= 1);
+  const resumed = await local.locator('video').evaluate(v=>({position:v.currentTime,volume:v.volume}));
+  assert.ok(Math.abs(resumed.position-pausedPosition)<.5,JSON.stringify({resumed,pausedPosition}));
+  assert.ok(Math.abs(resumed.volume-.35)<.01);
   record('Room end restores paused local playback');
+
   assert.deepEqual(errors,[]);
   await writeFile(out+'video-checks.json',JSON.stringify({checks,errors},null,2));
 } catch (error) {

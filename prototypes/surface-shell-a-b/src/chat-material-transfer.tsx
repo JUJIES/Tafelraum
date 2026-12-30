@@ -1,45 +1,83 @@
+import {materialFileKind} from './clipboard-import';
+import {materialDropSize} from './canvas/material-drop-size';
+import type {LessonMaterial} from './lesson-materials';
+import {liftMaterial, flyMaterial} from './material-motion';
 import {createContext, useContext, type ContextType, type DragEvent} from 'react';
-import {Archive, Presentation} from 'lucide-react';
 import type {ChatArtifact} from './ChatArtifacts';
-import type {DraftFile, LessonChat} from './lesson-chat-client';
+import {chatAction, type ChatReference, type DraftFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {loadLessonMaterials, uploadLessonMaterial} from './lesson-materials';
 import {t} from './i18n';
 
 export const chatMaterialDragMime = 'application/x-tafelraum-chat-material';
 export type ChatMaterialOffer = {
   conversationId: string; artifactId: string; connectionId: string; lessonId: string;
-  kind: ChatArtifact['kind']; referenceIndex?: number; recoverMaterial?: boolean; imageSize?: {width: number; height: number}; pdf?: boolean;
+  kind: ChatArtifact['kind']; referenceIndex?: number; recoverMaterial?: boolean; dropSize?: {width: number; height: number}; pdf?: boolean;
   source?: {file: DraftFile} | {savedId: string} | {path: string};
 };
+
+// Archive and canvas targets resolve the same entry. Recheck before writing
+// a context file and before reading back an asynchronous adoption.
+export async function resolveChatMaterial(offer: ChatMaterialOffer, checkTarget: () => void) {
+  let targetPath: string;
+  let adoptedPaths: string[] | undefined;
+  let existing = false;
+  const source = offer.source;
+  if (source && 'path' in source) {
+    targetPath = source.path;
+    existing = true;
+  } else if (source) {
+    const draft = 'file' in source ? source.file : await chatAction<PreviewFile>(
+      'context-read', {lessonId: offer.lessonId, id: source.savedId}, offer.connectionId);
+    checkTarget();
+    const file = new File([Uint8Array.from(atob(draft.data), byte => byte.charCodeAt(0))], draft.name, {type: draft.type});
+    const upload = await uploadLessonMaterial(offer.lessonId, file);
+    targetPath = upload.material.path;
+    existing = !upload.created;
+  } else {
+    const {artifact, alreadyArchived} = await chatAction<{artifact: {references?: ChatReference[]}; alreadyArchived?: boolean}>('artifact-adopt',
+      {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
+    // The default is the student material. A drag can also select the solution.
+    const reference = artifact.references?.[offer.referenceIndex ?? 0];
+    adoptedPaths = artifact.references?.flatMap(ref => ref.kind === 'material' ? [ref.path] : []);
+    if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+    targetPath = reference.path;
+    existing = !!alreadyArchived;
+  }
+  checkTarget();
+  const collection = await loadLessonMaterials(offer.lessonId);
+  checkTarget();
+  const material = collection.materials.find(candidate => candidate.path === targetPath);
+  if (!material || collection.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+  return {collection, material, existing, adoptedPaths};
+}
+
 export type ChatMaterialActions = {
   onDrag(offer?: ChatMaterialOffer): void;
   onPlace(offer: ChatMaterialOffer): Promise<void>;
-  onArchive?(offer: ChatMaterialOffer): Promise<void>;
 };
+export type ChatResultSession = Pick<LessonChat, 'connected' | 'connectionId' | 'busy' | 'conversation' | 'isCurrent'>;
 export const ChatTransfers = createContext<{
-  actions: ChatMaterialActions; chat: LessonChat; lessonId?: string;
+  actions: ChatMaterialActions; chat: ChatResultSession; lessonId?: string;
 } | undefined>(undefined);
 
-export function startChatDrag(event: DragEvent<HTMLElement>, actions: ChatMaterialActions, offer?: ChatMaterialOffer) {
+export function startChatDrag(event: DragEvent<HTMLElement>, actions: ChatMaterialActions, title: string, offer?: ChatMaterialOffer, material?: LessonMaterial | ChatArtifact) {
   if (!offer) { event.preventDefault(); return; }
-  const image = event.currentTarget.querySelector<HTMLImageElement>('.chat-preview img');
-  const imageSize = offer.kind === 'image' && image?.naturalWidth && image.naturalHeight
-    ? {width: image.naturalWidth, height: image.naturalHeight} : undefined;
+  const dropSize = materialDropSize(material && 'name' in material ? material : {
+    ...material, kind: offer.kind, name: title, pdf: offer.pdf,
+  }, event.currentTarget);
   // The actual file and authority stay in the app, never on the system clipboard.
   event.dataTransfer.setData(chatMaterialDragMime, offer.artifactId);
   event.dataTransfer.effectAllowed = 'copy';
-  actions.onDrag({...offer, imageSize});
+  actions.onDrag({...offer, dropSize});
+  liftMaterial(event, title, offer.pdf ? 'pdf' : offer.kind);
 }
 
 export function fileOffer(name: string, source: NonNullable<ChatMaterialOffer['source']>): Transfer | undefined {
-  const ext = name.split('.').pop()?.toLowerCase();
-  if (!ext || !/\./.test(name)) return;
-  const kind = ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'image'
-    : ext === 'pdf' ? 'file' : ext === 'mp4' ? 'video'
-    : ['mp3','m4a','aac','wav','ogg','oga','opus','webm','flac'].includes(ext) ? 'audio' : undefined;
-  if (kind) return {kind, pdf: ext === 'pdf', source};
+  const kind = materialFileKind(name);
+  if (kind) return {kind: kind === 'pdf' ? 'file' : kind, title: name, pdf: kind === 'pdf', source};
 }
 
-type Transfer = Pick<ChatMaterialOffer,'kind'|'source'|'pdf'|'referenceIndex'> & {id?: string};
+type Transfer = Pick<ChatMaterialOffer,'kind'|'source'|'pdf'|'referenceIndex'> & {id?: string; title: string; material?: LessonMaterial};
 export function useChatTransfer(local?: ContextType<typeof ChatTransfers>) {
   const inherited = useContext(ChatTransfers);
   const context = local ?? inherited;
@@ -50,18 +88,17 @@ export function useChatTransfer(local?: ContextType<typeof ChatTransfers>) {
     if (!item || !actions || !lessonId || !conversationId || !connectionId || !chat?.connected || chat.busy) return;
     const offer = {conversationId, connectionId, lessonId, artifactId: item.id ?? 'local-material',
       kind: item.kind, pdf: item.pdf, source: item.source, referenceIndex: item.referenceIndex};
-    return {offer, props: {draggable: true, onDragStart: (event: DragEvent<HTMLElement>) => startChatDrag(event, actions, offer),
+    return {offer, props: {draggable: true, onDragStart: (event: DragEvent<HTMLElement>) => startChatDrag(event, actions, item.title, offer, item.material),
       onDragEnd: () => actions.onDrag()}};
   };
 }
 
-export function TransferButtons({offer, name, archiveOnly}: {offer: ChatMaterialOffer; name: string; archiveOnly?: boolean}) {
+export function AttachmentPlacement({offer, name}: {offer: ChatMaterialOffer; name: string}) {
   const actions = useContext(ChatTransfers)?.actions;
-  if (!actions?.onArchive) return null;
-  const archive = t('„{0}“ ins Materialarchiv übernehmen', name);
-  const place = t('„{0}“ auf dem Canvas platzieren', name);
-  return <span className="chat-transfer-actions">
-    <button type="button" aria-label={archive} title={archive} onClick={() => void actions.onArchive?.(offer).catch(() => {})}><Archive size={16}/></button>
-    {!archiveOnly && <button type="button" aria-label={place} title={place} onClick={() => void actions.onPlace(offer).catch(() => {})}><Presentation size={16}/></button>}
-  </span>;
+  if (!actions) return null;
+  return <button type="button" className="action-button chat-keyboard-place"
+    aria-label={t('„{0}“ auf dem Canvas platzieren', name)} onClick={event => {
+      flyMaterial(event.currentTarget.closest('[draggable=true]'), name, offer.pdf ? 'pdf' : offer.kind);
+      void actions.onPlace(offer).catch(() => {});
+    }}>{t('Auf der Tafel platzieren')}</button>;
 }

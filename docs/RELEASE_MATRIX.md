@@ -11,6 +11,10 @@ Verify each staged kit against its exact build source with
 Record its material revision and confirm that each packaged server accepts its
 own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
 
+## Desktop introduction
+
+Public Mac and Windows stage the welcome sample only. Verify the graduation cap, playback and return to the original board on both final packages. The simulated chat needs no teacher runtime. Manual builds and published Colleagues packages keep their existing selection.
+
 ## Mac teacher chat
 
 QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.
@@ -52,6 +56,7 @@ source equality.
 | --- | --- |
 | Common app/runtime | Relevant regression tests; Mac and Windows build/runtime checks; both packages for an app release |
 | Version | App `package.json`, root/app entries in `package-lock.json`, Tauri config, own Cargo package in `Cargo.toml`/`Cargo.lock`, versioned release notes. When publishing, update both direct README download links to the matching release assets and verify them. |
+| Public desktop web resources | Keep both teacher (`index.html`) and Room (`room.html`) entries in the staged web directory. Check with `node --test scripts/desktop-download.test.mjs`. |
 | Server/agent/material resource | Shared `stage-desktop-common.mjs`, kit/runtime notices as applicable; verify files in both packaged outputs |
 | Platform adapter | Targeted native check and other-platform regression check; document capability differences |
 | Storage/import | Saved-data compatibility, Room commands/projection, save/restart and backup implications |

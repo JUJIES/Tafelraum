@@ -2,6 +2,14 @@
 
 Use the section relevant to the task. Local files are enough. Keep the agent kit read-only and run the commands below in your own writable working directory. For CLI use, set `NODE` to the absolute path of the runtime in the starting prompt and `KIT` to the absolute path of the folder containing the kit README. On Windows set the same paths in PowerShell and invoke the runtime with `& $NODE`.
 
+## Video and audio encoding
+
+For explanatory videos default to local HTML following the [video guide](../agent-video/README.md).
+In the packaged Mac assistant use ffprobe and ffmpeg on PATH. WAV, AAC and MP3
+(libmp3lame) support local reading and writing. When dubbing H.264, preserve
+the video stream with `-c:v copy` when possible. VideoToolbox may fail in the
+sandbox. Avoid MJPEG in MP4 because Chromium shows no picture.
+
 ## Local QR and audio tools
 
 Use the capabilities listed for this session. These local operations need no
@@ -58,8 +66,12 @@ For continuity or edits, pass up to four authorized workspace PNG, JPEG or
 WebP paths (4 MiB each) in `references`. Codex receives only the approved
 prompt and snapshots. Check actual dimensions and inspect the resulting PNG.
 
-Choose the voice and delivery for the teaching goal. GPT-Realtime-2.1 offers
+For new speech choose GPT-Live-1.2. German voices include flitz, juni and nuri.
+For English try halo or vesper (UK), pearl or ripple (Australia), willow or stone
+(Ireland), gleam or meridian (North America) or aabha (India). Choose for the
+teaching goal. For continuity with prior material GPT-Realtime-2.1 still offers
 `alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse`, `marin` and `cedar`.
+Keep one voice family per batch. For listening tasks and revisions use the [production guide](dialogue/GUIDE.md).
 Use optional free-form `direction` (up to 500 characters) to guide natural
 pace, accent, expression, pronunciation or pauses. Keep it separate from
 the exact spoken script. Prefer directing the performance to slowing down
@@ -81,7 +93,7 @@ For a requested archive handoff
 of an HTML material, include the selected files in the local package and use
 the confirmed package import. For a separate generated PNG or WAV in the
 integrated assistant, use `archive_request` with action `import_media`.
-Pass `optionsJson` with the open lesson ID as `lesson`, the exact returned
+Pass `options` with the open lesson ID as `lesson`, the exact returned
 `path` and a descriptive `name` without extension. Only unchanged files
 from the current runtime qualify. In **Selbstständig vorbereiten**, an explicit
 archive request can run directly after the host verifies the target and write
@@ -97,7 +109,7 @@ material when it serves the task.
 ## Spoken dialogue
 
 For exchanges between speakers, the [multi-turn guide](dialogue/GUIDE.md)
-covers partner audio, scene and voice direction, timing, listening and local
+covers partner context, scene and voice direction, timing, listening and local
 edits. Choose what fits the task. Independent speech remains available.
 
 ## Worksheet cutouts
@@ -150,7 +162,17 @@ private result reopened this turn. Offer individual parts only if requested.
 
 Example: `listen_to_audio({"path":"mix.wav","startSeconds":12,"durationSeconds":8})`.
 Omit both times for a short recording. Choose up to 180 seconds per call.
-In Code Mode use `audio(await tools.listen_to_audio({path:"mix.wav"}))`.
+In Code Mode parse JSON text before accessing fields. Keep audio data
+separate from error text.
+
+```js
+const result = await tools.media__edit_speech({clips:[{path:"take.wav",pauseAfter:1}]});
+const mix = typeof result === "string" ? JSON.parse(result) : result;
+const a = await tools.media__listen_to_audio({path:mix.path});
+if (typeof a === "string" && a.startsWith("data:audio/")) audio(a);
+else text(a);
+```
+
 Report only the portion actually heard. If unavailable, identify any checks
 based on text, timing or levels separately.
 

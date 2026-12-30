@@ -1,4 +1,7 @@
+import {holdChatRoute} from '../../prototypes/surface-shell-a-b/lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
+import {attachment, openLessonFiles} from './lesson-files.mjs';
+import {readFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
@@ -59,7 +62,18 @@ browserCheck: try {
   const expand = panel.getByRole('button', {name: 'Arbeitsbereich öffnen'});
   const shrink = panel.getByRole('button', {name: 'Zur Seitenleiste'});
   const selected = panel.locator('.lesson-chat-row[aria-current="true"]');
-  const selectedId = async () => selected.getAttribute('data-conversation-id');
+  // The sidebar mounts its rows only while the overview is open. Inspect
+  // the actual visible list and leave the teacher in the same view.
+  const inspectHistory = async read => {
+    if (await overview.isVisible()) return read();
+    await history.click();
+    await overview.waitFor();
+    const result = await read();
+    await overview.press('Escape');
+    await history.waitFor();
+    return result;
+  };
+  const selectedId = () => inspectHistory(() => selected.getAttribute('data-conversation-id'));
   const row = id => overview.locator(`[data-conversation-id="${id}"]`);
   const screenshots = process.env.TAFELRAUM_CHAT_SCREENSHOT_DIR;
   const captureView = async view => {
@@ -69,10 +83,16 @@ browserCheck: try {
     await history.click();
     await row(id).click();
     await history.waitFor();
-    await row(id).and(selected).waitFor({state: 'attached'});
+    await inspectHistory(() => row(id).and(selected).waitFor());
   };
   const file = {name: 'Merksatz.txt', mimeType: 'text/plain', buffer: Buffer.from('Zuerst beobachten.')};
   const attach = () => panel.locator('input[type="file"]').setInputFiles(file);
+  const expectDraftFile = async () => {
+    const details = panel.locator('.chat-draft-files details');
+    await details.locator('summary').filter({hasText: file.name}).waitFor();
+    if (await details.getAttribute('open') === null) await details.locator('summary').click();
+    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+  };
   const sent = page.getByRole('button', {name: 'Senden', exact: true});
   const turnURL = origin + '/_agent-experiment/turn';
   const states = origin + '/_agent-experiment/state?**';
@@ -89,7 +109,7 @@ browserCheck: try {
       && response.request().postDataJSON().op === 'create');
     await panel.getByRole('button', {name: 'Neues Gespräch', exact: true}).click();
     const {conversationId} = await (await created).json();
-    await row(conversationId).and(selected).waitFor({state: 'attached'});
+    await inspectHistory(() => row(conversationId).and(selected).waitFor());
     return conversationId;
   };
   const target = 'Zwei Wege zur Bücherei';
@@ -121,6 +141,139 @@ browserCheck: try {
   await toggle.click();
   await prompt.waitFor();
   const original = await selectedId();
+
+  if (process.argv.includes('--drafts')) {
+    releaseBoard();
+    await page.unroute(board);
+    await openLesson(target);
+    const changeURL = origin + '/_agent-experiment/conversation';
+    const retry = panel.getByRole('button', {name: 'Entwurf erneut speichern'});
+    const load = panel.getByRole('button', {name: 'Gespeicherte Fassung laden'});
+    const replace = panel.getByRole('button', {name: 'Gespeicherten Entwurf löschen'});
+    const state = async () => (await page.request.get(origin + '/_agent-experiment/state?version=-1&conversationId=' + original,
+      {headers: {'X-Tafelraum-Agent': '1', Origin: origin}})).json();
+    const competingSave = async text => {
+      // The second window saves after this one has read the draft version.
+      await page.route(changeURL, async route => {
+        const change = route.request().postDataJSON();
+        assert.equal(change.op, 'draft');
+        const other = await page.request.post(changeURL, {headers: {Origin: origin},
+          data: {...change, draft: {text, attachments: [], saved: [], keep: false}}});
+        assert.equal(other.status(), 200, await other.text());
+        await route.continue();
+      }, {times: 1});
+    };
+    await competingSave('Fassung aus dem zweiten Fenster');
+    await prompt.fill('Meine Fassung');
+    await retry.click();
+    await load.waitFor();
+    assert.equal((await state()).draft.text, 'Fassung aus dem zweiten Fenster');
+    assert.equal(await prompt.inputValue(), 'Meine Fassung');
+    await captureView('entwurf-konflikt');
+    await load.click();
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Fassung aus dem zweiten Fenster');
+    await competingSave('Weitere Änderung');
+    await prompt.fill('');
+    await retry.click();
+    await replace.waitFor();
+    const competing = await state();
+    assert.equal(competing.draft.text, 'Weitere Änderung');
+    const changedAgain = await page.request.post(changeURL, {headers: {Origin: origin},
+      data: {op: 'draft', conversationId: original, draftVersion: competing.draftVersion,
+        draft: {...competing.draft, text: 'Dritte Fassung'}}});
+    assert.equal(changedAgain.status(), 200);
+    await replace.click();
+    await retry.waitFor();
+    assert.equal((await state()).draft.text, 'Dritte Fassung');
+    await retry.click();
+    // A state poll during replacement must not dismiss the conflict before
+    // the archive acknowledges the new version.
+    const replacement = await holdChatRoute(page, 'conversation', () => replace.click(), 10_000);
+    try {
+      await page.waitForResponse(item => item.url().startsWith(origin + '/_agent-experiment/state?'));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await replace.isVisible(), 'A pending replacement must stay visible');
+      assert.ok(await replace.isDisabled());
+    } finally { await replacement.continue(); }
+    await replace.waitFor({state: 'hidden'});
+    assert.equal((await state()).draft, null);
+
+    await competingSave('Anderer Text');
+    await prompt.fill('Lokale Änderung');
+    await retry.click();
+    const overwrite = panel.getByRole('button', {name: 'Mit meiner Fassung ersetzen'});
+    await overwrite.click();
+    await overwrite.waitFor({state: 'hidden'});
+    assert.equal((await state()).draft.text, 'Lokale Änderung');
+
+    // A poll sees the second window's newer draft before the first
+    // window receives its own, already outdated save acknowledgement.
+    const heldSave = await holdChatRoute(page, 'conversation', () => prompt.fill('Verzögerte Bestätigung'), 10_000);
+    const firstSave = await heldSave.fetch();
+    assert.equal(firstSave.status(), 200);
+    const {draftVersion} = await firstSave.json();
+    let remoteVersion;
+    try {
+      const [poll, second] = await Promise.all([
+        page.waitForResponse(async response => response.url().startsWith(origin + '/_agent-experiment/state?')
+          && (await response.json()).draftVersion > draftVersion),
+        page.request.post(changeURL, {headers: {Origin: origin},
+          data: {...heldSave.request().postDataJSON(), draftVersion,
+            draft: {text: 'Neuer Entwurf', attachments: [], saved: [], keep: false}}}),
+      ]);
+      assert.equal(second.status(), 200);
+      remoteVersion = (await second.json()).draftVersion;
+      assert.equal((await poll.json()).draftVersion, remoteVersion);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await prompt.inputValue(), 'Verzögerte Bestätigung');
+    } finally { await heldSave.fulfill({response: firstSave}); }
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Neuer Entwurf',
+      undefined, {timeout: 7500});
+    assert.equal((await state()).draftVersion, remoteVersion);
+
+    // Drop the reply after a successful write. A retry must not create another version.
+    const lostSave = await holdChatRoute(page, 'conversation', () => prompt.fill('Gespeichert ohne Antwort'), 10_000);
+    try {
+      assert.equal((await lostSave.fetch()).status(), 200);
+    } finally { await lostSave.abort(); }
+    await retry.waitFor();
+    const saved = await state();
+    assert.equal(saved.draft.text, 'Gespeichert ohne Antwort');
+    await retry.click();
+    await retry.waitFor({state: 'hidden'});
+    assert.equal((await state()).draftVersion, saved.draftVersion);
+
+    await prompt.fill(streamPrompt);
+    const lostTurn = await holdChatRoute(page, 'turn', () => sent.click(), 10_000);
+    try {
+      // A held request has not reached the host. Show the teacher's own
+      // question immediately, with an explicit unconfirmed status.
+      const echo = panel.locator('[data-sending]');
+      await echo.getByText('Wird gesendet …').waitFor();
+      assert.equal(await streamQuestion.count(), 1);
+      const entry = streamQuestion.locator('..');
+      const clientTurnId = lostTurn.request().postDataJSON().clientTurnId;
+      assert.equal(await entry.getAttribute('data-exchange'), clientTurnId);
+      assert.equal(await entry.locator('.lesson-chat-answer').count(), 0);
+      assert.equal((await lostTurn.fetch()).status(), 200);
+      await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
+      assert.equal(await echo.count(), 0);
+      assert.equal(await streamQuestion.count(), 1);
+      assert.equal(await entry.getAttribute('data-exchange'), clientTurnId);
+      await prompt.fill('Nächster Entwurf');
+    } finally {
+      await Promise.all([
+        page.waitForEvent('requestfailed', request => request === lostTurn.request()),
+        lostTurn.abort(),
+      ]);
+    }
+    await prompt.blur();
+    assert.equal(await prompt.inputValue(), 'Nächster Entwurf');
+    assert.equal(await panel.locator('[role=alert]').count(), 0);
+    assert.deepEqual(errors, []);
+    console.log(engine.name(), 'draft conflicts, lost acknowledgements and delayed turn replies passed');
+    break browserCheck;
+  }
 
   if (approval) {
     await openLesson(target);
@@ -164,11 +317,11 @@ browserCheck: try {
     await expand.click();
     await shrink.waitFor();
     assert.equal(await prompt.inputValue(), 'Entwurf im zweiten Gespräch');
-    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    await expectDraftFile();
     await shrink.click();
     assert.equal(await approvalText.count(), 0);
     assert.equal(await panel.getByRole('button', {name: 'Zustimmen'}).count(), 0);
-    await panel.getByRole('button', {name: 'Zum laufenden Auftrag'}).click();
+    await panel.getByRole('button', {name: 'Antwort nötig', exact: true}).click();
     await approvalText.waitFor();
     assert.equal(await selectedId(), original);
     const answer = page.waitForRequest(item => item.url().endsWith('/_agent-experiment/answer'));
@@ -184,8 +337,9 @@ browserCheck: try {
     await panel.getByText('Zuerst beobachten.').waitFor();
     await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Entwurf im zweiten Gespräch');
-    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
-    const archiveAccess = panel.getByRole('button', {name: /^Agentenrechte ·/});
+    await expectDraftFile();
+    // The local studio fixture exposes service permissions directly, without personal work modes.
+    const archiveAccess = panel.getByRole('button', {name: 'Agentenrechte', exact: true});
     const scope = page.getByRole('dialog', {name: 'Agentenrechte', exact: true});
     const allow = scope.getByRole('switch', {name: 'Archiv durchsuchen', checked: false});
     const revoke = scope.getByRole('switch', {name: 'Archiv durchsuchen', checked: true});
@@ -203,7 +357,7 @@ browserCheck: try {
 
     const settings = page.getByRole('button', {name: 'Einstellungen', exact: true});
     await settings.click();
-    const settingsRights = page.locator('.settings-popover').getByRole('button', {name: /^Agentenrechte ·/});
+    const settingsRights = page.locator('.settings-popover').getByRole('button', {name: 'Agentenrechte', exact: true});
     await settingsRights.click();
     await revoke.waitFor();
     await page.keyboard.press('Escape');
@@ -238,7 +392,7 @@ browserCheck: try {
       node.dispatchEvent(new DragEvent('dragover', {bubbles: true, cancelable: true, dataTransfer: transfer}));
       node.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: transfer}));
     }, {name: file.name, mimeType: file.mimeType});
-    await panel.getByRole('checkbox', {name: 'Zur Stunde speichern'}).check();
+    await panel.locator('.chat-draft-files summary').filter({hasText: file.name}).waitFor();
     let releaseTurn;
     const turnHeld = new Promise(resolve => { releaseTurn = resolve; });
     await page.route(turnURL, async route => {
@@ -254,40 +408,36 @@ browserCheck: try {
     assert.equal(await selectedId(), original);
     assert.equal(await streamQuestion.count(), 1);
     const second = await create();
-    let releaseDraft;
-    const draftHeld = new Promise(resolve => { releaseDraft = resolve; });
-    const conversationURL = origin + '/_agent-experiment/conversation';
-    let draftStarted;
-    const draftInFlight = new Promise(resolve => { draftStarted = resolve; });
-    const holdDraft = async route => {
-      if (route.request().postDataJSON().op !== 'draft') return route.continue();
-      draftStarted();
-      await draftHeld;
-      await route.continue();
-    };
-    await page.route(conversationURL, holdDraft);
-    const draftResponse = page.waitForResponse(response => response.url() === conversationURL
-      && response.request().postDataJSON().op === 'draft');
-    await prompt.fill('Dieser Entwurf bleibt im zweiten Gespräch.');
+    const heldDraft = await holdChatRoute(page, 'conversation',
+      () => prompt.fill('Dieser Entwurf bleibt im zweiten Gespräch.'), 10_000);
     try {
-      await draftInFlight;
+      assert.equal(heldDraft.request().postDataJSON().op, 'draft');
       assert.equal(await panel.getByText('Entwurf wird gespeichert …').count(), 0);
-    } finally { releaseDraft(); }
-    assert.equal((await draftResponse).status(), 200);
-    await page.unroute(conversationURL, holdDraft);
+    } finally {
+      const [draftResponse] = await Promise.all([
+        page.waitForResponse(response => response.request() === heldDraft.request()),
+        heldDraft.continue(),
+      ]);
+      assert.equal(draftResponse.status(), 200);
+    }
     await attach();
-    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    await expectDraftFile();
+    // The completed turn in the first conversation must not block sending in this one.
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-send')?.disabled === false);
     releaseTurn();
     const completed = await response;
     assert.equal(completed.status(), 200, await completed.text());
     const body = completed.request().postDataJSON();
     assert.equal(body.conversationId, original);
-    assert.equal(body.contextLessonId, targetID);
+    assert.equal(body.lessonId, targetID);
+    assert.equal(body.attachments[0].name, file.name);
+    assert.equal(body.keep, false);
+    assert.equal(body.contextLessonId, undefined);
     assert.equal((await completed.json()).turnId, body.clientTurnId);
     assert.equal(await selectedId(), second);
     assert.equal(await streamQuestion.count(), 0);
     assert.equal(await prompt.inputValue(), 'Dieser Entwurf bleibt im zweiten Gespräch.');
-    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    await expectDraftFile();
 
     await choose(original);
     await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
@@ -368,6 +518,12 @@ browserCheck: try {
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await panel.getByText('Entwurf wird gespeichert …').waitFor({state: 'hidden'});
     await stop();
+    // A draft attachment stays private to the conversation. Exercise removal
+    // separately with a pre-existing, explicitly saved lesson file.
+    const {archive} = JSON.parse(await readFile(join(started.record, 'preview.json'), 'utf8'));
+    const files = await openLessonFiles(archive);
+    assert.deepEqual(await files.listContext(targetID), []);
+    await files.saveContext(targetID, attachment({name: file.name, type: file.mimeType, data: file.buffer.toString('base64')}));
     const restarted = await start(false);
     assert.equal(restarted.profile, started.profile);
     await page.route(states, offline);
@@ -376,7 +532,7 @@ browserCheck: try {
     await panel.getByText('Verbinde ChatGPT unter Einstellungen → Unterrichtsassistent.').waitFor();
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     assert.equal(await selectedId(), second);
-    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    await expectDraftFile();
     await choose(original);
     await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
     await panel.getByText('Auftrag abgebrochen.').waitFor();
@@ -396,20 +552,26 @@ browserCheck: try {
     await panel.locator('.lesson-chat-context').waitFor({state: 'hidden'});
     await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
-    await panel.getByText('Gespräch verwalten').click();
-    await panel.getByRole('button', {name: 'Umbenennen'}).click();
+    const manage = async name => {
+      await panel.getByRole('button', {name: 'Gespräch verwalten'}).click();
+      await panel.getByRole('button', {name, exact: true}).click();
+    };
+    await manage('Umbenennen');
     await panel.getByRole('textbox', {name: 'Gesprächstitel'}).fill('Energieplanung');
     await panel.getByRole('button', {name: 'Speichern', exact: true}).click();
-    await row(second).filter({hasText: 'Energieplanung'}).waitFor({state: 'attached'});
-    await panel.getByRole('button', {name: 'Archivieren', exact: true}).click();
-    await row(second).and(overview.locator('[data-status="archived"]')).waitFor({state: 'attached'});
-    await panel.getByRole('button', {name: 'In den Papierkorb', exact: true}).click();
-    await row(second).and(overview.locator('[data-status="trash"]')).waitFor({state: 'attached'});
-    await panel.getByRole('button', {name: 'Wiederherstellen', exact: true}).click();
-    await row(second).and(overview.locator('[data-status="archived"]')).waitFor({state: 'attached'});
-    await panel.getByRole('button', {name: 'Wiederherstellen', exact: true}).click();
+    await inspectHistory(() => row(second).filter({hasText: 'Energieplanung'}).waitFor());
+    await manage('Archivieren');
+    await inspectHistory(() => row(second).and(overview.locator('[data-status="archived"]')).waitFor());
+    await manage('In den Papierkorb');
+    await inspectHistory(async () => {
+      await overview.locator('.lesson-chat-trash:not([open]) > summary').click();
+      await row(second).and(overview.locator('[data-status="trash"]')).waitFor();
+    });
+    await manage('Wiederherstellen');
+    await inspectHistory(() => row(second).and(overview.locator('[data-status="archived"]')).waitFor());
+    await manage('Wiederherstellen');
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
-    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    await expectDraftFile();
     if (process.env.TAFELRAUM_CHAT_SCREENSHOT) await page.screenshot({path: process.env.TAFELRAUM_CHAT_SCREENSHOT});
 
     const retryConversation = await create();
@@ -424,6 +586,9 @@ browserCheck: try {
     await prompt.fill(retryText);
     await sent.click();
     await reset.waitFor(); // Browser transport failed before the host received the request.
+    assert.equal(await panel.locator('[data-sending]').count(), 0);
+    assert.equal(await panel.locator('.lesson-chat-question').getByText(retryText, {exact: true}).count(), 0);
+    assert.equal(await prompt.inputValue(), retryText);
     assert.equal(attempts.length, 1);
     await openLesson(previous);
     await sent.click();
@@ -461,21 +626,26 @@ browserCheck: try {
     assert.equal(attempts.length, 4);
     assert.deepEqual(attempts[3], attempts[2]);
 
-    // The local fixture has no external identity. Change the connection ID on
-    // the state response to check the client-facing receiver boundary.
-    const receiver = async route => {
-      const response = await route.fetch();
+    // Only legacy exchanges require explicit recall. Supply one alongside
+    // the real replies and change the synthetic recipient on the next poll.
+    let switched = false;
+    await page.route(states, async route => {
+      const url = new URL(route.request().url());
+      url.searchParams.set('version', '-1');
+      const response = await route.fetch({url: url.href});
       const state = await response.json();
-      await route.fulfill({response, json: {...state, connectionId: 'synthetic-receiver-b'}});
-    };
-    const recall = panel.getByRole('checkbox', {name: 'Für die nächste Nachricht mitgeben'}).first();
+      state.messages.push({question: 'Alte Frage', answer: 'Frühere Antwort'});
+      if (switched) state.connectionId = 'synthetic-receiver-b';
+      await route.fulfill({response, json: state});
+    });
+    await manage('Alte Beiträge freigeben');
+    const recall = panel.getByRole('checkbox', {name: /Alte Frage/});
     await recall.check();
     await prompt.fill('Entwurf beim Kontowechsel.');
-    await page.route(states, receiver);
-    await page.waitForFunction(() => {
-      const control = document.querySelector('.lesson-chat-recall input');
-      return control && !control.checked;
-    });
+    switched = true;
+    await recall.waitFor({state: 'hidden'});
+    await manage('Alte Beiträge freigeben');
+    assert.equal(await recall.isChecked(), false);
     assert.equal(await prompt.inputValue(), 'Entwurf beim Kontowechsel.');
     assert.equal(attempts.length, 4, 'recipient changes must not send a draft');
     page.off('request', capture);

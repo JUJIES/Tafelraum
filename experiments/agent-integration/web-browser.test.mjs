@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID} from 'node:crypto';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
@@ -45,6 +46,7 @@ async function fixture(t, retrieve, store) {
         const page = await newPage();
         await page.route('**/*', route => {
           const path = route.request().url();
+          if (path === state.failedURL) return route.abort('connectionfailed');
           const body = path === url ? '<label>Query <input></label><a href="/detail">Details</a>'
             : path === url + 'login' ? '<input type=password value="private-password"><p>Private account</p>'
             : '<h1>Test Sheet</h1><a href="/">Return</a><a href="/file" download>File</a>';
@@ -92,6 +94,18 @@ test('a later document keeps working refs, screenshots stay private until offere
   assert.ok(author.toolCalls.filter(x => x.name === 'web_browser').every(x => !Object.keys(x.args).length));
   await finish();
   assert.equal(state.context.pages().length, 0);
+});
+
+test('citing the page after offering a screenshot preserves its material source link', async t => {
+  const state = await fixture(t);
+  const {run, author, controller} = state.start();
+  const detail = await run({url: url + 'detail'});
+  const capture = await run({mode: 'screenshot', ref: ref(detail, 'Test Sheet')});
+  const {path} = JSON.parse(capture[1].text);
+  await author.call('offer_material', {kind: 'file', title: 'Preview', path}, controller.signal);
+  const citation = await run({mode: 'cite'});
+  assert.equal(JSON.parse(citation[0].text).url, url + 'detail');
+  assert.deepEqual([...state.sources.values()], [{title: 'Preview', url: url + 'detail', artifactId: 'image'}]);
 });
 
 test('manual login never returns the sign-in form, handoff locks the session, denial stops retries', async t => {
@@ -220,6 +234,21 @@ test('card overlays keep real targets, context, numbered map, readable text and 
   assert.match(state.requests.at(-1),/Other heading/);
 });
 
+test('switching to a closed tab preserves the current document and its refs', async t => {
+  const state = await fixture(t);
+  const {run} = state.start();
+  const home = await run({url});
+  const detail = await run({mode:'newTab', ref:ref(home, 'Details')});
+  const back = ref(detail, 'Return');
+  const tabs = JSON.parse((await run({mode:'tabs'}))[0].text);
+  const closed = tabs.find(tab => !tab.current);
+  await state.context.pages()[0].close();
+  const failed = await run({mode:'switch', tab:closed.tab});
+  const result = await run({actions:[{type:'click', ref:back}]});
+  assert.match(result.at(-1).text, /Query/);
+  assert.match(failed[0].text, /Tab nicht verfügbar/);
+});
+
 test('tabs stay selected and history returns to the original document', async t => {
   const state = await fixture(t);
   const {run} = state.start();
@@ -339,6 +368,17 @@ async function researchGrant() {
   return grant;
 }
 
+test('failed direct navigation leaves no error tab and a fresh open still works', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  state.failedURL = url + 'unreachable';
+  await run({url:state.failedURL});
+  assert.equal(state.context.pages().length, 0);
+  const home = await run({url});
+  assert.match(home.at(-1).text, /Query/);
+  assert.equal(state.context.pages().length, 1);
+});
+
 test('automatic search covers public research and downloads in draft, with fresh contexts and no credentials', async t => {
   const grant = await researchGrant();
   let reads = 0;
@@ -447,6 +487,21 @@ test('account research needs both grants and leaves unknown and sensitive action
   await limited.run({actions:[{type:'fill',ref:ref(await limited.run({}),'searchbox'),value:'test'}]});
   assert.equal(state.requests.length,7);
 });
+
+for (const batch of [false, true]) {
+  test(`failed newTab navigation keeps the source selected and closes the failed tab (batch=${batch})`, async t => {
+    const state = await fixture(t);
+    state.approved = {approved:true,navigation:true};
+    const {run} = state.start(false,await researchGrant());
+    const home = await run({mode:'account',url});
+    const open = {mode:'newTab',ref:ref(home,'Details')};
+    state.failedURL = url + 'detail';
+    const result = await run(batch ? {batch:[open]} : open);
+    assert.match(result[0].text,batch ? /nicht verfügbar/ : /nicht im neuen Tab/);
+    assert.equal(state.context.pages().length,1);
+    assert.match((await run({mode:'link',ref:open.ref}))[1].text,/detail/);
+  });
+}
 
 test('parallel tab reads preserve references across switches and reject stale or protected targets', async t => {
   const state = await fixture(t);
@@ -800,11 +855,33 @@ test('closing the verification tab dismisses the live request and rejects a late
   const {run} = state.start(false, await researchGrant(), turn);
   await run({url});
   const pending = run({mode:'verifyDownload'});
-  while (!turn.snapshot('chat').pending) await new Promise(resolve => setTimeout(resolve,10));
+  // Stop polling when the test times out, even if verification never opens.
+  while (!turn.snapshot('chat').pending) await delay(10, undefined, {signal: t.signal});
   const request = turn.snapshot('chat').pending;
   assert.equal(request.website.kind, 'verifyDownload');
   await state.context.pages()[0].close();
   assert.match((await pending)[0].text,/Abgelehnt/);
   assert.equal(turn.snapshot('chat').pending, undefined);
   assert.equal(turn.answer(request.id, true), false);
+});
+
+test('reading and saving the same tracked PDF link uses the originally approved bytes', async t => {
+  const transfers = [];
+  const file = url + 'lesson.pdf';
+  const state = await fixture(t, async target => {
+    transfers.push(target.href);
+    return {mime:'application/pdf', bytes:await readFile('scripts/fixtures/agent-media/two-pages.pdf')};
+  });
+  const {run} = state.start();
+  await run({url});
+  await state.context.pages()[0].setContent('<a href="' + file + '?utm_source=school">Worksheet</a>');
+  const worksheet = ref(await run({}), 'Worksheet');
+  const first = await run({mode:'pdf',ref:worksheet});
+  assert.equal(JSON.parse(first[1].text).source, file);
+  const saved = await run({mode:'download',ref:worksheet});
+  assert.equal(JSON.parse(saved[1].text).source, file);
+  const blocked = await run({mode:'download',url:file + '?version=2'});
+  assert.equal(blocked.length, 1);
+  assert.deepEqual(transfers, [file]);
+  assert.equal(state.requests.length, 2); // One page approval and one file approval.
 });

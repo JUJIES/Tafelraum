@@ -8,6 +8,7 @@ import {materialCheckModule, chatChromium, serverModule} from './host-layout.mjs
 import {bindMaterialDirectory, copyMaterialSource, snapshotPackage} from './workspace-material.mjs';
 
 const {listInteractiveMaterialFiles} = await import(serverModule('interactive-material.mjs'));
+const {interactiveDensityStyle} = await import(serverModule('archive-server.mjs'));
 const {checkInteractiveMaterial} = await import(materialCheckModule);
 
 const origin = 'http://material.tafelraum.invalid';
@@ -53,7 +54,7 @@ export async function browserSnapshot(staged, origin, embedded = false) {
 
 const actionKeys = {
   wait: ['target'], click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], read: ['target', 'offset'],
-  screenshot: [], check: ['target', 'checked'], select: ['target', 'value'], drag: ['target', 'to'],
+  layout: [], expect: ['target', 'condition', 'value'], screenshot: [], check: ['target', 'checked'], select: ['target', 'value'], drag: ['target', 'to'],
 };
 const namedKeys = new Set([
   'Enter', 'Escape', 'Space', 'Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown',
@@ -72,7 +73,7 @@ function validateTarget(target) {
   const keys = Object.keys(target ?? {});
   if (keys.length === 1 && Object.hasOwn(targetMethods, keys[0])
       && shortText(target[keys[0]], 500) && target[keys[0]].trim()) return;
-  throw Error('Materialziel benötigt role/name, label, text, placeholder oder testId.');
+  throw Error('Materialziel benötigt role/name, label, text, placeholder oder testId, z. B. target: {"role":"button","name":"Prüfen"}.');
 }
 
 function validateActions(actions) {
@@ -83,7 +84,13 @@ function validateActions(actions) {
       throw Error('Unbekannte Materialaktion oder zusätzliche Felder.');
     }
     const {type, target, key, value, checked, to, offset} = action;
-    if (type !== 'screenshot' && (type !== 'read' || Object.hasOwn(action, 'target'))) validateTarget(target);
+    if (type === 'expect') {
+      const {condition} = action;
+      if (!['visible','hidden','enabled','text','value','count'].includes(condition)
+          || (['text','value','count'].includes(condition) ? !shortText(value, 4000) : value !== undefined)
+          || (condition === 'count' && !/^(0|[1-9]\d{0,5})$/.test(value))) throw Error('Ungültige Erwartung oder falscher Vergleichswert.');
+    }
+    if (type !== 'layout' && type !== 'screenshot' && (type !== 'read' || Object.hasOwn(action, 'target'))) validateTarget(target);
     if (type === 'drag') validateTarget(to);
     if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) throw Error('read.offset muss eine nichtnegative Ganzzahl sein.');
     if (type === 'check' && checked !== undefined && typeof checked !== 'boolean') throw Error('checked muss boolesch sein.');
@@ -103,6 +110,63 @@ function locate(frame, target) {
   if (Object.hasOwn(target, 'role')) return frame.getByRole(target.role, {name: target.name, exact: true});
   const [key, value] = Object.entries(target)[0];
   return frame[targetMethods[key]](value, {exact: true});
+}
+
+// Observe through the public locator API, including asynchronously updated feedback.
+async function expectation(element, {condition, value}) {
+  const expected = value ?? (condition !== 'hidden');
+  const end = performance.now() + stepTimeout;
+  let actual;
+  do {
+    const timeout = Math.max(1, Math.ceil(end - performance.now()));
+    const count = await element.count();
+    if (condition === 'count') actual = String(count);
+    else if (!count) actual = condition === 'hidden' ? false : null;
+    else if (condition === 'text') actual = (await element.innerText({timeout})).trim();
+    else if (condition === 'value') actual = await element.inputValue({timeout});
+    else if (condition === 'enabled') actual = await element.isEnabled({timeout});
+    else actual = await element.isVisible();
+    if (actual === expected) return {type: 'expect', condition, executed: true};
+    await new Promise(resolve => setTimeout(resolve, 70));
+  } while (performance.now() < end);
+  return {type: 'expect', condition, executed: false, actual: typeof actual === 'string' ? actual.slice(0, 180) : actual,
+    error: 'Erwartung nicht erfüllt (' + condition + ').'};
+}
+
+// Geometry is only a hint. Scrollable text and intentionally hidden slides are common.
+function layoutHints() {
+  const root = document.scrollingElement || document.documentElement;
+  const hints = [];
+  const nodes = document.querySelectorAll('h1,h2,h3,p,label,li,input,textarea,button,select,[role],a[href]');
+  const interactive = 'input,textarea,button,select,[role=button],a[href]';
+  const clips = axis => axis === 'hidden' || axis === 'clip';
+  for (let i = 0; i < Math.min(nodes.length, 400) && hints.length < 10; i++) {
+    const node = nodes[i];
+    const r = node.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(node).visibility !== 'visible') continue;
+    const issues = [];
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) issues.push('outsideViewport');
+    if (node.matches(interactive) && x >= 0 && y >= 0 && x < innerWidth && y < innerHeight
+        && !node.contains(document.elementFromPoint(x, y))) issues.push('coveredCenter');
+    for (let parent = node; parent; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      if (!clips(style.overflowX) && !clips(style.overflowY)) continue;
+      const box = parent.getBoundingClientRect();
+      const beyondX = parent === node ? node.scrollWidth > node.clientWidth + 1 : r.left < box.left - 1 || r.right > box.right + 1;
+      const beyondY = parent === node ? node.scrollHeight > node.clientHeight + 1 : r.top < box.top - 1 || r.bottom > box.bottom + 1;
+      if ((clips(style.overflowX) && beyondX) || (clips(style.overflowY) && beyondY)) {
+        issues.push('clipped');
+        break;
+      }
+    }
+    if (issues.length) {
+      const label = (node.getAttribute('aria-label') || node.id || node.textContent).trim().slice(0, 70);
+      hints.push({tag: node.localName, label, issues});
+    }
+  }
+  return {scrollX: Math.max(0, root.scrollWidth - root.clientWidth), scrollY: Math.max(0, root.scrollHeight - root.clientHeight),
+    hints, limited: nodes.length > 400 || hints.length === 10};
 }
 
 async function screenshot(frame, workspace, signal) {
@@ -247,7 +311,7 @@ export async function runActions({page, frame, actions, workspace, signal, inspe
         throw error;
       });
       checkFrame();
-      if (result.executed === false && !results.length && !inspection?.report.load && !Object.keys(issues).length) {
+      if (result.executed === false && result.type !== 'expect' && !inspection?.multiple && !results.length && !inspection?.report.load && !Object.keys(issues).length) {
         throw Error(result.error);
       }
       Object.assign(result, issues);
@@ -285,6 +349,8 @@ export async function runActions({page, frame, actions, workspace, signal, inspe
               return observed;
             }, {limit: readLimit, offset}, options);
             break;
+          case 'layout': result.layout = await frame.evaluate(layoutHints); break;
+          case 'expect': result = await expectation(element, action); break;
           case 'wait': await element.waitFor({...options, state: 'visible'}); break;
           case 'click': await element.click(options); break;
           case 'fill': await element.fill(value, options); break;
@@ -297,9 +363,9 @@ export async function runActions({page, frame, actions, workspace, signal, inspe
         checkFrame();
         const step = results.length + 1;
         const reason = error.name === 'TimeoutError'
-          ? 'Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe den sichtbaren Zustand und den Selektor.'
+          ? 'Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe mit read ohne target den Seiteninhalt. Wiederhole die nötigen Schritte vor der Aktion.'
           : error.message.includes('strict mode violation')
-            ? 'Ziel ist mehrdeutig. Wähle einen eindeutigen Selektor.'
+            ? 'Ziel ist mehrdeutig. Ergänze bei role den genauen name oder nutze ein eindeutiges label oder testId.'
             : 'Ziel oder Eingabe passt nicht zur Aktion. Prüfe den sichtbaren Zustand und die Aktionsparameter.';
         const message = 'Browseraktion ' + step + ' (' + type + '): ' + reason;
         result = {type, executed: false, error: message};
@@ -402,7 +468,7 @@ export async function serveSnapshotAsset(route, staged, file) {
   return route.fulfill({...response, path});
 }
 
-async function installRoutes(context, {staged, manifest, inventory, missing}) {
+async function installRoutes(context, {staged, manifest, inventory, missingByPage}) {
   const entry = prefix + manifest.entry.split('/').map(encodeURIComponent).join('/');
   await context.route('**/*', async route => {
     const request = route.request();
@@ -425,7 +491,8 @@ async function installRoutes(context, {staged, manifest, inventory, missing}) {
     const file = inventory.get(name);
     if (!file) {
       // Only bounded relative asset names. Never reflect queries, external URLs or console output.
-      if (missing.size < 6 && /^[\w.-]+(?:\/[\w.-]+)*\.(?:png|jpe?g|svg|webp|gif|mp[34]|m4a|wav|ogg|webm|css|m?js)$/i.test(name)
+      const missing = missingByPage.get(request.frame().page());
+      if (missing && missing.size < 6 && /^[\w.-]+(?:\/[\w.-]+)*\.(?:png|jpe?g|svg|webp|gif|mp[34]|m4a|wav|ogg|webm|css|m?js)$/i.test(name)
           && name.length <= 120 && !name.split('/').includes('..')) missing.add(name);
       return route.abort();
     }
@@ -437,11 +504,146 @@ async function installRoutes(context, {staged, manifest, inventory, missing}) {
 export const viewportSchema = {type: 'object', additionalProperties: false, required: ['width', 'height'],
   properties: {width: {type: 'integer', minimum: 320, maximum: 3840}, height: {type: 'integer', minimum: 240, maximum: 2160}}};
 
-export async function inspectMaterial({workspace, directory, actions, signal, kit, viewport, sceneCheckFrom}) {
+function validateViewport(viewport) {
   if (viewport !== undefined && (!viewport || Object.keys(viewport).length !== 2
     || !Object.entries(viewportSchema.properties).every(([key, {minimum, maximum}]) =>
       Number.isInteger(viewport[key]) && viewport[key] >= minimum && viewport[key] <= maximum))) {
     throw Error('viewport erwartet width (320–3840) und height (240–2160) in Pixeln.');
+  }
+}
+
+// Native HTML and SVG need no density bridge. Keep the v1 check for raster
+// content and existing opt-in layers. Preview checks structure without redrawing.
+export async function verifyMaterialZoom(frame, manifest, {exercise = true} = {}) {
+  const problem = await frame.evaluate(async ({mode, style, exercise}) => {
+    const layers = [...document.querySelectorAll('[data-tafelraum-paint]')];
+    const canvases = [...document.querySelectorAll('canvas')];
+    const surface = document.querySelector('[data-tafelraum-surface]');
+    if (mode !== 'v1') {
+      if (canvases.length || layers.length || surface) return 'Canvas und Zeichenebenen benötigen displayDensity v1.';
+      return;
+    }
+    const pages = Array.from(document.querySelectorAll('[data-tafelraum-page]'));
+    if (!layers.length && !surface) return 'Gemeinsame Fläche oder passive Zeichenebene fehlt.';
+    if (canvases.length && typeof window.tafelraumDisplay?.redraw !== 'function')
+      return 'window.tafelraumDisplay.redraw fehlt.';
+    if (canvases.some(el => !el.parentElement?.closest('[data-tafelraum-paint]')))
+      return 'Canvas benötigt eine eigene passive Zeichenebene.';
+    const controls = 'html,body,button,a[href],input,textarea,select,[contenteditable],[data-tafelraum-interactive]';
+    if (layers.some(el => el.matches(controls + ',canvas') || el.querySelector(controls + ',[data-tafelraum-paint]')))
+      return 'Zeichenebenen müssen passiv und getrennt bleiben.';
+    if (surface && (!surface.matches('body > div') || document.querySelectorAll('[data-tafelraum-surface]').length !== 1 || pages.length))
+      return 'Ein einzelnes div mit data-tafelraum-surface direkt unter body verwenden. Für A4-Seiten nur die Zeichenebene markieren.';
+    if (!exercise) return;
+    if (surface && [...document.body.children].some(el => el !== surface && el.getClientRects().length && el.offsetWidth && el.offsetHeight))
+      return 'Alle sichtbaren Elemente müssen innerhalb der gemeinsamen Fläche liegen.';
+    if (surface) {
+      // A Chromium-only geometry probe misses WKWebView resolving viewport
+      // units at half size inside a zoomed subtree. Check author rules before
+      // injecting host CSS. Media query conditions and unscaled body are safe.
+      const relative = /(?:\d|\.)(?:(?:s|l|d)?v|cq)(?:w|h|i|b|min|max)\b/i;
+      const unsafe = rules => [...rules].some(rule => {
+        if (rule.cssRules?.length && unsafe(rule.cssRules)) return true;
+        if (!rule.selectorText || !relative.test(rule.style?.cssText)) return false;
+        try { return surface.matches(rule.selectorText) || !!surface.querySelector(rule.selectorText); }
+        catch { return false; }
+      });
+      if ([...document.styleSheets].some(sheet => {
+        try { return unsafe(sheet.cssRules); } catch { return false; }
+      }) || [surface, ...surface.querySelectorAll('[style]')].some(el => relative.test(el.style.cssText)))
+        return 'Mac-Zoom verändert Viewport- und Containermaße innerhalb der Fläche. Verwende px, Prozent oder var(--tafelraum-width) und var(--tafelraum-height) wie in display-density.md.';
+    }
+    await document.fonts.ready;
+    const css = document.createElement('style');
+    css.textContent = style;
+    document.head.append(css);
+    const root = document.documentElement;
+    const previous = root.dataset.tafelraumDensity;
+    const fields = [...document.querySelectorAll('input,textarea,select,button')];
+    const targets = surface ? [surface, ...layers] : layers;
+    const measured = [...new Set([...pages, ...targets, ...canvases, ...fields])];
+    const geometry = () => measured.flatMap(el => {
+      const {x,y,width,height} = el.getBoundingClientRect();
+      return [x,y,width,height];
+    });
+    const lines = () => {
+      const positions = [];
+      const range = document.createRange();
+      for (const page of pages) for (const el of page.querySelectorAll('h1,h2,h3,p,label,th,td')) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node; (node = walker.nextNode());) {
+          for (const m of node.data.matchAll(/\S+/g)) {
+            range.setStart(node,m.index);
+            range.setEnd(node,m.index+m[0].length);
+            positions.push(range.getBoundingClientRect().top);
+          }
+        }
+      }
+      return positions;
+    };
+    const state = () => JSON.stringify(fields.map(f => [f.value, f.checked]));
+    const before = [...geometry(),...lines()], initial = state();
+    const extent = surface && [surface.scrollWidth, surface.scrollHeight];
+    // Resizing alone erases the bitmap. Check for loss of existing ink with
+    // a small downsample. An empty drawing pad may legitimately start blank.
+    const hasInk = el => {
+      if (!el.width || !el.height) return false;
+      const sample = document.createElement('canvas');
+      sample.width = sample.height = 64;
+      const ctx = sample.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(el, 0, 0, 64, 64);
+      try {
+        return ctx.getImageData(0,0,64,64).data.some((value, i) => i % 4 === 3 && value);
+      } catch (error) {
+        if (error.name === 'SecurityError') return null; // Opaque sandbox image.
+        throw error;
+      }
+    };
+    const buffers = canvases.map(el => ({width: el.width, height: el.height, ink: hasInk(el)}));
+    try {
+      for (const density of [2,1]) {
+        root.dataset.tafelraumDensity = String(density);
+        window.tafelraumDisplay?.redraw(density);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (targets.some(el => {
+          if (!el.isConnected) return true;
+          let zoom = 1;
+          for (let node = el; node; node = node.parentElement) {
+            zoom *= Number(getComputedStyle(node).zoom);
+            if (node.hasAttribute('data-tafelraum-page')) break;
+          }
+          return zoom !== density;
+        })) return 'Die Zeichenebene muss genau einmal hochauflösen und bei 1× zurückschalten.';
+        if (canvases.some((el,i) => !el.isConnected || !el.width || !el.height ||
+            el.width !== buffers[i].width*density || el.height !== buffers[i].height*density))
+          return 'Canvas-Puffer folgt der Anzeigedichte nicht.';
+        if (canvases.some((el,i) => buffers[i].ink && hasInk(el) === false))
+          return 'Canvas ist nach dem Dichtewechsel leer. Den Inhalt nach dem Ändern der Puffergröße neu zeichnen.';
+        if (surface && (Math.abs(surface.scrollWidth - extent[0]) > 1 || Math.abs(surface.scrollHeight - extent[1]) > 1))
+          return 'Beim Dichtewechsel verändert sich der Scrollbereich der Fläche.';
+        const after = [...geometry(),...lines()];
+        if (before.length !== after.length || after.some((n,i) => Math.abs(n-before[i]) > 0.5) || initial !== state())
+          return 'Beim Dichtewechsel ändern sich Umbrüche, Geometrie oder Eingaben.';
+        if (pages.some(p => ['clip','hidden'].includes(getComputedStyle(p.parentElement).overflowY) && p.parentElement.clientHeight + 1 < p.offsetHeight))
+          return 'Seitenhöhe schneidet Inhalte ab. Logische Höhe mit offsetHeight messen.';
+      }
+    } finally {
+      if (previous === undefined) delete root.dataset.tafelraumDensity;
+      else root.dataset.tafelraumDensity = previous;
+      css.remove();
+    }
+  }, {mode:manifest.displayDensity, style:interactiveDensityStyle, exercise});
+  if (problem) throw Error('Zoomprüfung: ' + problem + ' Siehe display-density.md im HTML-Skill und das passende Starter-Beispiel. Überarbeite das Paket vor der Übergabe.');
+}
+
+export async function inspectMaterial({verifyZoom = false, workspace, directory, actions, signal, kit, viewport, viewports, sceneCheckFrom}) {
+  validateViewport(viewport);
+  if (viewports !== undefined) {
+    if (!Array.isArray(viewports) || viewports.length < 2 || viewports.length > 3
+        || viewport !== undefined || sceneCheckFrom !== undefined) throw Error('viewports erwartet 2–3 Größen ohne viewport oder sceneCheckFrom.');
+    for (const size of viewports) validateViewport(size ?? null);
+    if (viewports.reduce((sum, size) => sum + size.width * size.height, 0) > 24000000) throw Error('Zu viele Bildpunkte.');
   }
   if (sceneCheckFrom !== undefined && (!Number.isInteger(sceneCheckFrom) || sceneCheckFrom < 1 || sceneCheckFrom > 200)) {
     throw Error('sceneCheckFrom erwartet eine Szenennummer von 1 bis 200.');
@@ -463,28 +665,63 @@ export async function inspectMaterial({workspace, directory, actions, signal, ki
     await checkWorkspace();
     const index = kit && await kitIndex(kit);
     if (kit && (typeof directory !== 'string' || !/^docs\/agent-references\/[^/]+$/.test(directory)
-        || !index.files.has(directory + '/manifest.json'))) throw Error('Wähle einen vorhandenen Kit-Referenzordner.');
+        || !index.files.has(directory + '/manifest.json'))) throw Error('Wähle mit search_kit (overview=true) einen Kit-Referenzordner docs/agent-references/<package>.');
     const staged = await snapshotPackage({workspace: kit ? await realpath(kit.root) : workspace, directory, staging: work, signal: active});
     const files = await listInteractiveMaterialFiles(staged);
     if (index) await index.verifyReference(directory, staged, files);
+    if (!files.some(file => file.path === 'manifest.json')) throw Error('Wähle den Paketordner, in dem manifest.json liegt.');
     const manifest = await checkInteractiveMaterial({sourceDirectory: staged});
     active.throwIfAborted();
-    const size = viewport ? {width: viewport.width, height: viewport.height} : manifest.defaultViewport;
+    const size = viewports?.[0] ?? viewport ?? manifest.defaultViewport;
     context = await launchIsolated(work, workspace, size);
     active.throwIfAborted();
-    const missing = new Set();
-    await installRoutes(context, {staged, manifest, missing, inventory: new Map(files.map(file => [file.path, file]))});
-    const page = context.pages()[0];
-    await page.addInitScript(watchMaterial, true);
-    await page.goto(origin, {timeout: stepTimeout});
-    const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame()
-      && candidate.url().startsWith(origin + prefix));
-    if (!frame) throw Error('Der geprüfte Materialeinstieg konnte nicht geladen werden.');
-    const report = {viewport: size};
-    const results = await runActions({page, frame, actions, workspace, signal: active,
-      inspection: {report, missing, sceneCheckFrom}});
+    const inventory = new Map(files.map(file => [file.path, file]));
+    const material = {id: manifest.id, title: manifest.title, entry: manifest.entry};
+    if (manifest.displayDensity) material.displayDensity = manifest.displayDensity;
+    const first = context.pages()[0];
+    const missingByPage = new Map();
+    await installRoutes(context, {staged, manifest, inventory, missingByPage});
+    async function inspect(size, index) {
+      const page = index ? await context.newPage() : first;
+      const missing = new Set();
+      missingByPage.set(page, missing);
+      if (index) await page.setViewportSize(size);
+      await page.addInitScript(watchMaterial, true);
+      await page.goto(origin, {timeout: stepTimeout});
+      const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame()
+        && candidate.url().startsWith(origin + prefix));
+      if (!frame) throw Error('Der geprüfte Materialeinstieg konnte nicht geladen werden.');
+      if (verifyZoom || manifest.displayDensity) await verifyMaterialZoom(frame, manifest, {exercise: verifyZoom});
+      const report = {viewport: size};
+      report.results = await runActions({page, frame, actions, workspace, signal: active,
+        inspection: {report, missing, sceneCheckFrom, multiple: Boolean(viewports)}});
+      const last = report.results.at(-1);
+      if (!viewports && last?.type === 'expect' && last.executed === false) {
+        await checkWorkspace();
+        report.failureScreenshot = (await screenshot(frame, workspace, active)).path;
+      }
+      if (viewports) {
+        if (frame.isDetached()) throw Error('Materialframe gewechselt.');
+        report.layout = await frame.evaluate(layoutHints);
+        report.png = (await page.screenshot({timeout: stepTimeout, scale: 'css'})).toString('base64');
+      }
+      return report;
+    }
+    if (!viewports) {
+      const report = await inspect(size, 0);
+      await checkWorkspace();
+      return {material, ...report};
+    }
+    const runs = await Promise.all(viewports.map(inspect));
+    const {processImages} = await import('./image-raster.mjs');
+    const blank = await context.newPage();
+    const sheet = await blank.evaluate(processImages, {images: runs.map(run => run.png),
+      options: {action: 'sheet', columns: 2, width: 640, height: 408, padding: 4}});
+    for (const run of runs) delete run.png;
     await checkWorkspace();
-    return {material: {id: manifest.id, title: manifest.title, entry: manifest.entry}, ...report, results};
+    const overview = await saveScreenshot(Buffer.from(sheet.files[0].png, 'base64'), workspace, active);
+    await checkWorkspace();
+    return {material, runs, overview: overview.path};
   } catch (error) {
     active.throwIfAborted();
     throw error;

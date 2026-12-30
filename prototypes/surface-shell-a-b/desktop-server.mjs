@@ -1,10 +1,11 @@
+import {desktopPerformance} from './desktop-performance.mjs';
 import {createAgentKitMiddleware} from './agent-kit-server.mjs';
 import {createCanvasAgentBroker,createTeachingAgentBroker} from './canvas-agent-server.mjs';
 import {createDesktopAiServices, nativeAiSession} from './ai-settings-extension.mjs';
 import { createHmac, randomBytes } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { decodeBuildPath, sendBuildAsset } from "./build-assets.mjs";
 import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createArchiveMiddleware, ensureLessonMaterialBases } from "./archive-server.mjs";
@@ -12,20 +13,6 @@ import { createMobileCaptureReceiver } from "./mobile-capture-receiver.mjs";
 import { createDocumentImageProcessor } from "./document-image-server.mjs";
 
 const archiveFormat = "tafelraum-unterrichtsarchiv";
-const mimeTypes = new Map([
-  [".css", "text/css; charset=utf-8"],
-  [".html", "text/html; charset=utf-8"],
-  [".ico", "image/x-icon"],
-  [".js", "text/javascript; charset=utf-8"],
-  [".mjs", "text/javascript; charset=utf-8"],
-  [".json", "application/json; charset=utf-8"],
-  [".map", "application/json; charset=utf-8"],
-  [".png", "image/png"],
-  [".svg", "image/svg+xml"],
-  [".wasm", "application/wasm"],
-  [".woff", "font/woff"],
-  [".woff2", "font/woff2"],
-]);
 
 function option(name, fallback = null) {
   const index = process.argv.indexOf(name);
@@ -108,10 +95,8 @@ async function serveStatic(webRoot, request, response, teacherMarker) {
     return;
   }
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
-  let requestedPath;
-  try {
-    requestedPath = decodeURIComponent(url.pathname);
-  } catch {
+  const requestedPath = decodeBuildPath(url.pathname);
+  if (requestedPath === null) {
     json(response, 400, { error: "Ungültiger Pfad." });
     return;
   }
@@ -119,6 +104,11 @@ async function serveStatic(webRoot, request, response, teacherMarker) {
   let filePath = path.resolve(webRoot, relativePath);
   if (path.relative(webRoot, filePath).startsWith("..")) {
     json(response, 403, { error: "Zugriff nicht erlaubt." });
+    return;
+  }
+  // The practice bootstrap is only valid on the disposable child origin.
+  if (path.relative(webRoot, filePath).replaceAll(path.sep, '/').toLowerCase() === 'pilot/index.html') {
+    json(response, 404, { error: "Datei nicht gefunden." });
     return;
   }
   let fileStat = await stat(filePath).catch(() => null);
@@ -141,17 +131,11 @@ async function serveStatic(webRoot, request, response, teacherMarker) {
     response.end(request.method === "HEAD" ? undefined : html);
     return;
   }
-  response.writeHead(200, {
-    "Content-Type": mimeTypes.get(path.extname(filePath).toLowerCase()) ?? "application/octet-stream",
-    "Content-Length": fileStat.size,
-    "Cache-Control": path.basename(filePath) === "index.html" ? "no-store" : "public, max-age=31536000, immutable",
-    "X-Content-Type-Options": "nosniff",
-  });
-  if (request.method === "HEAD") response.end();
-  else createReadStream(filePath).pipe(response);
+  return sendBuildAsset(request, response, filePath, { size: fileStat.size });
 }
 
 export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, sentenceRequest = fetch, captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
+  const diagnostics = desktopPerformance(path.join(path.dirname(archiveRoot), 'performance'), webRoot);
   const resolvedWebRoot = path.resolve(webRoot);
   const agentKit = createAgentKitMiddleware({kitRoot:path.join(resolvedWebRoot,"..","agent-kit")});
   await access(path.join(resolvedWebRoot, "index.html"));
@@ -172,12 +156,45 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     ? await (await import(lessonChatModule)).createPersonalLessonChat(path.resolve(archiveRoot),
       () => `http://127.0.0.1:${server.address().port}`, nativeSession?.approval, nativeSession ? canvasAgent.capture : undefined)
     : undefined;
+  const practiceModule = new URL('./pilot/practice-server.mjs', import.meta.url);
+  const lessons = await exists(path.join(resolvedWebRoot, 'pilot/index.html')) && await exists(practiceModule)
+    ? await import(practiceModule)
+    : undefined;
+  const practice = lessons?.desktopPractice(resolvedWebRoot);
   const archive = createArchiveMiddleware(path.resolve(archiveRoot), {
     directSentenceGateway: gateway, sentenceGateway: companion,
     onSourcesRemoved: (ids, path) => server.emit('archiveSourcesRemoved', ids, path),
   });
   const materialToken = (lesson, material) => createHmac("sha256", materialSecret).update(`${lesson}/${material}`).digest("hex");
-  const server = createServer((request, response) => {
+  class DesktopServer extends Server {
+    close(callback) {
+      // Long polls can outlive the native shutdown window. Wake them before
+      // HTTP waits for active requests, without aborting archive writes.
+      // A turn holds its HTTP response until the host interrupts it. Handle
+      // cleanup failures immediately, even while other writes are draining.
+      if (lessonChat) this.lessonChatShutdown ??= lessonChat.close().then(() => 0, () => {
+        console.error("Der Unterrichtsassistent konnte nicht vollständig beendet werden.");
+        return 1;
+      });
+      canvasAgent.close();
+      teachingAgent.close();
+      if (!practice) return super.close(callback);
+      // Drain parent requests (including releases) before removing the run.
+      return super.close((error) => {
+        this.practiceShutdown ??= practice.close().then(() => 0, () => {
+          console.error("Die Übungsumgebung konnte nicht vollständig beendet werden.");
+          return 1;
+        });
+        void this.practiceShutdown.then(() => callback?.(error));
+      });
+    }
+  }
+  const server = new DesktopServer((request, response) => {
+    // Node closes idle connections at the start of close(), while responses
+    // completing during shutdown can still leave a keep-alive socket behind.
+    response.once("finish", () => {
+      if (!server.listening) server.closeIdleConnections();
+    });
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     const pathname = requestUrl.pathname;
     if(pathname==="/api/agent-kit"){void agentKit(request,response,()=>json(response,404,{error:"Agentenpaket nicht verfügbar."}));return;}
@@ -204,6 +221,25 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
       return;
     }
     if (!localRequestOnly(request, response)) return;
+    if (pathname === '/api/desktop/performance') {
+      void diagnostics.handle(request, response, json);
+      return;
+    }
+    diagnostics.observe(pathname, request.method, response);
+    const practiceHost = practice && request.headers.host === `127.0.0.1:${request.socket.localPort}`;
+    if (lessons?.lessonRoutes.has(pathname)) {
+      const origin = `http://${request.headers.host}`;
+      if (!practiceHost || request.method !== 'POST' || request.headers.origin !== origin ||
+          (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+        json(response, 403, { error: 'Zugriff nicht erlaubt.' });
+        return;
+      }
+      response.setHeader('Cache-Control', 'no-store');
+      void practice.handle(requestUrl, origin, response).catch(() => {
+        if (!response.headersSent) json(response, 500, { error: 'Übung nicht verfügbar.' });
+      });
+      return;
+    }
     if (lessonChat?.matches(requestUrl)) {
       void lessonChat.handle(request, response, requestUrl);
       return;
@@ -238,7 +274,9 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
         json(response, 404, { error: "Unbekannter API-Pfad." });
         return;
       }
-      void serveStatic(resolvedWebRoot, request, response, lessonChat?.entryMarker).catch((error) => {
+      const marker = diagnostics.marker + (lessonChat?.entryMarker ?? '') +
+        (practiceHost ? '<meta name="tafelraum-practice" content="desktop">' : '');
+      void serveStatic(resolvedWebRoot, request, response, marker).catch((error) => {
         if (!response.headersSent) json(response, 500, { error: error instanceof Error ? error.message : "Dateifehler." });
         else response.destroy(error instanceof Error ? error : undefined);
       });
@@ -247,12 +285,9 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   });
   capture = createMobileCaptureReceiver({configPath:captureConfigPath,getArchiveUrl:() => `http://127.0.0.1:${server.address().port}`});
   server.once('close',() => void capture.close());
+  server.once('close', diagnostics.close);
   server.once('close',() => documentImage.close());
-  if (lessonChat) {
-    server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
-    server.once('close', () => { server.lessonChatShutdown = lessonChat.close(); });
-  }
-  server.once('close',() => {canvasAgent.close();teachingAgent.close();});
+  if (lessonChat) server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
@@ -261,8 +296,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
 }
 
 async function finishShutdown(server) {
-  try { await server.lessonChatShutdown; }
-  finally { process.exit(0); }
+  process.exit((await server.lessonChatShutdown) || (await server.practiceShutdown) || 0);
 }
 
 export function stopWhenParentExits(server, parentPid, intervalMs = 1_000) {

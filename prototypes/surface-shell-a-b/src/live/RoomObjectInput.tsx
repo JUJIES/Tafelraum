@@ -40,12 +40,33 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     return()=>scroll();
   },[api]);
   useEffect(()=>{if(selectedId&&!objects.some(object=>object.id===selectedId))setSelectedId(null);},[objects,selectedId]);
-  useEffect(()=>{setSelectedId(null);setPreview(null);drag.current=null;erased.current.clear();eraserPointer.current=null;previousPoint.current=null;setCursor(null);},[mode]);
+  const activePointer=()=>eraserPointer.current??drag.current?.pointerId;
+  const cancelGesture=()=>{
+    const id=activePointer();
+    if(id===undefined&&!keyboard.current)return;
+    if(eraserPointer.current!==null){
+      eraserPointer.current=null;previousPoint.current=null;erased.current.clear();
+      setCursor(null);onErasePreview([]);
+    }else{
+      drag.current=null;keyboard.current=null;latestPreview.current=null;setPreview(null);onPreview(null);
+    }
+    if(id!==undefined&&root.current?.hasPointerCapture(id))root.current.releasePointerCapture(id);
+  };
   useEffect(()=>{
-    const cancel=()=>{drag.current=null;keyboard.current=null;latestPreview.current=null;setPreview(null);onPreview(null);};
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&(drag.current||keyboard.current)){event.preventDefault();cancel();}};
-    window.addEventListener('blur',cancel);window.addEventListener('keydown',escape,true);
-    return()=>{window.removeEventListener('blur',cancel);window.removeEventListener('keydown',escape,true);if(drag.current||keyboard.current)onPreview(null);};
+    setSelectedId(null);setCursor(null);
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key==='Escape'&&(activePointer()!==undefined||keyboard.current)){
+        event.preventDefault();cancelGesture();
+      }
+    };
+    const boardDisconnected=()=>{if(activePointer()!==undefined)cancelGesture();};
+    window.addEventListener('tafelraum-board-disconnect',boardDisconnected);
+    window.addEventListener('blur',cancelGesture);window.addEventListener('keydown',escape,true);
+    return()=>{
+      window.removeEventListener('tafelraum-board-disconnect',boardDisconnected);
+      window.removeEventListener('blur',cancelGesture);window.removeEventListener('keydown',escape,true);
+      cancelGesture();
+    };
   },[mode]);
   const point=(event:ReactPointerEvent<HTMLDivElement>)=>viewportCoordsToSceneCoords(event,api.getAppState());
   const showCursor=(event:ReactPointerEvent<HTMLDivElement>)=>{
@@ -60,7 +81,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     if(hits.length)onErasePreview([...erased.current.values()]);
   };
   const down=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    if(event.button!==0||!event.isPrimary||eraserPointer.current!==null)return;
+    if(event.button!==0||!event.isPrimary||activePointer()!==undefined||keyboard.current)return;
     event.preventDefault();event.stopPropagation();event.currentTarget.focus();
     const current=point(event),margin=12/api.getAppState().zoom.value;
     if(mode==='eraser'){
@@ -81,7 +102,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
   };
   const move=(event:ReactPointerEvent<HTMLDivElement>)=>{
     if(mode==='eraser'&&event.isPrimary)showCursor(event);
-    if(!event.currentTarget.hasPointerCapture(event.pointerId))return;
+    if(activePointer()!==event.pointerId||!event.currentTarget.hasPointerCapture(event.pointerId))return;
     const current=point(event);
     if(mode==='eraser'){
       if(eraserPointer.current===event.pointerId)eraseTo(current);
@@ -116,7 +137,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     }
   };
   const up=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    if(!event.currentTarget.hasPointerCapture(event.pointerId))return;
+    if(activePointer()!==event.pointerId||!event.currentTarget.hasPointerCapture(event.pointerId))return;
     event.preventDefault();event.stopPropagation();
     if(mode==='eraser'){
       eraseTo(point(event));eraserPointer.current=null;previousPoint.current=null;
@@ -131,9 +152,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     latestPreview.current=null;setPreview(null);
   };
   const cancel=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
-    if(mode==='eraser'){onErasePreview([]);eraserPointer.current=null;previousPoint.current=null;setCursor(null);}
-    drag.current=null;keyboard.current=null;latestPreview.current=null;erased.current.clear();setPreview(null);onPreview(null);
+    if(activePointer()===event.pointerId)cancelGesture();
   };
   const selected=objects.find(object=>object.id===selectedId);
   const bounds=selected&&api.getAppState();
@@ -146,7 +165,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
   const richPreview=textFrame&&visible&&selected?.textContent?.richText&&(preview||pending)
     ?visible.textHandle?transformedTextBox(selected.textContent,selected,visible,visible.textHandle).content:selected.textContent:null;
   const keyboardHandle=(handle:Handle,event:ReactKeyboardEvent<HTMLElement>)=>{
-    if(!selected||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.metaKey||event.ctrlKey)return;
+    if(!selected||activePointer()!==undefined||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.metaKey||event.ctrlKey)return;
     event.preventDefault();event.stopPropagation();
     const base=keyboard.current?.next??geometry(selected);
     let next:RoomObjectGeometry;
@@ -177,7 +196,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     const active=keyboard.current;keyboard.current=null;latestPreview.current=null;setPreview(null);onTransform(active.object,active.next);
   };
   void cameraRevision;
-  return <div ref={root} className={`room-object-input is-${mode}`} tabIndex={-1} aria-label={t("Objektauswahl vorne")} onKeyDown={event=>{if(!(event.target instanceof HTMLButtonElement))keyboardHandle('move',event);}} onKeyUp={finishKeyboard} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={()=>{if(eraserPointer.current===null)setCursor(null);}}>
+  return <div ref={root} className={`room-object-input is-${mode}`} tabIndex={-1} aria-label={t("Objektauswahl vorne")} onKeyDown={event=>{if(!(event.target instanceof HTMLButtonElement))keyboardHandle('move',event);}} onKeyUp={finishKeyboard} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel} onPointerLeave={()=>{if(eraserPointer.current===null)setCursor(null);}}>
     {mode==='eraser'&&cursor&&<div className="room-eraser-cursor" aria-hidden style={{left:cursor.x,top:cursor.y}}/>}
     {richPreview&&textFrame&&visible&&<RichTextCanvasPreview content={richPreview} frame={textFrame} sceneWidth={visible.width}/>}
     {mode==='selection'&&textFrame?<TextBoxHandles frame={textFrame} onKeyDown={keyboardHandle}/>:mode==='selection'&&visible&&center&&<div className="room-object-selection" style={{left:center.x,top:center.y,

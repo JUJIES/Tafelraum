@@ -17,7 +17,7 @@ export function normalizeInteractiveHtmlFrameGeometry<T extends ElementGeometry>
     const height = element.height - inset;
     const rectFor = (rect: ImageCoverRect) => remapRect(rect, element.height, inset);
     const memory = recallImageCover(element);
-    const customData = memory ? rememberImageCover(element.customData, rectFor(memory.rect), memory.edge) : element.customData;
+    const customData = memory ? rememberImageCover(element.customData, rectFor(memory.rect), memory.edge, memory.closedRect && rectFor(memory.closedRect)) : element.customData;
     const after = { ...element,
       x: element.x - Math.sin(element.angle) * inset / 2,
       y: element.y + (1 + Math.cos(element.angle)) * inset / 2,

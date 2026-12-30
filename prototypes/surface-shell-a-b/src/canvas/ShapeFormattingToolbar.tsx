@@ -1,8 +1,10 @@
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { Blend, Check, Eye, EyeOff, GripVertical, Square, SquareSlash } from "lucide-react";
+import { Check, GripVertical } from "lucide-react";
+import { ShapeFillButtons } from "./ShapeFillButtons";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { t } from "../i18n";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import type { ShapeFormattingContext } from "./canvas-formatting-context";
 import type { ShapeFillMode } from "./canvas-port";
 import { isBasicShapeElement, shapeBackgroundColor, shapeColorOptions } from "./shape-colors";
@@ -14,11 +16,11 @@ type ShapeFormattingToolbarProps = {
   context: ShapeFormattingContext | null;
   onShapeColorChange(color: string): void;
   onShapeFillChange(fillMode: ShapeFillMode): void;
-  onToggleCover(elementId: string): void;
+
 };
 
 export function ShapeFormattingToolbar({
-  api, rootRef, context, onShapeColorChange, onShapeFillChange, onToggleCover,
+  api, rootRef, context, onShapeColorChange, onShapeFillChange,
 }: ShapeFormattingToolbarProps) {
   const [shapeToolbarPosition, setShapeToolbarPosition] = useState<{ x: number; y: number } | null>(null);
   const [shapeToolbarDock, setShapeToolbarDock] = useState<ShapeToolbarDock | null>(null);
@@ -26,28 +28,39 @@ export function ShapeFormattingToolbar({
   const [shapeToolbarFloatingCompact, setShapeToolbarFloatingCompact] = useState(false);
   const [shapeToolbarDragging, setShapeToolbarDragging] = useState(false);
   const [shapeToolbarViewport, setShapeToolbarViewport] = useState({ width: 0, height: 0 });
-  const shapeToolbarDrag = useRef<{ pointerId: number; startClientX: number; startClientY: number; x: number; y: number; compact: boolean; moved: boolean; candidate: ShapeToolbarDock | null } | null>(null);
+  const shapeToolbarDrag = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    x: number;
+    y: number;
+    compact: boolean;
+    moved: boolean;
+    candidate: ShapeToolbarDock | null;
+    previous: { position: typeof shapeToolbarPosition; dock: ShapeToolbarDock | null; compact: boolean };
+  } | null>(null);
 
+  // The attached toolbar already follows its shape. Only a dragged or
+  // docked toolbar needs its own viewport across resizes and selections.
+  const detached = Boolean(shapeToolbarPosition || shapeToolbarDock);
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
-    const measure = () => {
-      const { width, height } = root.getBoundingClientRect();
+    if (!root || !detached) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
       setShapeToolbarViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
       setShapeToolbarPosition(previous => previous
         ? clampShapeToolbarPosition(previous, { width, height }, shapeToolbarFloatingCompact ? shapeToolbarSideSize : shapeToolbarHorizontalSize)
         : null);
-    };
-    const observer = new ResizeObserver(measure);
+    });
     observer.observe(root);
-    measure();
     return () => observer.disconnect();
-  }, [rootRef, shapeToolbarFloatingCompact]);
+  }, [detached, rootRef, shapeToolbarFloatingCompact]);
 
   const startShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     const root = rootRef.current;
     const toolbar = event.currentTarget.closest<HTMLElement>(".context-formatting-toolbar.is-shape");
-    if (!root || !toolbar) return;
+    if (!root || !toolbar || shapeToolbarDrag.current || event.button !== 0) return;
     const rootBounds = root.getBoundingClientRect();
     const bounds = toolbar.getBoundingClientRect();
     event.preventDefault();
@@ -57,26 +70,26 @@ export function ShapeFormattingToolbar({
       x: bounds.left - rootBounds.left, y: bounds.top - rootBounds.top,
       compact: Boolean(shapeToolbarDock?.side === "left" || shapeToolbarDock?.side === "right" || shapeToolbarFloatingCompact),
       moved: false, candidate: null,
+      previous: { position: shapeToolbarPosition, dock: shapeToolbarDock, compact: shapeToolbarFloatingCompact },
     };
     event.currentTarget.setPointerCapture(event.pointerId);
-  }, [rootRef, shapeToolbarDock, shapeToolbarFloatingCompact]);
+  }, [rootRef, shapeToolbarDock, shapeToolbarFloatingCompact, shapeToolbarPosition]);
 
-  const continueShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+  const continueShapeToolbarDrag = useCallback((event: PointerEvent) => {
     const drag = shapeToolbarDrag.current;
     const root = rootRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !root) return;
-    event.preventDefault();
-    event.stopPropagation();
+    if (!drag || !root || !acceptCanvasDragEvent(event, drag.pointerId)) return;
     const dx = event.clientX - drag.startClientX, dy = event.clientY - drag.startClientY;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    const rootBounds = root.getBoundingClientRect();
+    const viewport = { width: rootBounds.width, height: rootBounds.height };
     if (!drag.moved) {
       drag.moved = true;
+      setShapeToolbarViewport(viewport);
       setShapeToolbarDragging(true);
       setShapeToolbarDock(null);
       setShapeToolbarFloatingCompact(drag.compact);
     }
-    const rootBounds = root.getBoundingClientRect();
-    const viewport = { width: rootBounds.width, height: rootBounds.height };
     const position = clampShapeToolbarPosition({ x: drag.x + dx, y: drag.y + dy }, viewport,
       drag.compact ? shapeToolbarSideSize : shapeToolbarHorizontalSize);
     drag.candidate = shapeToolbarDockAt({ x: event.clientX - rootBounds.left, y: event.clientY - rootBounds.top }, viewport, drag.candidate);
@@ -84,27 +97,32 @@ export function ShapeFormattingToolbar({
     setShapeToolbarDockPreview(previous => previous?.side === drag.candidate?.side && previous?.align === drag.candidate?.align ? previous : drag.candidate);
   }, [rootRef]);
 
-  const finishShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+  const finishShapeToolbarDrag = useCallback((event: PointerEvent | FocusEvent) => {
     const drag = shapeToolbarDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
+    if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
     shapeToolbarDrag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (!drag.moved) return;
     setShapeToolbarDragging(false);
     setShapeToolbarDockPreview(null);
-    if (drag.moved && drag.candidate && event.type === "pointerup") {
+    if (event.type !== "pointerup") {
+      setShapeToolbarDock(drag.previous.dock);
+      setShapeToolbarPosition(drag.previous.position);
+      setShapeToolbarFloatingCompact(drag.previous.compact);
+    } else if (drag.candidate) {
       setShapeToolbarDock(drag.candidate);
       setShapeToolbarPosition(null);
       setShapeToolbarFloatingCompact(false);
     }
   }, []);
 
+  useEffect(() => listenCanvasDrag(continueShapeToolbarDrag, finishShapeToolbarDrag, finishShapeToolbarDrag),
+    [continueShapeToolbarDrag, finishShapeToolbarDrag]);
+
   function applyShapeFormatting(change: { color: string } | { fillMode: ShapeFillMode }) {
     if (!api || !context) return;
     const elements = api.getSceneElements();
     const shapeElement = elements.find(element => element.id === context.elementId && isBasicShapeElement(element));
-    if (!shapeElement) return;
+    if (!shapeElement || shapeElement.locked) return;
 
     const color = "color" in change ? change.color : context.color;
     const fillMode = "fillMode" in change ? change.fillMode : context.fillMode;
@@ -163,42 +181,10 @@ export function ShapeFormattingToolbar({
           aria-label={t("Formleiste verschieben")}
           title={t("Formleiste verschieben")}
           onPointerDown={startShapeToolbarDrag}
-          onPointerMove={continueShapeToolbarDrag}
-          onPointerUp={finishShapeToolbarDrag}
-          onPointerCancel={finishShapeToolbarDrag}
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
-        <button
-          className="context-formatting-button"
-          type="button"
-          aria-label={t("Form ohne Füllung")}
-          aria-pressed={context.fillMode === "empty"}
-          title={t("Ohne Füllung")}
-          onClick={() => applyShapeFormatting({ fillMode: "empty" })}
-        >
-          <SquareSlash aria-hidden="true" strokeWidth={1.9}/>
-        </button>
-        <button
-          className="context-formatting-button is-translucent"
-          type="button"
-          aria-label={t("Form transparent gefüllt")}
-          aria-pressed={context.fillMode === "translucent"}
-          title={t("Transparent")}
-          onClick={() => applyShapeFormatting({ fillMode: "translucent" })}
-        >
-          <Blend aria-hidden="true" strokeWidth={1.9}/>
-        </button>
-        <button
-          className="context-formatting-button is-solid"
-          type="button"
-          aria-label={t("Form deckend gefüllt")}
-          aria-pressed={context.fillMode === "solid"}
-          title={t("Deckend")}
-          onClick={() => applyShapeFormatting({ fillMode: "solid" })}
-        >
-          <Square aria-hidden="true" strokeWidth={1.9}/>
-        </button>
+        <ShapeFillButtons className="context-formatting-button" shape={context.shape} fillMode={context.fillMode} onSelect={fillMode => applyShapeFormatting({ fillMode })}/>
         <span className="context-formatting-divider" aria-hidden="true"/>
         <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
           {shapeColorOptions.map((option) => {
@@ -220,17 +206,6 @@ export function ShapeFormattingToolbar({
             );
           })}
         </div>
-        <span className="context-formatting-divider" aria-hidden="true"/>
-        <button
-          className="context-formatting-button"
-          type="button"
-          aria-label={context.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-          aria-pressed={context.hasCover}
-          title={context.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-          onClick={() => onToggleCover(context.elementId)}
-        >
-          {context.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-        </button>
       </div>
     </>
   );

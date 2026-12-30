@@ -1,3 +1,4 @@
+import type { CalculatorWidget } from '../widgets/calculator/runtime';
 import {RoomWaitingScreen} from './RoomWaitingScreen';
 import { t, useUiLocale } from "../i18n";
 import {validRoomVideoCommand,type RoomVideoCommand,type RoomVideoStatus} from './room-video-status';
@@ -5,13 +6,13 @@ import {previewRoomAnnotation,hideRoomAnnotations,type RoomObjectPreview} from '
 import {TextNoteEditor} from "../canvas/TextNoteEditor";
 import {viewportCoordsToSceneCoords} from "@excalidraw/excalidraw";
 import {roomObjectAtPoint,visibleRoomObject} from './room-object-edit';
-import type { RoomTimerCommand, RoomTimerStateMessage } from "./room-timer";
+import type { WheelWidget } from "../widgets/wheel/runtime";
+import type { RoomCalculatorCommand, RoomWheelCommand, RoomTimerCommand, RoomTimerStateMessage } from "./room-timer";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { GripVertical, Maximize2, Minimize2 } from 'lucide-react';
+import { mountRoomSurface, roomHost } from './room-surface';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { ColoredPencilIcon } from '../icons/ColoredPencilIcon';
 import { ToolInkOptions, markerColors, penColors, type ToolColorId } from '../ToolInkOptions';
 import { defaultToolStrokeSizeId, toolStrokeWidth, type ToolStrokeSizeId } from '../canvas/tool-stroke-widths';
@@ -21,7 +22,7 @@ import {discardCommittedInkPreviews} from './viewer-elements';
 import {installRoomHtmlPlaybackReceiver,type HostPlaybackMessage} from './room-html-playback';
 import { RoomInkInput } from './RoomInkInput';
 import { RoomObjectInput } from './RoomObjectInput';
-import { clampRoomToolbarPosition, type RoomToolbarPosition, type RoomToolbarSize } from './room-toolbar-position';
+import { RoomToolbar } from './RoomToolbar';
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
 import { acceptsRoomHtmlScroll, type RoomHtmlScrollMessage } from './room-html-scroll';
 import type { RoomHtmlFocusMessage } from './room-html-focus';
@@ -41,7 +42,7 @@ import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
 import './room-view.css';
 
-type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[];calculators?:CalculatorWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
 type TeacherFocusMessage={type:'teacher-html-focus';channel:string;generation:number;localId:string|null;key:string|null;active:boolean;presence:InteractiveHtmlTextPresence|null};
@@ -66,6 +67,9 @@ function RoomView() {
   const inkTargetAngle=useRef(0);
   const [waiting,setWaiting]=useState(false);
   const [scene,setScene]=useState<Scene|null>(null);
+  const [calculators,setCalculators]=useState<CalculatorWidget[]>([]);
+  const calculatorSequence=useRef(0);
+  const [wheels,setWheels]=useState<WheelWidget[]>([]);
   const [timers,setTimers]=useState<TimerWidget[]>([]);
   const [media,setMedia]=useState<RoomMedia|null>(null);
   const [mediaFullscreen,setMediaFullscreen]=useState(false);
@@ -80,8 +84,8 @@ function RoomView() {
   const fullscreenRef=useRef(false);fullscreenRef.current=fullscreen;
   const setRoomFullscreen=useCallback((active:boolean)=>{
     const operation=windowFullscreenQueue.current.catch(()=>{}).then(async()=>{
-      if(isTauri()){
-        const room=getCurrentWindow();await room.setFullscreen(active);
+      if(roomHost){
+        const room=roomHost;await room.setFullscreen(active);
         fullscreenRef.current=await room.isFullscreen();setFullscreen(fullscreenRef.current);
       }else{
         if(active&&!document.fullscreenElement)await document.documentElement.requestFullscreen();
@@ -102,10 +106,6 @@ function RoomView() {
   const [penSizeId,setPenSizeId]=useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [markerSizeId,setMarkerSizeId]=useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [openInkTool,setOpenInkTool]=useState<'pen'|'marker'|null>(null);
-  const [toolbarPosition,setToolbarPosition]=useState<RoomToolbarPosition|null>(null);
-  const [toolbarDragging,setToolbarDragging]=useState(false);
-  const toolbarRef=useRef<HTMLDivElement>(null);
-  const toolbarDrag=useRef<{pointerId:number;startX:number;startY:number;origin:RoomToolbarPosition;size:RoomToolbarSize}|null>(null);
   const pendingNote=useRef<{id:string;text:string}|null>(null);
   const noteDrafts=useRef(new Map<string,{original:RoomVisibleObject;text:string}>());
   const [savingNote,setSavingNote]=useState(false);
@@ -118,7 +118,6 @@ function RoomView() {
   const [historyState,setHistoryState]=useState<RoomHistoryState>({undo:false,redo:false});
   const [pendingInkIds,setPendingInkIds]=useState<string[]>([]);
   const [viewerApi,setViewerApi]=useState<ExcalidrawImperativeAPI|null>(null);
-  const [activeInkId,setActiveInkId]=useState<string|null>(null);
   const channelRef=useRef<BroadcastChannel|null>(null);
   const assets=useRef(new Map<string,string>());
   const scroll=useRef(new Map<string,{x:number;y:number}>());
@@ -157,6 +156,9 @@ function RoomView() {
     refreshErasePreview();
   };
   const onObjectPreview=(object:RoomVisibleObject|null,geometry?:RoomObjectGeometry)=>{
+    // Ordinary objects move only their selection outline until release.
+    // Recompose the projected scene only for a live annotation or its removal.
+    if(object&&!object.renderElement&&!objectPreview.current?.object.renderElement)return;
     if(!object&&!objectPreview.current)return;
     if(!object)clearTimeout(transformTimeout.current);
     objectPreview.current=object&&geometry?{object,geometry,revision:++previewSequence.current}:null;
@@ -334,8 +336,20 @@ function RoomView() {
     if(!/^[0-9a-f-]{36}$/i.test(channelId))return;
     const channel=new BroadcastChannel(`tafelraum-room-${channelId}`);channelRef.current=channel;
     const playback=installRoomHtmlPlaybackReceiver(channel,channelId,()=>sceneRef.current);
-    let received=false;
-    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
+    let received=false,wasWaiting=false;
+    const clearPendingInk=()=>{
+      for(const entry of pendingInk.current.values())clearTimeout(entry.timer);
+      pendingInk.current.clear();setPendingInkIds([]);
+    };
+    const resetPresentation=()=>{
+      runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
+      objectPreview.current=null;clearTimeout(transformTimeout.current);
+      scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();
+      inkPreviews.current.clear();clearErase();dismissNote();lastNoteTap.current=null;
+      teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
+      setRoomReady(false);setHtmlInputReady(false);setTool('hand');setInkError(null);
+    };
+    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:'calculator-state';channel:string;generation:number;revision:number;calculators:CalculatorWidget[]}|{type:'wheel-state';channel:string;generation:number;revision:number;wheels:WheelWidget[]}|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
       const message=event.data;if(!message||message.channel!==channelId)return;
       if(message.type==='media-lease'){if(message.generation===sceneRef.current?.generation&&message.id===mediaRef.current?.id)mediaLease.current=Date.now();return;}
       if(message.type==='html-playback-host'){playback.receive(message);return;}
@@ -344,9 +358,13 @@ function RoomView() {
         if(current&&message.generation===current.generation&&(!message.ready||message.revision===current.revision))setHtmlInputReady(message.ready===true);
         return;
       }
-      if(message.type==='timer-state'){
+      if(message.type==='calculator-state'||message.type==='wheel-state'||message.type==='timer-state'){
         const current=sceneRef.current;
-        if(current&&message.generation===current.generation&&message.revision===current.revision)setTimers(message.timers);
+        if(!current||message.generation!==current.generation||message.revision!==current.revision)return;
+        if(message.type==='calculator-state')setCalculators(message.calculators);
+        else if(message.type==='wheel-state')setWheels(message.wheels);
+        else setTimers(message.timers);
+        return;
       }
       if(message.type==='timer-error'&&message.generation===sceneRef.current?.generation)setInkError(message.error);
       if(message.type==='frame'){
@@ -354,45 +372,40 @@ function RoomView() {
         const previous=sceneRef.current;
         if(previous&&(message.scene.generation<previous.generation
           ||message.scene.generation===previous.generation&&message.scene.revision<=previous.revision))return;
-        if(previous&&message.scene.generation!==previous.generation){
-          runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
-          setHistoryState({undo:false,redo:false});
+        const lessonChanged=previous&&previous.generation!==message.scene.generation;
+        const waitingChanged=wasWaiting!==(message.roomWaiting===true);
+        const targetChanged=previous&&!lessonChanged&&(waitingChanged
+          ||previous.presentation?.mode!==message.scene.presentation?.mode
+          ||previous.presentation?.clip?.id!==message.scene.presentation?.clip?.id);
+        if(lessonChanged){
           releaseRasterUrls(assets.current);
-          scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();inkPreviews.current.clear();
-          setRoomReady(false);setHtmlInputReady(false);setTool('hand');
-          for(const entry of pendingInk.current.values())clearTimeout(entry.timer);
-          pendingInk.current.clear();setPendingInkIds([]);
+          setHistoryState({undo:false,redo:false});
+          noteDrafts.current.clear();
+          clearPendingInk();
         }
-        const targetChanged=Boolean(previous&&previous.generation===message.scene.generation
-          &&(previous.presentation?.mode!==message.scene.presentation?.mode
-          ||previous.presentation?.clip?.id!==message.scene.presentation?.clip?.id));
-        if(previous&&(targetChanged||previous.generation!==message.scene.generation)){
-          if(previous.generation!==message.scene.generation)noteDrafts.current.clear();
-          dismissNote();clearErase();teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
-        }
-        if(targetChanged){
-          runningTargetMotion.current?.cancel();runningTargetMotion.current=null;
+        // Both the waiting screen and the live board use a free viewport.
+        // Hide local editors on either transition, retaining this lesson's drafts.
+        if(lessonChanged||targetChanged)resetPresentation();
+        if(targetChanged&&!message.roomWaiting){
           const from=previous?.presentation?.clip,to=message.scene.presentation?.clip;
           const deltaX=from&&to?(from.x+from.width/2)-(to.x+to.width/2):0;
           const deltaY=from&&to?(from.y+from.height/2)-(to.y+to.height/2):0;
           targetMotion.current={generation:message.scene.generation,revision:message.scene.revision,
             dx:Math.sign(deltaX)*Math.min(26,Math.abs(deltaX)/20),
             dy:Math.sign(deltaY)*Math.min(18,Math.abs(deltaY)/20)};
-          objectPreview.current=null;clearTimeout(transformTimeout.current);setRoomReady(false);setHtmlInputReady(false);setTool('hand');locallyScrolled.current.clear();scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();
         }
         for(const asset of message.assets)if(!assets.current.has(asset.id))assets.current.set(asset.id,URL.createObjectURL(asset.blob));
         const nextUrls=Object.fromEntries(message.scene.assetIds.flatMap(id=>assets.current.has(id)?[[id,assets.current.get(id)!]]:[]));
         if(message.scene.assetIds.some(id=>!nextUrls[id]))return;
-        if(targetChanged)inkPreviews.current.clear();
         discardCommittedInkPreviews(inkPreviews.current,message.scene.elements);
-        const nextScene=message.scene;setWaiting(message.roomWaiting===true);
+        const nextScene=message.scene;wasWaiting=message.roomWaiting===true;setWaiting(wasWaiting);
         const materialIds=new Set((nextScene.materials as RoomInteractiveMaterial[]|undefined)?.map(material=>material.roomLocalId));
         for(const cache of [scroll.current,roomScroll.current,innerScroll.current,locallyScrolled.current])
           for(const id of cache.keys())if(!materialIds.has(id))cache.delete(id);
         inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
           &&!(material.cover?.width===1&&material.cover?.height===1)))sendRoomFocus(null);
-        setTimers(message.timers??[]);
+        setTimers(message.timers??[]);setWheels(message.wheels??[]);setCalculators(message.calculators??[]);
         const completed=[...pendingInk.current].filter(([,entry])=>entry.afterRevision!==null
           &&message.scene.revision>entry.afterRevision).map(([id])=>id);
         if(completed.length){
@@ -507,17 +520,17 @@ function RoomView() {
       runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
       releaseRasterUrls(assets.current);inkPreviews.current.clear();
       clearErase();
-      for(const pending of pendingInk.current.values())clearTimeout(pending.timer);pendingInk.current.clear();};
+      clearTimeout(transformTimeout.current);clearPendingInk();};
   },[showTeacherFocus,sendRoomFocus]);
   useEffect(()=>{
-    if(!isTauri())return;
-    const room=getCurrentWindow();let stop=()=>{};
+    if(!roomHost)return;
+    const room=roomHost;let stop=()=>{};
     void room.isFullscreen().then(setFullscreen);
     void room.onResized(()=>{void room.isFullscreen().then(setFullscreen);}).then(unlisten=>{stop=unlisten;});
     return()=>stop();
   },[]);
   useEffect(()=>{
-    if(isTauri())return;
+    if(roomHost)return;
     const update=()=>setFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange',update);
     return()=>document.removeEventListener('fullscreenchange',update);
@@ -528,10 +541,10 @@ function RoomView() {
       type:'media-fullscreen-exit',channel:channelId,generation:current.generation,id:player.id});
   },[]);
   useEffect(()=>{
-    if(!isTauri())return;
+    const room=roomHost;
+    if(!room)return;
     // Serialize enter/restore so a quick Escape cannot leave a stale window transition.
     windowFullscreenQueue.current=windowFullscreenQueue.current.then(async()=>{
-      const room=getCurrentWindow();
       if(mediaFullscreen){
         if(windowFullscreenBeforeVideo.current===null)windowFullscreenBeforeVideo.current=await room.isFullscreen();
         await room.setFullscreen(true);
@@ -558,45 +571,6 @@ function RoomView() {
     const next=!toolsOpen;
     setToolsOpen(next);setTool('hand');setOpenInkTool(null);setInkError(null);
   };
-  const toolbarSize=():RoomToolbarSize=>({width:toolbarRef.current?.offsetWidth??0,height:toolbarRef.current?.offsetHeight??0});
-  const viewportSize=():RoomToolbarSize=>({width:window.innerWidth,height:window.innerHeight});
-  const startToolbarDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    if(event.button!==0||!toolbarRef.current)return;
-    event.preventDefault();event.stopPropagation();
-    const rect=toolbarRef.current.getBoundingClientRect();
-    toolbarDrag.current={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,
-      origin:{x:rect.left,y:rect.top},size:{width:rect.width,height:rect.height}};
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setToolbarPosition({x:rect.left,y:rect.top});setToolbarDragging(true);setOpenInkTool(null);
-  };
-  const moveToolbar=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    const drag=toolbarDrag.current;
-    if(!drag||drag.pointerId!==event.pointerId)return;
-    event.preventDefault();event.stopPropagation();
-    setToolbarPosition(clampRoomToolbarPosition({x:drag.origin.x+event.clientX-drag.startX,
-      y:drag.origin.y+event.clientY-drag.startY},drag.size,viewportSize()));
-  };
-  const finishToolbarDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    if(toolbarDrag.current?.pointerId!==event.pointerId)return;
-    event.preventDefault();event.stopPropagation();
-    toolbarDrag.current=null;setToolbarDragging(false);
-    if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-  const moveToolbarWithKeyboard=(event:ReactKeyboardEvent<HTMLButtonElement>)=>{
-    const direction:Record<string,RoomToolbarPosition>={ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1}};
-    const step=direction[event.key];
-    if(!step||!toolbarRef.current)return;
-    event.preventDefault();setOpenInkTool(null);
-    const rect=toolbarRef.current.getBoundingClientRect(),distance=event.shiftKey?48:24;
-    setToolbarPosition(clampRoomToolbarPosition({x:rect.left+step.x*distance,y:rect.top+step.y*distance},
-      {width:rect.width,height:rect.height},viewportSize()));
-  };
-  useEffect(()=>{
-    const keepVisible=()=>setToolbarPosition(position=>position
-      ?clampRoomToolbarPosition(position,toolbarSize(),viewportSize()):null);
-    window.addEventListener('resize',keepVisible);
-    return()=>window.removeEventListener('resize',keepVisible);
-  },[]);
   const changeHistory=(action:RoomHistoryCommand['action'])=>{
     const current=sceneRef.current;
     if(!current||!channelRef.current)return;
@@ -669,7 +643,21 @@ function RoomView() {
       }}/>}
     {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} hostPointer={pointer.current}
       previewAssets={urls} roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
-      onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers}
+      onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers} roomWheels={wheels}
+      roomCalculators={calculators}
+      onCalculatorAction={(widget,key)=>{
+        const current=sceneRef.current;
+        if(!current||!channelRef.current||!roomReady)return;
+        calculatorSequence.current=Math.max(calculatorSequence.current,widget.roomSequence)+1;
+        channelRef.current.postMessage({type:'calculator-action',channel:channelId,generation:current.generation,
+          id:widget.id,revision:widget.revision,key,sequence:calculatorSequence.current} satisfies RoomCalculatorCommand);
+      }}
+      onWheelAction={(id,action,revision)=>{
+        const current=sceneRef.current;
+        if(!current||!channelRef.current||!roomReady)return false;
+        channelRef.current.postMessage({type:'wheel-action',channel:channelId,generation:current.generation,id,revision,action} satisfies RoomWheelCommand);
+        return true;
+      }}
       onTimerAction={(id:string,action:TimerAction,revision:number)=>{
         const current=sceneRef.current;
         if(!current||!channelRef.current||!roomReady)return;
@@ -679,22 +667,18 @@ function RoomView() {
         const object=editableObjects.find(object=>object.id===id&&object.version===version);
         if(object)objectCommand('transform',[object],geometry);
       }}
-      roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} roomActiveInkId={activeInkId} onRoomApi={setViewerApi}
+      roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} onRoomApi={setViewerApi}
       roomInkOverlay={toolsOpen&&roomReady&&viewerApi
         ?tool==='pen'||tool==='marker'
           ?<RoomInkInput bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
-            pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit} onPreviewChange={setActiveInkId}/>
+            pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit}/>
           :tool==='eraser'||tool==='selection'
             ?<RoomObjectInput pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}
               onErase={objects=>objectCommand('erase',objects)}
               onTransform={(object,geometry)=>objectCommand('transform',[object],geometry)}/>:null:null}/>
       :<div className="room-wait" role="status">{t("Wird vorbereitet …")}</div>}
-    {scene&&!waiting&&<div ref={toolbarRef} className={`room-tools${toolsOpen?' is-open':''}${toolbarDragging?' is-dragging':''}${toolbarPosition&&toolbarPosition.y<76?' is-near-top':''}`}
-      style={toolbarPosition?{left:toolbarPosition.x,top:toolbarPosition.y,bottom:'auto',transform:'none'}:undefined}>
-      <div className="room-tools__items" role="toolbar" aria-label={t("Werkzeuge vorne")} aria-hidden={!toolsOpen} inert={!toolsOpen}>
-        <button className="room-tools__drag" type="button" aria-label={t("Werkzeugleiste verschieben")} title={t("Werkzeugleiste verschieben")}
-          onPointerDown={startToolbarDrag} onPointerMove={moveToolbar} onPointerUp={finishToolbarDrag} onPointerCancel={finishToolbarDrag}
-          onKeyDown={moveToolbarWithKeyboard}><GripVertical aria-hidden="true" strokeWidth={2}/></button>
+    <RoomToolbar visible={!!scene&&!waiting} toolsOpen={toolsOpen} hasKeypad={calculators.length>0}
+      onMoveStart={()=>setOpenInkTool(null)} controls={<>
         <button type="button" aria-label={t("Hand")} title={t("Hand")} aria-pressed={tool==='hand'} onClick={()=>{setTool('hand');setOpenInkTool(null);}}>
           <FluentToolbarIcon name="hand"/><span>{t("Hand")}</span>
         </button>
@@ -721,7 +705,7 @@ function RoomView() {
         <button className="room-tools__visibility" type="button" onClick={toggleTools} aria-label={t("Werkzeugleiste ausblenden")} title={t("Werkzeugleiste ausblenden")}>
           <FluentToolbarIcon name="chevronDown"/>
         </button>
-      </div>
+      </>}>
       {toolsOpen&&openInkTool&&<ToolInkOptions anchor={{x:0,y:0}} tool={openInkTool}
         colors={openInkTool==='pen'?currentPenColors:markerColors}
         selectedColor={openInkTool==='pen'?penColor.id:markerColor.id}
@@ -732,7 +716,7 @@ function RoomView() {
         <FluentToolbarIcon name="toolbarToggle"/>
       </button>}
       {inkError&&<div className="room-tools__error" role="alert">{t(inkError)}</div>}
-    </div>}
+    </RoomToolbar>
     <button className="room-fullscreen" type="button" onClick={()=>mediaFullscreen?exitVideoFullscreen():void toggleFullscreen()}
       aria-label={fullscreen||mediaFullscreen?t("Vollbild verlassen"):t("Vollbild")} title={fullscreen||mediaFullscreen?t("Vollbild verlassen"):t("Vollbild")}>
       {fullscreen||mediaFullscreen?<Minimize2 aria-hidden="true"/>:<Maximize2 aria-hidden="true"/>}
@@ -740,4 +724,4 @@ function RoomView() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<RoomView/>);
+if (!mountRoomSurface()) createRoot(document.getElementById('root')!).render(<RoomView/>);

@@ -1,6 +1,7 @@
 // Isolated preference + real teacher/Room regression, with an empty test archive.
 import {canvasAgentPlugin,teachingAgentPlugin} from '../prototypes/surface-shell-a-b/canvas-agent-server.mjs';
 import assert from 'node:assert/strict';
+import {settle as settleMotion} from './browser-animation.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -57,20 +58,43 @@ try{
   page.on('pageerror',error=>errors.push(name+': '+error.message));
   await page.goto(origin+'/?dev=1');
   await page.getByRole('button',{name:'Stift',exact:true}).waitFor();
+  const archiveDate=page.locator('.lesson-link-date[datetime="2026-10-30"]');
+  assert.match(await archiveDate.textContent(),/Okt/);
+  // Mounting localized controls with the current locale should leave html.lang alone.
+  await page.evaluate(() => {
+    window.languageWrites = 0;
+    window.languageObserver = new MutationObserver(records => { window.languageWrites += records.length; });
+    window.languageObserver.observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
+  });
+  await page.locator('.class-picker-trigger').click();
+  assert.equal(await page.locator('.class-picker-actions').getByText('Schüler:innen bearbeiten').count(),0);
+  await page.locator('.class-picker-trigger').click();
+  await page.getByRole('button',{name:'Stundennotizen',exact:true}).click();
+  const field=page.getByRole('dialog',{name:'Stundennotizen'}).getByRole('textbox');
+  const notesSaved=page.waitForResponse(r=>r.url().endsWith('/lesson-notes') && r.request().method()==='PUT');
+  await field.fill('Alex: Beispiel\nWeiterarbeiten');
+  await field.press('Escape');
+  assert.equal((await notesSaved).status(),200);
   await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
+  await page.getByRole('combobox',{name:'Sprache',exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => {
+    window.languageObserver.disconnect();
+    return window.languageWrites;
+  }), 0, 'Redundant document language update when opening settings');
   await page.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
   await page.getByRole('combobox',{name:'Language',exact:true}).waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'),'en');
   assert.equal(await page.getByRole('heading',{name:'Marker',exact:true}).textContent(),'Marker');
   await page.getByRole('button',{name:'Classes & courses: Stift',exact:true}).waitFor();
   assert.match(await page.locator('.lesson-date-meta').textContent(),/Oct/);
+  assert.match(await archiveDate.textContent(),/Oct/);
   assert.equal(await page.getByRole('combobox',{name:'Language',exact:true}).inputValue(),'en');
   assert.deepEqual(await page.locator('.settings-language option').allTextContents(),['Deutsch 🇩🇪','English 🇬🇧']);
   await page.getByRole('button',{name:'Pen',exact:true}).waitFor();
-  await page.getByRole('combobox',{name:'Light theme',exact:true}).waitFor();
+  await page.locator('html[data-theme-variant=calm]').waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to dark theme',exact:true}).click();
-  await page.getByRole('combobox',{name:'Dark theme',exact:true}).waitFor();
+  await page.locator('html[data-theme-variant=clear]').waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en-dark.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to light theme',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Connect local agent',exact:true}).count(),0);
@@ -79,8 +103,70 @@ try{
   assert.equal(await page.getByText('Tool shortcuts apply on the canvas, not while typing.',{exact:true}).count(),1);
   await page.getByRole('button',{name:'Close keyboard shortcuts',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Lesson notes',exact:true}).click();
+  const reopened=page.getByRole('dialog',{name:'Lesson notes'}).getByRole('textbox');
+  assert.equal(await reopened.inputValue(),'Alex: Beispiel\nWeiterarbeiten');
+  await reopened.press('Escape');
   // A language change must not remount the canvas or save a scene.
   const pen = page.getByRole('button',{name:'Pen',exact:true});
+  const grip=page.locator('.toolbar .drag-handle');
+  const dock=()=>page.evaluate(()=>document.documentElement.dataset.toolbar);
+  const dockKeys={left:'ArrowLeft',right:'ArrowRight',top:'ArrowUp',bottom:'ArrowDown'};
+  await page.setViewportSize({width:800,height:600});
+  await grip.press('ArrowLeft');
+  await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='left');
+  const dragAcross=async()=>{
+    await settleMotion(page.locator('.toolbar'));
+    const rect=await grip.boundingBox();
+    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+    await page.mouse.down();
+    await page.mouse.move(790,300,{steps:4});
+    await page.locator('.dock-preview[data-side="right"]').waitFor();
+  };
+  await dragAcross();
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  await page.waitForFunction(()=>!document.querySelector('.dock-preview'));
+  assert.equal(await dock(),'left','Interrupted drag must not move the toolbar');
+  await dragAcross();
+  await page.mouse.up();
+  await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='right');
+  for (const [side,key] of Object.entries(dockKeys)) {
+    await grip.press(key);
+    await page.waitForFunction(edge=>document.documentElement.dataset.toolbar===edge,side);
+    await settleMotion(page.locator('.toolbar'));
+    // The workspace and toolbar animate separately on a change of edge.
+    await page.locator('.workspace[data-docking]').waitFor({state:'detached'});
+    await pen.click();
+    const palette=page.getByRole('dialog',{name:'Adjust Pen',exact:true});
+    await palette.waitFor({timeout:3000}).catch(async error => {
+      console.error(name, side, await pen.evaluate(button => ({
+        pressed: button.getAttribute('aria-pressed'), expanded: button.getAttribute('aria-expanded'),
+        scroll: [button.closest('.toolbar-items').scrollLeft, button.closest('.toolbar-items').scrollTop],
+        dialogs: [...document.querySelectorAll('[role=dialog],dialog[open]')].map(el => el.getAttribute('aria-label')),
+      })));
+      throw error;
+    });
+    // A delayed scroll notification for the already captured position must keep the palette open.
+    await pen.evaluate(button => button.closest('.toolbar-items').dispatchEvent(new Event('scroll')));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await palette.isVisible(), true);
+    const missed=await palette.locator('button').evaluateAll(buttons=>buttons.filter(button=>{
+      const {x,y,width,height}=button.getBoundingClientRect();
+      return width<48 || height<48 || !button.contains(document.elementFromPoint(x+width/2,y+height/2));
+    }).map(button=>button.getAttribute('aria-label')));
+    assert.deepEqual(missed,[],name+' '+side+' pen palette');
+    if (side === 'left') {
+      await pen.evaluate(button => {
+        const strip = button.closest('.toolbar-items');
+        strip.scrollTo({top: strip.scrollTop ? 0 : strip.scrollHeight, behavior:'instant'});
+      });
+    } else await page.keyboard.press('Escape');
+    await palette.waitFor({state:'hidden'});
+  }
+  await page.mouse.move(400,300);
+  await page.setViewportSize({width:1440,height:1000});
+  await page.locator('.toolbar-overflow-button').first().waitFor({state:'detached'});
   await pen.hover();
   const tip = page.getByRole('tooltip');
   await tip.waitFor({timeout:2000});
@@ -90,6 +176,20 @@ try{
   await tip.waitFor({state:'hidden'});
   await page.getByRole('dialog',{name:'Adjust Pen',exact:true}).waitFor();
   await page.getByRole('listbox',{name:'Pen colour',exact:true}).waitFor();
+  const selectedStroke=page.getByRole('radio',{checked:true}).and(page.locator('.tool-stroke-option'));
+  const strokeStyle=()=>selectedStroke.evaluate(el=>{
+    const {backgroundColor,color}=getComputedStyle(el);
+    return {backgroundColor,color};
+  });
+  await page.mouse.move(0,0);
+  const restingStroke=await strokeStyle();
+  await page.keyboard.press('Tab');
+  await selectedStroke.focus();
+  const focusedStroke=await strokeStyle();
+  assert.notEqual(focusedStroke.backgroundColor,restingStroke.backgroundColor,'Keyboard focus must remain visible on the selected stroke');
+  await selectedStroke.evaluate(el=>el.blur());
+  await selectedStroke.hover();
+  assert.deepEqual(await strokeStyle(),focusedStroke);
   await page.getByRole('option',{name:'Pen: Black',exact:true}).click();
   const saved=page.waitForResponse(r=>r.url().endsWith('/lesson-start/board')&&r.request().method()==='PUT'&&r.status()===200);
   await page.mouse.move(620,400);await page.mouse.down();await page.mouse.move(740,450,{steps:10});await page.mouse.up();await saved;

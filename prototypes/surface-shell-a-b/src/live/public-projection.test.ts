@@ -5,7 +5,8 @@ import { posix } from "node:path";
 import test from "node:test";
 import { parseSync, Visitor, type ESTree } from "vite";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { parseCoverTransition } from "../../../../shared/live-canvas/protocol.ts";
+import { restorePenProfile } from "../canvas/pen-stroke.ts";
+import { sanitizeElement, parseCoverTransition } from "../../../../shared/live-canvas/protocol.ts";
 import {
   createPublicIds, placeholderKind, planPublicProjection, publicCoverFrame, publicCoverTransition, publicCoverChanges, publicRasterDimensions, publicRasterMaxDimension,
   publicRasterMaxPixels, publicImageRasterScale, publicLinearPointBudget, publicLinearPointIndexes, sanitizePublicElements, viewportFromState,
@@ -82,12 +83,12 @@ test("the Room protocol rejects engine and app dependencies in imports and re-ex
 });
 
 test('built-in timers use the explicit public timer path while native metadata stays private', () => {
-  const timer = element('private-timer', { customData: { surfaceKind: 'timer-widget', timerDurationSeconds: 300, timerSoundEnabled: true } });
+  const timer = element('private-timer', { customData: { surfaceKind: 'timer-widget', timerDurationSeconds: 300, timerSoundEnabled: true, timerTickEnabled: true } });
   assert.equal(placeholderKind(timer), null);
   assert.deepEqual(planPublicProjection([timer]).unsupported, []);
   const publicTimer = sanitizePublicElements([timer], createPublicIds())[0];
   assert.equal(publicTimer.customData, undefined);
-  assert.doesNotMatch(JSON.stringify(publicTimer), /private-timer|timerDurationSeconds|timerSoundEnabled/);
+  assert.doesNotMatch(JSON.stringify(publicTimer), /private-timer|timerDurationSeconds|timerSoundEnabled|timerTickEnabled/);
 });
 
 function element(id: string, patch: Record<string, unknown> = {}): ExcalidrawElement {
@@ -163,6 +164,7 @@ test("cover transitions expose only bounded geometry and direction, never materi
   assert.equal(ellipse?.shape, "ellipse");
   assert.equal(publicCoverFrame(element("diamond", { type: "diamond", roundness: null }))?.shape, "diamond");
 });
+
 
 test("a shaped partial cover remains one validated public polygon and uses the same contour for its wipe", () => {
   const points: [number, number][] = [[0, 0], [0, 50], [50, 0], [100, 50], [50, 100], [0, 50], [0, 0]];
@@ -320,4 +322,35 @@ test("rounded HTML cover transitions use contour bounds rather than the native f
   assert.ok(corner.length > 3);
   for (const [x,y] of corner) assert.ok(Math.abs(Math.hypot(x-14,y-14)-14) < 0.000001);
   assert.equal(sanitizePublicElements([cover], createPublicIds())[0].type, "line");
+});
+
+test('wheel entries are excluded from the public drawing', () => {
+  const wheel = element('private-wheel', { customData: {
+    surfaceKind:'wheel-widget', wheelEntries:['Synthetic Alice','Synthetic Bob'], wheelSoundEnabled:true,
+  } });
+  assert.doesNotMatch(JSON.stringify(sanitizePublicElements([wheel], createPublicIds())),
+    /private-wheel|wheelEntries|Synthetic Alice|Synthetic Bob|wheelSoundEnabled/);
+});
+
+test('sanitizing a calculator rectangle removes private identifiers and widget metadata', () => {
+  const calculator = element('private-calculator', {customData:{surfaceKind:'calculator-widget'}});
+  const [clean] = sanitizePublicElements([calculator], createPublicIds());
+  assert.notEqual(clean.id, calculator.id);
+  assert.equal(clean.customData, undefined);
+});
+
+test("Room restores only the known pen profile without exposing native custom data", () => {
+  for (const version of [undefined, 2, 3, 4, "3"]) {
+    const stroke = element("ink", { type: "freedraw", points: [[0, 0], [60, 25]],
+      pressures: [0.5, 0.5], simulatePressure: false,
+      customData: { role: "ink-pen", penGeometryVersion: version, privateNote: "private" } });
+    const projected = sanitizePublicElements([stroke], createPublicIds())[0];
+    assert.equal(projected.customData, undefined);
+    const wire = sanitizeElement(projected);
+    assert.equal(wire.penGeometryVersion, version === 3 ? 3 : undefined);
+    assert.ok(!JSON.stringify(wire).includes("private"));
+    const restored = restorePenProfile(wire);
+    assert.deepEqual("customData" in restored ? restored.customData : undefined,
+      version === 3 ? { role: "ink-pen", penGeometryVersion: 3 } : undefined);
+  }
 });

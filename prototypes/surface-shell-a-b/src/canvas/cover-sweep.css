@@ -34,9 +34,8 @@
     calc(-1 * var(--cover-sweep-pad-y)) calc(-1 * var(--cover-sweep-pad-x))
   );
 }
-.cover-sweep.is-cover { animation: cover-sweep-in 180ms cubic-bezier(.2,.75,.25,1) both; }
-.cover-sweep.is-reveal { animation: cover-sweep-out 180ms cubic-bezier(.3,.75,.25,1) both; }
-.cover-sweep.is-holding { animation: none; clip-path: var(--cover-sweep-open); }
+.cover-sweep.is-cover { animation: cover-sweep-in 230ms cubic-bezier(.2,.75,.25,1) both; }
+.cover-sweep.is-reveal { animation: cover-sweep-out 230ms cubic-bezier(.3,.75,.25,1) both; }
 @keyframes cover-sweep-in { from { clip-path: var(--cover-sweep-closed); } to { clip-path: var(--cover-sweep-open); } }
 @keyframes cover-sweep-out { from { clip-path: var(--cover-sweep-open); } to { clip-path: var(--cover-sweep-closed); } }
 @media (prefers-reduced-motion: reduce) { .cover-sweep { animation: none !important; clip-path: var(--cover-sweep-open); } }

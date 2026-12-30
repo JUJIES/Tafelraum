@@ -10,28 +10,83 @@ button:focus-visible {
 }
 :root :is(.action-button, .tool-button, .settings-option, .desktop-update-close,
     .archive-toggle, .toolbar-visibility-button, .toolbar-overflow-button,
-    .toolbar-recall, .student-notes-trigger, .room-tools button,
+    .toolbar-recall, .lesson-notes-trigger, .room-tools button,
     .room-fullscreen, dialog header button, .class-picker button,
-    .student-notes-popup button, .canvas-link-label-editor button,
+    .lesson-notes-popup button, .canvas-link-label-editor button,
     .canvas-history-actions > button, .embedded-app-popover button,
     .archive-context-menu button, .archive-folder-edit-action,
     .archive-add-button, .archive-subject-create, .archive-create-row button,
     .archive-trash-item > button, .lesson-material-header-actions button,
     .lesson-material-device, .lesson-material-rename, .lesson-material-insert,
     .lesson-material-link-form button, .lesson-material-name-form button,
-    .canvas-zoom-button, .canvas-zoom-value, .image-quick-action,
-    .text-formatting-font-button, .text-formatting-size-button, .context-formatting-button,
+    .canvas-zoom-button, .canvas-zoom-value, .image-quick-action:not(.image-focus-button, [aria-pressed="true"], :active),
+    .text-formatting-font-button, .context-formatting-button,
     .image-crop-mode-menu button, .live-host-trigger, .live-host-icon,
     .live-target-clear, .live-host-copy, .live-host-error button,
-    .student-preview-header > button, .clip-context-menu button, .clip-undo button,
-    .clip-frame button:not(.clip-resize):not(.clip-number),
+    .student-preview-header > button, .clip-context-menu button,
     .room-video-controller button,
     :is(dialog, [role="dialog"]) button:not(:is(
       .is-danger, .is-destructive, .document-image-primary, .document-image-handle,
       .live-host-primary, .live-host-end, .mobile-capture-start, .desktop-update-check,
-      .tool-color-option, .tool-stroke-option, [aria-pressed="true"]))):is(:hover, :focus-visible):not(:disabled) {
+      .tool-color-option, .tool-stroke-option, [aria-pressed="true"]))):is(:hover, :focus-visible, [data-guide-hover]):not(:disabled) {
   outline: none;
   background-color: var(--button-hover-bg);
+}
+
+/* Keep the full touch target. Only the paint around the glyph is circular. */
+@property --icon-tint {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+:root {
+  --icon-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --icon-press: color-mix(in srgb, var(--text) 16%, transparent);
+  --row-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --row-current: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+:root button.icon-hover-button,
+:root .app-shell :is(
+    .topbar-utility-group .action-button.icon-only,
+    .archive-toggle, .archive-add-button, .archive-folder-edit-action, .rename-action,
+    .archive-create-row button, .archive-trash-item > button,
+    .toolbar .tool-button, .toolbar .action-button.icon-only, .toolbar .drag-handle,
+    .toolbar-visibility-button, .toolbar-overflow-button, .lesson-notes-trigger,
+    .lesson-chat-panel .action-button.icon-only:not(.lesson-chat-send)) {
+  --button-hover-bg: transparent;
+  background-image: radial-gradient(circle, var(--icon-tint, transparent) 15px, transparent 16px);
+  transition: --icon-tint var(--control-hover), color var(--control-hover), transform var(--control-select);
+
+  &:is(:hover, :focus-visible, [data-guide-hover]):not(:disabled, [aria-disabled="true"]) {
+    --icon-tint: var(--icon-hover);
+    outline: none;
+  }
+
+  &:focus-visible {
+    --icon-tint: color-mix(in srgb, var(--text) 14%, transparent);
+  }
+
+  /* Show contact on the first paint. Keep the existing colour and scale motion. */
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    --icon-tint: var(--icon-press);
+    transition-duration: 0s, var(--control-press), var(--control-press);
+  }
+}
+
+/* Text actions keep the shape of the entry, including labelled plus actions. */
+:is(.class-picker-trigger, .class-picker-option, .class-picker-actions button,
+    .archive-subject-create, .archive-context-menu button, .lesson-chat-title button,
+    .lesson-chat-menu button, .lesson-chat-row, .chat-model-list button) {
+  --button-hover-bg: var(--row-hover);
+}
+
+@media (forced-colors: active) {
+  /* The mask uses its background as ink. Keep the button's system text color. */
+  .fluent-toolbar-icon { forced-color-adjust: preserve-parent-color; }
+  /* System colors suppress the usual background cues. Override local outline resets. */
+  button:focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px; }
 }
 
 /* Semantic actions keep their color; pointer and keyboard use the same emphasis. */

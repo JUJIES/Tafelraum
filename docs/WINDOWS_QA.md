@@ -13,7 +13,7 @@ Prerequisites are Node/npm for the build, Rust stable with the `x86_64-pc-window
 
 ## Reproducible Windows resources
 
-`scripts/stage-windows-desktop.mjs` runs the full `npm run build`, including type and license checks, before staging. It obtains Node v24.22.2 x64 from the exact official URL in `scripts/desktop-node-runtime.json`, entry `win32-x64`. The archive checksum is pinned from the official SHASUMS256 file. Archive, node.exe and the original complete LICENSE are checked before use; a corrupted cache is rejected. Only node.exe and LICENSE are bundled. `runtime/windows-runtime.json` records Node runtime provenance.
+`scripts/stage-windows-desktop.mjs` runs the full `npm run build`, including type and license checks, before staging. It obtains Node v24.24.0 x64 from the exact official URL in `scripts/desktop-node-runtime.json`, entry `win32-x64`. The archive checksum is pinned from the official SHASUMS256 file. Archive, node.exe and the original complete LICENSE are checked before use; a corrupted cache is rejected. Only node.exe and LICENSE are bundled. `runtime/windows-runtime.json` records Node runtime provenance.
 
 Set `TAFELRAUM_WINDOWS_NODE_CACHE` to choose a local download cache. No system Node installation is needed by the packaged app. Existing generated resources are replaced only after a new stage succeeds, only at the selected known app resource directory, and only with a matching delivery-identity marker. Mac or another identity's resources are preserved. Tauri JSON merge-patch null entries explicitly remove inherited resource mappings so a QA bundle cannot accidentally include another channel's resource tree.
 
@@ -38,7 +38,9 @@ The update-QA configuration requires `http://127.0.0.1:49322/latest.json`, a dis
 
 Tauri's generated runtime context intentionally omits bundler-only fields such as targets and NSIS options. Those constraints are enforced before staging; native validation checks the retained runtime identity, channel and origin. The Rust regression test uses the actual `generate_context!()` result in addition to raw configuration fixtures.
 
-On Windows, the updater performs the existing canonical persistence flush, stops and waits for its owned local server in its pre-exit hook, then hands off through Tauri's standard updater. It preserves the UI/resources until installer launch succeeds, so a failed launch can restart its own server and release the persistence lock. No second installer implementation or delay-based process workaround is used.
+On Windows, the updater performs the existing canonical persistence flush, stops and waits for its owned local server in its pre-exit hook, then hands off through Tauri's standard updater. If installer launch fails after the server stopped, the updater keeps editing locked while waiting up to 30 seconds for its replacement to report readiness. It checks that the child is still alive and requests a reload to refresh material access tokens before releasing the lock.
+
+During Windows QA, check that an installer launch failure restores the teacher view. A failed or timed-out recovery must release the lock and ask for a restart. A late readiness message must never reload an editable page.
 
 ## Official signing handoff
 
@@ -50,7 +52,7 @@ npm.cmd run tauri -- build --config src-tauri/tauri.public-release.conf.json --n
 
 This command is a build/signing handoff, not release completion. Transfer the exact installer, source commit/version and SHA256 receipt for signing on the maintainer's Mac with `tauri signer sign`. The final signature must verify against the embedded Public key. Do not publish an unsigned updater artifact or use the colleagues key/endpoint. Authenticode publisher signing and updater signatures serve different purposes. A build without an Authenticode certificate has no verified Windows publisher identity.
 
-Source evidence: [Tauri CLI2.11.4 bundle/signing implementation](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.11.4/crates/tauri-cli/src/bundle.rs), [Tauri updater guide](https://v2.tauri.app/plugin/updater/), [Node v24.22.2 checksums](https://nodejs.org/dist/v24.22.2/SHASUMS256.txt).
+Source evidence: [Tauri CLI2.11.4 bundle/signing implementation](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.11.4/crates/tauri-cli/src/bundle.rs), [Tauri updater guide](https://v2.tauri.app/plugin/updater/), [Node v24.24.0 checksums](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt).
 
 ## Test limits
 

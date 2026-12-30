@@ -1,9 +1,45 @@
 # Lokaler Canvas-Agent – D-301
 
-Stand: 08.12.2026. Der Agent steuert
+Stand: 26.12.2026. Der Agent steuert
 **eine geöffnete Lehreransicht**. Servertransport hält nur flüchtige Aufträge;
 Canvas-Port, Engine und bestehende Archivschreibqueue bleiben kanonisch.
 Kein zweites Canvas-/Material-/Planungsmodell, kein Remote- oder Room-Agent.
+
+## Rückmeldung im Unterrichtsassistenten
+
+Im Chat braucht `inspect_canvas` die explizite Stunden-ID in `lesson`. Die Antwort
+enthält auch die freigegebenen Materialpfade der Stunde. Den bestätigten Stand
+von `edit_canvas` für Folgeänderungen verwenden. Bei Konflikten neu lesen.
+`setText` akzeptiert auch `target: {elementId}` als eindeutiges Ziel.
+
+Der laufende Lehrerchat zeigt Tafelzugriffe als Arbeitsschritte. Nach einem
+erfolgreichen kurzen Lesezugriff bleibt der Hinweis bis zum nächsten Schritt
+oder Plan sichtbar. Nach Anwendung einer Änderung umrandet die Lehreransicht
+neue und geänderte Objekte kurz gemeinsam, soweit der Bereich sichtbar ist.
+Bei reduzierter Bewegung entfällt der Rahmen. Er gehört weder zur Szene noch
+zum Raum oder Export. Er bestätigt keine Speicherung. Die Anwendung wartet
+nicht auf den abschließenden Chattext. Es gibt keine Teilvorschau innerhalb
+eines einzelnen Änderungsauftrags.
+
+Die geschlossene Chatkante zeigt den laufenden Auftrag, das bestehende
+Aktivitätsfeld den tatsächlichen Ausführungs- oder Speicherstatus. Bei
+nativen Zeichenaufträgen markiert nach 350 ms eine gestrichelte Ecke
+den ersten bestimmbaren Anker, sofern sichtbar. Materialaufträge behalten
+ihre eigene Vorschau. Eingabe, Scrollen, Abschluss oder Fehler entfernen
+die Ecke. Sie ist kein Vorschaubild und kein Speicherbeleg.
+
+Interaktive Materialien melden im Katalog ihre Standardgröße
+(`defaultViewport`). Reine Platzierung erfordert keine Inhaltsvorschau.
+Frühe Teiländerungen sind optional. Jede erfolgreiche Szenenänderung hat
+eine eigene Revision und einen eigenen Rücknahmeschritt. Die automatische
+Rücknahme des Agenten betrifft nur den letzten gültigen Beleg.
+
+Bei bekanntem Bildpfad kann `inspect_canvas({lesson, imagePath})` die
+Tafel und ein einzelnes Bild der Stunde gemeinsam liefern. Der Pfad muss
+als Bild im aktuellen Materialkatalog stehen. Es gelten die Materialrechte
+und der Versionsnachweis von `read_material`, auch bei eigener Zieltafel.
+Alternativ lädt `soleImage:true` nur bei genau einem gelisteten Bild dessen Inhalt. Bei null oder mehreren Bildern bleibt es beim Katalog. Ohne Bildoption werden keine Bilddaten geladen. Für die reine Platzierung
+genügt der Pfad. Die Revision gilt für den gelesenen Tafelstand.
 
 ## Anschluss und Zuständigkeit
 
@@ -62,7 +98,60 @@ Beispiel nach einem frischen Inspect; Szeneinheiten, x/y links oben, Winkel Radi
 }
 ```
 
-Weitere Operationen: `setText {elementId,text}` für freien unformatierten Text;
+### Native Zeichnungen
+
+Ein `apply` enthält bis zu 100 Operationen. Dieses Beispiel zeigt eine
+Kombination für `operations`. Alle Koordinaten und Endpunkte sind absolut.
+
+```json
+[
+  {"type":"shape","key":"a","x":80,"y":80,"width":200,"height":90,"label":{"text":"Ursache","fontSize":24}},
+  {"type":"shape","key":"b","shape":"ellipse","x":480,"y":80,"width":220,"height":90,"label":{"text":"Wirkung"}},
+  {"type":"arrow","key":"ab","start":{"key":"a"},"end":{"key":"b"}},
+  {"type":"style","target":{"key":"ab"},"color":"#20578b","strokeWidth":3},
+  {"type":"line","key":"rule","start":{"x":80,"y":200},"end":{"x":700,"y":200},"strokeStyle":"dashed"}
+]
+```
+
+- `line` verbindet freie Punkte. Bei `arrow` darf jeder Endpunkt auch eine
+  Grundform über `{elementId}` oder einen früheren `{key}` im selben Auftrag
+  benennen. Material, gesperrte Ziele und sich überlappende Endpunkte scheiden aus.
+  Gerade gebundene Pfeile über ihre Träger bewegen. Komplexe Pfeile in der
+  Lehreransicht bearbeiten.
+- `shape.label` bindet nativen Text an Rechteck, Ellipse oder Raute.
+  `created[key]` enthält zuerst die Form-ID, danach die Text-ID. Die Engine
+  misst den Text und kann die Form beim Anlegen vergrößern. `setText` auf der
+  Form-ID ändert die einfache Beschriftung innerhalb der vorhandenen Fläche.
+- `style.target` akzeptiert `{elementId}` oder einen früheren Zeichnungsschlüssel
+  `{key}`. Farbe und Füllung als `#rrggbb`, Füllung auch `transparent`.
+  Formen, Linien und Pfeile unterstützen `color`, `strokeWidth` (0,5–12) und
+  `strokeStyle` (solid, dashed, dotted) auch beim Anlegen. Nur Formen erhalten
+  `fill`. Freier einfacher Text unterstützt `color` und bei automatischer Breite
+  ohne Bindungen `fontSize` (12–200). Eine Beschriftung erhält optional eigene
+  `color` und `fontSize` beim Anlegen.
+- Neue Einzelbilder und HTML-Embeds mit `material` optional direkt proportional
+  einpassen. `width` und/oder `height` (1–20000) begrenzen den Rahmen ab `x,y`
+  links oben. Ohne Maße gilt die Standardgröße. Bei mehrseitigen Importen,
+  anderen Medien oder Quellentausch keine Maße angeben. Annotationsgruppen
+  entstehen vor dem Commit, damit die bestätigte Revision für Undo gültig bleibt.
+- `group`, `ungroup` und `move` mit `targets: [{key}, {elementId}, …]` arbeiten
+  auf einfachen nativen Zeichnungen, maximal 100 Ziele. Bei `move` zusätzlich
+  `dx,dy` in Szeneneinheiten. Alle Träger und verbundenen Pfeile angeben.
+  Beschriftungen folgen automatisch. Gruppen sind flach, vorhandene Gruppen
+  vollständig angeben. Keine Materialien, gesperrten Elemente oder Stiftspuren.
+  Eine Gruppe bleibt über die normalen `groupIds` bearbeitbar.
+- `state.layout` nennt den sichtbaren Bereich `visible`, einen möglichen freien
+  Bereich `free` (32 × 24 Raster), teilweise sichtbare IDs `clipped`, die Anzahl
+  außerhalb (`outside`) und mögliche Textüberschneidungen `textOverlaps`.
+  Die Prüfung nutzt Engine-Maße und umschließende Rechtecke. Sie ist begrenzt
+  (`limited`), prüft keine Embed-Inhalte und erzwingt keine Korrektur.
+- `view_canvas` kann im persönlichen Mac-Host auch ein sichtbares Zeichenobjekt
+  mit Rand aufnehmen. `expectedRevision` verwirft veraltete Aufnahmen. Kamera
+  und Raum bleiben unverändert.
+ einen gemeinsamen Verlaufsschritt. Clips bleiben separat.
+  Bei einer ungültigen Referenz wird kein Teil des Entwurfs übernommen.
+
+`setText {elementId,text}` ersetzt auch freien unformatierten Text.
 `transform {elementId,x,y,width,height,angle?}` nutzt den bestehenden Verbundpfad.
 Material-/Papierproportionen und Sperren gelten weiter. Freier Text wird hier nur
 proportional skaliert; formatierter/gebundener Text und Verbünde mit Rich Text

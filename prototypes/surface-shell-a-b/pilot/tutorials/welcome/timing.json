@@ -1,0 +1,23 @@
+{
+  "organize": { "archive": 3075, "classes": 5680, "subject": 8601, "series": 9647, "lesson": 10618 },
+  "teach": { "canvas": 2796 },
+  "create": { "assistant": 2712, "open": 4380, "typing": 8481, "finished": 12014 },
+  "archive": { "menu": 1180, "eighth": 5898, "select": 6956, "expand": 9455 },
+  "lesson": { "expand": 1010, "select": 3943 },
+  "canvas": { "image": 2653 },
+  "play": { "next": 787 },
+  "solution": { "next": 3219 },
+  "result": { "next": 2429 },
+  "library": { "worksheet": 10394 },
+  "worksheet": { "drag": 1357, "used": 3905 },
+  "room": { "room": 3551 },
+  "view": { "clip": 3380, "number": 6550, "projection": 9370 },
+  "keySheet": { "drag": 3156 },
+  "answers": { "ice": 6670, "water": 9290 },
+  "student": { "back": 5640 },
+  "assistant": { "question": 4404, "request": 9070, "answer": 12622, "exercise": 14080, "arrange": 18138 },
+  "settings": { "material": 3586, "independent": 7244, "connect": 10772, "gear": 13342, "account": 15185, "example": 16601, "film": 18459, "worksheet": 19954, "stay": 21463, "assistant": 23830, "modelList": 25169, "modelEffort": 27782, "models": 29631, "quota": 34260, "disabled": 38888 },
+  "recap": { "archive": 2482, "panel": 7050, "canvas": 9691, "toolbar": 12807 },
+  "formats": { "assistant": 462, "image": 2122, "film": 5138, "worksheet": 7938 },
+  "bye": { "exit": 6016 }
+}

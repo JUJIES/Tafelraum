@@ -1,0 +1,41 @@
+[
+  {
+    "frage": "Ich möchte in der 8b eine anschauliche Stunde zu den Aggregatzuständen von Wasser machen. Entwickle bitte zuerst eine kurze Stundenidee mit einer überraschenden Alltagsfrage.",
+    "antwort": "## Stundenidee für die 8b – Woher kommt das Wasser?\n\n**Überraschende Einstiegsfrage**\n\n> „Warum wird ein eiskaltes Glas außen nass, obwohl es absolut dicht ist?“\n\nDie Frage eignet sich, weil die Schülerinnen und Schüler das Phänomen kennen, aber häufig keine Erklärung dafür haben. Gleichzeitig lassen sich daran alle drei Aggregatzustände von Wasser erarbeiten."
+  },
+  {
+    "frage": "Das Glas ist eine gute Idee! Hier ist mein Foto dazu. Bitte erstelle mir für die 8b die drei Materialien zur Frage „Warum wird ein kaltes Glas außen nass?“ und lege sie in dieser Stunde ab.",
+    "antwort": "Alle drei Materialien für die **8b** sind fertig und in der aktuellen Stunde gespeichert.\n\nDie Aufgaben im **Arbeitsbogen** passen zu den Beispielen aus der **Präsentation**.",
+    "materialien": [
+      {
+        "path": "einstieg.png",
+        "title": "Einstiegsfolie"
+      },
+      {
+        "path": "interaktiv/wasserwelten-v12",
+        "title": "Wasserwelten"
+      },
+      {
+        "path": "interaktiv/glasbogen",
+        "title": "Arbeitsbogen"
+      }
+    ],
+    "anhaenge": [
+      "glas.png"
+    ]
+  },
+  {
+    "frage": "Ergänze vor der Leitfrage noch „Was fällt euch an diesem Glas auf?“ als eigene Folie und erstelle mir ein Lösungsblatt.",
+    "antwort": "Beide Ergänzungen sind im Stundenmaterial gespeichert.",
+    "materialien": [
+      {
+        "path": "beobachtung.png",
+        "title": "Beobachtungsfolie"
+      },
+      {
+        "path": "loesungen.pdf",
+        "title": "Lösungsblatt"
+      }
+    ]
+  }
+]

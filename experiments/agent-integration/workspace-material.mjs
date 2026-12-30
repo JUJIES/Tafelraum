@@ -1,7 +1,7 @@
 import {helperPython} from './host-layout.mjs';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
-import {lstat, mkdtemp, realpath, rm} from 'node:fs/promises';
+import {lstat, mkdtemp, readFile, realpath, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -31,11 +31,14 @@ export function materialWriteProof(result, lessonId) {
 
 // Keep the receipt on the turn even when the tool reply is lost. A failure
 // after dispatch is ambiguous, including an abort or a failed receipt write.
-export function effectRecorder(recordEffect) {
+export function effectRecorder(recordEffect, discardPending) {
   const dispatched = new Map();
   const operationKey = (effect, key) => JSON.stringify([effect.kind, effect.lessonId, key]);
-  async function mutation(effect, key, signal, run, evidence, {repeatable = false} = {}) {
-    if (!recordEffect) return await run();
+  async function mutation(effect, key, signal, run, evidence, {repeatable = false, beforeDispatch} = {}) {
+    if (!recordEffect) {
+      if (beforeDispatch) await beforeDispatch();
+      return await run();
+    }
     const operation = operationKey(effect, key);
     signal?.throwIfAborted();
     if (dispatched.has(operation)) throw Error('Dieser Schritt wurde bereits ausgelöst. Prüfe zuerst den gespeicherten Stand.');
@@ -43,8 +46,18 @@ export function effectRecorder(recordEffect) {
     dispatched.set(operation, receipt);
     try {
       await recordEffect({...receipt, status: 'pending'});
+    } catch (error) {
+      dispatched.delete(operation);
+      throw error;
+    }
+    // Recheck after the journal write. Only this phase is known not to
+    // have sent a command. Once run starts, a lost reply must block retries.
+    try {
+      signal?.throwIfAborted();
+      if (beforeDispatch) await beforeDispatch();
       signal?.throwIfAborted();
     } catch (error) {
+      await discardPending?.(receipt.id);
       dispatched.delete(operation);
       throw error;
     }
@@ -220,7 +233,11 @@ export async function checkDigitalPackage(kit, packageDirectory, signal) {
   const checked = JSON.parse(stdout);
   if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
   if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
-  return {id: checked.id, files: checked.files};
+  // A script can create a canvas at load time. Static native HTML and SVG
+  // require no density transition, including printed-page markup.
+  const entry = await readFile(join(packageDirectory, checked.entry), {encoding:'utf8', signal});
+  const verifyZoom = checked.displayDensity === 'v1' || /<(?:canvas|script)\b|data-tafelraum-(?:surface|paint)/i.test(entry);
+  return {id: checked.id, files: checked.files, defaultViewport: checked.defaultViewport, verifyZoom};
 }
 
 export async function importPackage({lessons, lesson, directory, workspace, signal}) {
@@ -229,7 +246,11 @@ export async function importPackage({lessons, lesson, directory, workspace, sign
   return withMaterialStaging('tafelraum-package-import-', async staging => {
     await checkWorkspace();
     const packageDirectory = await snapshotPackage({workspace, directory, staging, signal});
-    await checkDigitalPackage(lessons.kit, packageDirectory, signal);
+    const {verifyZoom} = await checkDigitalPackage(lessons.kit, packageDirectory, signal);
+    if (verifyZoom) {
+      const {inspectMaterial} = await import('./material-browser.mjs');
+      await inspectMaterial({workspace: staging, directory: basename(packageDirectory), actions:[{type:'read'}], signal, verifyZoom});
+    }
 
     await checkWorkspace();
     await confirmActiveLesson(lessons, lesson, signal);

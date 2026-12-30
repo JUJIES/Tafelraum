@@ -1,0 +1,112 @@
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{
+  --bg:#101416;--board:#191f21;--toolbar:#222b2e;--text:#eef3f3;--text-muted:#a5b4b6;
+  --success:#72dfbb;--on-accent:#092b20;--danger:#ff8a82;--line:#ffffff16;--line-strong:#ffffff3b;
+  min-height:100vh;background:var(--bg);color:var(--text);padding:0 4vw 26px;
+}
+.light{
+  --bg:#eff2f1;--board:#fafbf9;--toolbar:#e5ebe8;--text:#142f2b;--text-muted:#586965;
+  --success:#097455;--on-accent:white;--danger:#b03639;--line:#102e251a;--line-strong:#102e2544;
+}
+.wrap{max-width:1460px;margin:auto}
+button{color:inherit;background:transparent;font:inherit;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--success);outline-offset:-2px}
+nav,header,footer,.intro,.tools,.switches,strong,.tabs,aside,h2{display:flex;align-items:center}
+nav,header,footer,.intro{justify-content:space-between}
+nav{height:80px;border-bottom:1px solid var(--line)}
+strong{gap:10px;font-size:17px;letter-spacing:-.4px}
+strong svg{color:var(--success);width:26px;height:26px}
+.switches,.tools{gap:8px}
+:is(nav,header,.intro,.tabs) button{font-size:14px;font-weight:550;min-height:48px;min-width:48px;display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:24px;color:var(--text-muted)}
+:is(nav,header,.intro,.tabs) button:hover,.tabs button[aria-pressed=true]{background:var(--toolbar);color:var(--text)}
+:is(nav,header,.intro,aside) svg:not(strong svg){width:18px;height:18px}
+.switches button:first-child{padding:0 12px}
+.switches b{background:var(--line-strong);width:34px;height:20px;border-radius:20px;display:flex;align-items:center;padding:3px}
+.switches b:after{content:'';background:var(--bg);border-radius:50%;height:14px;width:14px}
+.switches button[aria-pressed=true]{color:var(--success)}
+.switches button[aria-pressed=true] b{background:var(--success);justify-content:flex-end}
+.intro{margin:clamp(22px,5vh,66px) 0 24px}
+h1{font-size:clamp(30px,3.2vw,48px);font-weight:550;letter-spacing:-.033em}
+.tools .demo{background:var(--text);color:var(--bg);padding:0 20px}
+.tools .demo:hover{background:var(--success);color:var(--on-accent)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.study{border:1px solid var(--line);border-radius:22px;overflow:hidden;background:var(--board)}
+header{padding:22px 14px 0 24px}
+h2{gap:10px;font-size:21px;letter-spacing:-.6px;font-weight:580}
+i{font:600 12px ui-monospace,monospace;color:var(--success);border:1px solid var(--line-strong);border-radius:7px;display:grid;place-items:center;width:25px;height:25px}
+header p{font-size:13px;color:var(--text-muted);margin-top:8px}
+.stage{display:grid;place-items:center;height:clamp(370px,50vh,490px);background:radial-gradient(ellipse at center,color-mix(in srgb,var(--success) 3%,transparent),transparent 67%)}
+.timer-widget{position:relative;width:300px;height:328px;font-family:inherit}
+.timer-widget canvas{position:absolute;inset:0;width:300px;height:292px;pointer-events:none;display:none}
+.gpu canvas{display:block}
+.gpu .timer-widget__dial>svg{opacity:0}
+.timer-widget .timer-widget__stop{font-weight:550!important}
+.timer-widget .timer-widget__time>span,.timer-widget .timer-widget__editor>input{font-weight:530;letter-spacing:-1.9px}
+.timer-widget__time>span{font-size:42px}
+.timer-widget .timer-widget__time small{font-weight:500;letter-spacing:.3px}
+.timer-widget .timer-widget__actions .timer-widget__start{font-size:15px;font-weight:600;min-width:126px}
+.v0 .timer-widget__progress{stroke-width:7}
+.v1 .timer-widget__progress{stroke-width:15}
+.v1 .timer-widget__actions .timer-widget__start{background:linear-gradient(115deg,var(--timer-ink),var(--success));box-shadow:inset 0 1px 1px #ffffff57,0 5px 22px #1cebb41a}
+.v2 .timer-widget__progress{stroke-width:4;filter:drop-shadow(0 0 6px var(--success))}
+.v2 .timer-widget__time>span,.v2 .timer-widget__editor>input{font-weight:350}
+.v2 .timer-widget__actions .timer-widget__start{background:color-mix(in srgb,var(--success) 12%,transparent);border:1px solid color-mix(in srgb,var(--success) 32%,transparent);color:var(--success)}
+.v2 .timer-widget__actions .timer-widget__start:hover:enabled{color:var(--on-accent)}
+.v2 .timer-widget__actions .timer-widget__start:focus-visible{outline-color:var(--success)}
+.timer-widget__time small{line-height:15px}
+.running .timer-widget__time small{opacity:0}
+.running .timer-widget__time>span{transform:translateY(11px) scale(1.09)}
+.running .timer-widget__time>span.is-long{transform:translateY(11px)}
+.v3 .timer-widget__progress{stroke-width:14}
+.outgoing{position:absolute;inset:0;pointer-events:none;visibility:hidden}
+.outgoing .timer-widget__stop{display:grid;place-items:center}
+.outgoing .timer-widget__stop[data-active=true]{color:var(--timer-ink)!important;font-weight:900!important}
+footer{padding:14px 22px;color:var(--text-muted);font:12px ui-monospace,monospace;border-top:1px solid var(--line)}
+aside{gap:10px;color:var(--text-muted);font-size:14px;line-height:1.55;margin-top:24px}
+aside svg{color:var(--success);flex-shrink:0}
+.tabs{gap:4px;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{padding:0 16px}
+.solo{grid-template-columns:1fr}
+.solo .stage{height:clamp(400px,calc(100vh - 425px),690px)}
+.solo .timer-widget{transform:scale(1.1)}
+@media(min-height:890px){.solo .timer-widget{transform:scale(1.28)}}
+@media(min-height:980px){.solo .timer-widget{transform:scale(1.52)}}
+@media(min-width:1350px) and (min-height:850px){.grid:not(.solo) .timer-widget{transform:scale(1.16)}}
+@media(min-width:980px) and (max-width:1060px){main{padding-inline:2vw}.grid{gap:12px}}
+@media(max-width:979px){.grid:not(.solo){grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr))}}
+@media(max-width:600px){
+  nav{height:68px}.intro{flex-wrap:wrap;gap:8px;margin:18px 0}
+  .solo .stage{height:380px}.solo .timer-widget{transform:none}
+  .tabs button{padding:0 9px;font-size:13px}
+  .switches{gap:0}.switches button:first-child{padding:0 4px}
+  strong{font-size:15px;gap:5px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .timer-widget__time>span{transition:transform .53s cubic-bezier(.4,0,.2,1)}
+ .timer-widget__time small{transition:opacity .24s ease .21s}
+ .running .timer-widget__time small{transition-delay:0s}
+ .outgoing{animation:fadeScale .3s ease-out}
+ @keyframes fadeScale{from{visibility:visible;opacity:1}to{visibility:visible;opacity:0}}
+ .timer-widget__dial:not(.is-running) .timer-widget__stop{animation:appearScale .42s ease-out}
+ @keyframes appearScale{from{opacity:0}to{opacity:1}}
+ .timer-widget__actions button{transition:opacity .2s,transform .15s}
+ .timer-widget__actions button:active:enabled{transform:scale(.94)}
+
+}
+
+/* Keep the time horizontal. The numerals travel with the dial's easing,
+   while only the engraved scale rotates. */
+@media(prefers-reduced-motion:no-preference){
+ .v3 .gpu :is(.timer-widget__time>span,.timer-widget__time small){transition:none}
+ .v3 .gpu .timer-widget__time>span{transform:translateY(calc(11px * var(--centre,0))) scale(calc(1 + .09 * var(--centre,0)))}
+ .v3 .gpu .timer-widget__time>span.is-long{transform:translateY(calc(11px * var(--centre,0)))}
+ .v3 .gpu :is(.timer-widget__time small,.timer-widget__dial .timer-widget__stop,.outgoing){
+   opacity:var(--scale-ink,1);animation:none;visibility:visible;
+ }
+ .v3 .gpu.running .timer-widget__time small[data-departing]{font-size:0;letter-spacing:0}
+ .v3 .gpu.running .timer-widget__time small[data-departing]::before{
+   content:attr(data-departing);font-size:12px;letter-spacing:.3px;
+ }
+}

@@ -6,15 +6,15 @@ import {setTimeout as delay} from 'node:timers/promises';
 export async function replyAsFixture(request, response, {authoring = false} = {}) {
   const body = await readJson(request, 13 * 1024 * 1024);
   const input = JSON.stringify(body.input ?? []);
-  const user = body.input?.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
-  const prompt = user?.content?.findLast(item => item.text?.includes('Auftrag:'))?.text.split('\nAuftrag: ').at(-1) ?? '';
+  const user = body.input?.findLast(item => item.role === 'user');
+  const prompt = user?.content?.[0]?.text ?? '';
   const id = randomUUID();
   if (prompt === 'Prüfe die laufende Markdown-Antwort.') return streamExample(response, id);
   if (authoring && prompt === 'Speichere die angehängte Kontextdatei für diese Stunde.') {
-    const received = user.content.map(item => /Kontextdatei .*? \(([a-f0-9]{64})\)/.exec(item.text ?? '')?.[1]).find(Boolean);
+    const received = user.content.map(item => /Kontextdatei .*? \(([a-f0-9]{64}), \d+ Bytes\)/.exec(item.text ?? '')?.[1]).find(Boolean);
     const called = body.input.slice(body.input.lastIndexOf(user) + 1).some(item => item.type === 'function_call_output');
     const item = received && !called
-      ? {type: 'function_call', call_id: id, name: 'lesson_context', arguments: JSON.stringify({action: 'save', id: received})}
+      ? {type: 'function_call', call_id: id, namespace: 'sources', name: 'lesson_context', arguments: JSON.stringify({action: 'save', id: received})}
       : {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Kontextauftrag abgeschlossen.'}]};
     return reply(response, id, item);
   }
@@ -94,14 +94,13 @@ function authoringTurn(body, user, id) {
     ['read_kit', {paths: ['README.md', 'AGENTS.md',
       ...['tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial', 'tafelraum-interactive-html',
         'tafelraum-canvas-vorbereiten'].map(name => '.agents/skills/' + name + '/SKILL.md'),
-    ]}],
+    ]}, 'kit'],
     ['read_kit', {paths: ['docs/agent-references/README.md', 'docs/agent-references/LAYOUT.md',
       'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md', reference, reference.replace('.html', '.css'),
-    ]}],
-    ['lesson_status', {}],
-    ['begin_worksheet', {}],
-    ['stage_worksheet', authoredDraft(reference)],
-    ['place_worksheet', {}],
+    ]}, 'kit'],
+    ['lesson_status', {}, 'sources'],
+    ['stage_worksheet', authoredDraft(reference), 'worksheets'],
+    ['place_worksheet', {}, 'worksheets'],
   ];
   if (completed > 0) {
     const output = JSON.stringify(turn.filter(item => item.type === 'function_call_output').at(-1).output);
@@ -110,8 +109,8 @@ function authoringTurn(body, user, id) {
     }
   }
   if (completed < actions.length) {
-    const [name, args] = actions[completed];
-    return {type: 'function_call', call_id: id, name, arguments: JSON.stringify(args)};
+    const [name, args, namespace] = actions[completed];
+    return {type: 'function_call', call_id: id, namespace, name, arguments: JSON.stringify(args)};
   }
   return {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Referenztest archiviert und platziert.'}]};
 }
@@ -127,7 +126,7 @@ function authoredDraft(path) {
 <section><h2>2. Entscheidung begründen</h2><p>Empfiehl den Weg mit weniger Querungen und begründe mit „weil“.</p>${second}</section>
 </main></body></html>`;
   return {
-    title, solutionTitle, revision: false,
+    title, solutionTitle,
     references: [{path, adaptation: 'Zwei nummerierte Arbeitsschritte mit einer jeweils eigenen Schreibfläche.'}],
     worksheetHtml: sheet(title, '<textarea id="observation" name="observation" aria-label="Beobachtung"></textarea>', '<textarea id="reason" name="reason" aria-label="Begründung"></textarea>'),
     solutionHtml: sheet(solutionTitle, '<p class="answer">Weg A ist 220 m kürzer. Weg B hat zwei Querungen weniger.</p>', '<p class="answer">Ich empfehle Weg B, weil er eine Querung hat und Weg A drei.</p>'),

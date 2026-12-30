@@ -1,6 +1,9 @@
 # UI Brief – Live Canvas Clip-Modus
 
-**Aktuelle Host-UI ab D-203/D-208/D-209:** `Clip aufnehmen` nimmt per Materialtipp oder Ausschnittzug auf; Clipnummern und 1–9 zeigen direkt, × führt zur Canvasansicht. Gespeicherte Ausschnitt- und Materialrahmen bleiben auf der Lehrerfläche auch ohne Präsentation sichtbar; die Nummer bleibt beim aktiven Rahmen stehen. Die unten beschriebene manuelle Host-Umschaltung `Frei`/`Clip`, automatische Aktivierung beim Aufziehen, Ausblendung der Rahmen in `Frei` und Ersatz der Nummer durch `Live` sind historisch. Clipgeometrie, begrenzte Remote-Teilnehmerkamera und Rückruf durch erneute Nummer gelten weiter. [Room-UI-Brief](19_ROOM_CANVAS_PILOT_UI_BRIEF.md).
+**Aktuelle Host-UI ab D-203/D-208/D-209:** `Clip aufnehmen` nimmt per Materialtipp oder Ausschnittzug auf; Clipnummern und 1–9 zeigen direkt, × führt in Room zum Wartebild. Gespeicherte Ausschnitt- und Materialrahmen bleiben auf der Lehrerfläche auch ohne Präsentation sichtbar; die Nummer bleibt beim aktiven Rahmen stehen. Die unten beschriebene manuelle Host-Umschaltung `Frei`/`Clip`, automatische Aktivierung beim Aufziehen, Ausblendung der Rahmen in `Frei` und Ersatz der Nummer durch `Live` sind historisch. Clipgeometrie, begrenzte Remote-Teilnehmerkamera und Rückruf durch erneute Nummer gelten weiter. [Room-UI-Brief](19_ROOM_CANVAS_PILOT_UI_BRIEF.md).
+
+**Bestätigte Materialansicht in Room (2026-12-29)**
+Direktes Zeigen und Aufruf per Nummer markieren dasselbe Material erst nach Bestätigung durch Room. Die Lehreransicht verwendet die grüne Live-Kontur des Ausschnittclips und lässt das Monitor-Symbol ohne Buttonfläche jadegrün leuchten. Bei reduzierter Bewegung bleibt die Kontur ruhig. Timer, Glücksrad und Taschenrechner erhalten ein Rechteck um das gesamte Widget. Andere Materialien behalten ihre Kontur gemäß D-306. Drehung und Zoom gelten für beide Wege. Direktes Zeigen nutzt einen vorhandenen Rahmen oder zeigt vorübergehend einen ohne Nummer. Es ändert weder Clipfolge noch Archiv.
 
 Stand: 5. September 2026. Umgesetzt und als `poc-20260905-clips-01` bereitgestellt; keine Teilnehmerbearbeitung. Prüfstand und Hardwaregrenzen in [Betrieb/Test](../implementation/06_LIVE_CANVAS_BETRIEB_UND_TEST.md).
 
@@ -32,8 +35,8 @@ D-306 präzisiert ausschließlich Materialcliprahmen: Ihre sichtbare Kontur übe
 D-311: Ausschnitt- und Materialclipnummern verwenden dieselbe sichtbare Kachel:
 bei 100 Prozent Canvaszoom 48 × 48 px mit 24-px-Ziffer, darüber keine weitere
 Vergrößerung. Unter 100 Prozent schrumpfen Ziffer, Hintergrund und Innenabstand
-proportional zum Canvaszoom. Die unsichtbare Trefferfläche bleibt 48 × 48 px;
-Hover erzeugt keine größere Hintergrundkachel. Aktivzustand, Tastaturfokus,
+proportional zum Canvaszoom. Der Verschiebegriff rechts oben folgt derselben
+Skalierung. Beide Trefferflächen bleiben 48 × 48 px groß. Hover vergrößert keine der beiden Kacheln. Aktivzustand, Tastaturfokus,
 Zeigen und Nummernmenü bleiben am vorhandenen Button. Reine Lehreranzeige,
 keine gespeicherte Nummerngröße oder Änderung der Clipgeometrie.
 

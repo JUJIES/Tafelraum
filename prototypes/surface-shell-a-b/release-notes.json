@@ -1,4 +1,64 @@
 {
+  "0.2.10": [
+    "Bei einer Mehrfachauswahl bleibt jedes Objekt einzeln markiert. Du kannst alle gemeinsam verschieben.",
+    "Timer, Glücksrad und Taschenrechner bleiben beim Zoomen besser lesbar. Alarm und Ticken lassen sich getrennt schalten.",
+    "Auf dem Mac zeigt Room vergrößerte Ausschnitte mit höherer Auflösung. Der erste Wechsel zur Übersicht läuft auf dichten Tafeln flüssiger."
+  ],
+  "0.2.9": [
+    "Beim Blättern bereitet Tafelraum die Bilder benachbarter Stunden vor.",
+    "Volle Tafeln brauchen beim Schreiben, Verschieben und Zoomen weniger Rechenarbeit. Schnelle Zoombewegungen werden zuverlässiger übernommen.",
+    "Die Raumansicht zeigt Stiftbewegungen direkt an. Lange Markierungen werden im Hintergrund berechnet.",
+    "Bei Chatantworten und beim Verschieben der Werkzeugleiste zeichnet die App weniger neu."
+  ],
+  "0.2.8": [
+    "Stunden mit vielen Bildern und handschriftlichen Notizen öffnen sich schneller.",
+    "Beim Verschieben der Tafel wird die Kameraposition getrennt vom Tafelinhalt gespeichert.",
+    "Der Unterrichtsassistent bestätigt einen Stundenwechsel erst, wenn die neue Tafel erreichbar ist."
+  ],
+  "0.2.7": [
+    "Große Klassen laden beim Scrollen nur die benötigten Stundeneinträge. Beim Wechsel siehst du sofort, welche Stunde du ausgewählt hast.",
+    "Die Seitenleisten brauchen beim Ein- und Ausklappen weniger Rechenarbeit. Geschlossene Tafeln sind vor verspäteten Speicheraufrufen geschützt."
+  ],
+  "0.2.6": [
+    "Unter Einstellungen kannst du die Leistungsdiagnose sofort oder beim nächsten Start aktivieren. Sie erfasst Bildrate, Ladezeiten und Systemlast lokal.",
+    "Über das Gehirnsymbol im Unterrichtsassistenten kannst du das Lernen aus deiner Arbeit einschalten und zusammengefasste Vorlieben ansehen.",
+    "Der Taschenrechner ist auf der Tafel verfügbar."
+  ],
+  "0.2.5": [
+    "Der Unterrichtsassistent kann Tafelbilder aus bearbeitbaren Formen, Pfeilen und Beschriftungen erstellen. Während du schreibst, bleibt dein Stiftstrich geschützt.",
+    "Nach einem bestätigten Abbruch kannst du den Auftrag mit „Mach weiter“ fortsetzen.",
+    "Für Hörmaterial kann der Assistent Dialoge erstellen und bei Bedarf eine zweite Hörprobe einholen.",
+    "Bei der ChatGPT-Anmeldung kannst du zwischen Browser und Gerätecode wählen. Der QR-Code öffnet die Anmeldeseite auf deinem Smartphone."
+  ],
+  "0.2.4": [
+    "Klassen und Stunden wechseln schneller. Auch beim Schreiben und Speichern großer Tafelbilder gibt es weniger Wartezeit.",
+    "Aktive Werkzeuge leuchten jadegrün. Der Laser zieht eine feinere Spur und das Menü Präsentieren bleibt über der Werkzeugleiste sichtbar.",
+    "Die Einführung hat eine gleichmäßigere Stimme und hebt die Bereiche mit einem feinen Rahmen hervor.",
+    "Bei einem Ladefehler versucht die Raumansicht einmal, das Video erneut zu starten. Bleibt der Fehler bestehen, siehst du einen Hinweis am Pult."
+  ],
+  "0.2.3": [
+    "Die Einführung begleitet dich mit überarbeiteter Sprache und präziser abgestimmten Aktionen durch alle elf Kapitel.",
+    "Beim Verschieben auf dem Mac bleibt die Hand sichtbar. Abgebrochene Bewegungen von Videos und Formleisten lassen sich zuverlässiger zurücknehmen."
+  ],
+  "0.2.2": [
+    "Tag und Nacht, eine eingelassene Tafel und der farbige Pfad zur aktuellen Stunde geben Orientierung.",
+    "Archiv, Unterrichtsassistent und Werkzeuge lassen sich am Rand öffnen. Ziehe die Werkzeugleiste an eine Tafelkante, um ihre neue Position auszuprobieren.",
+    "Willkommen im Tafelraum führt dich interaktiv durch den Unterricht. Verbesserungen bei Materialsuche, Vorschauen und Clip-Bearbeitung ergänzen den Einstieg."
+  ],
+  "0.2.1": [
+    "Über die Lupe im Chat kannst du eine zusätzliche KI-Prüfung einschalten. Die Freigabe findest du unter Agentenrechte.",
+    "Der Unterrichtsassistent kann passende Materialbeispiele suchen und Entwürfe auf verschiedenen Bildschirmgrößen prüfen.",
+    "Geführte Übungen erleichtern den Einstieg. Beim Platzieren von Materialien siehst du die Vorschau direkt auf der Tafel."
+  ],
+  "0.2.0": [
+    "Der optionale Unterrichtsassistent auf dem Mac ist enger mit der Tafel und dem Stundenarchiv verbunden. Gesprächswechsel und verspätete Antworten sind besser abgesichert.",
+    "Beim Stundenwechsel wartet Tafelraum auf laufende Materialimporte und das Einfügen bearbeitbarer Bildkopien. Markierungen und Abdeckungen lassen sich zuverlässiger bearbeiten.",
+    "In der Raumansicht schützt das Rückgängigmachen zwischenzeitliche Änderungen auf der Lehrertafel. Unterbrochene Gesten werden verworfen."
+  ],
+  "0.1.154": [
+    "Unter Einstellungen → Unterrichtsassistent kannst du ChatGPT jetzt auch mit einem Gerätecode auf deinem Smartphone verbinden. Die Anmeldung per Gerätecode muss in ChatGPT erlaubt sein.",
+    "Du kannst eine laufende Anmeldung abbrechen. Wenn die Modellliste nicht rechtzeitig lädt, versucht Tafelraum den Abruf einmal erneut."
+  ],
   "0.1.153": [
     "Der Unterrichtsassistent kann MP3-, WAV- und Ogg-Dateien herunterladen und in HTML-Materialien einbetten.",
     "Er kann auch Download-Schaltflächen auf Webseiten nutzen. Bei einer Sicherheitsprüfung kannst du den Browser kurz übernehmen und den Assistenten danach im selben Tab fortfahren lassen."

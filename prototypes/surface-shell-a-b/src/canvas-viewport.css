@@ -1,0 +1,113 @@
+.app-shell[data-sliding-archive] :is(.canvas-engine, .archive-panel) {
+  --archive-motion: var(--panel-motion);
+}
+.app-shell[data-sliding-lesson-chat] :is(.canvas-viewport, .lesson-chat-panel) {
+  --chat-motion: var(--panel-motion);
+}
+.archive-tree, .archive-panel-header, .lesson-chat-content > * {
+  --archive-motion: initial;
+  --chat-motion: initial;
+}
+.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat]) .workspace { overflow-x: visible; }
+
+/* The teacher workspace still owns the live layout. A separate clip follows
+   the assistant, while its inverse translation keeps the drawing stationary.
+   The archive uses the independent translate property to move the origin.
+   Neither movement scales the bitmap. */
+.app-shell .workspace {
+  background: transparent;
+  --archive-clip: calc(var(--archive-offset) - var(--archive-panel-width));
+}
+.app-shell[data-lesson-chat] .workspace {
+  --chat-rail: 48px;
+  --chat-travel: calc(var(--lesson-chat-expanded-width) - var(--chat-rail));
+  --chat-clip: calc(var(--canvas-right) - var(--lesson-chat-expanded-width));
+}
+
+/* Hold the larger bitmap throughout a slide. On close reserve the width
+   immediately, before the compositor can expose previously covered pixels. */
+@supports (width: round(down, 9.5px, 1px)) {
+  :root[data-archive="closed"] .app-shell .workspace {
+    --archive-clip: calc(48px - var(--archive-panel-width));
+  }
+  :root[data-archive="open"] .app-shell .workspace {
+    --archive-clip: calc((var(--archive-panel-width) - 48px) * (round(down, var(--archive-progress), 1) - 1));
+  }
+  .app-shell[data-lesson-chat="closed"] .workspace {
+    --chat-clip: calc(0px - var(--chat-travel));
+  }
+  .app-shell[data-lesson-chat="open"] .workspace {
+    --chat-clip: calc(var(--chat-travel) * (round(down, var(--lesson-chat-progress), 1) - 1));
+  }
+}
+
+.canvas-viewport {
+  position: absolute;
+  inset: 0 auto 0 calc(0px - var(--archive-offset) - var(--chat-travel, 0px));
+  /* Add back the same lengths that layout subtracted. Two independent
+     insets can disagree by 1/64 px and reset WebKit's backing bitmap. */
+  width: calc(100% + var(--archive-offset) + var(--canvas-right) - var(--chat-rail, 0px));
+  overflow: clip;
+  pointer-events: none;
+  transition: transform var(--chat-motion, 0s);
+}
+/* The transparent margin must pass clicks through. Both the editor and
+   its sibling dialogs (recovery and notes) handle their own input. */
+.canvas-viewport > :is(.canvas-engine, dialog) {
+  pointer-events: auto;
+}
+.canvas-viewport > .canvas-engine {
+  left: calc(var(--archive-panel-width) + var(--chat-travel, 0px));
+  right: calc(var(--archive-clip) + var(--chat-clip, 0px)
+    - var(--dock-clip-left, 0px) - var(--dock-clip-right, 0px));
+  bottom: calc(0px - var(--dock-clip-top, 0px) - var(--dock-clip-bottom, 0px));
+  overflow: clip;
+  background: var(--canvas);
+  transition: transform var(--chat-motion, 0s), translate var(--archive-motion, 0s);
+}
+:root[data-archive="closed"] .canvas-viewport > .canvas-engine {
+  translate: calc(48px - var(--archive-panel-width)) 0;
+}
+.app-shell[data-lesson-chat="closed"] .canvas-viewport {
+  transform: translateX(var(--chat-travel));
+}
+.app-shell[data-lesson-chat="closed"] .canvas-viewport > .canvas-engine {
+  transform: translateX(calc(0px - var(--chat-travel)));
+}
+
+/* Edge transfer only. Keep the full bitmap while the workspace interpolates.
+   The viewport clips the trailing edges and the engine cancels that shift
+   before adding the leading edges. Both translations run on the compositor. */
+[data-dock] > .workspace[data-docking] {
+  overflow: visible;
+  --dock-clip-left: var(--dock-left);
+  --dock-clip-right: var(--dock-right);
+  --dock-clip-top: var(--dock-top);
+  --dock-clip-bottom: var(--dock-bottom);
+}
+[data-dock="left"] > .workspace[data-docking] { --lead-x: var(--dock-size); }
+[data-dock="right"] > .workspace[data-docking] { --trail-x: var(--dock-size); }
+[data-dock="top"] > .workspace[data-docking] { --lead-y: var(--dock-size); }
+[data-dock="bottom"] > .workspace[data-docking] { --trail-y: var(--dock-size); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-dock] > .workspace[data-docking]:not([data-docking="prepare"]) { --transfer: var(--tool-motion); }
+}
+[data-dock] > .workspace[data-docking] > .canvas-viewport {
+  top: calc(0px - var(--dock-clip-top));
+  /* Opposing animated insets can disagree by 1/64 px in WebKit. Restore
+     the integral shell span before subtracting panel widths. */
+  height: round(nearest, 100% + var(--dock-clip-top) + var(--dock-clip-bottom), 1px);
+  left: calc(0px - var(--archive-offset) - var(--chat-travel, 0px) - var(--dock-clip-left));
+  width: round(nearest, 100% + var(--archive-offset) + var(--canvas-right) - var(--chat-rail, 0px)
+    + var(--dock-clip-left) + var(--dock-clip-right), 1px);
+  translate: calc(0px - var(--trail-x, 0px)) calc(0px - var(--trail-y, 0px));
+  transition: transform var(--chat-motion, 0s), translate var(--transfer, 0s);
+}
+:root[data-archive="closed"] .workspace[data-docking] { --transfer-origin: calc(48px - var(--archive-panel-width)); }
+[data-dock] > .workspace[data-docking] > .canvas-viewport > .canvas-engine {
+  right: calc(var(--archive-clip) + var(--chat-clip, 0px));
+  bottom: 0;
+  translate: calc(var(--transfer-origin, 0px) + var(--lead-x, 0px) + var(--trail-x, 0px))
+    calc(var(--lead-y, 0px) + var(--trail-y, 0px));
+  transition: transform var(--chat-motion, 0s), translate var(--transfer, 0s);
+}

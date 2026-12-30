@@ -11,8 +11,8 @@ for (const personal of [true, false]) test('chat scripts isolate ' + (personal ?
   t.after(() => rm(dir, {recursive: true, force: true}));
   await stageChatScripts(dir, personal);
   const files = await readdir(dir);
-  for (const file of ['explanation-samples.mjs', 'turn-diagnostics.mjs', 'read-json.mjs', 'chat-host.mjs', 'image-assets.mjs', 'image-raster.mjs', 'video-context.mjs', 'transcript.mjs', 'web-browser.mjs', 'website-store.mjs', 'website-page.mjs', 'browser-files.mjs', 'browser-map.mjs', 'browser-network.mjs', 'sandbox-check.mjs']) assert.ok(files.includes(file), file);
-  for (const file of ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs']) assert.equal(files.includes(file), personal, file);
+  for (const file of ['material-search.mjs', 'explanation-samples.mjs', 'turn-diagnostics.mjs', 'read-json.mjs', 'chat-host.mjs', 'image-assets.mjs', 'image-raster.mjs', 'video-context.mjs', 'transcript.mjs', 'web-browser.mjs', 'website-store.mjs', 'website-page.mjs', 'browser-files.mjs', 'browser-map.mjs', 'browser-network.mjs', 'sandbox-check.mjs']) assert.ok(files.includes(file), file);
+  for (const file of ['personal-preview.mjs', 'personal-media.mjs', 'speech-live.mjs', 'media-image.mjs']) assert.equal(files.includes(file), personal, file);
   for (const file of ['fixtures', 'start.mjs', 'preview-profile.mjs', 'qa-provider.mjs', 'qa-lessons.mjs', 'model-fixture.mjs']) {
     assert.equal(files.includes(file), !personal, file);
   }
@@ -75,6 +75,25 @@ test('Mac teacher chat and personal diagnostics are independent of updater avail
   }
   const personal = await load({updatesEnabled:false});
   assert.equal(personal.diagnosticRelease.appVersion, delivery.version);
+  // The disabled preview can start and route requests before loading the
+  // full chat host. Only its bootstrap dependencies are present here.
+  for (const file of ['personal-preview.mjs', 'read-json.mjs']) {
+    await copyFile(new URL(file, import.meta.url), join(dir, 'experiments/agent-integration', file));
+  }
+  const {createPersonalLessonChat} = await import(join(dir, 'experiments/agent-integration/personal-preview.mjs'));
+  const preview = await createPersonalLessonChat(join(dir, 'archive'), () => 'http://127.0.0.1:49317');
+  assert.equal(preview.entryMarker, '');
+  const native = await createPersonalLessonChat(join(dir, 'archive'), () => 'http://127.0.0.1:49317', {confirm: async () => false});
+  assert.match(native.entryMarker, /name="tafelraum-lesson-chat" content="personal"/);
+  await native.close();
+  const state = new URL('http://127.0.0.1:49317/_agent-experiment/state');
+  assert.equal(preview.matches(state), true);
+  let status;
+  await preview.handle({method: 'GET', headers: {host: state.host, 'x-tafelraum-agent': '1'}},
+    {writeHead(code) { status = code; }, end() {}}, state);
+  assert.equal(status, 403);
+  assert.equal(preview.matches(new URL('http://127.0.0.1:49317/api/archive')), false);
+  await preview.close();
   const shipped = await load({});
   assert.equal(shipped.teacherMac, true);
   assert.equal(shipped.diagnosticRelease, undefined);

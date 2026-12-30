@@ -83,6 +83,14 @@ Rein additive Arbeit — etwa ein neu erzeugtes Material in einem neuen Dateinam
 
 ## Wiederherstellung
 
+**Prüfhinweis vom 27.12.2026.** Maßgeblich sind der Datenordner der jeweiligen
+Edition und die [aktuellen Grenzen der Wiederherstellung](../DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+Vor dem ersten Rückspielen mit dieser Version den aktuellen Bestand einmal
+öffnen und die Synchronisierung abschließen. Alte, noch unmarkierte Profile
+übernehmen beim ersten Abgleich auch lokale Titel. Danach folgt die bestätigte
+Browserkopie dem Archiv. Ein Serverneustart veranlasst die erneute Bildprüfung.
+Beide Ordner aufbewahren. Offene Entwürfe vor jeder Bereinigung schützen.
+
 1. Tafelraum und schreibende Browserfenster schließen.
 2. Gewünschtes Backup mit `verify-archive-backup.mjs` prüfen.
 3. Backup in einen neuen, getrennten Ordner extrahieren; niemals direkt über das aktive App-Archiv.
@@ -97,9 +105,9 @@ Die Standardablage `data/unterrichtsarchiv-backups/` liegt auf demselben Gerät.
 ### Private Stundennotizen (D-302)
 
 Vollständige Archivbackups müssen `_private/student-notes/` einschließlich der
-Personenlisten, Stundennotizen und Historien erhalten. Bei Wiederherstellung
+Stundennotizen, Historien und für Altbestände benötigten Namenslisten erhalten. Bei Wiederherstellung
 zusammen mit derselben `archive.json` restaurieren; keine einzelnen Notizdateien
 in einen anderen Kurs übertragen. Canvas-/Materialkopien und Exporte enthalten
 diese privaten Daten absichtlich nicht. Unbestätigte Browserentwürfe sind eine
 originlokale Outbox, kein Bestandteil des bestätigten Archivbackups. Details in
-[Vertrag46](46_STUDENT_NOTES.md).
+[Vertrag46](46_LESSON_NOTES.md).

@@ -17,6 +17,7 @@ test("eraser preserves text, shapes and material but removes pen and marker ink"
     customData: { role: "marker-ribbon", tafelraumEraserLockState: true } }), false);
 });
 import {
+  readCanvasSelection, selectedMaterialTarget, pendingAnnotationsByTarget,
   imageGroupIdsAfterIndependentShapeDetach,
   imageAnnotationGroupId,
   getCanvasAnnotationSelectionIntent,
@@ -511,6 +512,23 @@ test("projects a text-owned cover above HTML in native paint order with the text
     { x: 220, y: 70 }, { x: 20, y: 70 }, { x: 20, y: 30 }]);
   assert.deepEqual(projectedCover.scrollAnchor, { x: 0, y: 120 });
   assert.deepEqual(project(JSON.parse(JSON.stringify([text, cover]))), projection, "reload derives the same cover");
+  // The cover has the note's own group, not the HTML sheet's group.
+  const sheet = { ...material, groupIds: [groupId], customData: { materialKind: "interactive-html" } };
+  const unrelated = { ...cover, id: "other", customData: { role: "image-cover", imageId: "another-note" } };
+  const scene = [sheet, text, cover, unrelated];
+  const bundle = getMaterialMoveSelection(scene, sheet);
+  const moved = translateMaterialBundleElements(scene, bundle.members, 180, -70,
+    (element, x, y) => ({ ...element, x, y }));
+  assert.deepEqual(moved.map(e => [e.x, e.y]), [[280, 130], [300, 160], [300, 160], [120, 230]]);
+  const restored = JSON.parse(JSON.stringify(moved));
+  assert.deepEqual(projectInteractiveHtmlAnnotations(restored[0], restored, groupId, {}), projection);
+
+  const otherSheet = { ...sheet, id: "another-sheet", groupIds: [] };
+  const selection = extendMaterialDragSelection([otherSheet, ...scene], otherSheet,
+    {members: [otherSheet], selectedGroupIds: {}},
+    {selectedElementIds: {[otherSheet.id]: true, [sheet.id]: true}, selectedGroupIds: {}});
+  assert.deepEqual(selection.members.map(member => member.id), [otherSheet.id, sheet.id, text.id, cover.id]);
+
   assert.deepEqual(project([text, { ...cover, isDeleted: true }]).annotations.map(a => a.id), ["text"]);
   assert.equal(project([{ ...text, isDeleted: true }, cover]).annotations.length, 0);
   assert.equal(project([{ ...text, groupIds: [] }, cover]).annotations.length, 0, "other materials and free text stay outside this projection");
@@ -582,7 +600,51 @@ for (const materialKind of ["youtube", "interactive-html"]) {
       members: [material, pastedNote, newNote],
       selectedGroupIds: {"pasted-inner": true, [canonical]: true},
     });
+    const cover = {id: "cover", groupIds: []};
+    assert.deepEqual(getMaterialBundleElements([...scene, cover], material.id, ["pasted-inner", canonical], cover.id),
+      [material, pastedNote, newNote, cover]);
     const original = {...material, groupIds: [canonical, "outer"]};
     assert.deepEqual(getMaterialMoveSelection([original, newNote, other], original).members, [original, newNote]);
   });
 }
+
+test("material actions follow the selected bundle and ignore stale groups and removed sheets", () => {
+  const note = {id: "note", groupIds: ["copied"]};
+  const sheet = {id: "sheet", groupIds: ["copied"]};
+  const old = {id: "old", groupIds: ["old-group"]};
+  const elements = [old, note, sheet, {...old, id: "removed", isDeleted: true}];
+  const target = (selectedElementIds: Record<string, boolean>, copied: boolean) => {
+    const {selectedElements, selectedGroupIds} = readCanvasSelection(elements, {
+      selectedElementIds, selectedGroupIds: {"old-group": true, copied},
+    });
+    return selectedMaterialTarget(selectedElements, selectedGroupIds, element => element.id !== "note");
+  };
+  assert.equal(target({note: true, sheet: true, removed: true}, true), sheet);
+  assert.equal(target({note: true, sheet: true}, false), null);
+  assert.equal(target({note: true, removed: true}, true), null);
+  assert.equal(target({sheet: true}, false), sheet);
+});
+
+test("pending strokes use only the topmost live target at their centre", () => {
+  const sheet = {id: "sheet", type: "rectangle", x: 0, y: 0, width: 200, height: 100, angle: 0,
+    customData: {materialKind: "interactive-html"}};
+  const app = {...sheet, id: "app", x: 100, customData: {surfaceKind: "embedded-app"}};
+  const note = {id: "note", type: "text", x: 90, y: 20, width: 40, height: 10, angle: 0};
+  const stroke = {...note, id: "stroke", type: "freedraw", x: 20};
+  const scene = [sheet, app, {...app, id: "deleted", isDeleted: true}, note, stroke];
+  const live = new Map(scene.filter(e => !e.isDeleted).map(e => [e.id, e]));
+  const pending = new Set(["note", "stroke", "missing"]);
+  let hits = 0;
+  const targetAt = (point: {x: number; y: number}) => {
+    hits++;
+    return findTopmostMaterialAnnotationTargetAtPoint(scene, point);
+  };
+  assert.deepEqual(pendingAnnotationsByTarget(live, pending, targetAt),
+    new Map([["sheet", new Set(["stroke"])], ["app", new Set(["note"])]]));
+  assert.equal(hits, 2, "one hit test per live pending annotation");
+  note.x = 5;
+  assert.deepEqual(pendingAnnotationsByTarget(live, pending, targetAt),
+    new Map([["sheet", new Set(["stroke", "note"])]]));
+  assert.equal(pendingAnnotationsByTarget(live, new Set(), targetAt).size, 0);
+  assert.equal(hits, 4);
+});

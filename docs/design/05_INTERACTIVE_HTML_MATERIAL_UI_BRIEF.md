@@ -342,8 +342,8 @@ liegen. Bilder, HTML, Videos und registrierte Apps bevorzugen die rechte, dann d
 linke Außenkante; die Gruppe sitzt möglichst im unteren sichtbaren Teil dieser
 Kante. Reicht der Platz nicht oder liegt dort anderes Material, entscheidet die
 beste verfügbare Seite; die Gruppe bleibt im Viewport. Derselbe Layoutpfad erhält
-Rotation und die vorhandenen32-/48-px-Ziele. Textaktionen behalten ihren eigenen
-Oben-/Unten-Vertrag. Keine neue Geometrie, Archiv-/Clip-/Persistenzänderung.
+Rotation und die vorhandenen 32-/48-px-Ziele. Die Textformatleiste hat eine
+eigene Platzierung oberhalb oder unterhalb des Textes. Keine neue Geometrie, Archiv-/Clip-/Persistenzänderung.
 
 Der frühere zusätzliche HTML-Abstand von70×Canvaszoom sowie das Hindernis für die
 seit D-298 entfernte Zoomleiste entfallen. Ein bei gesperrtem HTML weiterhin

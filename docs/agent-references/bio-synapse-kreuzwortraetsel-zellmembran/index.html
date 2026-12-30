@@ -30,7 +30,8 @@ header { border-bottom: 1.5pt solid var(--heading); padding-bottom: 2.5mm; }
   letter-spacing: .11em;
 }
 h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
-.instructions { margin: 3mm 0; }
+.instructions { margin: 3mm 0; font-size: 11pt; line-height: 1.55; }
+.instructions strong { display: inline-block; width: 16mm; color: var(--puzzle-accent); }
 
 .puzzle {
   position: relative;
@@ -38,7 +39,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
   display: grid;
   grid-template-columns: repeat(17, var(--cell));
   grid-template-rows: repeat(16, var(--cell));
-  margin: 2mm auto 2mm;
+  margin: 3mm auto 4mm;
 }
 .grid-lines {
   position: absolute;
@@ -50,7 +51,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
   pointer-events: none;
   fill: none;
   stroke: #4a6e61;
-  stroke-width: .03;
+  stroke-width: .035;
   stroke-linecap: square;
 }
 .cell { position: relative; }
@@ -60,13 +61,13 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
   inset: 0;
   border: 0;
   border-radius: 0;
-  padding: 1.4mm 0 0;
+  padding: 2.8mm 0 0;
   width: 100%;
   height: 100%;
   text-align: center;
   color: var(--ink);
   background: transparent;
-  font: 700 13pt/1 Arial, sans-serif;
+  font: 700 11.5pt/1 Arial, sans-serif;
   text-transform: uppercase;
 }
 .cell input:focus, .solution-cell input:focus {
@@ -99,14 +100,14 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
 .clues ul { list-style: none; margin: 0; padding: 0; }
 .clues li {
   display: grid;
-  grid-template-columns: 5.5mm 1fr;
+  grid-template-columns: 7mm 1fr;
   margin: 0 0 0.9mm;
   font-size: 10.8pt;
   line-height: 1.28;
 }
-.clues b { color: var(--puzzle-accent); }
+.clues b { color: var(--puzzle-accent); text-align: right; padding-right: 2mm; font-variant-numeric: tabular-nums; }
 
-.extract-cell { background: #eef5ef; }
+.extract-cell { background: #dcece1; }
 .extract-index {
   position: absolute;
   top: .25mm;
@@ -115,7 +116,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
   place-items: center;
   width: 3mm;
   height: 3mm;
-  border: .18mm solid #59856e;
+  border: .22mm solid #2a5a46;
   border-radius: 50%;
   color: #2a5a46;
   font: 700 7pt/1 Arial, sans-serif;
@@ -125,14 +126,16 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
 .solution-heading { display: flex; align-items: baseline; gap: 3mm; }
 .solution h2 { margin: 0; color: var(--heading); font-size: 12pt; }
 .solution p { margin: .7mm 0; font-size: 10.8pt; line-height: 1.32; }
-.solution-row { display: flex; margin: 1.4mm 0; }
+.solution-row { display: flex; margin: 5.2mm 0 0; justify-content: center; }
 .solution-cell {
   position: relative;
-  width: var(--cell);
-  height: var(--cell);
+  width: 9mm;
+  height: 8mm;
   border: .24mm solid #4a6e61;
   border-right: 0;
 }
+.solution-cell .extract-index { top: -4.4mm; right: 50%; transform: translateX(50%); width: 3.6mm; height: 3.6mm; font-size: 8pt; }
+.solution-cell input { padding: 0; font-size: 14pt; }
 .solution-cell:last-child { border-right: .24mm solid #4a6e61; }
 
 @media print {
@@ -142,7 +145,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
   .puzzle, .clues li, .solution { break-inside: avoid; }
 }
 
-.given-letter { position: absolute; inset: 0; display: grid; place-items: center; padding-top: 2.7mm; color: #1a5841; font: 700 11.5pt/1 Arial, sans-serif; }
+.given-letter { position: absolute; inset: 0; display: grid; place-items: center; background: var(--section); color: #1a5841; font: 700 14pt/1 Arial, sans-serif; }
   </style>
 </head>
 <body>
@@ -151,7 +154,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
       <p class="eyebrow">BIOLOGIE · NERVENSYSTEM · WIEDERHOLUNG · AB 3</p>
       <h1>Kreuzworträtsel zur Synapse</h1>
     </header>
-    <p class="instructions">Nutze deine Unterrichtsunterlagen und trage die passenden Fachbegriffe ein. Schreibe einen Buchstaben pro Kästchen, auch bei Ä und Ö. Lass Leerzeichen weg.</p>
+    <p class="instructions"><strong>Start</strong> Suche den Fachbegriff in deinen Unterlagen. Beginne beim Feld mit der Zahl oben links.<br><strong>Eintrag</strong> Schreibe einen Buchstaben je Feld, auch bei Ä und Ö. Lass Leerzeichen weg.</p>
     <div class="puzzle" role="group" aria-label="Kreuzworträtsel">
       <svg class="grid-lines" viewBox="0 0 17 16" aria-hidden="true" focusable="false">
         <path d="M5 0H6 M7 0H17 M5 1H6 M7 1H17 M2 2H3 M5 2H6 M10 2H11 M15 2H16 M2 3H3 M5 3H6 M10 3H11 M13 3H14 M15 3H16 M1 4H12 M13 4H14 M15 4H16 M1 5H12 M13 5H14 M15 5H16 M1 6H17 M1 7H17 M2 8H3 M8 8H12 M13 8H14 M16 8H17 M0 9H1 M2 9H3 M8 9H12 M13 9H14 M16 9H17 M0 10H1 M2 10H3 M10 10H11 M13 10H14 M16 10H17 M0 11H17 M0 12H17 M0 13H1 M2 13H3 M10 13H11 M13 13H14 M16 13H17 M0 14H1 M2 14H3 M13 14H14 M16 14H17 M0 15H1 M2 15H3 M5 15H17 M0 16H1 M2 16H3 M5 16H17 M0 9V16 M1 4V5 M1 6V7 M1 9V16 M2 2V16 M3 2V16 M4 4V5 M4 6V7 M4 11V12 M5 0V5 M5 6V7 M5 11V12 M5 15V16 M6 0V5 M6 6V7 M6 11V12 M6 15V16 M7 0V1 M7 4V5 M7 6V7 M7 11V12 M7 15V16 M8 0V1 M8 4V5 M8 6V7 M8 8V9 M8 11V12 M8 15V16 M9 0V1 M9 4V5 M9 6V7 M9 8V9 M9 11V12 M9 15V16 M10 0V1 M10 2V13 M10 15V16 M11 0V1 M11 2V13 M11 15V16 M12 0V1 M12 4V5 M12 6V7 M12 8V9 M12 11V12 M12 15V16 M13 0V1 M13 3V14 M13 15V16 M14 0V1 M14 3V14 M14 15V16 M15 0V7 M15 11V12 M15 15V16 M16 0V16 M17 0V1 M17 6V16"/>
@@ -277,7 +280,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
       <div class="cell" style="grid-column: 17; grid-row: 16"><input type="text" id="r16-c17" name="r16-c17" aria-label="9 senkrecht, Buchstabe 10 und 13 waagerecht, Buchstabe 12" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
     </div>
     <div class="clues">
-      <section aria-labelledby="h"><h2 id="h">Waagerecht</h2><ul>
+      <section aria-labelledby="h"><h2 id="h">→ &nbsp;Waagerecht</h2><ul>
           <li><b>2</b><span>Sendende Seite der Kontaktstelle, die Botenstoff freisetzt.</span></li>
           <li><b>7</b><span>Hülle der Nervenzelle, mit der Vesikel bei der Freisetzung von Botenstoffen verschmelzen.</span></li>
           <li><b>8</b><span>Fachwort für einen chemischen Botenstoff.</span></li>
@@ -285,7 +288,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
           <li><b>12</b><span>Schmaler Zwischenraum zwischen sendender und empfangender Seite.</span></li>
           <li><b>13</b><span>Verdickung am Ende eines Nervenfortsatzes.</span></li>
       </ul></section>
-      <section aria-labelledby="v"><h2 id="v">Senkrecht</h2><ul>
+      <section aria-labelledby="v"><h2 id="v">↓ &nbsp;Senkrecht</h2><ul>
           <li><b>1</b><span>Protein, das zum Beispiel den Abbau von Acetylcholin beschleunigt.</span></li>
           <li><b>3</b><span>Kontaktstelle, über die eine Nervenzelle Signale an eine andere Zelle überträgt.</span></li>
           <li><b>4</b><span>Rücktransport eines Botenstoffs in die sendende Zelle.</span></li>
@@ -298,7 +301,7 @@ h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
     <section class="solution" aria-labelledby="solution-heading">
       <div class="solution-heading">
         <h2 id="solution-heading">Lösungswort</h2>
-        <p>Übertrage die markierten Buchstaben. Das G ist vorgegeben.</p>
+        <p>Ordne die Buchstaben nach den Zahlen im Kreis. Das G steht schon da.</p>
       </div>
       <div class="solution-row">
         <div class="solution-cell"><input type="text" id="s1" name="s1" aria-label="Lösungswort, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">1</span></div>

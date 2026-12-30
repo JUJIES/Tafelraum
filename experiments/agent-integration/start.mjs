@@ -106,6 +106,9 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
       return res.end(teacherHtml);
     }
+    // The preview owns private result links. The upstream teacher server
+    // has no chat host and would otherwise return the app shell for them.
+    if (url.pathname.startsWith('/__chat_material/')) return await chat.serveMaterial(req, res, url);
     if (!req.url.startsWith(prefix)) {
       // Keep Tafelraum and nested materials same-origin, including their CSP.
       const upstream = request(teacherOrigin + req.url, {

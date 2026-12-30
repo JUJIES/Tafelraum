@@ -236,6 +236,28 @@ function mountPrintRoot(source: Element, host: Element, undo: Array<() => void>)
   }
 }
 
+async function printOnlyStyle(element: Element) {
+  let imported: HTMLStyleElement;
+  if (element.tagName === "LINK") {
+    const stylesheetUrl = element.getAttribute("href");
+    if (!stylesheetUrl) throw new Error("Druck-Stylesheet fehlt.");
+    const css = await fetch(stylesheetUrl, {cache:"no-store"});
+    if (!css.ok || css.headers.get("content-type")?.split(";")[0] !== "text/css") {
+      throw new Error("Druck-Stylesheet konnte nicht geladen werden.");
+    }
+    imported = document.createElement("style");
+    imported.textContent = rewriteCssUrls(await css.text(), stylesheetUrl);
+  } else imported = document.importNode(element, true) as HTMLStyleElement;
+
+  const media = element.getAttribute("media")?.trim();
+  imported.media = "print";
+  if (media && !/^(all|print)$/i.test(media)) {
+    // Preserve responsive conditions inside the print-only sheet.
+    imported.textContent = `@media ${media} {\n${imported.textContent}\n}`;
+  }
+  return imported;
+}
+
 async function openTopLevelInteractiveHtmlPrintDialog(
   sourceUrl: string,
   title: string,
@@ -273,24 +295,11 @@ async function openTopLevelInteractiveHtmlPrintDialog(
     // Read package CSS before mounting print-only styles. WKWebView can defer
     // media=print link loads until printing; waiting on those links delays the
     // dialog, while unscoped links temporarily resize the teacher canvas.
-    const styles = await Promise.all([...parsed.head.children]
-      .filter(element => element.matches("style, link[rel='stylesheet' i]"))
-      .map(async element => {
-        let imported: HTMLStyleElement;
-        if (element.tagName === "LINK") {
-          const stylesheetUrl = element.getAttribute("href");
-          if (!stylesheetUrl) throw new Error("Druck-Stylesheet fehlt.");
-          const css = await fetch(stylesheetUrl, {cache:"no-store"});
-          if (!css.ok || css.headers.get("content-type")?.split(";")[0] !== "text/css") throw new Error("Druck-Stylesheet konnte nicht geladen werden.");
-          imported = document.createElement("style");
-          imported.textContent = rewriteCssUrls(await css.text(), stylesheetUrl);
-          const media = element.getAttribute("media");
-          if (media) imported.media = media;
-        } else imported = document.importNode(element, true) as HTMLStyleElement;
-        const media = imported.media.trim();
-        if (!media || media === "all") imported.media = "print";
-        return imported;
-      }));
+    const sheets = [...parsed.querySelectorAll("style, link[rel~='stylesheet' i]")];
+    // Body styles also affect the entire host, even inside a hidden print node.
+    // Collect them in document order and mount each sheet exactly once.
+    sheets.forEach(sheet => sheet.remove());
+    const styles = await Promise.all(sheets.map(printOnlyStyle));
     for (const imported of styles) {
       temporaryHeadNodes.push(imported);
       document.head.append(imported);

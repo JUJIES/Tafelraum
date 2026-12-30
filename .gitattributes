@@ -10,3 +10,5 @@ third-party/** -text
 **/NOTICE* -text
 scripts/fixtures/agent-media/*.pdf binary
 scripts/fixtures/agent-media/*.mp4 binary
+
+prototypes/surface-shell-a-b/pilot/tutorials/**/*.pdf binary

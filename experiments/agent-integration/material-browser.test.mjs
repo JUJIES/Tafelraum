@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {cp, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -126,6 +126,9 @@ test('rejects invalid packages, traversal and all package symlinks before openin
   await assert.rejects(inspectMaterial({workspace, directory, actions}), /tafelraumLive/);
   await assert.rejects(inspectMaterial({workspace, directory: '../other', actions}), /relativ/i);
   await assert.rejects(inspectMaterial({workspace, directory: source, actions}), /relativ/i);
+  for (const suffix of [entry, 'manifest.json', 'ui']) {
+    await assert.rejects(inspectMaterial({workspace, directory: directory + '/' + suffix, actions}), /Paketordner.*manifest.json/);
+  }
   await symlink(join(source, 'ui'), join(workspace, 'shortcut'));
   await assert.rejects(inspectMaterial({workspace, directory: 'shortcut', actions}), /symbolisch/i);
   await symlink(parent, join(source, 'escape'));
@@ -139,7 +142,7 @@ test('shared actions reject the top page, arbitrary selectors and key shortcuts'
   await page.setContent('<button>Teacher</button><iframe sandbox="allow-scripts" srcdoc="<button>Material</button>"></iframe>');
   const frame = page.frames().find(candidate => candidate.parentFrame());
   await assert.rejects(runActions({page, frame: page.mainFrame(), actions: [{type: 'read'}]}), /eingebettet/);
-  await assert.rejects(runActions({page, frame, actions: [{type: 'click', target: {selector: 'button'}}]}), /Materialziel/);
+  await assert.rejects(runActions({page, frame, actions: [{type: 'click', target: {selector: 'button'}}]}), /Materialziel.*button/);
   await assert.rejects(runActions({page, frame, actions: [{type: 'press', target: {role: 'button'}, key: 'Control+L'}]}), /Inhaltstaste/);
   await assert.rejects(runActions({page, frame, actions: [{type: 'screenshot', path: '../escape.png'}]}), /zusätzliche Felder/);
   assert.deepEqual(await runActions({page, frame, actions: [{type: 'read'}]}), [{type: 'read', text: 'Material', textCoverage: {offset: 0, end: 8, totalCharacters: 8}}]);
@@ -245,7 +248,7 @@ test('browser renders verified Kit examples into scratch and detects changes to 
   const directory = 'docs/agent-references/english-drug-harm-reading';
   const inspect = path => inspectMaterial({workspace, kit: {root, revision}, directory: path,
     actions: [{type: 'screenshot'}]});
-  await assert.rejects(inspect('docs/agent-examples/starter-worksheet'), /Referenzordner/);
+  await assert.rejects(inspect('docs/agent-examples/starter-worksheet'), /search_kit.*Referenzordner/);
   const {results, material} = await inspect(directory);
   assert.ok((await readFile(join(workspace, results[0].path))).length > 1000);
   await writeFile(join(root, directory, material.entry), '<html>changed</html>');
@@ -273,7 +276,7 @@ test('reports script errors without leaking exceptions and keeps reads before a 
   assert.deepEqual(result.results[0], {type: 'click', executed: true, scriptErrors: 1});
   assert.equal(result.results[1].text, 'Bereit');
   assert.equal(result.results[2].executed, false);
-  assert.match(result.results[2].error, /Browseraktion 3.*mehrdeutig/);
+  assert.match(result.results[2].error, /Browseraktion 3.*mehrdeutig.*name/);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SCRIPT_DETAIL/);
 });
 
@@ -310,7 +313,7 @@ test('rejects invalid inspection options before launching a browser', async () =
     await assert.rejects(inspectMaterial({actions: [], viewport}), /viewport/);
   }
   for (const sceneCheckFrom of [0, 1.5, 201]) await assert.rejects(inspectMaterial({actions: [], sceneCheckFrom}), /sceneCheckFrom/);
-  await assert.rejects(inspectMaterial({actions: [{type: 'wait'}]}), /Materialziel/);
+  await assert.rejects(inspectMaterial({actions: [{type: 'wait'}]}), /Materialziel.*button/);
 });
 
 test('the chat browser samples bounded scene ranges and catches transient missing images and reverse failures', darwin, async t => {
@@ -361,4 +364,223 @@ test('invalid audio reports a resource failure without exposing the media URL', 
   assert.doesNotMatch(JSON.stringify(report), /missingFiles/);
   assert.ok(report.load?.resourceErrors || report.results[0].resourceErrors);
   assert.doesNotMatch(JSON.stringify(report), /PRIVATE_AUDIO/);
+});
+
+test('replays a correction and reset across sizes with local layout evidence', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <label>Antwort<input></label><button>Prüfen</button><button>Reset</button><div role="status">0</div>
+    <div style="overflow:hidden;height:12px"><p>Abgeschnitten</p></div>
+    <p style="position:absolute;top:735px">Vorhersage</p>
+    <style>button:last-of-type{position:absolute;left:300px;top:100px}</style>
+    <div style="position:absolute;left:300px;top:100px;width:100px;height:40px;z-index:2"></div>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      const statusNode = document.querySelector('[role=status]');
+      document.querySelector('button').onclick = () => setTimeout(() => {
+        statusNode.textContent = document.querySelector('input').value === '24' ? '1' : 'nochmal';
+      }, 50);
+      document.querySelector('input').onkeydown = event => {
+        if (event.key === 'Escape') statusNode.textContent = '0';
+      };
+    </script>`);
+  const viewports = [{width:1280,height:720},{width:1024,height:900},{width:1920,height:1080}];
+  const click = {type:'click',target:{role:'button',name:'Prüfen'}};
+  const expect = (condition, target, value) => ({type:'expect',condition,target,value});
+  const actions = [expect('count',{role:'button'},'2'),expect('visible',answer),expect('enabled',answer),
+    expect('hidden',{text:'Ende'}),{type:'fill',target:answer,value:'40'},click,expect('text',count,'nochmal'),
+    {type:'fill',target:answer,value:'24'},expect('value',answer,'24'),click,expect('text',count,'1'),
+    {type:'press',target:answer,key:'Escape'},expect('text',count,'0')];
+  const start = performance.now();
+  const author = withStudioTools({}, {}, {}, workspace, undefined, {checkAccess: () => true});
+  const [response] = await author.call('browser', {target:'workspace', path:directory, viewports, actions}, new AbortController().signal);
+  const report = JSON.parse(response.text);
+  assert.equal(author.toolCalls[0].ok, true);
+  t.diagnostic('Three sizes with overview: ' + Math.round(performance.now()-start) + ' ms');
+  assert.deepEqual(report.runs.map(r=>r.viewport),viewports);
+  for (const {results,layout} of report.runs) {
+    assert.equal(results.length,actions.length);
+    assert.ok(results.every(item=>item.executed), JSON.stringify(results));
+    assert.ok(layout.hints.some(h=>h.issues.includes('clipped')));
+    assert.ok(layout.hints.some(h=>h.issues.includes('coveredCenter')));
+  }
+  assert.ok(report.runs[0].layout.scrollY>0);
+  assert.equal(report.runs[1].layout.scrollY,0);
+  assert.equal((await readFile(join(workspace,report.overview))).readUInt32BE(16),1280);
+  if (process.env.MEASURE_VIEWPORTS) {
+    const before = performance.now();
+    for (const viewport of viewports) await inspectMaterial({workspace,directory,viewport,actions:[...actions,{type:'screenshot'}]});
+    t.diagnostic('Separate: ' + Math.round(performance.now()-before) + ' ms');
+  }
+});
+
+test('wrong feedback stops the sequence and preserves observed value', darwin, async t => {
+  const options = await fixture(t, '<p role="status">1/5</p><script>window.tafelraumLive={getState:()=>({}),applyState(){}}</script>');
+  const report = await inspectMaterial({...options,actions:[{type:'layout'},
+    {type:'expect',target:count,condition:'text',value:'2/5'}, {type:'read'}]});
+  assert.equal(report.results.length,2);
+  assert.equal(report.results[1].executed,false);
+  assert.equal(report.results[1].actual,'1/5');
+  assert.match(report.failureScreenshot, /^material-preview-.*\.png$/);
+});
+
+test('review options are bounded before launch', async () => {
+  const v={width:800,height:600};
+  for (const viewports of [[v],[v,v,v,v],[v,null],[v,{...v,height:1}]]) {
+    await assert.rejects(inspectMaterial({actions:[],viewports}),/viewport/);
+  }
+  await assert.rejects(inspectMaterial({actions:[],viewports:[v,v],viewport:v}),/viewports/);
+  await assert.rejects(inspectMaterial({actions:[{type:'expect',target:answer,condition:'count',value:'-2'}]}),/Erwartung/);
+});
+
+test('one failed expectation keeps the other size usable and separates missing assets', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <div role="status">Bereit</div>
+    <p style="height:1400px">Lesetext mit beabsichtigtem Scrollen</p>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      if (innerWidth < 700) {
+        document.querySelector('[role=status]').textContent = 'Warten';
+        new Image().src = 'missing.png';
+      }
+    </script>`);
+  const author = withStudioTools({}, {}, {}, workspace, undefined, {checkAccess: () => true});
+  const [response] = await author.call('browser', {target:'workspace', path:directory,
+    viewports:[{width:640,height:480},{width:1024,height:768}],
+    actions:[{type:'expect',condition:'text',target:count,value:'Bereit'},{type:'read'}]}, new AbortController().signal);
+  const {runs:[small, large]} = JSON.parse(response.text);
+  assert.equal(author.toolCalls[0].ok, false);
+  assert.equal(small.results.length, 1);
+  assert.equal(small.results[0].actual, 'Warten');
+  assert.match(JSON.stringify(small), /missing\.png/);
+  assert.doesNotMatch(JSON.stringify(large), /missing\.png/);
+  assert.ok(large.layout.scrollY > 0);
+  assert.equal(large.results[1].type, 'read');
+});
+
+test('reports declared density and rejects controls in passive layers', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t, '<div data-tafelraum-paint>2:30</div>');
+  const file = join(source, 'manifest.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({...manifest, displayDensity: 'v1'}));
+  const inspect = () => inspectMaterial({workspace, directory, actions: [{type: 'read'}]});
+  assert.equal((await inspect()).material.displayDensity, 'v1');
+  await writeFile(join(source, entry), '<div data-tafelraum-paint><button>Start</button></div>');
+  await assert.rejects(inspect, /passiv/);
+});
+
+test('checks canvas containment and the real redraw function', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const file = join(source, 'manifest.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({...manifest, displayDensity: 'v1'}));
+  const inspect = () => inspectMaterial({workspace, directory, actions: [{type: 'read'}]});
+  const render = (html, redraw) => writeFile(join(source, entry), html + `<script>
+    window.tafelraumDisplay={redraw:${redraw}};
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+  </script>`);
+  const layer = '<div data-tafelraum-paint><canvas></canvas></div>';
+  await render(layer, 'false');
+  await assert.rejects(inspect, /redraw/);
+  await render('<div data-tafelraum-paint></div><canvas></canvas>', 'd=>paint(d)');
+  await assert.rejects(inspect, /passive Zeichenebene/);
+  await render(layer, 'd=>document.querySelector("canvas").width=300*d');
+  assert.equal((await inspect()).material.displayDensity, 'v1');
+});
+
+test('native A4 charts need no wrapper and existing v1 pages keep their geometry check', darwin, async t => {
+  const plot = '<svg width="100" height="40"><text y="20">Zeit</text></svg>';
+  const sheet = body => '<main data-tafelraum-page>' + body + '<textarea>Antwort</textarea></main>';
+  const {workspace, directory, source} = await fixture(t, sheet(plot));
+  const inspect = verifyZoom => inspectMaterial({workspace, directory, verifyZoom, actions:[{type:'read'}]});
+  await inspect(false);
+  await inspect(true);
+  const path = join(source, 'manifest.json');
+  const manifest = JSON.parse(await readFile(path));
+  await writeFile(path, JSON.stringify({...manifest, displayDensity:'v1'}));
+  const marked = sheet('<div data-tafelraum-paint>' + plot + '</div>');
+  const write = html => writeFile(join(source, entry), '<!doctype html><meta charset="utf-8">' + html);
+  await write('<style>[data-tafelraum-paint]{width:100px;height:40px}</style>' + marked);
+  await assert.rejects(inspect(true), /Zoomprüfung.*Geometrie/);
+  const css = '<style>main{width:480px}svg,textarea{display:block}textarea{width:250px;height:60px}:root[data-tafelraum-density="2"] main{zoom:2;transform:scale(.5);transform-origin:0 0}' +
+    ':root[data-tafelraum-density="2"] main [data-tafelraum-paint]{zoom:1;transform:none}</style>';
+  await write(css + marked);
+  await inspect(true);
+  await write(css + '<style>html[data-tafelraum-density="2"] textarea{display:none}</style>' + marked);
+  await assert.rejects(inspect(true), /Zoomprüfung.*Geometrie/);
+});
+
+test('the shipped A4 starter passes the worksheet gate', darwin, async t => {
+  const {workspace} = await fixture(t);
+  await cp('docs/agent-examples/starter-chart', join(workspace, 'starter-chart'), {recursive:true});
+  await inspectMaterial({workspace, directory:'starter-chart', verifyZoom:true, actions:[{type:'read'}]});
+});
+
+test('fresh digital HTML needs no density declaration and legacy viewports still check canvas buffers', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:true, actions:[{type:'read'}]});
+  await check();
+  await writeFile(join(source, entry), '<!doctype html><canvas></canvas>');
+  await assert.rejects(check(), /Zoomprüfung.*v1/);
+  const path = join(source, 'manifest.json');
+  await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
+  const html = `<!doctype html><style>button,input{box-sizing:border-box;width:120px;height:40px;vertical-align:top}</style><div data-tafelraum-surface><div data-tafelraum-paint style="width:160px;height:80px">
+    <canvas width="160" height="80" style="width:160px;height:80px"></canvas></div>
+    <input value="72"><button>Start</button></div><script>
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+    window.tafelraumDisplay={redraw(d){const c=document.querySelector('canvas');c.width=160*d;c.height=80*d}};
+    </script>`;
+  await writeFile(join(source, entry), html);
+  await check();
+  await writeFile(join(source, entry), html.replace('160*d', '160'));
+  await assert.rejects(check(), /Canvas-Puffer/);
+  await writeFile(join(source, entry), html + '<button>Outside</button>');
+  await assert.rejects(check(), /innerhalb/);
+});
+
+test('the digital starter passes the digital offer gate', darwin, async t => {
+  const {workspace} = await fixture(t);
+  await cp('docs/agent-examples/starter-interactive', join(workspace,'starter-interactive'), {recursive:true});
+  await inspectMaterial({workspace,directory:'starter-interactive',verifyZoom:true,actions:[{type:'read'}]});
+});
+
+test('Mac viewport sizing restrictions apply only to opt-in surfaces', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:true, actions:[{type:'read'}]});
+  await writeFile(join(source, entry), '<!doctype html><main style="padding-top:4vh">Quiz</main>');
+  await check();
+  const path = join(source, 'manifest.json');
+  await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
+  const html = '<!doctype html><style>body{--tafelraum-height:100dvh}main{padding-top:4vh}</style>' +
+    '<div data-tafelraum-surface><main>Quiz</main></div>';
+  await writeFile(join(source, entry), html);
+  await assert.rejects(check(), /Mac-Zoom/);
+  await writeFile(join(source, entry), html.replace('4vh', 'calc(.04 * var(--tafelraum-height))'));
+  await check();
+});
+
+test('only the canvas needs a passive layer, including on an A4 sheet with native SVG', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t);
+  const check = () => inspectMaterial({workspace, directory, verifyZoom:true, actions:[{type:'read'}]});
+  const path = join(source, 'manifest.json');
+  await writeFile(path, JSON.stringify({...JSON.parse(await readFile(path)), displayDensity:'v1'}));
+  const html = `<!doctype html><main data-tafelraum-page>
+    <svg width="100" height="40"><text y="20">Zeit</text></svg>
+    <div style="width:160px;height:80px;position:relative">
+      <div data-tafelraum-paint style="position:absolute;width:160px;height:80px">
+        <canvas style="width:160px;height:80px"></canvas></div></div>
+    <input value="72"></main><script>
+    window.tafelraumLive={getState(){return {}},applyState(){}};
+    window.tafelraumDisplay={redraw(d){
+      const c=document.querySelector('canvas');
+      c.width=160*d; c.height=80*d;
+      c.getContext('2d').fillRect(0,0,80*d,40*d);
+    }};
+    window.tafelraumDisplay.redraw(1);
+    </script>`;
+  await writeFile(join(source, entry), html);
+  await check();
+  await writeFile(join(source, entry), html.replace("c.getContext", "if(d===1)c.getContext"));
+  await assert.rejects(check(), /Canvas ist .* leer/);
+  await writeFile(join(source, entry), html.replace('c.width=160*d;', "if(d===2)document.querySelector('input').value='';c.width=160*d;"));
+  await assert.rejects(check(), /Eingaben/);
 });

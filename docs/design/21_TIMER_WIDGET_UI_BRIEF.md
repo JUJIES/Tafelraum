@@ -8,21 +8,30 @@ Die Lehrkraft fügt über `Widgets` einen frei platzierbaren Countdown ein, stel
 
 ## Scope und Gestaltung
 
-- `Widgets` ist ein eigener Einstieg neben `Apps`; sein verankertes Popover enthält zunächst ausschließlich `Timer`. Offizielle Fluent-Icons in der Hauptleiste, Lucide für Widgetcontrols.
+- `Widgets` ist ein eigener Einstieg neben `Apps`; sein Popover bietet Timer, Glücksrad und Taschenrechner. Offizielle Fluent-Icons in der Hauptleiste, Lucide für Widgetcontrols.
 - Reduzierter Restzeitring mit großen stabilen Ziffern, einer Akzentfarbe und neutraler heller/dunkler Fläche. D-300 ersetzt den früheren sichtbaren Griff: freie Außenflächen und der ausgewählte Außenrahmen verschieben das Widget; native Auswahlgriffe skalieren es. Alle Details folgen derselben Canvastransformation.
-- Seit dem beauftragten Ring-Umbau (28.10.2026, Entwicklung) ersetzen direkte Ringbedienung und eine einzelne genaue Zeiteingabe das bisherige Minuten-/Sekundenformular. Die Ziffern öffnen die genaue Eingabe als Minuten:Sekunden. Der große Button bietet `Starten`, `Pause` oder `Weiter`. Sekundär: Zurücksetzen und optionaler Ton, standardmäßig aus. Dauer 1 Sekunde bis 24 Stunden als begrenzter technischer Eingabevertrag.
+- Seit dem beauftragten Ring-Umbau (28.10.2026, Entwicklung) ersetzen direkte Ringbedienung und eine einzelne genaue Zeiteingabe das bisherige Minuten-/Sekundenformular. Die Ziffern öffnen die genaue Eingabe als Minuten:Sekunden. Die untere Symbolreihe folgt seit dem 28.12.2026 dem [Widget-Standard](00_UI_UX_STYLEGUIDE.md#widget-footer-controls--2026-12-28). Sie bietet Zurücksetzen, Start/Pause, Alarm (Glocke) und Sekundenticken (Lautsprecher mit Schallwellen oder Kreuz). Tooltip und zugänglicher Name der Wiedergabetaste folgen dem Laufzustand. Neue Timer beginnen mit Alarm und ohne Ticken. Bestehende Timer behalten ihre bisherige Alarmwahl. Zurücksetzen ändert keine Tonwahl. Dauer 1 Sekunde bis 24 Stunden als begrenzter technischer Eingabevertrag.
 - Timer nehmen Maus-, Finger- und Stifteingabe unabhängig vom Canvaswerkzeug an. Keine Annotation, Formbeschriftung, Abdeckung oder Materialprovenienz. Löschen, Kopieren, Transformation und Undo verwenden den vorhandenen Canvaspfad.
 - Lehrer und Room bedienen eine gemeinsame autoritative Laufzeit. Room zeigt dieselbe Geometrie in Canvas/Ausschnittclips; ein Materialeinzelziel zeigt weiterhin ausschließlich sein Material. Start/Pause wechselt weder Room-Ziel noch Kamera. Keine automatische Anheftung, Remote-Auslieferung, Stoppuhr oder Zufallsauswahl.
 - Das Endsignal entsteht ausschließlich im Lehrerfenster, höchstens einmal je Lauf. Bei browserseitig gesperrtem Audio ist die notwendige Aktivierung am Lehrergerät sichtbar. Stundenwechsel, Reload und Wiederherstellen eines gelöschten Widgets starten mit eingestellter Dauer; kein später nachgeholter Gong.
 - Konfiguration im Room wartet in der vorhandenen Schreibqueue auf laufende Lehrergesten und verwendet den eigenen Room-Verlauf. Start/Pause/Reset bleiben flüchtig. Auf dem Lehrergerät sind Konfigurationscontrols während einer aktiven Schreib- oder Transformationsgeste nicht verfügbar. Reduzierte Systembewegung aktualisiert den Ring im Sekundentakt.
 
+## Sekundentakt · 28.12.2026
+
+Der Lautsprecher aktiviert „Sanft“. Beim Einschalten am ruhenden Timer hört die
+Lehrkraft einen Probeton. Während des Laufs gibt die bestehende Deadline den
+Sekundentakt vor. Der Alarm bleibt unabhängig. `TimerSound` erzeugt pro
+Audiokontext einmal einen 150 ms langen Sinuston mit 590 Hz und weicher
+Ein- und Ausblendung. Es gibt keine externe Audiodatei. Farbwechsel und
+Puls des Rings folgen der Restzeit unabhängig von beiden Tonschaltern.
+
 ## Exakter UI-Text
 
-`Widgets`, `Widgets auswählen`, `Timer`, `Timer einfügen`, `Timer verschieben`, `Dauer einstellen`, `Minuten`, `Sekunden`, `Übernehmen`, `Abbrechen`, `Starten`, `Pause`, `Weiter`, `Zurücksetzen`, `Ton einschalten`, `Ton ausschalten`, `Zeit abgelaufen`, `Dauer: 1 Sekunde bis 24 Stunden.`, `Ton am Lehrergerät aktivieren`, `Der Timer wurde inzwischen geändert.`, `Bearbeitung der Fläche zuerst beenden.` Bestehende Room-Queuefehler bleiben erhalten.
+`Widgets`, `Widgets auswählen`, `Timer`, `Timer einfügen`, `Timer verschieben`, `Dauer einstellen`, `Minuten`, `Sekunden`, `Übernehmen`, `Abbrechen`, `Starten`, `Pausieren`, `Fortsetzen`, `Zurücksetzen`, `Alarm einschalten`, `Alarm ausschalten`, `Ticken einschalten`, `Ticken ausschalten`, `Zeit abgelaufen`, `Dauer: 1 Sekunde bis 24 Stunden.`, `Ton am Lehrergerät aktivieren`, `Der Timer wurde inzwischen geändert.`, `Bearbeitung der Fläche zuerst beenden.` Bestehende Room-Queuefehler bleiben erhalten.
 
 ## Architektur und Referenz
 
-Visuelle Referenz: React Countdown Circle Timer, einfacher SVG-Ring. Umsetzung als eigene kleine React/SVG-Oberfläche ohne neue Dependency. Native Trägergeometrie bleibt kanonisch; Dauer/Ton sind gespeicherte Konfiguration. Deadline, Restzeit und Laufrevision sind flüchtig. Room-Befehle prüfen Generation, Sichtbarkeit und Laufrevision; keine zweite Uhr, keine sekündlichen Archivwrites oder Remote-Wire-Erweiterung.
+Visuelle Referenz: React Countdown Circle Timer, einfacher SVG-Ring. Umsetzung als eigene kleine React/SVG-Oberfläche ohne neue Dependency. Native Trägergeometrie bleibt kanonisch; Dauer, Alarm und Ticken sind gespeicherte Konfiguration. Nur das Lehrerfenster erzeugt Töne. Beim Pausieren und am Ende verstummt das Ticken, verspätete Ticks werden übersprungen. Deadline, Restzeit und Laufrevision sind flüchtig. Room-Befehle prüfen Generation, Sichtbarkeit und Laufrevision; keine zweite Uhr, keine sekündlichen Archivwrites oder Remote-Wire-Erweiterung.
 
 ## Abnahme
 
@@ -53,7 +62,7 @@ Erneut 294 App-/Archivtests, 90 Live-/Room-Tests, Rust-Test, beide Typprüfungen
 
 Gewählte Referenz: interaktiver Entwurf „Drehbarer Ring“ aus dem Vergleich mit dem Zeitlineal. Häufige Zeiten stehen direkt als 48×48 große Tippziele am offenen 270°-Ring: `10 s`, `30 s`, `1 m`, `2 m`, `3 m`, `4 m`, `5 m`, `10 m`, `15 m`, `30 m`, `60 m`. Dieselbe Skala erlaubt Ziehen mit Finger, Stift und Maus; beschriftete nichtlineare Zeitintervalle und feine Rastschritte ersetzen separate Schnellwahl/Custom-Seiten. Keine automatische Wiedergabe.
 
-Ein Pointer besitzt die Geste per Capture. Zwischenwerte und Ringposition sind lokal; Pointerup sendet genau einen bestehenden revisionsgebundenen Dauerbefehl. Abbruch, verlorener Capture, Fensterblur, Sperrung oder fremde Laufrevision verwerfen den Entwurf. Gedrehte und skalierte Canvasträger werden invers auf dieselbe Dialgeometrie abgebildet. Während der Geste sind Start/Reset/Ton gesperrt.
+Ein Pointer besitzt die Geste per Capture. Ein Abbruch oder Capture-Verlust eines zweiten Pointers darf die laufende Vorschau nicht zurücksetzen. Zwischenwerte und Ringposition sind lokal; Pointerup sendet genau einen bestehenden revisionsgebundenen Dauerbefehl. Abbruch, verlorener Capture, Fensterblur, Sperrung oder fremde Laufrevision verwerfen den Entwurf. Gedrehte und skalierte Canvasträger werden invers auf dieselbe Dialgeometrie abgebildet. Während der Geste sind Start, Reset, Alarm und Ticken gesperrt.
 
 Der laufende Countdown behält eine lineare proportionale Restzeitanzeige ohne Einstellungsskala. Pausiert darf die Dauer erneut gesetzt werden; dies setzt wie bisher startbereit zurück. Die Mitte öffnet eine einzelne Eingabe `Minuten:Sekunden` mit `Übernehmen`/`Abbrechen` als Check-/X-Icons (48px). Sie erhält alle exakten Bestandsdauern von1s bis24h; der Ring selbst deckt10s bis60min ab. Bestehende längere/kürzere Zeiten werden beim Laden nicht gekürzt. Keine neue gespeicherte Konfiguration, parallele Uhr oder geänderte Trägergröße (300×354). Lehrer und Room nutzen dieselbe Komponente.
 
@@ -75,9 +84,9 @@ Remote ist eine passive Uhr ohne Einstellungen, Start/Pause, Ton oder Teilnehmer
 
 ### Zeitmarken-Halo · 28.10.2026
 
-Auf Nutzerwunsch ersetzt ein kleiner runder Akzent-Halo die gefüllte Hoverkachel der Zeitmarken. Nur die Beschriftung hebt sich um2px und skaliert leicht auf1,12; die48px-Trefferfläche bleibt ortsfest. Beim Weiterfahren kehrt die vorige Beschriftung weich zurück. Hover nur für feine Zeiger mit Hoverfähigkeit, Touch erhält denselben kurzen Druckzustand ohne bleibenden Hover. Tastaturfokus behält seinen sichtbaren Fokusrahmen. Reduzierte Bewegung zeigt die Hervorhebung ohne Bewegung oder Übergang. Keine Änderung von Zeitwahl, Gestencommit, Speicherung oder Remote-Vertrag.
+Auf Nutzerwunsch ersetzt ein kleiner runder Akzent-Halo die gefüllte Hoverkachel der Zeitmarken. Seit 28.12.2026 ändern sich beim Überfahren mit der Maus nur Halo und Textfarbe. Der Halo behält seine Größe und wechselt ausschließlich die Farbe. In der Mitte reagiert die kleine Beschriftung auf die Maus. Die großen Ziffern behalten Farbe und Position. Beim Drücken und bei Tastaturfokus bleiben Anheben und Vergrößern erhalten. Die Trefferfläche bleibt 48 × 48 px. Tastaturfokus behält seinen sichtbaren Fokusrahmen. Reduzierte Bewegung zeigt die Hervorhebung ohne Bewegung oder Übergang. Keine Änderung von Zeitwahl, Gestencommit, Speicherung oder Remote-Vertrag.
 
-**Halo-Prüfung:** Browservergleich Hell/Dunkel gesichtet. Berechnete Hoverfläche bleibt transparent, Beschriftung erreicht `scale(1.12)`/−2px und kehrt nach Weiterfahren zurück; beide Trefferflächen bleiben48×48px. Reduzierte Bewegung ohne Transformation/Transition; Touchwahl30s korrekt und ohne zurückbleibenden Hover. Typprüfung und Webbuild bestanden. Belege `output/timer-halo/`. Keine neuen Fachtests für die reine Darstellungsänderung; keine Änderung von Appversion, Archiv oder öffentlichem Updatekanal.
+**Frühere Halo-Prüfung vom 28.10.2026:** Browservergleich Hell/Dunkel gesichtet. Berechnete Hoverfläche bleibt transparent, Beschriftung erreicht `scale(1.12)`/−2px und kehrt nach Weiterfahren zurück; beide Trefferflächen bleiben48×48px. Reduzierte Bewegung ohne Transformation/Transition; Touchwahl30s korrekt und ohne zurückbleibenden Hover. Typprüfung und Webbuild bestanden. Belege `output/timer-halo/`. Keine neuen Fachtests für die reine Darstellungsänderung; keine Änderung von Appversion, Archiv oder öffentlichem Updatekanal.
 
 
 ## D-300 – Timer ohne separaten Verschiebegriff
@@ -85,3 +94,28 @@ Auf Nutzerwunsch ersetzt ein kleiner runder Akzent-Halo die gefüllte Hoverkache
 Wie bei HTML und Apps bewegt die Lehrkraft im Auswahlmodus die Uhr durch Ziehen auf neutralen Außenflächen; ein Tipp wählt sie. Bei Auswahl bieten gerade äußere Rahmenabschnitte zusätzliche Trefferflächen, mit 48 Bildschirm-Pixeln Tiefe für grobe Zeiger und Abstand zu den nativen Skalierungs-/Drehgriffen. Die Mitte, Zeitmarken, Ring und Buttons behalten ihre eigene Bedienung; keine Zeitänderung beim Verschieben. Im Room verschieben neutrale Außenflächen über den bestehenden revisionsgeprüften Transformationsbefehl, Timerbedienung und andere Room-Werkzeuge bleiben bestehen. Kein neues Datenmodell oder zusätzlicher Speicherpfad.
 
 Abnahme: Browser mit synthetischer Stunde und Touchsimulation prüft direkte Bewegung und ausgewählten Rahmen, 50 % Canvaszoom, laufenden Countdown, Zeitmarken/Ring, Abbruch, Undo/Redo, Rotation, Room-Synchronisierung und Speichern/Reload. 395 App-, 15 Playback- und 115 Live-/Room-Tests sowie beide Typprüfungen bestanden. Die Oberfläche wurde im Browser gesichtet. Physisches Touchboard und Zweitdisplay sind noch nicht geprüft; lokal seit 0.1.81 installiert.
+
+## Zeit direkt im Zifferblatt bearbeiten · 26.12.2026
+
+Lehrer und Room verwenden das Jadegrün der aktiven Werkzeuge (`--success`) für Ringfortschritt, Regler, gewählte Zeitmarke und Bestätigung. Beim Bearbeiten kennzeichnet eine Linie unter den Ziffern den Fokus. Haken und X bleiben ohne dauerhafte Füllung mit je 48 × 48 px Trefferfläche bei Standardgröße. Bei ungültiger Eingabe erscheint der Hinweis unterhalb der Skala. Die passive Ansicht behält ihre eigene Akzentfarbe.
+
+Die Ziffern behalten beim Öffnen Position und Schriftgröße. Eine ganze Zahl steht für Minuten, `2:15` für zwei Minuten und 15 Sekunden. Gültige Eingaben zeigen die Dauer sofort lokal am Ring. Erst Haken oder Enter übernehmen sie über den bestehenden Dauerbefehl. X oder Escape verwerfen die Vorschau. Bei fehlerhafter Bestätigung wird der Wert zum Überschreiben markiert. Die Wiedergabetaste zeigt Play oder Pause und benennt die Aktion im Tooltip und für Screenreader. Prüfung mit synthetischem Archiv in `scripts/timer-dial-browser-test.mjs`.
+
+## Jade Precision V2 · Balance · 26.12.2026
+
+Lehrer und Room nutzen das feste Balance-Profil. Der Glasring dreht sich beim Start in 860 ms um 135° auf zwölf Uhr. Die Skalenwerte blenden gegen den Uhrzeigersinn von 60 m bis 10 s aus. Bei Pause, Reset und Ablauf erscheinen sie im Uhrzeigersinn von 10 s bis 60 m. Beide Richtungen nutzen denselben Fortschritt `--centre` wie der Ring, sodass ein Wechsel mitten in der Bewegung die aktuelle Deckkraft erhält. Die Restzeit bleibt aufrecht. In den letzten 30 Sekunden wechselt Jade zu Bernstein, in den letzten fünf Sekunden pulsiert der Ring. Bei null läuft eine Lichtwelle über das Zifferblatt. Die Designwerkstatt bleibt ein separater Prototyp. Keine Profilfelder im Archiv oder Room-Protokoll.
+
+- `TimerFace.tsx` behält Eingabe und Gesten. `useTimerDisplay.ts` berechnet die Ringposition pro sichtbarem Animationsbild über `timerRemainingMs` aus der gemeinsamen Deadline. Die Ziffern brauchen nur beim Sekundenwechsel eine Aktualisierung. Keine zweite Uhr und keine Zwischenwerte aus dem SVG.
+- `timer-jade.ts` enthält die festen Materialwerte und teilt einen WebGL-2-Kontext pro Dokument. `timer-jade.frag` zeichnet den Ring. Der Timer zeichnet je nach Objektgröße, Tafelzoom und Pixeldichte mit 2 bis 4 Pixeln pro Entwurfseinheit (maximal 1200 × 1168). Das Glücksrad nutzt dieselben Auflösungsstufen mit seiner eigenen Ringgröße. Das letzte Bild bleibt je Widget erhalten. Außer Sicht und nach dem Abklingen in Ruhe stoppt die Animation. Reduzierte Bewegung überspringt Drehung und Effekte und zeigt den Fortschritt im Sekundentakt. Bei fehlendem WebGL oder Kontextverlust bleibt SVG verfügbar.
+- `scripts/timer-dial-browser-test.mjs` prüft den aktiven Renderer und die konkurrierende Room-Eingabe. Nach einem Room-Verschieben beide Berührungspunkte erst anhand der aktualisierten Lehreransicht bestimmen. Die Szene kann vor der DOM-Position aktualisiert sein.
+
+### Large boards · 2026-12-26
+
+- `timerConfigs` collects saved configuration in one traversal without allocating arrays per unrelated shape. With no timers or wheels the shared layer keeps its runtime subscription but skips scene and viewport listeners. `widgetLayerItems` resolves geometry and locks without a scene search per timer. Keep teacher stacking in scene order and Room geometry in projection order.
+- The Jade fragment shader skips arc work in the opaque centre outside intro/alarm effects. Tick and refraction bounds include antialiasing. Keep them aligned with the Balance radii. Shared context, deadlines and SVG fallback are unchanged.
+- Synthetic Chromium check with 2,000 shapes and four running timers confirmed no dial paints for two seconds outside the viewport and current values on return. Intersection measures viewport clipping, not occlusion behind another object. Separate M4 shader checks are not whole-app FPS measurements.
+- Run `node scripts/widget-browser-test.mjs` from the repository root for the timer and wheel in a temporary archive. The timer check samples the rendered tick and rail at maximum density when WebGL is active.
+
+### Jade edges · 2026-12-29
+
+- In `timer-jade.frag`, use `edgeCover` for the engraved ticks and the rail and progress contours shared with the wheel. Its half-width is 0.9 buffer pixels, preserving the original 2× appearance at the base density. Keep the face, bead, reflections, glow and shadow in design units. The 4× buffer limit still applies at high zoom.

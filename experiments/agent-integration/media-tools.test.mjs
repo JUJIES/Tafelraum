@@ -4,6 +4,7 @@ import {mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile} from
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {createPoll} from './test-support/poll.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
 import {createMediaTurn, generatedMediaFile, mediaTools, previewMedia} from './media-tools.mjs';
@@ -16,6 +17,10 @@ const speech = {voice: 'cedar', segments: ['Eins', 'Zwei', 'Drei']};
 const image = {size: '1024x1024', prompt: 'Ein Blatt'};
 const wav = Buffer.alloc(480, 1);
 const audio = {wav, durationMs: 10, transcriptCheck: 'match'};
+
+// Check immediately, then keep the original 100 intervals for the approval.
+const until = createPoll({attempts: 101, intervalMs: 10});
+const waitForApproval = turn => until('media approval', () => turn.snapshot(turn.conversationId).pending);
 
 async function fixture(t, overrides = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'media-turn-')));
@@ -48,6 +53,28 @@ test('validation, denial and a missing pending receipt prevent dispatch', async 
   const denied = await fixture(t, {media: {async approve() { throw Error('private transport details'); }}});
   await assert.rejects(denied.call(), error => !error.message.includes('private') && /Nichts gesendet/.test(error.message));
   assert.deepEqual(denied.events, []);
+});
+
+test('a failed next receipt still reports the completed speech segment without sending another', async t => {
+  const send = t.mock.fn(async () => audio);
+  const receipts = [];
+  const f = await fixture(t, {
+    media: {async approve() { return {maximumUsd: 0.33, send}; }},
+    recordEffect: async effect => {
+      if (effect.index === 1 && effect.status === 'pending') throw Error('private storage path');
+      receipts.push(effect);
+    },
+  });
+  await assert.rejects(f.call(), error => {
+    const file = f.previews.get(receipts[0].id);
+    assert.match(error.message, /1 von 3 Dateien bestätigt/);
+    assert.ok(error.message.includes('1=' + file.path));
+    assert.doesNotMatch(error.message, /private storage path|Kosten.*unklar/);
+    return true;
+  });
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(receipts.map(effect => effect.status), ['pending', 'confirmed']);
+  assert.deepEqual(await readFile(join(f.workspace, f.previews.get(receipts[0].id).path)), wav);
 });
 
 test('one failure ends the batch, preserves confirmed output and cannot replay or leak a provider error', async t => {
@@ -132,7 +159,7 @@ test('only an unchanged generated file can be imported after separate target con
     liveTurn: {ask: async () => approved},
   });
   const submit = path => studio.call('archive_request', {action: 'import_media',
-    optionsJson: JSON.stringify({lesson: lesson.id, name: 'Richtung', path})}, f.liveTurn.signal);
+    options: {lesson: lesson.id, name: 'Richtung', path}}, f.liveTurn.signal);
   await assert.rejects(submit('../other.wav'), /unveränderte/);
   await submit(files[0].path);
   assert.deepEqual(imported, []);
@@ -177,11 +204,7 @@ test('personal provider keeps the native secret out of receipts, previews, tool 
   })});
   const pending = f.call(image);
   t.after(() => f.liveTurn.stop());
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.prompt, image.prompt);
   assert.equal(sent, 0);
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
@@ -238,6 +261,28 @@ test('automatic personal image keeps a rejected delivery charged and out of late
   assert.doesNotMatch(JSON.stringify(f.events), /sk-/);
 });
 
+test('locking media dismisses only its open approval and releases the turn for another question', async t => {
+  const native = new AbortController();
+  const confirm = t.mock.fn(() => true);
+  const provider = t.mock.fn();
+  const f = await fixture(t, {media: personalMedia({confirm, mediaSignal: () => native.signal}, provider)});
+  t.after(() => f.liveTurn.stop());
+  const rejected = assert.rejects(f.call(image), /Nichts gesendet/);
+  const snapshot = () => f.liveTurn.snapshot(f.liveTurn.conversationId);
+  const pending = await waitForApproval(f.liveTurn);
+  assert.equal(pending.media.kind, 'image');
+  native.abort();
+  assert.equal(snapshot().pending, undefined);
+  await rejected;
+  const next = f.liveTurn.ask({kind: 'approval', text: 'Speichern?'});
+  assert.equal(f.liveTurn.answer(pending.id, {mediaAction: randomUUID()}), false);
+  assert.equal(f.liveTurn.answer(snapshot().pending.id, true), true);
+  assert.equal(await next, true);
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.equal(provider.mock.callCount(), 0);
+  assert.deepEqual(f.events, []);
+});
+
 test('revoking between the pending receipt and send prevents provider access', async t => {
   const key = 'sk-' + randomUUID();
   const approval = {confirm: () => key};
@@ -259,11 +304,7 @@ test('native key management revokes a manually approved credential before provid
     recordEffect: async effect => { if (effect.status === 'pending') native.abort(); }});
   const pending = f.call(speech);
   t.after(() => f.liveTurn.stop());
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert(proposal);
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
   await assert.rejects(pending, /Kein weiterer Versand/);
@@ -280,11 +321,7 @@ test('cutout option reaches approval and provider, and an opaque file remains a 
   await assert.rejects(f.call({...image, background: 'white'}), /Prüfe/);
   await assert.rejects(f.call({...image, background: 'transparent', quality: 'high'}), /Prüfe/);
   const pending = f.call({...image, background: 'transparent'});
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.background, 'transparent');
   assert.equal(sent, undefined);
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
@@ -308,7 +345,7 @@ test('automatic speech reaches the personal provider without a second consent di
 });
 
 test('the actual voice and direction of each line determine replay protection', async t => {
-  const {spokenLine, voices} = await import('./media-approval.mjs');
+  const {spokenLine, legacyVoices: voices} = await import('./media-approval.mjs');
   const {speechVoices} = await import('../../scripts/lesson-realtime.mjs');
   assert.deepEqual(voices, speechVoices);
   const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
@@ -343,11 +380,7 @@ test('image approval binds reference bytes before editing and never requests a k
   await writeFile(path, bytes);
   await assert.rejects(f.call({...image, references: ['../outside.png']}));
   const pending = f.call({...image, references: ['source.png']});
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.references[0].path, 'source.png');
   assert.equal(proposal.media.estimatedCents, undefined);
   await writeFile(path, 'changed');
@@ -487,11 +520,7 @@ test('image-only automation sends a native image without a key and leaves speech
   await assert.rejects(f.call(image), /bereits/);
   const pending = f.call();
   const rejected = assert.rejects(pending, /nicht freigegeben/);
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.kind, 'speech');
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
   await rejected;
@@ -536,4 +565,89 @@ test('preflight identifies the invalid field without dispatch or storing scripts
   }
   assert.deepEqual(author.toolCalls.map(item => item.repeated), [false, false, true]);
   assert.doesNotMatch(JSON.stringify(author.toolCalls), /private/);
+});
+
+test('Live script, contextual replacement and receipt stay inside the approved turn', async t => {
+  const starts = [];
+  class LiveSocket {
+    constructor(url) {
+      assert.equal(url,'wss://api.openai.com/v1/live/sessions');
+      queueMicrotask(() => this.onopen());
+    }
+    emit(e) { queueMicrotask(() => this.onmessage({data:JSON.stringify(e)})); }
+    close() { this.closed = true; }
+    send(data) {
+      const msg = JSON.parse(data);
+      if (msg.type === 'session.start') {
+        starts.push(msg.session);
+        this.emit({type:'session.started',session:{audio:msg.session.audio}});
+      } else if (msg.type === 'session.input_audio.append' && !this.sent) {
+        this.sent = true;
+        this.emit({type:'session.output_audio.delta',delta:Buffer.alloc(9600,9).toString('base64')});
+        this.emit({type:'session.output_transcript.delta',delta:['When?', 'Ten fifteen.', 'Ten fifty.'][starts.length-1]});
+      } else if (msg.type === 'session.close') {
+        this.emit({type:'session.closed',session:{usage:{seconds:4.5, private:'hidden'}}});
+      }
+    }
+  }
+  t.mock.method(globalThis,'WebSocket',function(url){return new LiveSocket(url)});
+  const automation = createAutomationGrants({connectionId:'test',approval:{confirm:()=> 'sk-'+randomUUID()}});
+  await automation.enable({kind:'media',action:randomUUID()});
+  const f = await fixture(t,{automation,media:personalMedia({})});
+  const batch = {dialogue:true, voice:'halo', profiles:{vesper:'Quiet'}, segments:['When?',{voice:'vesper',text:'Ten fifteen.'}]};
+  await assert.rejects(f.call({...batch,voice:'ash'}),/getrennten/);
+  const {files} = await f.call(batch);
+  assert.deepEqual(files.map(f=>f.transcriptCheck),['match','match']);
+  assert.match(starts[1].input[0].content[0].text,/When\?/);
+  const original = await readFile(join(f.workspace,files[1].path));
+  const args = {path:files[1].path,direction:'Stress forty',text:'Ten forty.'};
+  await assert.rejects(f.retake({...args,text:' '}),/Ersatztext/);
+  const alt = (await f.retake(args)).files[0];
+  assert.equal(alt.transcriptCheck,'review');
+  assert.notEqual(alt.path,args.path);
+  assert.deepEqual(await readFile(join(f.workspace,args.path)),original);
+  assert.deepEqual(starts.map(s=>s.audio.output.voice),['halo','vesper','vesper']);
+  assert.ok(starts.every(s=>s.model==='gpt-live-1.2' && s.store===false));
+  assert.match(starts[2].instructions,/Quiet[\s\S]*Stress forty/);
+  assert.match(starts[2].input[0].content[0].text,/Ten forty/);
+  assert.deepEqual(f.events.at(-1).usage,{seconds:4.5});
+});
+
+test('explicit speech decline is distinct from incomplete approval and does not permit a retry', async t => {
+  for (const answer of [false, null, {}, {mediaAction: randomUUID()}]) {
+    const confirm = t.mock.fn(() => { throw Error('private broker detail'); });
+    const f = await fixture(t, {media: personalMedia({confirm})});
+    const rejected = assert.rejects(f.call(), error => {
+      assert.doesNotMatch(error.message, /private/);
+      if (answer === false) assert.match(error.message, /abgelehnt.*Keine Ersatzstimme oder Wortmontage/);
+      else assert.doesNotMatch(error.message, /abgelehnt/);
+      return true;
+    });
+    const proposal = await waitForApproval(f.liveTurn);
+    f.liveTurn.answer(proposal.id, answer);
+    await rejected;
+    assert.equal(confirm.mock.callCount(), answer?.mediaAction ? 1 : 0);
+    assert.deepEqual(f.events, []);
+    await assert.rejects(f.call(), /Nicht wiederholen/);
+  }
+});
+
+test('a Live pickup after the same speaker retains the text cue and profile without sending audio', async t => {
+  const automation = createAutomationGrants({connectionId:'test', approval:{confirm:()=> 'sk-'+randomUUID()}});
+  await automation.enable({kind:'media',action:randomUUID()});
+  const requests = [];
+  const f = await fixture(t, {automation, media: {async approve({request, dialogueCue}) {
+    requests.push({request, dialogueCue});
+    return {send: async () => audio};
+  }}});
+  const batch = {dialogue:true, voice:'halo', direction:'British English', profiles:{halo:'Classmate'},
+    segments:['One more thing.', 'Bring lunch.', {voice:'vesper', text:'Of course.'}]};
+  const {files} = await f.call(batch);
+  await f.retake({path:files[1].path, direction:'Gentler'});
+  const {request, dialogueCue} = requests.at(-1);
+  assert.deepEqual(dialogueCue, {text:'One more thing.'});
+  assert.equal(request.voice, batch.voice);
+  assert.equal(request.direction, batch.direction);
+  assert.deepEqual(request.profiles, batch.profiles);
+  assert.deepEqual(request.segments, [{text:'Bring lunch.',direction:'Gentler'}]);
 });

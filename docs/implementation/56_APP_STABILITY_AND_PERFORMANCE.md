@@ -43,14 +43,22 @@ Tauri hält Schließen/Beenden zurück und fordert einen eindeutigen Speicherauf
 von `main` an. Der vorhandene Canvas-Port liefert den letzten Stand; Notizen warten
 auch auf bereits laufende Autosaves und deren neueren Folgeauftrag. Die bestehenden
 Archivqueues und ein noch ausstehender Katalogentwurf werden mitgeprüft.
+Die Chatprüfung wartet in allen Gesprächen auf ausgewählte Dateianhänge
+und nachfolgende Entwurfsspeicherungen. Bleiben Änderungen unbestätigt,
+ist zum Beenden eine ausdrückliche Verwerfentscheidung nötig. Abbrechen
+erhält den lokalen Entwurf. Ein Konflikt wird dabei nie automatisch überschrieben.
 
 Ein modaler Speicherzustand beendet Textfokus und sperrt neue Lehrereingaben. Room
 wird vor dem letzten Snapshot beendet, damit vorne keine neuen Eingaben eintreffen.
 Unspeicherbar geschaltete HTML-Eingaben behalten ihre bewusste Verwerfbestätigung.
 Nur das passende positive ACK erlaubt Exit; veraltete/zweite ACKs gelten nicht.
-Fehler oder30-Sekunden-Timeout lassen die App offen. Ein bereits beendetes Room-
+Fehler oder 30-Sekunden-Timeout lassen die App offen. Ein bereits beendetes Room-
 Fenster startet dabei nicht automatisch erneut. Der lokale Dienst endet erst mit
-wirklichem Exit, nicht schon bei `ExitRequested`.
+wirklichem Exit, nicht schon bei `ExitRequested`. Beim Herunterfahren
+unterbricht der Server den laufenden Chat-Auftrag und beantwortet offene
+Canvas- und Teaching-Abfragen. Erst dann wartet er auf aktive HTTP-Anfragen,
+weil die Antwort auf den Chat-Auftrag selbst vom Abbruch abhängen kann.
+Laufende Schreibzugriffe können abschließen.
 
 Updates laden zuerst ihre Bytes, schließen dann das Speichern ab und installieren
 anschließend. Während eines Downloads bleibt geordnetes Beenden möglich; tatsächlicher
@@ -272,6 +280,30 @@ Beim Löschen einer Reihe konnten bisher alle sichtbaren Stunden verschwinden, w
 
 Der Papierkorb-Browsertest legt A und B in derselben Reihe und C in einer anderen Reihe an. Er prüft die gesperrte Aktion ohne C, einen abgewiesenen Board-Schreibzugriff und das Entfernen von C während des Speicherabschlusses. Mit C gelingt der Wechsel. Nach Reload ist ausschließlich C um den neuen Strich ergänzt, und die Wiederherstellung bringt A und B mit ihren ursprünglichen Strichen zurück. Der ergänzte Fall scheiterte vor der Änderung in beiden Quellprofilen in Chromium und WebKit. Alle vier Nachher-Läufe bestanden mit temporären Archiven.
 
+## Stundenwechsel und ausstehende Materialaktionen (16. Dezember 2026)
+
+- Geräteimport, abgelegte Dateien, externe Bilder aus der Zwischenablage
+  sowie bestätigte Links und erneut eingefügtes Archivmaterial gehören
+  zur Ausgangsstunde. Beim Wechsel wartet
+  die App auf die Platzierung und das Speichern der Tafel. Scheitert
+  die Platzierung, bleibt die Ausgangsstunde offen.
+- Ein noch unbestätigter Linktext bleibt in seiner Stunde sichtbar und
+  wird erst beim Absenden archiviert. Die App hält einen Entwurf im
+  Arbeitsspeicher. Ein neuer Link ersetzt ihn.
+- Startet die Raumansicht während des Speicherns, muss die Lehrkraft
+  den Wechsel vor der Übernahme bestätigen. Ein Agent darf diese
+  Entscheidung nicht treffen.
+- Einfügen und Duplizieren verändern nach der Speicherbestätigung
+  keine zwischenzeitlich geänderte Klassenauswahl. Das gilt auch beim
+  Öffnen einer Stunde und beim Wechsel zur Ersatzstunde, wenn die aktive
+  Klasse in den Papierkorb wandert.
+- Bei ausgeschaltetem „Merken“ gilt die Verwerfentscheidung je Blatt
+  für den bestätigten Antwortstand. Kommen während des Speicherns neue
+  oder geänderte Antworten hinzu, fragt die App vor dem Wechsel erneut.
+- Ein Chatverweis auf Material außerhalb der Tafel öffnet die Vorschau
+  nur für die aktuelle Archivansicht. Schließen oder Stundenwechsel
+  beendet den Auftrag. Beim manuellen Öffnen bleibt die Auswahl frei.
+
 ## Organisationsagent und manueller Stundenwechsel (2. Dezember 2026)
 
 In `App.tsx` prüft `switchLesson` vor dem Speicherabschluss die Präsentationsfreigabe und ungesicherte HTML-Eingaben. Bis zur Archivbestätigung bleibt die Quellstunde sichtbar. In diesem Zeitfenster konnte ein früherer Agentenauftrag für C noch erfolgreich enden, obwohl die Lehrkraft inzwischen B gewählt hatte. Die aktive Archivzeile sprang von A über C nach B. Der Host bestätigte C, die CLI wartete vergeblich auf dessen bereite Fläche.
@@ -316,17 +348,26 @@ Der [HTML-Browsertest](../../scripts/html-state-browser-test.mjs) hält eine etw
 
 In beiden Varianten bestanden der endgültige HTML-Test in Chromium und WebKit, die App-/Live-Typprüfungen, die Projekt- und Live-/Room-Suiten sowie die Browserprüfungen für Entwurfswiederherstellung, Lesefehler, Entwicklerstart und Room-Texteingabe. Persönlich bestanden 524 Projekt-, 15 Playback- und 128 Live-/Room-Tests, öffentlich 646 Projekt- und 104 Live-/Room-Tests mit drei Windows-spezifischen Auslassungen auf macOS. Der neue Test und die betroffene CanvasSurface sind in beiden Arbeitsbäumen bytegleich.
 
-## Katalogzustand der Lehreransicht in App.tsx (2. Dezember 2026)
+## Katalogzustand der Lehreransicht in App.tsx (16. Dezember 2026)
 
 Die [App](../../prototypes/surface-shell-a-b/src/App.tsx) verbindet Archivnavigation, aktive Stunde und Canvas-Port. `openLesson` koordiniert Präsentationsfreigabe, HTML-Warnung, Notiz- und Canvas-Speicherung vor dem Wechsel. Der Teaching-Agent prüft am aktuellen Zustand, ob er einen Auftrag fortsetzen darf. Geräteimport, Archivmaterial und Zwischenablage führen über die Material-API zum Port. Andocken, Tastenkürzel und Layout der Werkzeugleiste nutzen ihre bestehenden Fachmodule.
 
 Der [Hook für den Unterrichtskatalog](../../prototypes/surface-shell-a-b/src/useLessonCatalog.ts) hält den angezeigten Katalog, den sofort lesbaren Stand für laufende Befehle und die geladenen Klassendefinitionen. Der Einstieg richtet sich nach der Herkunft des Stands.
 
-- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie nur einen sauberen Browserkatalog vor dem Abgleich. Bei gleicher Stunden-ID gewinnt der Dateititel, bei ausstehendem Entwurf der Katalogentwurf. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
+- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie einen sauberen Browserkatalog nur beim ersten Abgleich eines noch unmarkierten Profils. Danach übernimmt ein sauberer Start den Dateibestand ohne Rückschreiben. Bei gleicher Stunden-ID gewinnt der Dateititel, außer der lokale Entwurf enthält eine ausstehende Änderung dieser Stunde. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
+- Liegt beim Eintreffen der ersten Archivantwort eine offene Änderung vor, liest der Hook den Entwurf erneut aus dem Browsercache. So erfasst er auch eine Umbenennung, die ein anderer Tab während der Anfrage lokal gesichert hat.
 - Nach einer lokalen Organisationsänderung stellt `persistLessonCatalog` den neuen Stand sofort bereit, sichert ihn im verfügbaren Cache und übergibt ihn der bestehenden Archiv-Schreibqueue. Nur die Antwort zur aktuellen Änderungskennung darf die ausstehende Bestätigung aufheben.
 - Nach einem bestätigten Agentenabruf übernimmt `adoptArchiveProfile` Katalog und Klassen in die Ansicht. Das Archiv ist bereits aktuell. Agentenprüfung, Beenden und Konfliktreload fragen über `hasPendingCatalogWrite` ab, ob eine Bestätigung aussteht.
 
-Die Zusammenführungsregel bleibt in `lesson-catalog.ts`, der flüchtige Ersatz für gesperrten Browserspeicher in `browser-cache.ts` und die Schreibreihenfolge in `archive-file-persistence.ts`. Der [Hardening-Browsertest](../../scripts/app-hardening-browser-test.mjs) legt bei abgewiesenem Cache mehrere Fächer an, erzwingt einen Archivfehler und hält zwei nachfolgende Schreibbestätigungen getrennt zurück. Nach der älteren Antwort lehnt die Lehreransicht einen Agenten-Refresh weiter ab. Nach der jüngeren Antwort gelingen zwei Refreshs ohne Katalog-PUT. Nach Reload sind alle drei Fächer sichtbar. Die Probe läuft mit synthetischem Archiv in Chromium und WebKit.
+`catalog-hierarchy.mjs` führt beim Neustart und beim Schreiben dieselben Einträge zusammen.
+`catalogChanges` nennt geänderte Fächer, Reihen und Stunden sowie geänderte Sortierungen
+je übergeordnetem Eintrag. Neue Einträge bleiben von beiden Seiten erhalten.
+`trashChanges` erfasst Löschen und Wiederherstellen separat. Die Warteschlange übernimmt
+fehlgeschlagene Änderungen in den nächsten Versuch und lässt bestätigte weg.
+Fehlt `catalogChanges` bei Altbeständen, gilt der gesamte Katalogentwurf.
+Bei zwei Änderungen desselben Eintrags entscheidet weiterhin die zuletzt gespeicherte Fassung.
+
+`lesson-catalog.ts` koordiniert den Startabgleich. `browser-cache.ts` hält bei gesperrtem Browserspeicher einen flüchtigen Ersatz bereit. `archive-file-persistence.ts` regelt die Schreibreihenfolge. Der [Hardening-Browsertest](../../scripts/app-hardening-browser-test.mjs) legt bei abgewiesenem Cache mehrere Fächer an, erzwingt einen Archivfehler und hält zwei nachfolgende Schreibbestätigungen getrennt zurück. Nach der älteren Antwort lehnt die Lehreransicht einen Agenten-Refresh weiter ab. Nach der jüngeren Antwort gelingen zwei Refreshs ohne Katalog-PUT. Nach Reload sind alle drei Fächer sichtbar. Die Probe läuft mit synthetischem Archiv in Chromium und WebKit.
 
 ## Darstellung im Lehrercanvas
 
@@ -516,6 +557,14 @@ und die IndexedDB-Bestätigung.
 
 ### Kamera der Lehrerfläche
 
+Seit 27.12.2026 speichert der Archivserver reine Verschiebungen und Zoom
+in der optionalen `board/viewport.json`. Sie gilt ausschließlich für die
+zugehörige Inhaltsrevision. Das vollständige Archiv bleibt die Sicherung.
+Bei fehlender oder veralteter Ansichtsdatei gilt die in der Szene gespeicherte
+Position. Bei einem Abbruch vor der Bestätigung kann die letzte Bewegung
+fehlen. Ein unveränderter Stundenwechsel prüft weiterhin die Archivdatei.
+Eine Inhaltsänderung verwendet den bisherigen Entwurf mit Versionsprüfung.
+
 `canvas-camera-commands.ts` verbindet die Zoomtasten und „Inhalt finden“ über
 `CanvasPort` mit der Engine. Es zentriert auch ein gewähltes Material im freien
 Teil der Lehrerfläche. Auswahl, Werkzeugwechsel und Fokusmaske koordiniert
@@ -539,20 +588,17 @@ Während die Lehrkraft privat schwenkt, bleibt das Clipbild im Raum stabil.
 
 `canvas-formatting-context.ts` leitet die Palettenanzeige aus Element, Editorselektion
 und Ansichtskoordinaten ab. `CanvasSurface.tsx` entscheidet bei jeder Szenenänderung,
-welches Objekt die Palette steuert. Die Surface hält die frei gewählte Position,
-damit die Textaktionen neben dem Editor der sichtbaren Leiste ausweichen können.
-`TextFormattingToolbar.tsx` rendert die Textpalette, ihre Griffe und Untermenüs.
+welches Objekt die Palette steuert. Die Surface hält die frei gewählte Position
+für die Dauer der Auswahl. `TextFormattingToolbar.tsx` erscheint automatisch
+bei Auswahl und Eingabe. Ihr Griff bewegt ausschließlich die einzeilige Leiste.
 Beim Ziehen und bei Größenänderungen von Canvas oder Leiste begrenzt sie die
 Position mit denselben Maßen. Passt die gewählte Position, bleibt sie erhalten.
 
-`useCanvasTextMove.ts` steuert den Griff **Text verschieben** für freien Text.
-Die Ziehschwelle wird in Bildschirmpixeln gemessen, der Weg in der Szene mit
-dem Zoom beim Anfassen berechnet. Ein Zeigerabbruch verwirft die Vorschau.
-Beim Loslassen schließt `commitCanvasGesture` die Bewegung als einen
-Undo-Schritt ab. Ein bereits geöffneter Texteditor folgt der Notiz.
-Am sichtbaren Griff behält der erste Kontakt den Zug bis zum Loslassen oder
-Abbruch. Ein weiterer Kontakt am mitgewanderten Griff kann weder den
-Startzustand ersetzen noch den Verlaufsschritt übernehmen.
+Freier Text wird direkt auf der Tafel über `useAnnotationMove.ts` bewegt.
+Die Eckgriffe der Textbox skalieren den Inhalt. Beim Loslassen erhält die
+Bewegung eine eigene Elementrevision, auch wenn die Vorschau bereits die
+Endposition zeigt. `commitCanvasGesture` erfasst Position und Bindung zusammen
+als einen Undo-Schritt. Ein Zeigerabbruch verwirft die Vorschau.
 `checkTwoFingerTextMove` prüft Zwischenposition, Fortsetzung, Endposition
 und je ein Undo/Redo am selben Text. Chromium verwendet zwei CDP-Touchkontakte,
 WebKit synthetische Pointer-Ereignisse mit getrenntem Loslassen des zweiten
@@ -631,8 +677,8 @@ Für das einzelne Verschieben startet `CanvasSurface.tsx` dieselbe Geste über
 die native Zeichenfläche und die dargestellte HTML-Notiz. `useAnnotationMove.ts`
 misst die Ziehschwelle in CSS-Pixeln des Zeigers und berechnet die Bewegung in
 Szenenkoordinaten. Beim Zeigerabbruch stellt es Position, Gruppe und Scrollanker
-des Ausgangselements wieder her. Solange eine Annotation oder der Griff
-**Text verschieben** gezogen wird, fängt die Canvas-Oberfläche weitere
+des Ausgangselements wieder her. Solange eine Annotation oder freier Text
+gezogen wird, fängt die Canvas-Oberfläche weitere
 Pointerdowns vor Auswahl und Pointer-Capture ab. Der erste Kontakt schließt
 die Geste mit einem Undo-Schritt ab oder bricht sie ab. Der Browsertest misst
 den sichtbaren Weg der kopierten Notiz bei 50 % und 200 % Canvaszoom und prüft
@@ -643,6 +689,29 @@ den gespeicherten Scrollanker mit `annotationScrollAnchor`. Beim Ziehen wird
 die sichtbare Startposition auf den aktuellen Scrollstand der Kopie umgerechnet.
 Der Browsertest misst die vier sichtbaren Positionen während der Bewegung und
 nach dem Loslassen.
+
+## Lehrertafel bei verzögerten Aktionen (16. Dezember 2026)
+
+- Entscheidet sich die Lehrkraft bei einem Konflikt für den lokalen Entwurf,
+  bleibt der Auftrag zur Sicherung der bisherigen Archivfassung bis zur
+  ersten bestätigten Speicherung im lokalen Entwurf erhalten. Das gilt auch
+  nach einem fehlgeschlagenen Schreibversuch und erneutem Laden.
+  `test:hardening-browser` prüft die tatsächliche Kopie in `.history/board`.
+- Beim Ablegen einer Datei gilt der Punkt auf der Tafel zum Beginn des
+  Imports. Verschieben oder Zoomen während der Übertragung verschiebt das
+  Ziel nicht. Ohne vorgegebenen Punkt bleibt die automatische Platzierung erhalten.
+- Escape schließt zuerst den geöffneten Rücksetzdialog. Ein weiterer
+  Tastendruck beendet den Materialfokus. Materialaktionen berücksichtigen
+  die ausgewählten Objekte und aktiven Gruppen gemeinsam.
+- Das Loslassen der linken Maustaste beendet den Strich auch bei weiter
+  gedrücktem Mausrad. Die weitere Bewegung verlängert den Strich nicht.
+- Beim Radieren bleibt die Tafel bis zum Loslassen für Änderungen aus Room
+  und durch den Agenten belegt. Room stellt Aktionen in die bestehende
+  Warteschlange. Ein ausgewählter Radierer allein blockiert die Tafel nicht.
+- Ein Doppelklick öffnet gesperrte Texte und Materialnotizen nicht zur
+  Bearbeitung. Bei Beschriftungen gilt die Sperre von Text oder Form.
+- Beim Verschieben einer abgedeckten Kopie bleiben übernommene und später
+  ergänzte Notizen am Material. Rückgängig und Wiederholen bewegen sie gemeinsam.
 
 ## Bestandsaufnahme von CanvasSurface in Dateireihenfolge
 
@@ -673,11 +742,11 @@ Stand 01.12.2026. Persönliche und öffentliche Arbeitsquelle wurden direkt verg
 | 19 | 1472–1564 | Zoom-Modifikator, Mausrad, HTML-Scrollversatz und Verschieben aus dem Iframe | Konsolidiert | HTML-Scrollen und Room-Kamera bleiben getrennt. useCanvasPan verarbeitet die Kamerazüge aus HTML. Clipwechsel und unabhängiges Scrollen im Browser geprüft. |
 | 20 | 1565–1603 | Pfeiltasten für Materialgruppen und einzelne Annotationen | Bleibt | Der Tastaturpfad teilt Gruppenauflösung und Versatz mit der Geste. Gesperrte Ziele und Texteingabe werden vor der Bewegung geprüft. |
 | 21 | 1604–1827 | Doppelklick, Texteintritt, Linkklick und Fokus mit Escape verlassen | Konsolidiert | `resolveCanvasDoubleClick` in `canvas-double-click.ts` entscheidet vor Werkzeugwechsel und Editoreinstieg über Objektwahl, Bearbeitung und leere Fläche. Bei aktivem Laser wählt ein Doppelklick Freitext oder die bestehende Gruppe der Blattnotiz. Die Browserprüfung deckt angehefteten und mit Y gehaltenen Laser ab. Doppelklick auf den Textabsatz, Hand-/Auswahlmodus in Room sowie Escape beim Materialfokus im Browser geprüft. Links benutzen den bestehenden Öffnungsadapter. |
-| 22 | 1828–1876 | Editor vermessen, Textaktionen und Werkzeugbefehle anbinden | Bleibt | Größenbeobachter lösen sich beim Editorwechsel. Verkleinern der Palette, Editieren und anschließende Farbwahl im Browser geprüft. |
+| 22 | 1828–1876 | Werkzeugbefehle anbinden | Aktualisiert | Der Editor benötigt keine separate Vermessung für Schnellaktionen. Verkleinern der Palette, Editieren und anschließende Farbwahl im Browser geprüft. |
 | 23 | 1877–1980 | CanvasPort erzeugen, Agentenbefehle, Bearbeitungssperren und Auswahldrehung | Bleibt | Codeprüfung. Port-Identität wird erst beim React-Commit veröffentlicht. Busy- und Auswahlrotation benötigen die aktuelle Engine-Szene. Beide bleiben am Port. |
 | 24 | 1981–2053 | CanvasPort: Platzieren, Archivbereinigung, Verlauf, Kamera, Fokus, Entwurf und Portübergabe | Konsolidiert | Entwurfssicherung vergleicht nach dem asynchronen Schreiben auch den aktuellen Viewport. Regression simuliert eine Kamerabewegung während der IndexedDB-Transaktion. |
 | 25 | 2054–2143 | Schriften laden, Theme und Schatten abgleichen, Werkzeug synchronisieren, Speicher-Timer aufräumen | Bleibt | Die Szenen- und Theme-Effekte haben verschiedene Auslöser. Werkzeugwechsel und Themewechsel im Browser geprüft. Härtungsfixture nutzt den lokalen Schriftadapter. |
-| 26 | 2144–2184 | Platz für Textpalette und Schnellaktionen berechnen | Bleibt | Aktive Palette, Editorgrenzen und Haupttoolbar bestimmen die Platzierung. Größenwechsel und erreichbare Farbauswahl im Browser geprüft. |
+| 26 | 2144–2184 | Textleiste platzieren | Aktualisiert | Die Auswahl bestimmt die Position der einzeiligen Leiste. Größenwechsel und erreichbare Farbauswahl im Browser geprüft. |
 | 27 | 2185–2294 | JSX: Dialoge, Eingabe, Seitenrahmen, Laser, Clips, Engine, Texteditor und Timer | Bleibt | Eingabepriorität und Reihenfolge der Ebenen bleiben am gemeinsamen Renderpunkt. Clip-/Room-Wechsel und Textübernahme im Browser geprüft. |
 | 28 | 2295–2387 | JSX: Medien, Schatten, Fokus, Abdeckungsgriffe und Formatleisten | Bleibt | Medienrahmen entstehen im Projektionsmodul. Fokus, Teilabdeckung, gemeinsamer Zweifingerzug und Palettenbedienung im Browser geprüft. |
 | 29 | 2388–2464 | JSX: Statusmeldungen, Textaktionen und Abdeckung für Canvasobjekte | Bleibt | Codeprüfung. Fehler-, Druckstatus und Textaktionen beziehen ihre Werte vom jeweiligen Adapter. Abdeckung und Textpalette in der Canvas-Suite. |

@@ -9,12 +9,14 @@ mock.module('@excalidraw/excalidraw',{namedExports:{
 }});
 // Deterministic font measurement: tests exercise scene/gesture ownership, not
 // browser font rendering, which is covered by the real CanvasSurface fixture.
+let rasterizations = 0;
 mock.module('./rich-text.ts',{namedExports:{...rich,rasterizeRichText:(document:rich.RichText,width:number,wrap:boolean,lineHeight:number)=>{
+  rasterizations++;
   const font=document.runs[0].style.fontSize;
   return {dataURL:'data:image/png;base64,test',width:wrap?width:document.text.length*font/2,
     height:Math.ceil(document.text.length*font/2/width)*font*lineHeight};
 }}});
-const {reconcileRichTextScene}=await import('./rich-text-scene.ts');
+const {reconcileRichTextScene, clearRichTextRasterCache}=await import('./rich-text-scene.ts');
 const source={id:'text',type:'text',x:100,y:100,width:420,height:144,angle:0,
   text:'Ein längerer Text. '.repeat(10),originalText:'Ein längerer Text. '.repeat(10),
   strokeColor:'#111111',fontSize:24,fontFamily:2,lineHeight:1.2,autoResize:false,
@@ -83,4 +85,84 @@ test('a formatting commit installs the edited source and its rendition together 
   };
   applyRichTextScene(api as any, {changed:true, elements, files:[{id:'new-bitmap'}]} as any, 'IMMEDIATELY' as any, source);
   assert.deepEqual(calls, ['scene','files']);
+});
+
+test('unchanged text survives a scene larger than the shared raster cache', () => {
+  const sources = Array.from({ length: 65 }, (_, index) => ({
+    ...source, id: 'large-' + index, customData: { richText: rich.richTextFromNative(source) },
+  }));
+  const initial = reconcileRichTextScene(sources);
+  const before = rasterizations;
+  const repeated = reconcileRichTextScene(initial.elements);
+  assert.equal(rasterizations, before);
+  assert.deepEqual(repeated.files.map(file => file.id), initial.files.map(file => file.id));
+
+  const resized = reconcileRichTextScene(repeated.elements.map(element =>
+    element.id === sources[0].id ? { ...element, width: 210 } : element));
+  assert.equal(rasterizations, before + 1);
+  assert.notEqual(resized.files[0].id, initial.files[0].id);
+
+  clearRichTextRasterCache();
+  const refreshed = reconcileRichTextScene(resized.elements);
+  assert.equal(rasterizations, before + 1 + sources.length);
+  assert.notEqual(refreshed.files[0].id, resized.files[0].id);
+});
+
+test('fresh editors share rasters only while the loaded faces and text match', async () => {
+  const {syncRichTextFonts} = await import('./rich-text-scene.ts');
+  const face = {family:'"Nunito"', status:'loaded'} as FontFace;
+  const other = {family:'Unrelated', status:'loaded'} as FontFace;
+  const late = {family:'Excalifont', status:'unloaded'} as FontFace;
+  const open = () => reconcileRichTextScene([{...source, customData:{richText:rich.richTextFromNative(source)}}]);
+  syncRichTextFonts([face, late]);
+  const first = open();
+  const before = rasterizations;
+  assert.equal(syncRichTextFonts([other, late, face]), false);
+  assert.equal(open().files[0].id, first.files[0].id);
+  assert.equal(rasterizations, before);
+  assert.equal(syncRichTextFonts([face, {...late, status:'loaded'} as FontFace]), true);
+  assert.notEqual(open().files[0].id, first.files[0].id);
+  assert.equal(rasterizations, before + 1);
+  assert.equal(syncRichTextFonts([face]), true);
+  assert.equal(syncRichTextFonts([{...face} as FontFace]), true);
+  const reopened = open();
+  const changed = {...source, text:'Neu', originalText:'Neu'};
+  const edited = reconcileRichTextScene([{...changed, customData:{richText:rich.richTextFromNative(changed)}}]);
+  assert.notEqual(edited.files[0].id, reopened.files[0].id);
+  assert.equal(rasterizations, before + 3);
+});
+
+test('warm initial data reuses only matching image identity and derives the entire presentation from the source', async () => {
+  const {cachedRichTextScene, syncRichTextFonts} = await import('./rich-text-scene.ts');
+  const face = {family:'Nunito', status:'loaded'} as FontFace;
+  const fonts = Object.assign([face], {status:'loaded'}) as unknown as FontFaceSet;
+  syncRichTextFonts(fonts);
+  const text = {...source, customData:{richText:rich.richTextFromNative(source)}};
+  assert.equal(cachedRichTextScene([text], [], fonts), null);
+  const first = reconcileRichTextScene([text]);
+  const image = first.elements[0];
+  const saved = {...image, seed:71, versionNonce:82, version:3, updated:44, index:'a2',
+    locked:false, link:'untrusted', groupIds:['old'], crop:{x:1}} as typeof image;
+  const before = rasterizations;
+  const initial = cachedRichTextScene([text], [saved], fonts)!;
+  assert.equal(initial.files[0].id, first.files[0].id);
+  assert.equal(initial.files[0].dataURL, first.files[0].dataURL);
+  assert.deepEqual(initial.elements[0], {...image, seed:71, versionNonce:82, version:3, updated:44, index:'a2'});
+  assert.notEqual(initial.elements[0], saved);
+  const moved = cachedRichTextScene([{...text, x:text.x+1}], [saved], fonts)!;
+  assert.equal(moved.elements[0].x, text.x+1);
+  assert.notEqual(moved.elements[0].versionNonce, saved.versionNonce);
+  const changed = {...text, text:'Neu', originalText:'Neu'};
+  const mixed = cachedRichTextScene([text, {...text,id:'other'}], [saved], fonts)!;
+  assert.equal(mixed.files.length, 1);
+  assert.equal(mixed.elements.at(-1)?.id, 'other');
+  for (const source of [changed, {...text, width:123}]) {
+    const miss = cachedRichTextScene([source], [saved], fonts)!;
+    assert.deepEqual(miss.elements, [source]);
+    assert.deepEqual(miss.files, []);
+  }
+  assert.equal(cachedRichTextScene([text], [saved], Object.assign([face], {status:'loading'}) as unknown as FontFaceSet), null);
+  const replaced = Object.assign([{...face}], {status:'loaded'}) as unknown as FontFaceSet;
+  assert.equal(cachedRichTextScene([text], [saved], replaced), null);
+  assert.equal(rasterizations, before, 'initial scene must never rasterize with provisional fonts');
 });

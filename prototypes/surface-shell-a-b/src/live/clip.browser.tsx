@@ -1,8 +1,11 @@
+import {CoverButton,useCoverControls} from "../canvas/CoverButton";
 // Isolated synthetic fixture using the real host CanvasSurface and archive persistence.
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CaptureUpdateAction, newElementWith, convertToExcalidrawElements, sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import type { WheelRuntime } from "../widgets/wheel/runtime";
+import type { CalculatorRuntime } from "../widgets/calculator/runtime";
 import type { TimerRuntime } from '../widgets/timer';
 import { useLaserTool,LaserToolButton } from './LaserTool';
 import { useHostPointer } from './useHostPointer';
@@ -49,6 +52,8 @@ function Fixture() {
   const [tool,setTool] = useState<CanvasTool>('hand');
   const [temporaryPan,setTemporaryPan] = useState(false);
   const live = useLiveCanvas(api,fixtureLessonId);
+  const onWheelRuntimeReady = useCallback((runtime: WheelRuntime | null) => live.room.attachWheels(runtime), [live.room]);
+  const onCalculatorRuntimeReady = useCallback((runtime: CalculatorRuntime | null) => live.room.attachCalculators(runtime), [live.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => live.room.attachTimers(runtime), [live.room]);
   const addMedia=(kind:'audio'|'video'|'youtube')=>{
     if(!api)return;
@@ -73,6 +78,7 @@ function Fixture() {
     api.updateScene({elements:[...elements,cover],captureUpdate:CaptureUpdateAction.IMMEDIATELY});
   };
   const laser = useLaserTool(api,live.creatingClip,temporaryPan);
+  const covers=useCoverControls({api,tool,lessonId:fixtureLessonId,pan:temporaryPan,disabled:live.creatingClip||laser.active,select:setTool});
   useEffect(()=>live.room.attachPointer(laser.channel),[live.room,laser.channel]);
   useHostPointer(laser.channel,api,laser.active,'laser','#08a9da',laser.style);
   useEffect(()=>{ Object.assign(window,{clipFixture:{api,room:live.room,port,clipControls:live.clipControls}}); },[api,port,live.room,live.clipControls]);
@@ -92,6 +98,8 @@ function Fixture() {
     <header style={{display:'flex',alignItems:'center',gap:8,padding:12,height:70}}>
       <button onClick={()=>setFixtureTheme(theme=>theme==='dark'?'light':'dark')}>Theme wechseln</button>
       <LaserToolButton laser={laser} disabled={!api}/><LiveClipTool live={live}/><LiveCanvasControls live={live}/>
+      {/* Keep the real Room controls fixed. Only the synthetic fixture tools scroll. */}
+      <div style={{display:'flex',alignItems:'center',gap:8,overflowX:'auto'}}>
       <button onClick={()=>api?.updateScene({elements:convertToExcalidrawElements([
         {type:'rectangle',x:100,y:100,width:330,height:470,backgroundColor:'#ffffff',strokeColor:'#7a8995',fillStyle:'solid',roughness:0},
         {type:'text',x:125,y:155,text:'Arbeitsblatt 1\n\nDescribe the picture.\n\nCompare your ideas.',fontFamily:2,fontSize:22},
@@ -130,7 +138,7 @@ function Fixture() {
       <button onClick={()=>coverHtml(1)}>HTML ganz abdecken</button>
       <button onClick={()=>coverHtml(0.5)}>HTML halb abdecken</button>
       <button onClick={()=>setTool('pen')}>Stift</button><button onClick={()=>setTool('marker')}>Marker</button><button onClick={()=>setTool('hand')}>Hand</button>
-      <button onClick={()=>setTool('selection')}>Auswahl</button>
+      <button onClick={()=>setTool('selection')}>Auswahl</button><CoverButton controls={covers}/>
       <button onClick={()=>setTool('eraser')}>Radierer</button>
       <button onClick={()=>{
         if(!api)return;
@@ -147,11 +155,12 @@ function Fixture() {
       <button onClick={()=>addMedia('audio')}>Testaudio</button><button onClick={()=>addMedia('video')}>Testvideo</button>
       <button onClick={()=>addMedia('youtube')}>Test-YouTube</button>
       {live.roomState.active && <span data-testid="room-channel">{(live.room as unknown as {channelId:string}).channelId}</span>}
+      </div>
     </header>
     <output data-testid="text-geometry" style={{position:'fixed',bottom:0,left:0,zIndex:20,background:'white',color:'black'}}>{textGeometry}</output>
     <div style={{position:'absolute',inset:'70px 0 0'}}>
-      <CanvasSurface activeShape="rectangle" activeTool={tool} canvasBackgroundColor={canvasBackgrounds[fixtureTheme].calm} lessonId={fixtureLessonId} lessonSeed={{prompt:'',showTransportImage:false}}
-        markerColor="#ffff00" markerStrokeWidth={20} materialShadows={false} onMaterialUsageChange={noop} onTimerRuntimeReady={onTimerRuntimeReady} onPortReady={setPort} onLiveApiReady={setApi}
+      <CanvasSurface coverControls={covers} onWheelRuntimeReady={onWheelRuntimeReady} onCalculatorRuntimeReady={onCalculatorRuntimeReady} activeShape="rectangle" activeTool={tool} canvasBackgroundColor={canvasBackgrounds[fixtureTheme].calm} lessonId={fixtureLessonId} lessonSeed={{prompt:'',showTransportImage:false}}
+        markerColor="#ffff00" markerStrokeWidth={20} materialShadows={new URLSearchParams(location.search).has('shadows')} onMaterialUsageChange={noop} onTimerRuntimeReady={onTimerRuntimeReady} onPortReady={setPort} onLiveApiReady={setApi}
         onLiveInkPreviewChange={live.room.setInkPreview}
         onShapeColorChange={noop} onShapeFillChange={noop} onTemporaryPanChange={setTemporaryPan} onToolChange={setTool} onZoomChange={noop}
         penColor="#000000" penStrokeWidth={2} shapeColor="#000000" shapeFill="empty" theme={fixtureTheme} clipControls={live.clipControls} laserControls={laser} materialControls={live.materialControls}/>

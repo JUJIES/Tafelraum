@@ -1,22 +1,29 @@
+import "../canvas/configure-engine";
+import { restorePenProfile } from "../canvas/pen-stroke";
+import type { CalculatorWidget, CalculatorAction } from '../widgets/calculator/runtime';
+import { canvasUIOptions } from "../canvas/canvas-ui-options";
+import type { JadeScene } from "./public-projection";
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
 import type {RoomVideoStatus} from './room-video-status';
-import { dispatchWheelToCanvas } from "../canvas/projected-media-gestures";
-import { TimerWidgetLayer, type TimerGeometry } from "../widgets/TimerWidgetLayer";
+import { JadeLayer } from "../canvas/Jade";
+import { CanvasWidgetLayer, type TimerGeometry } from "../widgets/CanvasWidgetLayer";
+import type { WheelWidget } from "../widgets/wheel/runtime";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CaptureUpdateAction, Excalidraw, newElementWith, restoreElements } from "@excalidraw/excalidraw";
-import type { BinaryFileData, DataURL, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { BinaryFileData, DataURL, ExcalidrawImperativeAPI, ExcalidrawProps } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { LiveInteractiveMaterial, Scene, Viewport } from "../../../../shared/live-canvas/protocol";
 import { HostPointerOverlay } from "./HostPointerOverlay";
 import type { HostPointerChannel } from "./host-pointer-channel";
+import { cancelZoomRefresh, scheduleZoomRefresh } from "../canvas/zoom-raster-cache";
 import { boundedCamera } from "./viewer-camera";
 import { interpolateTranslations, translationOrigins } from "./viewer-motion";
 import { LiveInteractiveMaterialLayer } from "./LiveInteractiveMaterialLayer";
 import type { RoomMaterialEdit } from './room-material-state';
 import { RoomMediaLayer } from './RoomMediaLayer';
 import type { RoomMedia } from './room-media';
-import { incrementalLinearElementIndex } from "./viewer-elements";
+import { incrementalLinearElementIndex, reuseViewerElements } from "./viewer-elements";
 import { createViewerRenderScheduler } from './viewer-render-scheduler';
 
 function viewerPadding(state: Pick<Viewport, "width" | "height">, roomClip: boolean) {
@@ -24,34 +31,45 @@ function viewerPadding(state: Pick<Viewport, "width" | "height">, roomClip: bool
   return 24 * state.width / (state.width > state.height ? 1093 : 820);
 }
 
-function fit(api: ExcalidrawImperativeAPI, viewport: Viewport) {
+function fit(api: ExcalidrawImperativeAPI, viewport: Viewport, followCamera: false | "primary" | "preview" = false) {
   const state = api.getAppState();
   if (!state.width || !state.height) return;
-  const padding = viewerPadding(state, false);
-  const zoom = Math.max(0.1, Math.min(30, (state.width - padding) / viewport.width, (state.height - padding) / viewport.height));
-  const scrollX = -viewport.x + (state.width / zoom - viewport.width) / 2;
-  const scrollY = -viewport.y + (state.height / zoom - viewport.height) / 2;
-  if (Math.abs(scrollX-state.scrollX)<.001 && Math.abs(scrollY-state.scrollY)<.001 && Math.abs(zoom-state.zoom.value)<.00001) return;
-  api.updateScene({ appState: {
-    zoom: { value: zoom as typeof state.zoom.value },
-    scrollX, scrollY,
-  }, captureUpdate: CaptureUpdateAction.NEVER });
+  // The receiver may need a smaller scale than the teacher's minimum zoom.
+  const next = boundedCamera(state, viewport, true, viewerPadding(state, false));
+  const zooming = Math.abs(next.zoom.value - state.zoom.value) >= .00001;
+  if (!zooming && Math.abs(next.scrollX-state.scrollX)<.001 && Math.abs(next.scrollY-state.scrollY)<.001) return;
+  // Only a moving free camera needs temporary rasters. Initial fits, target
+  // changes and window resizes should display their final resolution at once.
+  if (zooming && followCamera) scheduleZoomRefresh(api, followCamera);
+  else if (!followCamera) cancelZoomRefresh(api);
+  api.updateScene({
+    appState: {
+      ...next, zoom: next.zoom as typeof state.zoom,
+      shouldCacheIgnoreZoom: followCamera && (zooming || state.shouldCacheIgnoreZoom),
+    },
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
 }
 
+const preventViewerLink: NonNullable<ExcalidrawProps["onLinkOpen"]> = (_element, event) => event.preventDefault();
 const viewerInitial = { appState: { activeTool: { type: "hand" as const, customType: null, lastActiveTool: null, locked: false } } };
 type PreparedFile = { file: BinaryFileData; decoded: HTMLImageElement };
 
-export default function CanvasViewer({ scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomActiveInkId=null, roomInkOverlay, onRoomApi, roomTimers=[], onTimerAction, onTimerTransform }: {
-  scene: Scene;
+export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], roomCalculators=[], onCalculatorAction, onWheelAction, onTimerAction, onTimerTransform }: {
+  scene: Scene & JadeScene;
   renderVersion?:number;
+  isPreview?: boolean;
   hostPointer: HostPointerChannel; previewAssets: Record<string,string>;
   onMaterialAction?(material:LiveInteractiveMaterial,edit:RoomMaterialEdit):void;
   roomInputReady?:boolean; roomPlaybackOutput?:boolean; roomMedia?:RoomMedia|null; onRoomMediaError?(id:string,message:string):void; onRoomVideoStatus?(id:string,status:RoomVideoStatus,sequence:number):void;
   onSceneReady?(generation:number,revision:number):void;
   roomCameraIndependent?:boolean;
   roomPendingInkIds?:readonly string[];
-  roomActiveInkId?:string|null;
   roomInkOverlay?:ReactNode;
+  roomCalculators?:readonly CalculatorWidget[];
+  onCalculatorAction?:CalculatorAction;
+  roomWheels?:readonly WheelWidget[];
+  onWheelAction?(id:string,action:{type:'spin'|'reset'},revision:number):boolean;
   roomTimers?:readonly TimerWidget[];
   onTimerAction?(id:string,action:TimerAction,revision:number):void;
   onTimerTransform?(id:string,version:number,geometry:TimerGeometry):void;
@@ -60,7 +78,6 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
   useUiLocale();
   const { presentation } = scene;
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
-  const roomActiveInkIdRef=useRef(roomActiveInkId);roomActiveInkIdRef.current=roomActiveInkId;
   const roomPendingInkIdsRef=useRef(new Set(roomPendingInkIds));roomPendingInkIdsRef.current=new Set(roomPendingInkIds);
   useEffect(()=>{
     onRoomApi?.(api);
@@ -83,13 +100,13 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
     const node = root.current;
     if (!node) return;
     const wheel = (event: WheelEvent) => {
-      if (!(event.target instanceof Element && event.target.closest('.timer-widget'))) return;
-      if (roomCameraIndependent) dispatchWheelToCanvas(node, event);
+      if (!(event.target instanceof Element && event.target.closest('.canvas-widget-layer'))) return;
+      if (roomCameraIndependent) api?.applyWheel(event);
       event.preventDefault(); event.stopPropagation();
     };
     node.addEventListener('wheel', wheel, { capture: true, passive: false });
     return () => node.removeEventListener('wheel', wheel, true);
-  }, [roomCameraIndependent]);
+  }, [api, roomCameraIndependent]);
   const previewAssetsRef = useRef(previewAssets);
   previewAssetsRef.current = previewAssets;
   const requestContent = useRef<() => void>(() => {});
@@ -113,7 +130,14 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
     onSceneReady(current.generation,current.revision);
   },[onSceneReady]);
   const reportRoomReadyRef=useRef(reportRoomReady);reportRoomReadyRef.current=reportRoomReady;
-  const materialLoaded=useCallback((id:string)=>{loadedRoomMaterials.current.add(id);reportRoomReady();},[reportRoomReady]);
+  const materialReadiness=useCallback((id:string, ready:boolean)=>{
+    if (!ready) {
+      loadedRoomMaterials.current.delete(id);
+      return;
+    }
+    loadedRoomMaterials.current.add(id);
+    reportRoomReadyRef.current();
+  },[]);
   const mediaLoaded=useCallback(()=>{
     if(roomMedia)loadedRoomMedia.current=`${sceneRef.current.generation}:${roomMedia.id}:${roomMedia.attempt??0}`;
     reportRoomReady();
@@ -149,26 +173,33 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
         return assets.current.get(id)!;
       }));
       if (cancelled || content.generation !== sceneRef.current.generation) return;
-      const incrementalIndex = rendered.current.generation === content.generation
+      const sameGeneration = rendered.current.generation === content.generation;
+      const incrementalIndex = sameGeneration
         ? incrementalLinearElementIndex(renderedWireElements.current, content.elements, renderedNativeElements.current)
         : null;
       const elements = incrementalIndex === null
-        ? restoreElements(content.elements as unknown as ExcalidrawElement[], null, { refreshDimensions: false, repairBindings: true })
+        ? reuseViewerElements(
+            sameGeneration ? renderedNativeElements.current : null,
+            restoreElements(content.elements.map(restorePenProfile) as unknown as ExcalidrawElement[], null, { refreshDimensions: false, repairBindings: true }),
+          )
         : renderedNativeElements.current!.map((element, index) => index === incrementalIndex
           // This is an already restored, unbound ink element of the same type.
           // Apply its validated live geometry like the teacher does, instead of
           // repeating import-time linear-point normalization on every preview.
-          ? newElementWith(element, content.elements[index] as unknown as Partial<typeof element>)
+          ? newElementWith(element, restorePenProfile(content.elements[index]) as unknown as Partial<typeof element>)
           : element);
       // addFiles scans the CURRENT scene to start native image-cache loading.
       // Reversing these calls falls back to Excalidraw's 500ms image-refresh timer.
       cancelAnimationFrame(motionFrame);
       const origins = canTransition ? translationOrigins(api.getSceneElements(), elements) : [];
       const moving = origins.some(Boolean);
+      // Capture the revision before scheduling transitions. Their later
+      // frames already see the new revision in rendered.current.
+      const previewId = incrementalIndex !== null && rendered.current.revision === content.revision
+        ? elements[incrementalIndex]?.id : undefined;
       const display = (next: ExcalidrawElement[]) => {
-        const localInk=api.getSceneElements().filter(element=>element.id===roomActiveInkIdRef.current
-          ||roomPendingInkIdsRef.current.has(element.id));
-        api.updateScene({ elements: localInk.length
+        const localInk=api.getSceneElements().filter(element=>roomPendingInkIdsRef.current.has(element.id));
+        api.updateScene({ inkPreviewId: localInk.length ? undefined : previewId, elements: localInk.length
           ? [...next,...localInk.filter(element=>!next.some(candidate=>candidate.id===element.id))] : next,
           appState: { viewBackgroundColor: content.background }, captureUpdate: CaptureUpdateAction.NEVER });
       };
@@ -252,11 +283,23 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
     // Camera updates can share this revision and must not restart asset preparation.
   }, [api, retry]);
 
+  useEffect(() => {
+    if (api) return () => cancelZoomRefresh(api);
+  }, [api]);
+
   useEffect(() => { requestContent.current(); }, [scene.generation, scene.revision,renderVersion]);
 
+  const lastFreeRevision = useRef<number | null>(null);
   useEffect(() => {
-    if (!clip && !roomCameraIndependent && api && rendered.current.generation === scene.generation && rendered.current.revision === scene.revision) fit(api, scene.viewport);
-  }, [clip, api, scene.viewport, scene.generation, scene.revision, roomCameraIndependent]);
+    const following = ready && !clip && !roomCameraIndependent;
+    const continuous = following && lastFreeRevision.current === scene.revision;
+    lastFreeRevision.current = following ? scene.revision : null;
+    if (!clip && !roomCameraIndependent && api && rendered.current.generation === scene.generation
+      && rendered.current.revision === scene.revision) {
+      const surface = isPreview ? "preview" : "primary";
+      fit(api, scene.viewport, continuous && surface);
+    }
+  }, [clip, api, ready, isPreview, scene.viewport, scene.generation, scene.revision, roomCameraIndependent]);
   useEffect(() => {
     if (!api || !root.current) return;
     const observer = new ResizeObserver(() => requestAnimationFrame(() => {
@@ -275,7 +318,8 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
     if (next) {
       const state = api.getAppState();
       const padding = 0;
-      api.updateScene({ appState: boundedCamera(state, next, true, padding) as Pick<typeof state, "scrollX" | "scrollY" | "zoom">,
+      cancelZoomRefresh(api);
+      api.updateScene({ appState: { ...boundedCamera(state, next, true, padding), shouldCacheIgnoreZoom: false } as Pick<typeof state, "scrollX" | "scrollY" | "zoom" | "shouldCacheIgnoreZoom">,
         captureUpdate: CaptureUpdateAction.NEVER });
     }
   }, [api, presentation?.mode, presentation?.clip?.id, presentation?.clip?.x, presentation?.clip?.y,
@@ -343,16 +387,19 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
       <div className="live-view-content" style={dockedVideo?{clipPath:contentClip}:undefined}>
       <Excalidraw autoFocus={false} excalidrawAPI={setApi} initialData={viewerInitial} viewModeEnabled zenModeEnabled
         langCode={uiLanguageTag()} theme="light" handleKeyboardGlobally={false}
-        onLinkOpen={(_element, event) => event.preventDefault()}
-        UIOptions={{ canvasActions: { clearCanvas: false, export: false, loadScene: false, saveAsImage: false, saveToActiveFile: false, toggleTheme: false, changeViewBackgroundColor: false }, tools: { image: false } }}/>
-      {api && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} api={api} onAction={onMaterialAction} inputReady={roomInputReady} playbackOutput={roomPlaybackOutput} onReady={materialLoaded}/> : null}
+        onLinkOpen={preventViewerLink}
+        UIOptions={canvasUIOptions}/>
+      {api && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} api={api} onAction={onMaterialAction} inputReady={roomInputReady} playbackOutput={roomPlaybackOutput} onReadyChange={materialReadiness}/> : null}
       {/* RoomView gates input on its confirmed target. A cosmetic native
           re-render of that same scene must not unmount the active gesture. */}
+      {api && ready && <JadeLayer api={api} projected={scene.jade??{}} reveal={scene.jadeReveal}/>}
       {roomInkOverlay}
-      {api&&ready&&roomTimers.length>0&&<TimerWidgetLayer api={api} widgets={roomTimers}
+      {api&&ready&&(roomTimers.length>0||roomWheels.length>0||roomCalculators.length>0)&&<CanvasWidgetLayer api={api} widgets={roomTimers} wheels={roomWheels}
+        calculators={roomCalculators} onCalculatorAction={onCalculatorAction}
+        onWheelAction={onWheelAction && ((id,action,revision)=>(action.type==='spin'||action.type==='reset') && onWheelAction(id,{type:action.type},revision))}
         onAction={onTimerAction} onTransform={onTimerTransform}/>}
       </div>
-      {api && roomMedia ? <RoomMediaLayer key={`${roomMedia.id}:${roomMedia.attempt??0}`} media={roomMedia} api={api}
+      {api && roomMedia ? <RoomMediaLayer key={`${scene.generation}:${roomMedia.id}:${roomMedia.attempt??0}:${roomMedia.sourceUrl??roomMedia.videoId}`} media={roomMedia} api={api}
         output={roomPlaybackOutput} onStatus={(status,sequence)=>onRoomVideoStatus?.(roomMedia.id,status,sequence)} onReady={mediaLoaded} onError={message=>onRoomMediaError?.(roomMedia.id,message)}/> : null}
     </div>
     {api && <HostPointerOverlay api={api} channel={hostPointer} generation={scene.generation} enabled={live} bounds={clip}/>}

@@ -1,11 +1,19 @@
 @import "./theme-tokens.css";
 @import "./button-states.css";
 
-/* Animate the available space once so panels, canvas and docks share each frame. */
-@property --archive-offset {
-  syntax: "<length>";
+:root {
+  --control-hover: 100ms ease-out;
+  --control-press: 70ms;
+  --control-select: 140ms ease-out;
+  --menu-motion: 110ms ease-out;
+  --preview-motion: 180ms ease-out;
+}
+
+/* Logical bounds for tools, fitting and hit testing. Panel motion uses the same timing. */
+@property --archive-progress {
+  syntax: "<number>";
   inherits: true;
-  initial-value: 0px;
+  initial-value: 0;
 }
 @property --lesson-chat-progress {
   syntax: "<number>";
@@ -14,7 +22,7 @@
 }
 
 :root[data-archive="open"] .app-shell {
-  --archive-offset: var(--archive-panel-width);
+  --archive-progress: 1;
 }
 
 * {
@@ -40,10 +48,18 @@ button {
   height: 100%;
   min-width: 760px;
   min-height: 600px;
+  /* Keep the decorative falloff out of the root scroll range even without chat. */
+  overflow: clip;
   color: var(--text);
   background: var(--app-bg);
-  --panel-motion: 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  transition: --archive-offset var(--panel-motion), --lesson-chat-progress var(--panel-motion),
+  --panel-motion: 190ms cubic-bezier(.53, .04, .57, 1);
+  /* WebKit can apply page zoom twice to a registered length. */
+  --archive-offset: calc(48px + (var(--archive-panel-width) - 48px) * var(--archive-progress));
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+.app-shell:is([data-sliding-archive], [data-sliding-lesson-chat]) {
+  transition: --archive-progress var(--panel-motion), --lesson-chat-progress var(--panel-motion),
     color 180ms ease, background-color 180ms ease;
 }
 
@@ -63,7 +79,7 @@ button {
   transition: background-color 180ms ease;
 }
 
-.topbar:has(.desktop-update-popover, .settings-popover) { z-index: 32; }
+.topbar:has(.desktop-update-popover, .settings-popover, .live-host-panel) { z-index: 32; }
 
 .topbar-leading {
   display: flex;
@@ -71,12 +87,7 @@ button {
   align-items: center;
   gap: 10px;
   justify-self: start;
-  padding-left: 54px;
-  transition: padding-left var(--panel-motion);
-}
 
-:root[data-archive="open"] .topbar-leading {
-  padding-left: 0;
 }
 
 .topbar-lesson-title {
@@ -97,7 +108,7 @@ button {
   position: absolute;
   z-index: 32;
   top: 10px;
-  left: 16px;
+  right: 14px;
   display: grid;
   width: 48px;
   height: 48px;
@@ -110,7 +121,7 @@ button {
   background: transparent;
   box-shadow: none;
   cursor: pointer;
-  transition: left var(--panel-motion), color 140ms ease, transform 140ms ease;
+  transition: color 140ms ease, transform 140ms ease;
 }
 
 .archive-toggle:is(:hover, :focus-visible) {
@@ -124,32 +135,6 @@ button {
 .archive-toggle svg {
   width: 22px;
   height: 22px;
-}
-
-.archive-toggle-icon {
-  display: grid;
-  grid-area: 1 / 1;
-  place-items: center;
-  transition: opacity 120ms ease, transform 160ms ease;
-}
-
-.archive-toggle-icon-close {
-  opacity: 0;
-  transform: scale(0.86);
-}
-
-:root[data-archive="open"] .archive-toggle {
-  left: calc(var(--archive-panel-width) - 62px);
-}
-
-:root[data-archive="open"] .archive-toggle-icon-close {
-  opacity: 1;
-  transform: scale(1);
-}
-
-:root[data-archive="open"] .archive-toggle-icon-open {
-  opacity: 0;
-  transform: scale(0.86);
 }
 
 .lesson-date-meta {
@@ -238,7 +223,7 @@ button {
   color: var(--text);
   background: var(--toolbar);
   box-shadow: var(--shadow-soft);
-  animation: settings-popover-in 140ms ease-out both;
+  animation: settings-popover-in var(--menu-motion) both;
 }
 
 .desktop-update-illustration {
@@ -339,7 +324,7 @@ button {
   z-index: 30;
   top: calc(100% + 8px);
   right: 0;
-  width: min(280px, calc(100vw - 80px));
+  width: min(280px, calc(100vw - 100px));
   max-height: calc(100dvh - 96px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -349,7 +334,7 @@ button {
   color: var(--text);
   background: var(--toolbar);
   box-shadow: var(--shadow-soft);
-  animation: settings-popover-in 140ms ease-out both;
+  animation: settings-popover-in var(--menu-motion) both;
 }
 
 .settings-option {
@@ -425,6 +410,9 @@ button {
 }
 
 .settings-popover .settings-option { text-align: left; }
+#performance-controls { margin: 0 6px 6px; border-left: 2px solid var(--line); padding-left: 4px; }
+#performance-controls p { font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--text-muted); margin: 4px 10px; white-space: normal; }
+#performance-controls .settings-option { font-size: 13px; gap: 4px; }
 .settings-popover .settings-option > svg { width: 20px; height: 20px; flex-shrink: 0; }
 
 .settings-select-row {
@@ -487,8 +475,8 @@ button {
 }
 
 @keyframes settings-popover-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: .76; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .save-status {
@@ -577,7 +565,9 @@ button {
   position: absolute;
   inset: calc(68px + var(--dock-top, 0px)) calc(var(--canvas-right, 0px) + var(--dock-right, 0px))
     var(--dock-bottom, 0px) calc(var(--archive-offset) + var(--dock-left, 0px));
-  overflow: hidden;
+  /* WebKit can auto-scroll overflow:hidden during native drags. Only the
+     canvas viewport owns panning, even when an outline exceeds the board. */
+  overflow: clip;
   background: var(--canvas);
   transition: background-color 180ms ease;
 }
@@ -593,9 +583,28 @@ button {
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-.workspace[data-chat-material-drag] .canvas-engine iframe { pointer-events: none; }
+/* WebKit can forward native drops into embedded documents even with
+   pointer-events:none on the iframe. Keep one canvas drop surface below
+   the toolbar and tray, independent of how many players are mounted. */
+.lesson-chat-teacher-shell[data-external-drag] .canvas-engine::after,
+.workspace:is([data-chat-material-drag], .is-material-dragging) .canvas-engine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 17;
+  pointer-events: auto;
+}
 
+.chat-material-drop-outline[hidden] {
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 115ms ease-out, visibility 0s 115ms;
+}
 .chat-material-drop-outline {
+  transition: opacity 115ms ease-out;
+
+  box-sizing: border-box;
   position: absolute;
   pointer-events: none;
   z-index: 18;
@@ -604,12 +613,16 @@ button {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.workspace.is-material-dragging::after {
+@media (prefers-reduced-motion: reduce) {
+  .chat-material-drop-outline, .chat-material-drop-outline[hidden] { transition: none; }
+}
+.lesson-chat-teacher-shell[data-external-drag="canvas"] .workspace::after {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
-.material-import-error {
+.material-import-error,
+.image-print-error {
   position: absolute;
   z-index: 19;
   right: 24px;
@@ -756,15 +769,8 @@ button {
 }
 
 @keyframes lesson-material-panel-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(10px, 0, 0) scale(0.985);
-  }
-
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
+  from { opacity: .76; transform: translate3d(7px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 .lesson-material-header {
@@ -997,7 +1003,7 @@ button {
   border-radius: 14px;
   background: var(--toolbar);
   box-shadow: var(--shadow);
-  animation: lesson-material-preview-in 120ms ease-out;
+  animation: lesson-material-preview-in var(--preview-motion);
   transform-origin: right center;
 }
 
@@ -1073,7 +1079,7 @@ button {
 }
 
 .lesson-material-item:hover {
-  background: var(--toolbar-strong);
+  background: var(--row-hover);
 }
 
 .lesson-material-item[data-focused="true"] {
@@ -1217,8 +1223,7 @@ button {
   overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  transform: translateX(calc(var(--archive-offset) - 100%));
-  transition: background-color 180ms ease;
+  transition: translate var(--archive-motion, 0s), opacity var(--archive-motion, 0s);
 }
 
 .archive-panel-header {
@@ -1270,6 +1275,7 @@ button {
   background: var(--canvas); color: var(--text); font: inherit; font-size: 14px;
 }
 .class-picker-editor p { margin: 0; color: var(--danger); font-size: 12px; }
+.class-picker-rename-actions { display: flex; justify-content: flex-end; gap: 4px; }
 .class-picker-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .class-picker-editor-actions button {
   min-height: 48px; padding: 0 10px; border: 0; border-radius: 8px;
@@ -1283,9 +1289,32 @@ button {
   font-size: 12px;
 }
 
+/* The archive scrollport and the decorative shadow layer each have a
+   fixed layout boundary. Keep animated shell variables out of their rows
+   and SVG filters, while the parent boxes still resize with the panels. */
+.archive-tree, .material-shadow-layer {
+  contain: strict;
+}
+
+/* Only the outer boxes consume panel positions. Stop inherited animation
+   values before the controls, archive rows and chat history. Geometry still
+   follows the workspace on every frame, including during pointer input. */
+.archive-tree, .archive-panel-header, .material-shadow-layer, .canvas-engine,
+.topbar > *, .toolbar > *, .lesson-chat-content > * {
+  --tool-motion: initial;
+  --archive-progress: initial;
+  --archive-offset: initial;
+  --lesson-chat-progress: initial;
+  --lesson-chat-expanded-width: initial;
+  --lesson-chat-width: initial;
+  --canvas-right: initial;
+  --right-edge: initial;
+}
+
 .archive-tree {
   --archive-row-inset: 8px;
   --archive-icon-half: 10px;
+  --archive-folder-gap: 3px;
   --archive-arm-length: 12px;
   --archive-arm-gap: 8px;
   --archive-level-step: calc(var(--archive-icon-half) + var(--archive-arm-length) + var(--archive-arm-gap));
@@ -1294,7 +1323,7 @@ button {
   flex: 1 1 auto;
   overflow-x: hidden;
   overflow-y: auto;
-  padding-top: 18px;
+  margin-top: 14px;
 }
 
 .archive-branch summary {
@@ -1314,9 +1343,29 @@ button {
   display: none;
 }
 
-.archive-branch summary:hover {
-  background: var(--toolbar-strong);
+/* Highlight the destination without moving the drag target. */
+@media (prefers-reduced-motion: no-preference) {
+  .archive-sortable, .archive-branch summary, .lesson-material-item,
+  .archive-context-menu button, .archive-add-button, .settings-option {
+    transition: background-color var(--control-hover), border-color var(--control-select);
+  }
+
+  .archive-context-menu, .lesson-chat-menu:not([hidden]) {
+    animation: menu-reveal var(--menu-motion);
+  }
 }
+
+@keyframes menu-reveal {
+  from { opacity: .76; }
+  to { opacity: 1; }
+}
+
+.archive-branch summary:hover:not(:has(> button:hover, .archive-folder-edit)) {
+  background: var(--row-hover);
+}
+
+/* Crossing from the label to its separate action clears the row immediately. */
+.archive-branch summary:has(> button:hover) { transition: none; }
 
 .archive-sortable {
   position: relative;
@@ -1332,7 +1381,7 @@ button {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.archive-sortable.is-archive-selected:hover {
+.archive-sortable.is-archive-selected:hover:not(:has(> button:hover)) {
   background: color-mix(in srgb, var(--accent-soft) 86%, transparent);
 }
 
@@ -1503,6 +1552,8 @@ button {
   box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
+.archive-add-button,
+.archive-trash-item > button,
 .archive-folder-edit-action {
   display: grid;
   width: 48px;
@@ -1517,10 +1568,10 @@ button {
   cursor: pointer;
 }
 
-.archive-folder-edit-action:hover:not(:disabled),
-.archive-folder-edit-action:focus-visible {
+.archive-folder-edit-action:is(:hover, :focus-visible):not(:disabled),
+.archive-add-button:is(:hover, :focus-visible):not(:disabled),
+.archive-trash-item > button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 56%, transparent);
 }
 
 .archive-folder-edit-action:disabled {
@@ -1529,24 +1580,7 @@ button {
 }
 
 .archive-add-button {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
   margin-left: auto;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text-muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.archive-add-button:hover,
-.archive-add-button:focus-visible {
-  color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 56%, transparent);
 }
 
 .archive-add-button svg {
@@ -1582,7 +1616,7 @@ button {
 }
 
 .archive-series:first-of-type::before {
-  top: -14px;
+  top: calc(-14px + var(--archive-folder-gap));
 }
 
 .archive-series:last-of-type::before {
@@ -1591,7 +1625,7 @@ button {
 }
 
 .archive-series:first-of-type:last-of-type::before {
-  height: 38px;
+  height: calc(38px - var(--archive-folder-gap));
 }
 
 .archive-series::after {
@@ -1658,7 +1692,6 @@ button {
 
 .archive-create-row button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .archive-create-row button[type="submit"]:not(:disabled) {
@@ -1731,7 +1764,7 @@ button {
 
 .archive-trash > summary:hover {
   color: var(--text);
-  background: var(--toolbar-strong);
+  background: var(--row-hover);
 }
 
 .archive-trash > summary svg {
@@ -1755,8 +1788,8 @@ button {
   border-radius: 9px;
 }
 
-.archive-trash-item:hover {
-  background: var(--toolbar-strong);
+.archive-trash-item:hover:not(:has(> button:hover)) {
+  background: var(--row-hover);
 }
 
 .archive-trash-copy {
@@ -1780,26 +1813,6 @@ button {
   font-size: 11px;
 }
 
-.archive-trash-item > button {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text-muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.archive-trash-item > button:hover,
-.archive-trash-item > button:focus-visible {
-  color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 56%, transparent);
-}
-
 .archive-trash-item > button svg {
   width: 17px;
   height: 17px;
@@ -1813,9 +1826,14 @@ button {
   padding-left: var(--archive-row-inset);
 }
 
+.archive-lesson-window {
+  display: grid;
+  gap: inherit;
+}
+
 .lesson-list::before {
   position: absolute;
-  top: -16px;
+  top: calc(-16px + var(--archive-folder-gap));
   bottom: 0;
   left: -1px;
   width: 1px;
@@ -1823,84 +1841,6 @@ button {
   content: "";
   pointer-events: none;
   transform-origin: top;
-}
-
-@keyframes archive-guide-reveal {
-  from { opacity: 0; transform: scaleY(0); }
-  to { opacity: 1; transform: scaleY(1); }
-}
-
-@keyframes archive-entry-reveal {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes archive-lesson-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes archive-arm-reveal {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
-.archive-series[open].is-opening > .lesson-list::before,
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list::before {
-  animation: archive-guide-reveal 75ms ease-out both;
-}
-
-.archive-series[open].is-opening > .lesson-list > .lesson-link {
-  animation: archive-lesson-reveal 145ms ease-out both;
-  animation-delay: calc(72ms + var(--archive-lesson-step, 0) * 14ms);
-}
-
-.archive-series[open].is-opening > .lesson-list > .lesson-link .lesson-link-title::before {
-  animation: archive-arm-reveal 145ms ease-out both;
-  animation-delay: calc(72ms + var(--archive-lesson-step, 0) * 14ms);
-}
-
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series > summary {
-  animation: archive-lesson-reveal 130ms ease-out both;
-  animation-delay: calc(65ms + var(--archive-series-step, 0) * 14ms);
-}
-
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series::before {
-  animation: archive-guide-reveal 75ms ease-out both;
-  animation-delay: calc(var(--archive-series-step, 0) * 14ms);
-}
-
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series::after {
-  animation: archive-arm-reveal 130ms ease-out both;
-  animation-delay: calc(65ms + var(--archive-series-step, 0) * 14ms);
-}
-
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list::before {
-  animation-delay: calc(var(--archive-series-step, 0) * 14ms);
-}
-
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list > .lesson-link {
-  animation: archive-lesson-reveal 140ms ease-out both;
-  animation-delay: calc(95ms + var(--archive-series-step, 0) * 14ms + var(--archive-lesson-step, 0) * 12ms);
-}
-
-.archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list > .lesson-link .lesson-link-title::before {
-  animation: archive-arm-reveal 140ms ease-out both;
-  animation-delay: calc(95ms + var(--archive-series-step, 0) * 14ms + var(--archive-lesson-step, 0) * 12ms);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .archive-series[open].is-opening > .lesson-list::before,
-  .archive-series[open].is-opening > .lesson-list > .lesson-link,
-  .archive-series[open].is-opening > .lesson-list > .lesson-link .lesson-link-title::before,
-  .archive-subject[open].is-opening > .archive-branch-content > .archive-series > summary,
-  .archive-subject[open].is-opening > .archive-branch-content > .archive-series::before,
-  .archive-subject[open].is-opening > .archive-branch-content > .archive-series::after,
-  .archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list::before,
-  .archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list > .lesson-link,
-  .archive-subject[open].is-opening > .archive-branch-content > .archive-series[open] > .lesson-list > .lesson-link .lesson-link-title::before {
-    animation: none;
-  }
 }
 
 .lesson-link {
@@ -1947,13 +1887,17 @@ button {
 
 .lesson-link:hover {
   color: var(--text);
-  background: var(--toolbar-strong);
+  background: var(--row-hover);
+}
+
+.lesson-link:active,
+.lesson-link[aria-busy="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .lesson-link[aria-current="page"] {
   color: var(--text);
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .lesson-link[aria-current="page"] .lesson-link-title {
@@ -2060,6 +2004,20 @@ button {
   inset: 0;
 }
 
+/* Keep the logical workspace available to overlays. Only the teacher canvas
+   needs to move independently of the main thread. */
+.workspace > :not(.canvas-viewport), .canvas-viewport > .canvas-engine > * {
+  --archive-clip: initial;
+  --chat-clip: initial;
+  --chat-travel: initial;
+  --archive-motion: initial;
+  --chat-motion: initial;
+  --dock-clip-left: initial;
+  --dock-clip-top: initial;
+  --dock-clip-right: initial;
+  --dock-clip-bottom: initial;
+}
+
 .canvas-engine .layer-ui__wrapper,
 .canvas-engine .excalidraw .App-menu,
 .canvas-engine .excalidraw .App-toolbar,
@@ -2083,6 +2041,21 @@ button {
   --color-primary-light: var(--accent-soft);
 }
 
+/* Excalidraw shares a full-window trail layer between its eraser and
+   laser. The teacher uses a native eraser ring and a separate laser overlay. */
+.canvas-engine .excalidraw .SVGLayer {
+  display: none;
+}
+
+/* Keep native editing, embedded controls and temporary tools independent. */
+.canvas-engine[data-cursor-tool] canvas.excalidraw__canvas.interactive {
+  cursor: var(--tool-press, var(--tool-ready)) !important;
+}
+
+.canvas-engine[data-cursor-tool] canvas.excalidraw__canvas.interactive:active {
+  cursor: var(--tool-press, var(--tool-drawing)) !important;
+}
+
 .canvas-engine.is-pan-cursor-ready,
 .canvas-engine.is-pan-cursor-ready * {
   cursor: grab !important;
@@ -2103,7 +2076,8 @@ button {
 
 .audio-canvas-player-layer,
 .local-video-canvas-player-layer,
-.interactive-html-canvas-layer {
+.interactive-html-canvas-layer,
+.youtube-canvas-player-layer {
   position: absolute;
   z-index: 6;
   inset: 0;
@@ -2329,15 +2303,6 @@ button {
 /* The host owns a material gesture until release, including over other embeds. */
 .canvas-engine.is-material-moving iframe { pointer-events:none; }
 
-.youtube-canvas-player-layer {
-  position: absolute;
-  z-index: 6;
-  inset: 0;
-  overflow: hidden;
-  contain: strict;
-  pointer-events: none;
-}
-
 .youtube-canvas-player {
   position: absolute;
   overflow: hidden;
@@ -2470,10 +2435,20 @@ button {
   outline-offset: -2px;
 }
 
+/* Keep Lucide strokes in 24-unit viewBox proportions under WebKit CSS zoom.
+   Number and px widths are magnified twice on the Mac. */
+:is(.audio-canvas-player, .local-video-canvas-player) .lucide {
+  stroke-width: calc(2 / 24 * 100%);
+}
+
+.local-video-canvas-player button .lucide,
+.audio-canvas-player__actions .lucide {
+  stroke-width: calc(1.9 / 24 * 100%);
+}
+
 .local-video-canvas-player button svg {
   width: 19px;
   height: 19px;
-  stroke-width: 1.9;
 }
 
 .local-video-canvas-player button > span {
@@ -2482,7 +2457,7 @@ button {
   display: grid;
   place-items: center;
   padding-top: 1px;
-  font-size: 7px;
+  font-size: 8px;
   font-weight: 800;
 }
 
@@ -2598,6 +2573,7 @@ button {
 }
 
 .local-video-canvas-player:fullscreen .local-video-canvas-player__surface {
+  zoom: 1 !important;
   position: relative;
   width: min(100vw, calc(100vh * 16 / 9));
   height: min(100vh, calc(100vw * 9 / 16));
@@ -2618,17 +2594,6 @@ button {
 }
 
 .audio-canvas-player__surface {
-  --audio-player-surface: #e9edef;
-  --audio-player-raised: #f9faf9;
-  --audio-player-track: #d5dde1;
-  --audio-player-border: rgba(31, 41, 51, 0.13);
-  --audio-player-text: #202832;
-  --audio-player-muted: #6b7680;
-  --audio-player-control: #5f6b76;
-  --audio-player-hover: rgba(31, 41, 51, 0.07);
-  --audio-player-accent: #176eaa;
-  --audio-player-accent-hover: #0f5f96;
-  --audio-player-accent-soft: rgba(23, 110, 170, 0.18);
   display: grid;
   width: 460px;
   height: 88px;
@@ -2639,25 +2604,14 @@ button {
   overflow: hidden;
   border: 0;
   border-radius: 14px;
-  color: var(--audio-player-text);
-  background: var(--audio-player-surface);
-  box-shadow: none;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
   transform-origin: top left;
   pointer-events: auto;
-}
-
-:root[data-theme="dark"] .audio-canvas-player__surface {
-  --audio-player-surface: #29333f;
-  --audio-player-raised: #384452;
-  --audio-player-track: #1f2833;
-  --audio-player-border: rgba(235, 239, 244, 0.14);
-  --audio-player-text: #f2f1ec;
-  --audio-player-muted: #acb7c2;
-  --audio-player-control: #c2ccd5;
-  --audio-player-hover: rgba(239, 242, 246, 0.09);
-  --audio-player-accent: #48a7df;
-  --audio-player-accent-hover: #67b8e7;
-  --audio-player-accent-soft: rgba(72, 167, 223, 0.22);
 }
 
 .audio-canvas-player audio {
@@ -2675,26 +2629,23 @@ button {
   place-items: center;
   padding: 0;
   border: 0;
-  color: var(--audio-player-control);
+  color: var(--text-muted);
   background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.audio-canvas-player__play {
+.audio-canvas-player .audio-canvas-player__play {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  color: white !important;
-  background: var(--audio-player-accent) !important;
-  box-shadow: 0 5px 14px var(--audio-player-accent-soft);
-  transition: background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+  color: var(--text);
+  background: var(--line);
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .audio-canvas-player__play:is(:hover, :focus-visible):not(:disabled) {
-  outline: none;
-  background: var(--audio-player-accent-hover) !important;
-  box-shadow: 0 7px 18px var(--audio-player-accent-soft);
+  background: var(--line-strong);
 }
 
 .audio-canvas-player__play:active {
@@ -2702,9 +2653,9 @@ button {
 }
 
 .audio-canvas-player__play svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 1.9;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 
 .audio-canvas-player__center {
@@ -2713,9 +2664,9 @@ button {
 
 .audio-canvas-player__meta {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
   margin-bottom: 2px;
   cursor: grab;
   pointer-events: auto;
@@ -2726,19 +2677,24 @@ button {
   cursor: grabbing;
 }
 
+.audio-canvas-player__meta svg {
+  color: var(--accent);
+  pointer-events: none;
+}
+
 .audio-canvas-player__meta strong {
   min-width: 0;
   overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 690;
+  font-size: 14px;
+  font-weight: 600;
   letter-spacing: -0.012em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .audio-canvas-player__meta span {
-  color: var(--audio-player-muted);
-  font-size: 10.5px;
+  color: var(--text-muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2756,7 +2712,7 @@ button {
 .audio-canvas-player__range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--audio-player-accent) 0 var(--audio-progress), var(--audio-player-track) var(--audio-progress) 100%);
+  background: linear-gradient(90deg, var(--accent) 0 var(--audio-progress), var(--line-strong) var(--audio-progress) 100%);
 }
 
 .audio-canvas-player__range::-webkit-slider-thumb {
@@ -2764,10 +2720,9 @@ button {
   height: 14px;
   margin-top: -5px;
   appearance: none;
-  border: 2px solid var(--audio-player-raised);
+  border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--audio-player-accent);
-  box-shadow: 0 1px 5px rgba(20, 27, 36, 0.22);
+  background: var(--accent);
 }
 
 .audio-canvas-player__actions {
@@ -2783,14 +2738,21 @@ button {
   border-radius: 10px;
 }
 
+.audio-canvas-player__surface:active { cursor: grabbing; }
+
+.audio-canvas-player__surface:is(:hover, :focus-within) .audio-canvas-player__actions button {
+  color: var(--text);
+  background: var(--line);
+}
+
 .audio-canvas-player__actions button:is(:hover, :focus-visible):not(:disabled) {
-  outline: none;
-  color: var(--audio-player-text);
-  background: var(--audio-player-hover);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .audio-canvas-player__actions button[aria-expanded="true"] {
-  color: var(--audio-player-accent);
+  color: var(--accent);
   background: transparent;
 }
 
@@ -2802,15 +2764,13 @@ button {
   height: 2px;
   border-radius: 999px;
   background: currentColor;
-  box-shadow: 0 0 7px var(--audio-player-accent-soft);
   content: "";
   transform: translateX(50%);
 }
 
 .audio-canvas-player__actions svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 1.9;
+  width: 23px;
+  height: 23px;
 }
 
 .audio-canvas-player__actions button > span {
@@ -2819,7 +2779,7 @@ button {
   display: grid;
   place-items: center;
   padding-top: 1px;
-  font-size: 7px;
+  font-size: 8px;
   font-weight: 800;
   line-height: 1;
 }
@@ -2837,7 +2797,7 @@ button {
   grid-template-columns: 18px minmax(70px, 1fr);
   align-items: center;
   gap: 7px;
-  color: var(--audio-player-muted);
+  color: var(--text-muted);
 }
 
 .audio-canvas-player__volume > svg,
@@ -2854,10 +2814,10 @@ button {
   align-items: center;
   gap: 4px;
   padding: 0 7px;
-  border: 1px solid var(--audio-player-border);
+  border: 1px solid var(--line);
   border-radius: 9px;
-  color: var(--audio-player-control);
-  background: var(--audio-player-raised);
+  color: var(--text-muted);
+  background: var(--toolbar);
   pointer-events: auto;
 }
 
@@ -2869,7 +2829,7 @@ button {
   padding: 0 17px 0 0;
   border: 0;
   outline: 0;
-  color: var(--audio-player-text);
+  color: var(--text);
   background: transparent;
   appearance: none;
   font-size: 11px;
@@ -2907,7 +2867,6 @@ button {
   z-index: 2;
   inset: 0;
   overflow: hidden;
-  contain: strict;
   pointer-events: none;
 }
 
@@ -2941,9 +2900,6 @@ button {
   }
 }
 
-.canvas-engine textarea.excalidraw-wysiwyg {
-  border-bottom: 2px dashed color-mix(in srgb, var(--accent) 58%, transparent) !important;
-}
 
 .canvas-engine.is-editing-bound-text textarea.excalidraw-wysiwyg {
   min-width: 0 !important;
@@ -3027,8 +2983,7 @@ button {
 }
 
 .context-formatting-toolbar.is-text {
-  width: min(550px, calc(100% - 20px));
-  min-height: 116px;
+  max-width: calc(100% - 20px);
 }
 
 .context-formatting-toolbar.is-text.is-detached {
@@ -3097,60 +3052,20 @@ button {
   .context-formatting-toolbar.is-shape { transition: none; }
 }
 
-.text-formatting-toggle {
-  position: relative;
-}
-
-.text-formatting-toggle .text-formatting-toggle-chevron {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 12px;
-  height: 12px;
-}
-
-.text-quick-actions .text-formatting-toggle .text-formatting-toggle-chevron {
-  right: 2px;
-  bottom: 2px;
-  width: 9px;
-  height: 9px;
-}
-
-.text-formatting-toggle[aria-expanded="true"] {
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-.text-formatting-rows {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .text-formatting-row {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.text-formatting-row:first-child {
-  overflow: visible;
+.text-formatting-row::-webkit-scrollbar {
+  display: none;
 }
 
-@media (max-width: 580px) {
-  .text-formatting-row:first-child {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .text-formatting-row:first-child::-webkit-scrollbar {
-    display: none;
-  }
-}
-
+.context-formatting-toolbar.is-text > :not(.text-formatting-row),
 .text-formatting-row > * {
   flex-shrink: 0;
 }
@@ -3166,39 +3081,12 @@ button {
   cursor: grabbing;
 }
 
-.text-formatting-font-control {
-  position: relative;
-}
-
-.text-vertical-control {
-  position: relative;
-}
-
-.text-vertical-palette {
-  position: absolute;
-  z-index: 2;
-  left: 0;
-  display: flex;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--toolbar);
-  box-shadow: 0 14px 34px rgba(42, 48, 55, 0.16);
-}
-
-.context-formatting-toolbar.is-above .text-vertical-palette { bottom: calc(100% + 8px); }
-.context-formatting-toolbar.is-below .text-vertical-palette { top: calc(100% + 68px); }
-.context-formatting-toolbar.is-above.vertical-palette-toward-text .text-vertical-palette {
-  top: calc(100% + 68px);
-  bottom: auto;
-}
-
+/* Anchor popovers to the toolbar so horizontal scrolling cannot clip them. */
+.text-vertical-palette,
 .text-font-palette {
   position: absolute;
   z-index: 2;
-  top: calc(100% + 10px);
-  left: 0;
+  left: min(60px, 15%);
   display: flex;
   gap: 2px;
   padding: 6px;
@@ -3208,19 +3096,11 @@ button {
   box-shadow: 0 14px 34px rgba(42, 48, 55, 0.16);
 }
 
-.text-formatting-font-group,
-.text-formatting-size-group,
-.text-color-control {
-  display: flex;
-  align-items: center;
-}
-
-.text-color-control {
-  position: relative;
+.text-vertical-palette {
+  left: min(126px, 30%);
 }
 
 .text-formatting-font-button,
-.text-formatting-size-button,
 .context-formatting-button {
   display: grid;
   width: 48px;
@@ -3240,33 +3120,10 @@ button {
   line-height: 1;
 }
 
-.text-formatting-size-button {
-  font-size: 13px;
-  font-weight: 720;
-  letter-spacing: -0.01em;
-}
-
 .context-formatting-button svg {
   width: 21px;
   height: 21px;
   pointer-events: none;
-}
-
-.text-move-handle {
-  cursor: grab;
-  touch-action: none;
-}
-
-.text-move-handle:hover {
-  color: var(--accent-strong);
-}
-
-.text-move-handle.is-dragging {
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  cursor: grabbing;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .text-color-trigger {
@@ -3289,7 +3146,7 @@ button {
 .text-color-palette {
   position: absolute;
   z-index: 1;
-  right: -7px;
+  right: 0;
   display: flex;
   gap: 2px;
   padding: 6px;
@@ -3300,17 +3157,12 @@ button {
   animation: context-formatting-toolbar-in 130ms ease-out both;
 }
 
-.context-formatting-toolbar.is-above .text-color-palette {
+[data-palette-side="above"] :is(.text-color-palette, .text-vertical-palette, .text-font-palette) {
   bottom: calc(100% + 8px);
 }
 
-.context-formatting-toolbar.is-below .text-color-palette {
+[data-palette-side="below"] :is(.text-color-palette, .text-vertical-palette, .text-font-palette) {
   top: calc(100% + 8px);
-}
-
-.context-formatting-toolbar.is-above.color-palette-toward-text .text-color-palette {
-  top: calc(100% + 8px);
-  bottom: auto;
 }
 
 :root[data-theme="dark"] .text-color-palette {
@@ -3366,14 +3218,12 @@ button {
 }
 
 .text-formatting-font-button:is(:hover, :focus-visible),
-.text-formatting-size-button:is(:hover, :focus-visible),
 .context-formatting-button:is(:hover, :focus-visible) {
   color: var(--text);
   background: var(--toolbar-strong);
 }
 
 .text-formatting-font-button[aria-pressed="true"],
-.text-formatting-size-button[aria-pressed="true"],
 .context-formatting-button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--accent) 32%, transparent);
   color: var(--accent-strong);
@@ -3382,7 +3232,6 @@ button {
 }
 
 .text-formatting-font-button:active,
-.text-formatting-size-button:active,
 .context-formatting-button:active {
   transform: scale(0.94);
 }
@@ -3400,9 +3249,9 @@ button {
 }
 
 .canvas-zoom-controls {
-  position: fixed;
+  position: absolute;
   z-index: 17;
-  right: 18px;
+  left: 18px;
   bottom: 18px;
   display: flex;
   height: 36px;
@@ -3526,12 +3375,8 @@ button {
   animation: image-focus-button-in 140ms ease-out both;
 }
 
-.image-quick-action:is(:hover, :focus-visible) {
-  background-color: var(--accent-soft);
-}
-
-.image-quick-action:active {
-  color: var(--toolbar);
+.image-quick-action:active:not(:disabled) {
+  color: var(--on-accent);
   background-color: var(--accent);
   transform: translate(-50%, -50%) scale(0.94);
 }
@@ -3547,14 +3392,15 @@ button {
   opacity: 1;
 }
 
-.interactive-persist-button[aria-pressed="true"] {
-  color: var(--toolbar);
+.image-quick-action[aria-pressed="true"] {
   border-color: var(--accent);
-  background-color: var(--accent-strong);
+  color: var(--on-accent);
+  background-color: var(--accent);
 }
 
-.interactive-persist-button[aria-pressed="true"]:hover {
-  background-color: var(--accent);
+.image-quick-action[aria-pressed="true"]:is(:hover, :focus-visible):not(:disabled) {
+  outline: none;
+  background-color: var(--accent-strong);
 }
 
 .interactive-persist-button:disabled,
@@ -3573,7 +3419,39 @@ button {
   pointer-events: auto;
 }
 
-.html-replacement-dialog {
+.html-replacement-undo {
+  position: absolute;
+  z-index: 19;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 10px;
+  pointer-events: auto;
+  background: var(--toolbar);
+  box-shadow: var(--shadow-soft);
+}
+
+.html-replacement-undo button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.html-replacement-undo button:hover { background: var(--accent-soft); }
+.html-replacement-undo svg { width: 16px; height: 16px; }
+dialog.html-replacement-dialog {
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  align-content: start;
   margin: auto;
   overflow-wrap: anywhere;
   pointer-events: auto;
@@ -3581,7 +3459,9 @@ button {
 .html-replacement-dialog::backdrop {
   background: color-mix(in srgb, var(--text) 28%, transparent);
 }
-.html-replacement-dialog .interactive-reset-dialog__actions { flex-wrap: wrap; }
+.html-replacement-dialog .interactive-reset-dialog__actions { flex-wrap: wrap; align-items: center; }
+.html-replacement-dialog .interactive-reset-dialog__actions button { padding-block: 8px; }
+.html-replacement-dialog .interactive-reset-dialog__actions .is-danger { color: var(--on-accent); }
 
 .interactive-reset-dialog {
   display: grid;
@@ -3647,45 +3527,24 @@ button {
   background: var(--danger);
 }
 
-.image-focus-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
+/* Teacher presentation controls keep their full hit area around the monitor. */
+.image-quick-action.image-focus-button[aria-pressed] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
-
+button.timer-widget__show { color: var(--text-muted); }
+button:is(.image-focus-button, .timer-widget__show)[aria-pressed="true"] svg {
+  color: var(--highlight-ink);
+  filter: drop-shadow(0 0 4px var(--highlight-light));
+}
+button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-visible, :active) svg {
+  color: var(--highlight-ink);
+  stroke-width: 2.5;
+}
 .image-focus-button[aria-pressed="true"]:disabled {
   cursor: default;
   opacity: 1;
-}
-
-.image-cover-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
-.image-crop-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
-.image-enhance-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
-.image-enhance-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
-}
-
-.image-crop-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
 }
 
 .image-crop-mode-menu {
@@ -3884,14 +3743,6 @@ button {
   outline-offset: -3px;
 }
 
-.image-cover-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
-}
-
-.image-focus-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
-}
-
 .image-quick-action svg {
   width: 19px;
   height: 19px;
@@ -3918,8 +3769,7 @@ button {
   .image-quick-action,
   .image-material-quick-actions .image-quick-action,
   .interactive-material-quick-actions .image-quick-action,
-  .video-material-quick-actions .image-quick-action,
-  .text-quick-actions .image-quick-action {
+  .video-material-quick-actions .image-quick-action {
     width: 48px;
     height: 48px;
   }
@@ -3927,17 +3777,9 @@ button {
   .image-quick-action svg,
   .image-material-quick-actions .image-quick-action svg,
   .interactive-material-quick-actions .image-quick-action svg,
-  .video-material-quick-actions .image-quick-action svg,
-  .text-quick-actions .image-quick-action svg {
+  .video-material-quick-actions .image-quick-action svg {
     width: 21px;
     height: 21px;
-  }
-
-  .text-quick-actions .text-formatting-toggle .text-formatting-toggle-chevron {
-    right: 4px;
-    bottom: 4px;
-    width: 12px;
-    height: 12px;
   }
 
   .image-crop-mode-menu button {
@@ -3997,22 +3839,6 @@ button {
   width: 18px;
   height: 18px;
   color: var(--accent-strong);
-}
-
-.image-print-error {
-  position: absolute;
-  z-index: 19;
-  right: 24px;
-  bottom: 24px;
-  max-width: min(440px, calc(100% - 48px));
-  padding: 13px 16px;
-  border: 1px solid color-mix(in srgb, #b94a48 46%, var(--line));
-  border-radius: 12px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--toolbar) 96%, transparent);
-  box-shadow: var(--shadow-soft);
-  font-size: 14px;
-  line-height: 1.4;
 }
 
 .material-print-frame {
@@ -4126,49 +3952,6 @@ button {
   z-index: 12;
   transform-origin: center;
   pointer-events: none;
-}
-
-.projected-material-cover-display-layer {
-  position: absolute;
-  z-index: 12;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.projected-material-cover-display-surface {
-  position: absolute;
-  overflow: visible;
-  transform-origin: center;
-}
-
-.image-cover-controls {
-  position: absolute;
-  z-index: 13;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: 0;
-  transform-origin: center;
-  pointer-events: none;
-}
-
-.image-cover-move-surface {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  cursor: grab;
-  pointer-events: auto;
-  touch-action: none;
-  user-select: none;
-}
-
-.image-cover-move-surface:active {
-  cursor: grabbing;
 }
 
 .image-cover-resize-handle {
@@ -4290,8 +4073,7 @@ button {
   cursor: pointer;
 }
 
-.toolbar-visibility-button:is(:hover, :focus-visible),
-.toolbar-recall:is(:hover, :focus-visible) { color: var(--text); background: var(--toolbar-strong); }
+.toolbar-visibility-button:is(:hover, :focus-visible) { color: var(--text); }
 
 .toolbar-visibility-button .fluent-toolbar-icon,
 .toolbar-recall .fluent-toolbar-icon { width: 22px; height: 22px; }
@@ -4398,14 +4180,13 @@ button {
 .toolbar-overflow-button {
   border: 0;
   color: var(--text-muted);
-  background: color-mix(in srgb, var(--toolbar-strong) 54%, transparent);
+  background: transparent;
   cursor: pointer;
-  transition: color 130ms ease, background-color 130ms ease, transform 130ms ease;
+  transition: color var(--control-hover), background-color var(--control-hover), transform var(--control-select);
 }
 
 .toolbar-overflow-button:is(:hover, :focus-visible) {
   color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .toolbar-overflow-button:disabled {
@@ -4453,43 +4234,6 @@ button {
   pointer-events: none;
 }
 
-.dock-preview {
-  position: absolute;
-  z-index: 25;
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 15%, transparent);
-  pointer-events: none;
-}
-
-.dock-preview[data-side="top"] {
-  top: 8px;
-  right: 28px;
-  left: 28px;
-  height: 4px;
-}
-
-.dock-preview[data-side="right"] {
-  top: 24px;
-  right: 8px;
-  bottom: 24px;
-  width: 4px;
-}
-
-.dock-preview[data-side="bottom"] {
-  right: 28px;
-  bottom: 8px;
-  left: 28px;
-  height: 4px;
-}
-
-.dock-preview[data-side="left"] {
-  top: 24px;
-  bottom: 24px;
-  left: 8px;
-  width: 4px;
-}
-
 .tool-group,
 .action-group,
 .canvas-history-actions {
@@ -4511,7 +4255,7 @@ button {
   color: var(--text-muted);
   background: transparent;
   cursor: pointer;
-  transition: color 130ms ease, background-color 130ms ease, transform 130ms ease;
+  transition: color var(--control-hover), background-color var(--control-hover), transform var(--control-select);
 }
 
 .tool-button,
@@ -4544,7 +4288,7 @@ button {
 .tool-button > .fluent-toolbar-icon,
 .tool-button > .fluent-shape-icon {
   transform: scale(1);
-  transition: color 170ms ease-out, transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: color var(--control-select), transform var(--control-select);
 }
 
 .fluent-toolbar-icon,
@@ -4559,6 +4303,7 @@ button {
   mask-size: contain;
 }
 
+.fluent-shape-icon,
 .tool-ink-icon {
   position: relative;
   display: block;
@@ -4574,7 +4319,7 @@ button {
 
 .tool-ink-icon .tool-pencil-icon path {
   stroke: none;
-  transition: fill 170ms ease-out;
+  transition: fill var(--control-select);
 }
 
 .tool-pencil-icon-body {
@@ -4593,14 +4338,14 @@ button {
   fill: color-mix(in srgb, var(--text) 78%, var(--toolbar));
 }
 
-.tool-button:is(:hover, :focus-visible) .tool-pencil-icon-body,
+.tool-button:is(:hover, :focus-visible, [data-guide-hover]) .tool-pencil-icon-body,
 .tool-button[aria-pressed="true"] .tool-pencil-icon-body {
-  fill: var(--text);
+  fill: currentColor;
 }
 
 .tool-highlighter-icon path {
   stroke: none;
-  transition: fill 170ms ease-out;
+  transition: fill var(--control-select);
 }
 
 .tool-highlighter-icon-body {
@@ -4615,9 +4360,9 @@ button {
   fill: color-mix(in srgb, var(--text) 78%, var(--toolbar));
 }
 
-.tool-button:is(:hover, :focus-visible) .tool-highlighter-icon-body,
+.tool-button:is(:hover, :focus-visible, [data-guide-hover]) .tool-highlighter-icon-body,
 .tool-button[aria-pressed="true"] .tool-highlighter-icon-body {
-  fill: var(--text);
+  fill: currentColor;
 }
 
 .tool-button.has-tool-color[aria-pressed="true"] .tool-highlighter-icon-tip {
@@ -4628,14 +4373,6 @@ button {
   fill: #111111;
   stroke: #8f98a3;
   stroke-width: 0.65px;
-}
-
-.fluent-shape-icon {
-  position: relative;
-  display: block;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
 }
 
 .fluent-shape-icon > span {
@@ -4656,14 +4393,15 @@ button {
   background: color-mix(in srgb, var(--shape-tool-color) 84%, var(--text));
 }
 
-.tool-button:is(:hover, :focus-visible),
-.action-button:is(:hover, :focus-visible):not(:disabled):not([aria-expanded="true"]) {
+.tool-button:is(:hover, :focus-visible, [data-guide-hover]),
+.action-button:is(:hover, :focus-visible, [data-guide-hover]):not(:disabled):not([aria-expanded="true"]) {
   color: var(--text);
 }
 
-.tool-button:active,
+.tool-button:active:not(:disabled),
 .action-button:active:not(:disabled) {
-  transform: scale(0.96);
+  transition-duration: var(--control-press);
+  transform: scale(0.98);
 }
 
 .tool-button[aria-pressed="true"] {
@@ -4676,7 +4414,7 @@ button {
 .tool-button[aria-pressed="true"] > .tool-ink-icon,
 .tool-button[aria-pressed="true"] > .fluent-toolbar-icon,
 .tool-button[aria-pressed="true"] > .fluent-shape-icon {
-  transform: scale(1.1);
+  transform: scale(1.05);
 }
 
 .tool-button[aria-pressed="true"] .tool-button-label {
@@ -4713,9 +4451,8 @@ button {
   background: transparent;
 }
 
-.topbar .action-button:is(:hover, :focus-visible):not(:disabled) {
+.topbar .action-button:is(:hover, :focus-visible, [data-guide-hover]):not(:disabled) {
   color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .toolbar :is(.toolbar-items button, .toolbar-visibility-button, .toolbar-overflow-button, .drag-handle) {
@@ -4773,23 +4510,18 @@ button {
   font-size: 12px;
 }
 
-.toolbar .tool-button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  border-radius: 2px;
-  background: var(--accent-strong);
-}
-:root[data-toolbar="bottom"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 0 10px auto; height: 3px; }
-:root[data-toolbar="top"] .toolbar .tool-button[aria-pressed="true"]::after { inset: auto 10px 0; height: 3px; }
-:root[data-toolbar="left"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 10px 0 10px auto; width: 3px; }
-:root[data-toolbar="right"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 10px auto 10px 0; width: 3px; }
 .toolbar .tool-button[aria-pressed="true"] {
   position: relative;
-  color: var(--text);
-  background: var(--canvas-soft);
+  color: var(--success);
+  --icon-tint: var(--row-hover);
 }
 
-.student-notes-trigger {
+/* Keep the chosen shape colours visible under the selection cue. */
+.toolbar .tool-button[aria-pressed="true"] .fluent-shape-icon {
+  filter: drop-shadow(0 0 2px var(--success));
+}
+
+.lesson-notes-trigger {
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -5134,6 +4866,10 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tool-button:active:not(:disabled), .action-button:active:not(:disabled) {
+    transform: none;
+  }
+
   *,
   *::before,
   *::after {
@@ -5196,6 +4932,7 @@ button {
 .lesson-material-remove:disabled { opacity: .45; cursor: default; }
 /* Native WebKit must size the modal to its content rather than stretch its grid. */
 .lesson-material-remove-dialog {
+  overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: max-content max-content;
   align-content: start;
@@ -5410,6 +5147,15 @@ button {
 
 .canvas-recovery-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .canvas-recovery-dialog { padding: 24px; }
+/* The opening error stays inside the board so the archive remains usable. */
+.canvas-opening-error {
+  inset: 0;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.canvas-opening-error .canvas-recovery-actions { justify-content: flex-start; }
 .canvas-recovery-dialog .action-button { min-height: 48px; padding: 8px 16px; }
 
 
@@ -5450,6 +5196,7 @@ button.agent-activity-field:focus-visible {outline:2px solid currentColor;outlin
   }
 }
 @keyframes agent-activity-shimmer {72%,100% {background-position:0% center}}
+.agent-work-anchor {position:absolute;pointer-events:none;z-index:4;width:20px;height:20px;border:2px dashed var(--text-muted);border-right:0;border-bottom:0;border-top-left-radius:6px}
 .agent-placement-outline {position:absolute;pointer-events:none;z-index:4;border:2px solid var(--text-muted);border-radius:8px;box-sizing:border-box}
 @media(prefers-reduced-motion:reduce){.agent-activity-spin{animation:none}.agent-activity-dock,.agent-activity-dock[data-visible="true"]{transition:none}}
 
@@ -5463,7 +5210,26 @@ button.agent-activity-field:focus-visible {outline:2px solid currentColor;outlin
 
 .agent-activity[data-state="error"] {color:var(--warning)}
 
-.lesson-chat-teacher-shell[data-chat-drag] :is([data-chat-archive], .lesson-material-panel[data-state="open"]) {
+.external-material-hint {
+  position: fixed;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-soft);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.external-material-hint svg { color: var(--accent); }
+.lesson-chat-teacher-shell:is([data-chat-drag], [data-external-drag]) :is([data-chat-archive], .lesson-material-panel[data-state="open"]) {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
 }

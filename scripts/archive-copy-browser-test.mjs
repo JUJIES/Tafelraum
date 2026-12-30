@@ -1,7 +1,7 @@
 // Real teacher navigation, IndexedDB and archive. Use a new browser context after duplicating.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,10 @@ let server, browser;
 try {
   const archive = path.join(temporary, "archive");
   await initializeEmptyArchive(archive);
+  const profile = path.join(archive, "archive.json");
+  const initial = JSON.parse(await readFile(profile, "utf8"));
+  initial.classes.push({ id: "class-other", label: "Andere Klasse" });
+  await writeFile(profile, JSON.stringify(initial));
   const api = createArchiveMiddleware(archive);
   server = await createServer({
     root: app, configFile: false, cacheDir: path.join(temporary, "vite"),
@@ -167,10 +171,25 @@ try {
     await writeFile(restoredSource, pngBytes);
     await route.continue();
   }, { times: 1 });
+  // Navigation stays available while a large copy waits for the archive.
+  const selectClass = async (target, name) => {
+    await target.locator(".class-picker-trigger").click();
+    await target.locator(".class-picker-option").filter({ hasText: name }).click();
+  };
+  const picker = page.locator(".class-picker-trigger");
+  await page.route(origin + "api/archive", async route => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await selectClass(page, "Andere Klasse");
+    assert.equal(await picker.textContent(), "Andere Klasse");
+    await route.continue();
+  });
   const saved = page.waitForResponse(r => r.url() === origin + "api/archive" && r.request().method() === "PUT" &&
     r.request().postDataJSON().catalog.lessons.length === 2);
   await duplicateSource();
   assert.ok((await saved).ok());
+  await page.evaluate(async () => (await import("/src/archive-file-persistence.ts")).flushArchiveWrites());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await picker.textContent(), "Andere Klasse", "a late copy must not undo newer class navigation");
   const { catalog } = await (await fetch(origin + "api/archive")).json();
   const copy = catalog.lessons.find(lesson => lesson.id !== "lesson-start");
   assert.ok(copy);
@@ -224,8 +243,19 @@ try {
   // Lesson switching flushes the active canvas and rejects a still-loading scene.
   await reopened.locator(".lesson-link[aria-current=page]").filter({ hasText: /^Erster Unterricht$/ }).waitFor();
   await expectCanvasColors(reopened, [0x2448cc]);
+  // The chosen lesson still opens, but its delayed board save must not undo newer browsing.
+  const classPicker = reopened.locator(".class-picker-trigger");
+  const sourceClass = await classPicker.textContent();
+  await reopened.route(source + "board", async route => {
+    if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
+    const response = await route.fetch();
+    await selectClass(reopened, "Andere Klasse");
+    await route.fulfill({ response });
+  }, { times: 1 });
   await reopened.locator(".lesson-link").filter({ hasText: copy.title }).click();
   await expectCanvasColors(reopened, [0xea1897, 0x16c596]);
+  assert.equal(await classPicker.textContent(), "Andere Klasse", "a late board save must not undo a newer class selection");
+  await selectClass(reopened, sourceClass);
   // Startup can load the copy before the click. Verify the durable bytes independently.
   const stored = await fresh.request.post(apiUrl + copy.id + "/assets", {
     data: { fileIds: files.map(file => file.id) },

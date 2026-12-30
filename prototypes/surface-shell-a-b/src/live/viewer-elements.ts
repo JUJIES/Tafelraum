@@ -31,7 +31,47 @@ export function incrementalLinearElementIndex(
   const element = next[changed];
   const before = previous[changed];
   if ((element.type !== "freedraw" && element.type !== "line") || before.type !== element.type
+    || before.penGeometryVersion !== element.penGeometryVersion
     || before.boundElements?.length || element.boundElements?.length) return null;
+  // A glass finish changes native opacity and local metadata, not just points.
+  if ("roomGlass" in before || "roomGlass" in element) return null;
   if(element.type==='line'&&[before,element].some(value=>value.points?.[0]?.[0]!==0||value.points?.[0]?.[1]!==0))return null;
   return changed;
+}
+
+// Restored viewer elements are plain data. Compare the actual result of
+// binding repair and glass restoration, including points and local metadata.
+// A version alone cannot detect an in-place change or a new projection.
+function sameViewerData(a: unknown, b: unknown, element = false): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameViewerData(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key)) return false;
+    // Import can regenerate these two fields even on an unchanged page.
+    if (element && (key === "updated" || key === "versionNonce")) continue;
+    if (!sameViewerData(Reflect.get(a, key), Reflect.get(b, key))) return false;
+  }
+  return true;
+}
+
+/** Preserve native raster identities only within one viewer generation.
+ * Work on the freshly restored array, never the canonical wire scene. */
+export function reuseViewerElements<T extends RenderedElement>(
+  previous: readonly T[] | null, restored: T[],
+) {
+  if (previous) {
+    for (let i = 0; i < restored.length; i++) {
+      const before = previous[i];
+      if (before?.id === restored[i].id && sameViewerData(before, restored[i], true)) restored[i] = before;
+    }
+  }
+  return restored;
 }

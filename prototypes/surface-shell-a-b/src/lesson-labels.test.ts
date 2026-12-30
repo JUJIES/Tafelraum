@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { formatLessonDate, lessonTitleStorageKey, nextPlanningDate, storedLessonTitle, storedLessonTitleOverride } from "./lesson-labels.ts";
+import { getUiLocale, setUiLocale } from "./i18n/locale.ts";
 import { defaultLesson } from "./lesson-catalog.ts";
 
 test("shared lesson labels preserve authored titles and ignore historical demo defaults", (t) => {
@@ -33,4 +34,16 @@ test("planning date follows the local calendar across month and year boundaries"
   t.mock.timers.setTime(new Date(2028, 1, 28, 23, 30).getTime());
   assert.equal(nextPlanningDate(), "2028-02-29");
   assert.match(formatLessonDate("2028-02-29"), /^29\. Feb\.? 2028$/);
+});
+
+test("cached lesson dates follow language changes in both directions", (t) => {
+  const original = getUiLocale();
+  t.after(() => setUiLocale(original));
+  for (const locale of ["de", "en", "de"] as const) {
+    setUiLocale(locale);
+    const expected = new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB", {
+      day: "numeric", month: "short", year: "numeric",
+    }).format(new Date(2026, 11, 31, 12));
+    assert.equal(formatLessonDate("2026-12-31"), expected);
+  }
 });

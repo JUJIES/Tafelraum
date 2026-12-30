@@ -2,6 +2,7 @@ import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { audioPlayerHeight, audioPlayerRoundness, audioPlayerWidth } from "./audio-embed";
 import type { CanvasAudioAsset, CanvasTheme } from "./canvas-port";
+import { isDefaultLinkStyle, linkColors } from "./canvas-link";
 import { penRole } from "./pen-stroke";
 import { adaptiveTextColors, themeRichText } from "./rich-text";
 import { richTextOf } from "./rich-text-scene";
@@ -82,9 +83,24 @@ function refreshYouTubePlayer(element: ExcalidrawElement) {
   return patch ? newElementWith<ExcalidrawElement>(element, patch) : element;
 }
 
-export function applyThemeInk(elements: readonly ExcalidrawElement[], theme: CanvasTheme) {
+export function applyThemeInk(elements: readonly ExcalidrawElement[], theme: CanvasTheme, background?: string) {
+  const links = new Map(elements.filter(e => e.type === "rectangle" && e.link).map(e => [e.id, e]));
+  const recolor = new Set<string>();
+  const chip = linkColors(theme, background);
+  for (const text of elements) {
+    if (text.type !== "text" || !text.containerId || !text.link || !text.originalText?.startsWith("↗  ")) continue;
+    const box = links.get(text.containerId);
+    if (!box || box.link !== text.link || !isDefaultLinkStyle(box, text.strokeColor)) continue;
+    if (box.backgroundColor !== chip.backgroundColor) {
+      recolor.add(box.id);
+      recolor.add(text.id);
+    }
+  }
   const strokeColor = foregroundColor[theme];
   return elements.map((element) => {
+    if (recolor.has(element.id)) return newElementWith(element, element.type === "text"
+      ? { strokeColor: chip.textColor }
+      : { backgroundColor: chip.backgroundColor, strokeColor: chip.strokeColor });
     if (!annotationColorFollowsCanvas(element)) return element;
     let themedElement = (standardInkColors.has(element.strokeColor)
       || (element.type === "text" && adaptiveTextColors.has(element.strokeColor.toLowerCase()))

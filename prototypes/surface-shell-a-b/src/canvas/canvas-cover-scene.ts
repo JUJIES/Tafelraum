@@ -1,4 +1,4 @@
-import { coverPolygonBounds, coverSweepPath } from "./cover-sweep-geometry";
+import { coverPolygonBounds } from "./cover-sweep-geometry";
 import { convertToExcalidrawElements, newElementWith, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
@@ -34,24 +34,6 @@ export type ImageCoverFrame = {
   geometry: CoverSweepGeometry;
   width: number;
 };
-
-export function sameImageCoverFrame(previous: ImageCoverFrame | null, next: ImageCoverFrame | null) {
-  if (previous === next) return true;
-  if (!previous || !next || previous.coverId !== next.coverId || previous.imageId !== next.imageId) return false;
-  return Math.abs(previous.angle - next.angle) < 0.001
-    && Math.abs(previous.centerX - next.centerX) < 0.1
-    && Math.abs(previous.centerY - next.centerY) < 0.1
-    && Math.abs(previous.height - next.height) < 0.1
-    && previous.isFull === next.isFull
-    && previous.isProjectedMaterial === next.isProjectedMaterial
-    && coverSweepPath(previous.geometry) === coverSweepPath(next.geometry)
-    && Math.abs(previous.width - next.width) < 0.1;
-}
-
-export function sameImageCoverFrames(previous: readonly ImageCoverFrame[], next: readonly ImageCoverFrame[]) {
-  return previous.length === next.length
-    && previous.every((frame, index) => sameImageCoverFrame(frame, next[index] ?? null));
-}
 
 export function shapedCoverElement(target: ExcalidrawElement, rect: ImageCoverRect, previous?: ExcalidrawElement,
   prepared?: ReturnType<typeof shapedCoverGeometry>): ExcalidrawElement {

@@ -1,0 +1,250 @@
+/* Animate one local value. A 3D cap or a direct transform transition can
+   soften the entire calculator in the Mac web view, including the LCD. */
+@property --calculator-press {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* The original mock-up is a sprite. Expose only the case silhouette and
+   sample each cap from the same 1024 × 1536 coordinate system. */
+.calculator-widget .timer-widget__show {
+  cursor: pointer;
+  right: -50px;
+  top: 0;
+  border: 0;
+}
+.calculator-case {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: 46px 46px 50px 50px;
+  box-shadow:
+    1px 3px 5px #0005,
+    6px 12px 17px #0003;
+}
+.calculator-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  --arrow-radius: calc(5 * var(--unit));
+  aspect-ratio: 2/3;
+  background: url('./housing.png') center/100% 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  & * {
+    box-sizing: border-box;
+  }
+  .lcd {
+    position: absolute;
+    left: 16.69%;
+    top: 13.32%;
+    width: 66.4%;
+    height: 15.72%;
+    border-radius: calc(3.3 * var(--unit)) calc(2.2 * var(--unit)) calc(2 * var(--unit)) calc(2.7 * var(--unit));
+    background: linear-gradient(120deg, #c1cec0, #b8c6b5 65%, #a7b5a5);
+    color: #152019;
+    box-shadow:
+      inset 0 calc(0.45 * var(--unit)) calc(1.4 * var(--unit)) #111d16aa,
+      inset 0 0 calc(0.35 * var(--unit)) #091009;
+    overflow: hidden;
+    font:
+      bold calc(3.2 * var(--unit)) Menlo,
+      monospace;
+    text-shadow: calc(0.1 * var(--unit)) calc(0.15 * var(--unit)) calc(0.13 * var(--unit)) #26392840;
+  }
+  .lcd:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(132deg, #fff1 2%, #fff5 9%, transparent 10%),
+      linear-gradient(118deg, transparent 30%, #fff1 48%, transparent 65%),
+      repeating-linear-gradient(0deg, #162e1c09 0 calc(0.1 * var(--unit)), transparent calc(0.1 * var(--unit)) calc(0.29 * var(--unit)));
+    pointer-events: none;
+  }
+  .lcd::before {
+    content: '';
+    position: absolute;
+    inset: -40%;
+    background: linear-gradient(115deg, transparent 40%, #fff2 49%, transparent 57%);
+  }
+  .indicators {
+    position: absolute;
+    inset: calc(1.35 * var(--unit)) calc(2.5 * var(--unit)) auto;
+    display: flex;
+    justify-content: space-between;
+    font-size: calc(2.9 * var(--unit));
+  }
+  .term,
+  .readout {
+    position: absolute;
+    left: calc(2.6 * var(--unit));
+    right: calc(2.6 * var(--unit));
+    white-space: nowrap;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    height: calc(9.6 * var(--unit));
+    top: calc(4.15 * var(--unit));
+    font-size: calc(6.4 * var(--unit));
+    letter-spacing: calc(-0.28 * var(--unit));
+  }
+  .readout {
+    top: auto;
+    bottom: calc(1.05 * var(--unit));
+    font-size: calc(9 * var(--unit));
+    justify-content: flex-end;
+  }
+  .term > span,
+  .readout > span {
+    display: inline-block;
+    flex: none;
+    background: linear-gradient(90deg, #162019 94%, #445046 94%) 0 0/calc(0.45 * var(--unit)) calc(0.45 * var(--unit));
+    background-clip: text;
+    color: transparent;
+  }
+  sup {
+    font-size: 0.64em;
+    vertical-align: 0.54em;
+  }
+  .root {
+    display: inline-block;
+    line-height: 1;
+    border-top: calc(0.42 * var(--unit)) solid currentColor;
+    color: #162019;
+    padding-top: calc(0.12 * var(--unit));
+  }
+  .cursor {
+    display: inline-block;
+    width: calc(0.32 * var(--unit));
+    background: #14291c;
+    height: 1em;
+    vertical-align: middle;
+  }
+  button {
+    position: absolute;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+    margin: 0;
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+    outline: none;
+    border-radius: calc(3 * var(--unit));
+  }
+  button[data-key] {
+    --calculator-press: 0;
+    transition: --calculator-press 155ms cubic-bezier(0.15, 1.66, 0.35, 1);
+    &.down {
+      --calculator-press: 1;
+      transition: --calculator-press 38ms ease-out;
+    }
+  }
+  button:focus-visible {
+    outline: calc(0.38 * var(--unit)) solid #a2fae1;
+    outline-offset: calc(-0.3 * var(--unit));
+  }
+  .well,
+  .cap,
+  .light,
+  .alt {
+    position: absolute;
+    pointer-events: none;
+    border-radius: inherit;
+  }
+  .well {
+    background: #090a0b;
+    box-shadow:
+      inset 0 calc(0.65 * var(--unit)) calc(0.65 * var(--unit)) #000,
+      0 calc(0.14 * var(--unit)) calc(0.16 * var(--unit)) #ffffff36;
+  }
+  .well,
+  .light {
+    opacity: var(--calculator-press);
+  }
+  .cap {
+    background-image: url('./housing.png');
+    background-size: calc(100 * var(--unit)) calc(150 * var(--unit));
+    transform-origin: center;
+    transform: translateY(calc(0.62 * var(--unit) * var(--calculator-press)))
+      scale(calc(1 - 0.048 * var(--calculator-press)), calc(1 - 0.075 * var(--calculator-press)));
+    filter: brightness(calc(1 - 0.15 * var(--calculator-press)));
+    overflow: hidden;
+  }
+  .light,
+  .alt {
+    inset: 0;
+  }
+  .light {
+    background:
+      radial-gradient(ellipse at var(--x) var(--y), #fff5, transparent 68%),
+      linear-gradient(#0006, transparent 35%, #ffffff18);
+  }
+  .alt[hidden] {
+    display: none;
+  }
+  .alt {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(#404447, #232527);
+    box-shadow:
+      inset 0 calc(0.19 * var(--unit)) calc(0.3 * var(--unit)) #ffffffa6,
+      inset 0 calc(-0.5 * var(--unit)) calc(0.5 * var(--unit)) #000a;
+    color: #acedd4;
+    font: bold calc(3.4 * var(--unit)) Arial;
+  }
+  /* Separate key in the gap between the wordmark and solar panel. */
+  .speaker {
+    left: 50.6%;
+    top: 8.75%;
+    width: calc(10 * var(--unit));
+    height: calc(10 * var(--unit));
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    border-radius: calc(2 * var(--unit));
+  }
+  .speaker-key {
+    display: grid;
+    place-items: center;
+    width: calc(8.6 * var(--unit));
+    height: calc(6.4 * var(--unit));
+    border-radius: calc(1.65 * var(--unit));
+    background: linear-gradient(#48494b, #242527 85%);
+    box-shadow:
+      0 0 0 calc(0.35 * var(--unit)) #111,
+      0 calc(0.45 * var(--unit)) calc(0.55 * var(--unit)) #000,
+      inset 0 calc(0.2 * var(--unit)) calc(0.3 * var(--unit)) #ffffff70,
+      inset 0 calc(-0.5 * var(--unit)) calc(0.35 * var(--unit)) #0009;
+    color: #eee;
+  }
+  .speaker[aria-pressed='true'] .speaker-key {
+    color: #a4f0d7;
+  }
+  .speaker:active:enabled .speaker-key {
+    filter: brightness(0.8);
+    transform: translateY(calc(0.35 * var(--unit)));
+  }
+  .speaker svg {
+    width: calc(4.1 * var(--unit));
+    height: calc(4.1 * var(--unit));
+    fill: none;
+    stroke: currentColor;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button[data-key] {
+      transition: none !important;
+    }
+    .cap,
+    .speaker-key {
+      transform: none !important;
+    }
+  }
+}

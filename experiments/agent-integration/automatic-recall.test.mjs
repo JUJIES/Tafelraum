@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {eligibleRecall, selectAutomaticRecall} from './automatic-recall.mjs';
+import {eligibleCheckpoint, eligibleRecall, selectAutomaticRecall} from './automatic-recall.mjs';
 
 const recipient = 'verified-account';
 const access = {collection: false, scope: 'lesson', restrictToLesson: true};
@@ -65,4 +65,28 @@ test('recall keeps accepted corrections inside the same source and size limits',
   message.question = 'Auftrag';
   message.recipient = 'other';
   assert.equal((await recall()).length, 1);
+});
+
+test('only verified trailing interruptions supply original teacher text, never partial replies', async () => {
+  const stop = question => completed(question, {status: 'interrupted', interrupted: true,
+    answer: 'Unconfirmed output', steering: [{status: 'accepted', text: 'Later hint'}]});
+  const first = stop('Change the map colours');
+  const next = stop('Continue');
+  assert.equal(eligibleRecall(first, {...access, recipient}), false);
+  assert.equal(eligibleCheckpoint(first, {...access, recipient}), true);
+  assert.equal(eligibleCheckpoint(first, {...access, recipient: 'other'}), false);
+  assert.equal(eligibleCheckpoint({...first, dependencies: {...first.dependencies, collection: true}},
+    {...access, recipient}), false);
+  const recall = (messages, verify = async () => true) =>
+    selectAutomaticRecall({status: 'active', messages}, {...access, recipient}, verify);
+  assert.deepEqual(await recall([first, next]), [
+    {question: first.question}, {question: next.question},
+  ]);
+  assert.deepEqual(await recall([first, next], async deps => deps !== next.dependencies), []);
+  for (const fields of [{recipient: 'other'}, {dependencies: {...next.dependencies, shareable: false}},
+    {question: 'x'.repeat(131072)}, {status: 'running'}]) {
+    assert.deepEqual(await recall([first, {...next, ...fields}]), []);
+  }
+  const done = completed('New topic');
+  assert.deepEqual((await recall([first, done])).map(item => item.question), [done.question]);
 });

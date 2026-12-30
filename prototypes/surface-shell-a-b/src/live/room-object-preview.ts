@@ -1,11 +1,23 @@
 import {penRole} from "../canvas/pen-stroke.ts";
 import {transformedTextBox} from '../canvas/text-box-transform.ts';
 import type {Scene,PublicElement} from '../../../../shared/live-canvas/protocol.ts';
-import type {RoomInteractiveMaterial} from '../canvas/interactive-html-live.ts';
+import type {RoomInteractiveMaterial,RoomMaterialAnnotation} from '../canvas/interactive-html-live.ts';
 import {projectInteractiveHtmlAnnotations} from '../canvas/interactive-html-annotations.ts';
 import type {RoomVisibleObject,RoomObjectGeometry} from './room-object-edit.ts';
 
 export type RoomObjectPreview={object:RoomVisibleObject;geometry:RoomObjectGeometry;revision:number};
+
+// Only the confirmed, immutable Room element is a cache key. Translation
+// and rotation change the SVG transform, scaling changes the path itself.
+type PenShape = NonNullable<RoomMaterialAnnotation['nativeInk']>;
+const penShapes = new WeakMap<PublicElement, PenShape>();
+function previewPen(source:PublicElement,shape:PenShape,originalSize:boolean){
+  if(!originalSize)return shape;
+  const previous=penShapes.get(source);
+  if(previous)return previous;
+  penShapes.set(source,shape);
+  return shape;
+}
 
 /** A disposable view of one confirmed object, using the existing native and
  * clipped HTML renderers. Never sent back as a scene or stored in the archive. */
@@ -29,7 +41,7 @@ export function previewRoomAnnotation(scene:Scene,preview:RoomObjectPreview|null
       kind:'stroke' as const,x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
       opacity:annotation.opacity,strokeColor:annotation.strokeColor,strokeWidth:annotation.strokeWidth,
       points:annotation.points.map(point=>[point.x,point.y] as [number,number]),
-      ...(annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
+      ...(annotation.nativeInk?{nativeInk:previewPen(source,annotation.nativeInk,sx===1&&sy===1)}:{}),
       ...(annotation.fillColor?{fillColor:annotation.fillColor}:{}),roomObjectId:object.id,roomScrollAnchor:current,
     }:{kind:'text' as const,x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
       opacity:annotation.opacity,color:annotation.color,fontSize:annotation.fontSize,lineHeight:annotation.lineHeight,

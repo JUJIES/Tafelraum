@@ -1,6 +1,9 @@
+import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
 import {readHtmlPageOrientation} from "../canvas/interactive-html-pages";
+import { jadeAnchor } from "../canvas/jade-anchor.ts";
+import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget, type TimerWidget } from "../widgets/timer.ts";
 import type { ExcalidrawElement, ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -8,6 +11,7 @@ import { createInteractiveMaterialSource, type LiveMaterialStateChange } from ".
 import { imageAnnotationGroupId } from "../canvas/image-annotation-selection";
 import { isErasableInk, withoutTemporaryEraserState } from "../canvas/eraser-policy";
 import { imageCoverBelongsTo } from "../canvas/image-cover";
+import { restorePenProfile } from "../canvas/pen-stroke";
 import { LIMITS, parseViewport, sanitizeElement, type CoverTransition, type JsonValue, type PublicElement } from "../../../../shared/live-canvas/protocol";
 import {
   createPublicIds, placeholderKind, planPublicProjection, publicCoverFrame, publicCoverChanges, publicRasterDimensions, publicImageRasterScale,
@@ -24,6 +28,7 @@ export type PublicProjection = {
   assetIds: string[];
   viewport: PublicViewport;
   background: string;
+  jade?:Record<string,ReturnType<typeof jadeAnchor>>;
   coverTransition?: CoverTransition;
   materials: import("../canvas/interactive-html-live").RoomInteractiveMaterial[];
   /** Local host disclosure only. Do not include this field in a public snapshot. */
@@ -83,24 +88,28 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
     async project(api, materialId) {
       // Capture one immutable native snapshot before the first await. Camera changes
       // during export are separate messages; they must not mix content generations.
-      const source = withoutTemporaryEraserState(api.getSceneElements());
+      const source = withoutTemporaryEraserState(api.getSceneElements()).filter(e=>e.customData?.role!=='free-tab');
       const material = materialId ? source.find(element => element.id === materialId && !element.isDeleted) : null;
       if (materialId && !material) throw new Error("Das gezeigte Material ist nicht mehr auf der Fläche.");
       const groupId = material ? imageAnnotationGroupId(material.id) : null;
-      const selected = material ? source.filter(element => element.id === material.id
+      const candidates = material ? source.filter(element => element.id === material.id
         || element.groupIds.includes(groupId!) || imageCoverBelongsTo(element,material.id)) : source;
-      const plan = planPublicProjection(selected);
+      const plan = planPublicProjection(candidates);
+      // Keep local hit targets, locks and edit versions in the same snapshot as
+      // the pixels, including objects rendered separately by the media layer.
+      const selected = structuredClone(plan.elements);
+      const nativeById = new Map(selected.map(element => [element.id, element]));
       // Room's local media layer renders the selected player, cover and
       // annotations from the same source snapshot. Keep the public canvas
       // empty here so no placeholder or duplicate ink obscures the player.
-      if (material
-        && ['audio', 'video', 'youtube'].includes(String(material.customData?.materialKind))) plan.elements = [];
+      plan.elements = material && ['audio', 'video', 'youtube'].includes(String(material.customData?.materialKind))
+        ? selected.filter(element => imageCoverBelongsTo(element, material.id)) : selected;
       const currentCovers = new Map(plan.elements.filter(element => element.customData?.role === "image-cover")
         .map(element => [element.id, publicCoverFrame(element)!]));
       const coverTransition = previousCovers === undefined
         ? undefined
         : publicCoverChanges(previousCovers, currentCovers);
-      plan.elements = structuredClone(plan.elements).map(element => {
+      plan.elements = plan.elements.map(element => {
         if (!("points" in element) || element.points.length <= LIMITS.points) return element;
         const indexes=publicLinearPointIndexes(element.points);
         if(element.type==="freedraw")return {...element,
@@ -170,7 +179,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
 
       const prepared = plan.elements.flatMap((element) => {
         if (element.customData?.materialKind === "interactive-html" || htmlProjection.projectedElementIds.has(element.id)
-          || isTimerWidget(element)) return [];
+          || isTimerWidget(element) || isWheelWidget(element) || isCalculatorWidget(element)) return [];
         const kind = placeholderKind(element);
         if (!kind) return [element];
         const fontSize = Math.min(20, element.height / 4, element.width / (kind.length + 3));
@@ -202,7 +211,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         const clean = sanitizePublicElements(elements, (_kind, id) => id);
         elements = clean.map((element, index) => element.type === "image" ? {
           ...element, crop: (elements[index] as ExcalidrawImageElement).crop,
-        } : element);
+        } : element.type === "freedraw" ? restorePenProfile(element) : element);
         const renderFiles: BinaryFiles = {};
         for (const element of elements) {
           if (element.type === "image" && element.fileId) renderFiles[element.fileId] = files[element.fileId];
@@ -291,22 +300,26 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         const raster=origin?.kind==='element'?publicId.source(origin.sourceId):null;
         const sourceId=raster?.kind==='raster'&&raster.sourceId.startsWith('image:')
           ?raster.sourceId.slice(6):origin?.kind==='element'?origin.sourceId:null;
-        const native=sourceId&&source.find(candidate=>candidate.id===sourceId&&!candidate.isDeleted);
+        const native=sourceId&&nativeById.get(sourceId);
         if(native)renderedIds.set(native.id,[...(renderedIds.get(native.id)??[]),element.id]);
+        // Keep bound parts in the drawing. Room gestures move the owner,
+        // never the label or an attached endpoint independently.
+        if(native && ((native.type==='text'&&native.containerId) ||
+          (native.type==='arrow'&&(native.startBinding||native.endBinding))))return [];
         return native&&native.customData?.role!=='rich-text-rendition-v1'
           &&native.customData?.role!=='image-cover'?[{id:element.id,sourceId:native.id,version:native.version,type:native.type,
           x:native.x,y:native.y,width:native.width,height:native.height,angle:native.angle,
           erasable:isErasableInk(native),markerRibbon:native.customData?.role==='marker-ribbon'}]:[];
       });
       for(const material of htmlProjection.materials){
-        const native=material.roomLocalId&&source.find(candidate=>candidate.id===material.roomLocalId&&!candidate.isDeleted);
+        const native=material.roomLocalId&&nativeById.get(material.roomLocalId);
         if(native&&!roomObjects.some(object=>object.sourceId===native.id))roomObjects.push({
           id:publicId('room-edit',native.id),sourceId:native.id,version:native.version,type:native.type,
           x:native.x,y:native.y,width:native.width,height:native.height,angle:native.angle,erasable:false,pageOrientation:readHtmlPageOrientation(native.customData?.interactiveHtmlPageOrientation),
         });
       }
       for(const candidate of selected){
-        if((!candidate.customData?.materialKind && !isTimerWidget(candidate))||roomObjects.some(object=>object.sourceId===candidate.id))continue;
+        if((!candidate.customData?.materialKind && !isTimerWidget(candidate) && !isWheelWidget(candidate) && !isCalculatorWidget(candidate))||roomObjects.some(object=>object.sourceId===candidate.id))continue;
         roomObjects.push({id:publicId('room-edit',candidate.id),sourceId:candidate.id,version:candidate.version,type:candidate.type,
           x:candidate.x,y:candidate.y,width:candidate.width,height:candidate.height,angle:candidate.angle,erasable:false});
       }
@@ -335,7 +348,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
             .flatMap(item=>renderedIds.get(item.id)??[])];
         }
       }
-      for(const object of roomObjects)object.locked=Boolean(selected.find(element=>element.id===object.sourceId)?.locked);
+      for(const object of roomObjects)object.locked=Boolean(nativeById.get(object.sourceId)?.locked);
       const order=new Map(selected.map((candidate,index)=>[candidate.id,index]));
       roomObjects.sort((left,right)=>(order.get(left.sourceId)??-1)-(order.get(right.sourceId)??-1));
       const distinctAssets = [...new Map(assets.map(asset => [asset.id, asset])).values()];
@@ -344,10 +357,20 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       return {
         elements, assets: distinctAssets, assetIds, viewport, background, unsupported: plan.unsupported,
         materials:htmlProjection.materials,
-        roomObjects,roomTimers:roomObjects.filter(object=>source.some(element=>element.id===object.sourceId&&isTimerWidget(element)))
+        jade:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&renderedIds.has(e.id))
+          .map(e=>[renderedIds.get(e.id)![0],jadeAnchor(e,selected)])),
+        roomObjects,roomTimers:roomObjects.filter(object => {
+          const native = nativeById.get(object.sourceId);
+          return native && isTimerWidget(native);
+        })
           .map(({id,x,y,width,height,angle,version})=>({id,x,y,width,height,angle,version})),
         ...(coverTransition ? { coverTransition } : {}),
       };
     },
   };
 }
+
+export type JadeScene = {
+  jade?: PublicProjection["jade"];
+  jadeReveal?: boolean;
+};

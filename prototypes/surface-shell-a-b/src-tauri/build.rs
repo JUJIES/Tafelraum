@@ -28,6 +28,7 @@ fn main() {
                     "request_desktop_update_check",
                     "print_desktop_webview",
                     "save_chat_audio",
+                    "restore_pan_cursor",
                     "open_external_web_url",
                     "room_display_inventory",
                     "room_display_transition",

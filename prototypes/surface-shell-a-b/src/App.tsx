@@ -1,11 +1,23 @@
-import {chatMaterialDragMime, type ChatMaterialOffer} from './chat-material-transfer';
-import {audioPlayerHeight, audioPlayerWidth} from './canvas/audio-embed';
-import {videoPlayerHeight, videoPlayerWidth} from './canvas/video-embed';
-import {displaySize} from './canvas/material-elements';
+import { ShapeFillButtons } from "./canvas/ShapeFillButtons";
+import { restoreToolCursor } from "./tool-cursor";
+import { waitForPanelMotion } from "./panel-motion";
+import { clearNeighborImages, neighborIds, prepareNeighbors } from "./canvas/neighbor-images";
+import {PerformanceSettings} from './PerformanceSettings';
+import {supportsPerformance, archiveSize, measurePhase, performanceContext} from './desktop-performance';
+import {useExternalMaterialDrop} from './useExternalMaterialDrop';
+import {canvasDrop, externalLanding, flyMaterial} from './material-motion';
+import { Suspense, useSyncExternalStore } from "react";
+import {resolveChatMaterial, type ChatMaterialOffer} from './chat-material-transfer';
+import {useChatReference} from './useChatReference';
+import {useChatMaterialDrop} from './useChatMaterialDrop';
 import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
 import {AgentRightsDialog} from './AgentRightsDialog';
 import {LessonChatSettings} from './LessonChatSettings';
-import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatReference, type LessonChat} from './lesson-chat-client';
+import {lessonChatMode, lessonChatSettingsReturn, useLessonChat, type LessonChat} from './lesson-chat-client';
+import { useToolbarMotion } from "./useToolbarMotion";
+import { MaterialGlyph, CenterGlyph, PuzzleGlyph } from "./ToolbarIcons";
+import { PrimaryArt } from "./PrimaryGestures";
+import {CoverButton,useCoverControls} from "./canvas/CoverButton";
 import { useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
@@ -24,36 +36,33 @@ import { DesktopPersistenceGuard } from "./DesktopPersistenceGuard";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ToolbarTooltip } from "./ToolbarTooltip";
 import { ShortcutHelp } from "./ShortcutHelp";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import {
   AlertTriangle,
-  Blend,
   CalendarDays,
   Check,
   Circle,
   CircleCheck,
-  ChevronDown,
   CloudOff,
   Diamond,
   Download,
   FilePlus2,
   Focus,
   GripVertical,
+  PanelRightClose,
+  PencilRuler,
   Link2,
   LoaderCircle,
   Maximize,
   Minus,
   Moon,
   NotebookPen,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   Redo2,
   RectangleHorizontal,
   Settings,
+  Dices, Calculator,
   Timer,
-  Square,
-  SquareSlash,
   Sun,
   Undo2,
   X,
@@ -66,11 +75,8 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { LiveCanvasControls, LiveClipTool, useLiveCanvas } from "./live/LiveCanvasControls";
 import { useLaserTool, LaserToolButton } from "./live/LaserTool";
 import { useHostPointer } from "./live/useHostPointer";
-import {
-  clearCanvasFiles, clearCanvasSnapshot, copyCanvasLessonState,
-  discardStagedLessonMaterialCopy, stageLessonMaterialCopy, type CopiedMaterialReference,
-} from "./canvas/canvas-persistence";
-import type { BasicShape, CanvasImageAsset, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
+import { persistArchiveCopy } from "./archive-copy";
+import type { BasicShape, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
 import {
   defaultToolStrokeSizeId,
   toolStrokeWidth,
@@ -79,14 +85,13 @@ import {
 } from "./canvas/tool-stroke-widths";
 import { emptyCanvasMaterialUsage, type CanvasMaterialUsage } from "./canvas/material-usage";
 import { shapeColorOptions, type ShapeColorId, type ShapeColorOption } from "./canvas/shape-colors";
-import { hasCanvasClipboardData, imageFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import";
-import { internalSceneForPastedImage } from "./canvas/internal-image-clipboard";
-import { archiveImagePaste, readImageClipboardScene } from "./canvas/archive-image-paste";
+import { hasCanvasClipboardData, materialFileKind, materialFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import";
+import { readImageClipboardScene, type ImageClipboardScene } from "./canvas/archive-image-paste";
 import { LessonMaterialPanel } from "./LessonMaterialPanel";
 import { useMaterialPosition } from "./useMaterialPosition";
 import { MobileCaptureControls, useMobileCapture } from "./MobileCaptureControls";
-import { CourseStudentsEditor, StudentNotes, type NotesAnchor } from "./StudentNotes";
-import { flushNotes, notesStatus, subscribeNotes } from "./student-notes";
+import { LessonNotes, type NotesAnchor } from "./LessonNotes";
+import { flushNotes, notesStatus, subscribeNotes } from "./lesson-notes";
 import { DesktopUpdateMenu, useDesktopUpdate } from "./DesktopUpdateMenu";
 import {
   buildLessonClasses,
@@ -110,6 +115,7 @@ import {
   type LocalLessonCatalog,
   type TestLesson,
 } from "./lesson-catalog";
+import { beginSceneRead, type OpeningScene } from "./canvas/canvas-initial-data";
 import {
   loadFileArchiveProfile,
   saveFileArchiveClass,
@@ -119,24 +125,21 @@ import {
   type ArchiveFileState,
 } from "./archive-file-persistence";
 import {
-  loadMaterialRemovals,
   loadLessonMaterials,
   removeLessonMaterial,
   lessonMaterialDisplayName,
   lessonMaterialDragMime,
-  lessonMaterialToFile,
   parseLessonMaterialDragPayload,
-  saveLessonMaterialLink,
-  uploadLessonMaterial,
   lessonMaterialIdentities,
   type MaterialDeletionRequest,
   type LessonMaterial,
 } from "./lesson-materials";
-import { materialFilesToCanvasImages } from "./material-import";
+import { placeArchivedMaterial, placeLessonMaterial, type PlacementInput } from "./material-placement";
 import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
-import { nearestDock, type ToolbarPosition } from "./toolbar-docking";
-import { toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
-import { desktopClipShortcutDecision, desktopFullscreenShortcutDecision, desktopSelectionRotationShortcutDecision, desktopToolbarShortcutDecision, desktopToolShortcutDecision, desktopToolShortcuts } from "./tool-shortcuts";
+import { useToolbarDock } from "./useToolbarDock";
+import { type ToolbarPosition } from "./toolbar-docking";
+import { toolbarWindow, toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
+import { desktopClipShortcutDecision, desktopFullscreenShortcutDecision, desktopSelectionRotationShortcutDecision, desktopToolShortcutDecision, desktopToolShortcuts } from "./tool-shortcuts";
 import { planWorkspaceChromeLayout, type WorkspaceChromeLayout } from "./workspace-chrome-layout";
 import { ColoredPencilIcon } from "./icons/ColoredPencilIcon";
 import {
@@ -145,24 +148,23 @@ import {
   FluentToolbarIcon,
   type FluentToolbarIconName,
 } from "./icons/FluentToolbarIcon";
+import type { WheelRuntime } from "./widgets/wheel/runtime";
+import type { CalculatorRuntime } from "./widgets/calculator/runtime";
 import type { TimerRuntime } from "./widgets/timer";
 import { embeddedApps } from "./embedded-apps";
 import {
   canvasBackgrounds,
   isTheme,
-  readThemeVariants,
-  themeVariantOptions,
-  themeVariantStorageKey,
+  defaultThemeVariants,
   type Theme,
-  type ThemeVariant,
-  type ThemeVariants,
 } from "./theme-preferences";
 
 type ToolId = CanvasTool;
-type DragPoint = { startX: number; startY: number; pointerId: number; dock: ToolbarPosition };
+
 type InsertMenuAnchor = { x: number; y: number };
 type ShapeToolAppearance = { color: string; fillMode: ShapeFillMode; shape: BasicShape };
 type PendingCanvasLink = {
+  lessonId: string;
   anchor: { x: number; y: number };
   label: string;
   point: { clientX: number; clientY: number };
@@ -178,8 +180,6 @@ type IconName =
   | BasicShape
   | "sun"
   | "moon"
-  | "archiveOpen"
-  | "archiveClose"
   | "calendar"
   | "settings";
 
@@ -197,7 +197,7 @@ const tools: Array<{ id: ToolId; label: string }> = [
 
 function isToolShortcutTextTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  return Boolean(target.closest("input, textarea, select, [contenteditable='true'], dialog[open], .student-notes-popup"));
+  return Boolean(target.closest("input, textarea, select, [contenteditable='true'], dialog[open], .lesson-notes-popup"));
 }
 
 const icons: Record<IconName, LucideIcon> = {
@@ -211,8 +211,6 @@ const icons: Record<IconName, LucideIcon> = {
   diamond: Diamond,
   sun: Sun,
   moon: Moon,
-  archiveOpen: PanelLeftOpen,
-  archiveClose: PanelLeftClose,
   calendar: CalendarDays,
   settings: Settings,
 };
@@ -238,7 +236,7 @@ function initialToolbar(): ToolbarPosition {
 }
 
 const activeLessonStorageKey = "surface-lab-active-lesson";
-const archiveStateStorageKey = "surface-lab-archive-state";
+
 const archiveSaveFeedbackCopy: Record<ArchiveSaveFeedback, string> = {
   checking: "Archiv wird geprüft …",
   saving: "Wird gespeichert …",
@@ -255,13 +253,71 @@ const archiveSaveFeedbackIcon: Record<ArchiveSaveFeedback, LucideIcon> = {
   recovered: CircleCheck,
 };
 
-function initialActiveLesson(classes: LessonClass[]) {
-  const storedId = readBrowserCache(activeLessonStorageKey);
-  return storedId ? findLesson(storedId, classes) : defaultLesson;
-}
+// Routine autosaves can emit several states while the visible status stays
+// unchanged. Subscribe here so those events never invalidate the teacher shell.
+function ArchiveSaveStatus({ lessonId, catalogSaveFailed, waitingForSourceScene, onResolveConflict }: {
+  lessonId: string;
+  catalogSaveFailed: boolean;
+  waitingForSourceScene: boolean;
+  onResolveConflict(): void;
+}) {
+  useUiLocale();
+  const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
+  useEffect(() => subscribeNotes(() => setPrivateNotesStatus(notesStatus())), []);
+  const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
+  const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
+  const archiveSaveFailurePendingRef = useRef(false);
+  const [canvasRevisionConflict, setCanvasRevisionConflict] = useState(false);
+  useEffect(() => subscribeArchiveFileState(state => {
+    setArchiveFileState(state);
+    setCanvasRevisionConflict(hasCanvasRevisionConflict(lessonId));
+  }), [lessonId]);
 
-function initialArchiveOpen() {
-  return readBrowserCache(archiveStateStorageKey) !== "closed";
+  useEffect(() => {
+    let timer: number | undefined;
+    if (archiveFileState === "error" || archiveFileState === "browser-only") {
+      archiveSaveFailurePendingRef.current = true;
+      setArchiveSaveFeedback(archiveFileState);
+    } else if (archiveFileState === "saved") {
+      if (archiveSaveFailurePendingRef.current) {
+        archiveSaveFailurePendingRef.current = false;
+        setArchiveSaveFeedback("recovered");
+        timer = window.setTimeout(() => setArchiveSaveFeedback(null), 2400);
+      } else {
+        setArchiveSaveFeedback(null);
+      }
+    } else if (!archiveSaveFailurePendingRef.current) {
+      // Fast archive checks and writes are the normal case and stay silent.
+      timer = window.setTimeout(() => setArchiveSaveFeedback(archiveFileState), 1000);
+    }
+    // While retrying after a failure, retain the warning until a write is
+    // actually confirmed instead of implying safety during the attempt.
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [archiveFileState]);
+
+  const combinedSaveFeedback = (catalogSaveFailed || privateNotesStatus === 'error') ? 'error'
+    : privateNotesStatus === 'saving' && !['error', 'browser-only'].includes(archiveSaveFeedback ?? '') ? 'saving' : archiveSaveFeedback;
+  const showSceneLoading = waitingForSourceScene && (!combinedSaveFeedback || combinedSaveFeedback === "checking");
+  const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
+  if (!ArchiveFeedbackIcon) return null;
+  return (
+    <div
+      className="save-status"
+      data-state={showSceneLoading ? "checking" : combinedSaveFeedback}
+      role={combinedSaveFeedback === "error" ? "alert" : "status"}
+      aria-label={combinedSaveFeedback === "browser-only"
+        ? t("Änderungen konnten nicht in das Unterrichtsarchiv geschrieben werden.")
+        : undefined}
+    >
+      <ArchiveFeedbackIcon aria-hidden="true"/>
+      <span>{showSceneLoading ? t("Tafel wird geladen …") : combinedSaveFeedback && t(archiveSaveFeedbackCopy[combinedSaveFeedback])}</span>
+      {canvasRevisionConflict && <button className="action-button" type="button"
+        title={t("Aktuellen Entwurf sichern, Stunde neu laden und eine Fassung wählen")}
+        onClick={onResolveConflict}>{t("Konflikt lösen")}</button>}
+    </div>
+  );
 }
 
 function Icon({ name }: { name: IconName }) {
@@ -306,18 +362,20 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
       aria-keyshortcuts={shortcut?.aria}
       aria-label={t(label)}
       aria-pressed={active}
+      data-tool={id}
       data-color-tool={color ? id : undefined}
       data-tool-color={color === "#111111" ? "black" : undefined}
       style={style}
       data-shortcut={shortcut?.mode === "temporary" ? t("Leertaste halten") : shortcut?.display}
       onClick={(event) => onSelect(id, event.currentTarget)}
     >
-      {color && (id === "pen" || id === "marker")
+      {id === "hand" ? null : color && (id === "pen" || id === "marker")
         ? <ToolInkIcon name={id}/>
         : shapeAppearance
           ? <ShapeToolIcon {...shapeAppearance}/>
           : <ToolbarToolIcon id={id as Exclude<ToolId, InkTool | "shape">}/>
       }
+      <PrimaryArt tool={id} shape={shapeAppearance?.shape} color={shapeAppearance?.color}/>
     </button>
   );
 }
@@ -325,20 +383,19 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
 function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, expanded, onClick }: { icon: IconName; fluentIcon?: FluentToolbarIconName; label: string; shortcut?: { aria: string; display: string }; disabled?: boolean; expanded?: boolean; onClick?: () => void }) {
   useUiLocale();
   return (
-    <button data-chat-archive={fluentIcon === 'material' || undefined} className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
-      {fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>} 
+    <button data-action={icon} data-chat-archive={fluentIcon === 'material' || undefined} className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
+      {fluentIcon === "material" ? <MaterialGlyph/> : fluentIcon === "widgets" ? <PuzzleGlyph/>
+        : icon === "fit" ? <CenterGlyph/> : fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>}
     </button>
   );
 }
 
-function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, onAgentRights }: {
+function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }: {
   lessonChat: LessonChat;
   onAgentRights(trigger: HTMLButtonElement): void;
   presenting: boolean;
   onTheme(theme: Theme): void;
-  onThemeVariant(variant: ThemeVariant): void;
   theme: Theme;
-  themeVariant: ThemeVariant;
 }) {
   useUiLocale();
   const [open, setOpen] = useState(lessonChatSettingsReturn);
@@ -355,8 +412,14 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
         && !document.querySelector(".agent-rights-dialog[open]")) setOpen(false);
     };
     const closeWithEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !rootRef.current?.querySelector("dialog[open]")
-        && !document.querySelector(".agent-rights-dialog[open]")) setOpen(false);
+      const root = rootRef.current;
+      if (event.key !== "Escape" || root?.querySelector("dialog[open]")
+        || document.querySelector(".agent-rights-dialog[open]")) return;
+      if (root?.contains(document.activeElement)) {
+        event.stopPropagation();
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+      setOpen(false);
     };
     window.addEventListener("pointerdown", closeOutside, true);
     window.addEventListener("keydown", closeWithEscape, true);
@@ -367,9 +430,10 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
   }, [open]);
 
   return (
-    <div className="settings-menu" ref={rootRef}>
+    <div className="settings-menu" ref={rootRef} data-owns-escape={open || update.open || undefined}>
       <button
         ref={triggerRef}
+        data-ui="settings-toggle"
         className="action-button icon-only settings-trigger"
         type="button"
         aria-expanded={open}
@@ -383,25 +447,10 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
         {availableUpdate && <span className="settings-update-dot" aria-hidden="true"/>}
       </button>
       {open && (
-        <div className="settings-popover" role="group" aria-label={t("Einstellungen")}>
+        <div data-ui="settings" className="settings-popover" role="group" aria-label={t("Einstellungen")}>
           <section className="settings-section" aria-labelledby="settings-appearance-title">
             <h2 id="settings-appearance-title">{t("Darstellung")}</h2>
             <ThemeSwitch theme={theme} onTheme={onTheme}/>
-            <label className="settings-select-row settings-theme-variant">
-              <span>{t("Design")}</span>
-              <span className="settings-select-control">
-                <select
-                  aria-label={t(theme === "light" ? "Helles Design" : "Dunkles Design")}
-                  value={themeVariant}
-                  onChange={(event) => onThemeVariant(event.target.value as ThemeVariant)}
-                >
-                  {themeVariantOptions[theme].map((option) => (
-                    <option key={option.value} value={option.value}>{t(option.label)}</option>
-                  ))}
-                </select>
-                <ChevronDown aria-hidden="true"/>
-              </span>
-            </label>
             <LanguageSettings/>
           </section>
           <section className="settings-section" aria-labelledby="settings-assistant-title">
@@ -411,6 +460,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
           </section>
           <div className="settings-section">
             <ShortcutHelp/>
+            {supportsPerformance && <PerformanceSettings/>}
             <button className="settings-option settings-version" type="button" aria-haspopup="dialog"
               onClick={() => { setOpen(false); update.show(); }}>
               <span>{t(update.updatesEnabled ? "Version und Updates" : "Version")}</span>
@@ -455,36 +505,7 @@ function ShapeOptions({ activeShape, color, fillMode, onColorSelect, onFillSelec
         </button>
       ))}
       <span className="shape-options-divider" aria-hidden="true"/>
-      <button
-        className="shape-option"
-        type="button"
-        aria-label={t("Form ohne Füllung")}
-        aria-pressed={fillMode === "empty"}
-        title={t("Ohne Füllung")}
-        onClick={() => onFillSelect("empty")}
-      >
-        <SquareSlash aria-hidden="true" strokeWidth={1.9}/>
-      </button>
-      <button
-        className="shape-option is-translucent"
-        type="button"
-        aria-label={t("Form transparent gefüllt")}
-        aria-pressed={fillMode === "translucent"}
-        title={t("Transparent")}
-        onClick={() => onFillSelect("translucent")}
-      >
-        <Blend aria-hidden="true" strokeWidth={1.9}/>
-      </button>
-      <button
-        className="shape-option is-solid"
-        type="button"
-        aria-label={t("Form deckend gefüllt")}
-        aria-pressed={fillMode === "solid"}
-        title={t("Deckend")}
-        onClick={() => onFillSelect("solid")}
-      >
-        <Square aria-hidden="true" strokeWidth={1.9}/>
-      </button>
+      <ShapeFillButtons className="shape-option" shape={activeShape} fillMode={fillMode} onSelect={onFillSelect}/>
       <span className="shape-options-divider" aria-hidden="true"/>
       <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
         {shapeColorOptions.map((option) => (
@@ -522,7 +543,7 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
       title={t(switchLabel)}
       onClick={() => onTheme(isDark ? "light" : "dark")}
     >
-      <span>{t("Hell / Dunkel")}</span>
+      <span>{t("Tag / Nacht")}</span>
       <span className="theme-switch-control" aria-hidden="true">
         <span className="theme-switch-icon theme-switch-sun"><Icon name="sun"/></span>
         <span className="theme-switch-icon theme-switch-moon"><Icon name="moon"/></span>
@@ -534,10 +555,10 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
 
 type LessonSwitchOptions = { agentGuard?: () => void; pendingTrash?: ArchiveTrashItem };
 
-type FilePlacement = { controller: AbortController; finished: Promise<boolean> };
-type LessonSwitchFiles = { placement: FilePlacement | null };
+type MaterialPlacement = { controller: AbortController; finished: Promise<boolean> };
+type LessonSwitchState = { placement: MaterialPlacement | null };
 
-async function waitForFilePlacement(placement: FilePlacement) {
+async function waitForMaterialPlacement(placement: MaterialPlacement) {
   const timeout = window.setTimeout(() => placement.controller.abort(new Error(
     t("Der Dateiimport dauert zu lange. Bitte den Materialbestand prüfen und den Stundenwechsel erneut versuchen."),
   )), 120_000);
@@ -545,36 +566,64 @@ async function waitForFilePlacement(placement: FilePlacement) {
   finally { window.clearTimeout(timeout); }
 }
 
-export function App() {
+function confirmDiscardHtmlChanges(count: number) {
+  if (!count) return true;
+  const materialLabel = count === 1
+    ? t("einem interaktiven Material")
+    : t("{0} interaktiven Materialien", count);
+  return window.confirm(
+    t("Ungespeicherte Inhalte in {0}\n\nBeim Stundenwechsel gehen dort Eingaben oder Spielstände verloren, weil das Speichern ausgeschaltet ist. Trotzdem wechseln?", materialLabel),
+  );
+}
+
+// Keep the catalog lookup independent of the current editor and its event handlers.
+function chatLessonNames(lessonClasses: LessonClass[]) {
+  return (id: string) => {
+    const lesson = findVisibleLesson(id, lessonClasses);
+    if (!lesson) return;
+    const group = lessonClasses.find(item => item.id === lesson.classId);
+    const subject = group?.subjects.find(item => item.id === lesson.subjectId);
+    const series = subject?.series.find(item => item.id === lesson.seriesId);
+    return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
+  };
+}
+
+const noSceneSubscription = () => () => {};
+
+export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas }: {
+  onPracticeCanvas?: (lessonId: string, port: CanvasPort, camera: Pick<ExcalidrawImperativeAPI, "getSceneElements" | "getAppState" | "updateScene">) => () => void;
+  lessonButton?: React.ComponentType<{ prepare: () => Promise<boolean>; disabled: boolean }>;
+  materialDropGuide?: {
+    connect(anchor: CanvasPort["anchorMaterialDrop"]): () => void;
+    snap(path: string, point: CanvasViewportPoint): CanvasViewportPoint | undefined;
+  };
+}) {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
-  const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
+  const [initialStoredLessonId] = useState(() => readBrowserCache(activeLessonStorageKey));
   const {
     localLessonCatalog, getCurrentCatalog, archiveClassDefinitions, browserStartClasses, setArchiveClassDefinitions,
     catalogSaveFailed, persistLessonCatalog, adoptArchiveProfile, restoreInitialProfile, hasPendingCatalogWrite,
   } = useLessonCatalog();
+  useEffect(() => { archiveSize(localLessonCatalog.lessons.length); }, [localLessonCatalog]);
   const lessonClasses = useMemo(
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
-  const [activeLesson, setActiveLesson] = useState(() => initialActiveLesson(lessonClasses));
-  const lessonTitle = useMemo(
-    () => findVisibleLesson(activeLesson.id, lessonClasses)?.title ?? activeLesson.title,
-    [activeLesson, lessonClasses],
+  const chatLessonName = useMemo(() => chatLessonNames(lessonClasses), [lessonClasses]);
+  const [openingBoard, setOpeningBoard] = useState<OpeningScene>();
+  const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
+  const [failedOpening, setFailedOpening] = useState<{ lessonId: string; message: string }>();
+  const openingError = failedOpening?.lessonId === activeLesson.id ? failedOpening : null;
+  const visibleLesson = useMemo(
+    () => findVisibleLesson(activeLesson.id, lessonClasses),
+    [activeLesson.id, lessonClasses],
   );
+  const lessonTitle = visibleLesson?.title ?? activeLesson.title;
   const [activeClassId, setActiveClassId] = useState(activeLesson.classId);
-  const [archiveOpen, setArchiveOpen] = useState(initialArchiveOpen);
-  const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [themeVariants, setThemeVariants] = useState<ThemeVariants>(() => (
-    readThemeVariants(readBrowserCache(themeVariantStorageKey))
-  ));
-  const [toolbar, setToolbar] = useState<ToolbarPosition>(initialToolbar);
   const [toolbarVisible, setToolbarVisible] = useState(true);
-  const [dragPoint, setDragPoint] = useState<DragPoint | null>(null);
-  const dragPointRef = useRef<DragPoint | null>(null);
 
-  const toggleArchive = () => setArchiveOpen((isOpen) => !isOpen);
   const [activeTool, setActiveTool] = useState<ToolId>("hand");
   const [temporaryHandActive, setTemporaryHandActive] = useState(false);
   const [activeShape, setActiveShape] = useState<BasicShape>("rectangle");
@@ -585,48 +634,71 @@ export function App() {
   const [penStrokeSizeId, setPenStrokeSizeId] = useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [markerStrokeSizeId, setMarkerStrokeSizeId] = useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
   const [openColorTool, setOpenColorTool] = useState<InkTool | null>(null);
+  const paletteScroll = useRef<{ left: number; top: number } | null>(null);
   const [toolColorAnchor, setToolColorAnchor] = useState<ToolColorAnchor | null>(null);
   const [canvasPort, setCanvasPort] = useState<CanvasPort | null>(null);
+  useEffect(() => {
+    if (canvasPort && materialDropGuide) return materialDropGuide.connect(canvasPort.anchorMaterialDrop);
+  }, [canvasPort, materialDropGuide]);
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
-  const agentTarget = agentStatus && lessonClasses
-    .flatMap(group => group.subjects.flatMap(subject => subject.series.flatMap(series => series.lessons)))
-    .find(lesson => lesson.id === agentStatus.lessonId);
-  useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
+  const agentTarget = agentStatus && findVisibleLesson(agentStatus.lessonId, lessonClasses);
+  const hostServicesEnabled = lessonChatMode !== "practice";
+  const currentCanvasSession = useCanvasAgent(hostServicesEnabled ? canvasPort : null, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  useEffect(() => {
+    if (canvasPort && liveApi && onPracticeCanvas) return onPracticeCanvas(activeLesson.id, canvasPort, liveApi);
+  }, [activeLesson.id, canvasPort, liveApi, onPracticeCanvas]);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
+  const onWheelRuntimeReady = useCallback((runtime: WheelRuntime | null) => liveCanvas.room.attachWheels(runtime), [liveCanvas.room]);
+  const onCalculatorRuntimeReady = useCallback((runtime: CalculatorRuntime | null) => liveCanvas.room.attachCalculators(runtime), [liveCanvas.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
   const [deletionRequest, setDeletionRequest] = useState<MaterialDeletionRequest>();
   useEffect(() => { setDeletionRequest(undefined); }, [activeLesson.id]);
-  const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
+  // Mount on the opening click. Only the exit animation needs an intermediate state.
+  const [materialPanel, setMaterialPanel] = useState<"closed" | "open" | "closing">("closed");
+  const materialPanelOpen = materialPanel === "open";
+  const materialPanelPresent = materialPanel !== "closed";
+  const closeMaterialPanel = () => setMaterialPanel(current => current === "open" ? "closing" : current);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatWorkspace, setChatWorkspace] = useState(false);
-  const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
-  const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
+  const [preferredChatWidth, setChatWidth] = useState<number>();
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const resize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  // Keep the guided scroll targets and lazy previews in view in the practice player.
+  const chatWidth = preferredChatWidth ?? (lessonChatMode === "practice" ? lessonChatWidth.default : Math.max(lessonChatWidth.min,
+    Math.min(lessonChatWidth.default, Math.round(windowWidth / 4) + 4)));
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
-  const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
+  // Loading can finish without another App render. Bind the chat to the
+  // mounted editor as soon as its scene is ready, independent of chat polls.
+  const scene = canvasPort?.initialScene;
+  const sceneReady = useSyncExternalStore(
+    scene ? scene.subscribeReady : noSceneSubscription,
+    () => scene?.ready ?? false,
+  );
+  const chatViewLessonId = sceneReady && visibleLesson
     ? activeLesson.id : undefined;
-  const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
+  const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId, chatOpen || chatWorkspace);
   const chatWorkspaceVisible = lessonChat.enabled && chatWorkspace;
   useEffect(() => {
     if (!lessonChat.enabled) setChatWorkspace(false);
   }, [lessonChat.enabled]);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
-  const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
-  const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
-  useEffect(() => subscribeNotes(() => setPrivateNotesStatus(notesStatus())), []);
-  useEffect(() => { setNotesAnchor(null); setStudentsEditor(null); }, [activeLesson.id]);
+  useEffect(() => { setNotesAnchor(null); }, [activeLesson.id]);
   const [insertMenu, setInsertMenu] = useState<"apps" | "widgets" | null>(null);
   const [insertMenuAnchor, setInsertMenuAnchor] = useState<InsertMenuAnchor | null>(null);
   const [compactDock, setCompactDock] = useState(false);
   const [toolbarOverflow, setToolbarOverflow] = useState<ToolbarOverflowState>({ backward: false, forward: false });
-  const [materialPanelPresent, setMaterialPanelPresent] = useState(false);
   const [materialRefreshRevision, setMaterialRefreshRevision] = useState(0);
-  const mobileCapture = useMobileCapture();
+  const mobileCapture = useMobileCapture(hostServicesEnabled);
   const [mobileCaptureOpen, setMobileCaptureOpen] = useState(false);
   useEffect(() => {
     if (mobileCapture.state.revision > 0 && mobileCapture.state.lastReceivedLessonId === activeLesson.id) {
@@ -655,14 +727,39 @@ export function App() {
     if (pendingMaterialDuplicate) duplicateDialog.current?.showModal();
     else duplicateDialog.current?.close();
   }, [pendingMaterialDuplicate]);
-  const [pendingCanvasLink, setPendingCanvasLink] = useState<PendingCanvasLink | null>(null);
+  const [linkDraft, setPendingCanvasLink] = useState<PendingCanvasLink | null>(null);
+  const pendingCanvasLink = linkDraft?.lessonId === activeLesson.id ? linkDraft : null;
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
-  const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
-  const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
-  const archiveSaveFailurePendingRef = useRef(false);
-  const activeFilePlacement = useRef<FilePlacement | null>(null);
+  const activePlacement = useRef<MaterialPlacement | null>(null);
   const [waitingForSourceScene, setWaitingForSourceScene] = useState(false);
-  const lessonSwitchFiles = useRef<LessonSwitchFiles | null>(null);
+  const lessonSwitch = useRef<LessonSwitchState | null>(null);
+  const cancelPreparation = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => clearNeighborImages, []);
+  useEffect(() => {
+    if (!archiveClassDefinitions || !visibleLesson || onPracticeCanvas || liveCanvas.room.state.active) {
+      clearNeighborImages();
+      return;
+    }
+    if (!sceneReady || !canvasPort) return;
+    const refresh = () => {
+      cancelPreparation.current?.();
+      if (document.hidden) {
+        clearNeighborImages();
+        return;
+      }
+      cancelPreparation.current = prepareNeighbors(activeLesson.id, neighborIds(lessonClasses, visibleLesson),
+        () => Boolean(lessonSwitch.current) || canvasPort.getInkInputState().active,
+        signal => waitForPanelMotion(workspaceRef.current, signal));
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      cancelPreparation.current?.();
+      cancelPreparation.current = undefined;
+    };
+  }, [archiveClassDefinitions, visibleLesson, onPracticeCanvas, liveCanvas.room.state.active,
+    sceneReady, canvasPort, activeLesson.id, lessonClasses]);
   const teacherSwitchRevision = useRef(0);
   const materialInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -681,15 +778,11 @@ export function App() {
   const [workspaceChromeLayout, setWorkspaceChromeLayout] = useState<WorkspaceChromeLayout | null>(null);
   const lastCanvasPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const materialDragDepth = useRef(0);
-  const draggedChatMaterial = useRef<ChatMaterialOffer | undefined>(undefined);
   const placingChatMaterial = useRef(false);
-  const [chatMaterialDragging, setChatMaterialDragging] = useState(false);
-  const [chatDropOutline, setChatDropOutline] = useState<{left: number; top: number; width: number; height: number}>();
   const forwardedCanvasPastes = useRef(new WeakSet<ClipboardEvent>());
-  const archivingImagePaste = useRef(false);
   const showDevControls = useMemo(() => new URLSearchParams(window.location.search).get("dev") === "1", []);
   const currentPenColors = penColors[theme];
-  const themeVariant = themeVariants[theme];
+  const themeVariant = defaultThemeVariants[theme];
   const canvasBackgroundColor = canvasBackgrounds[theme][themeVariant];
   const penColor = currentPenColors.find((color) => color.id === penColorId) ?? currentPenColors[0];
   const markerColor = markerColors.find((color) => color.id === markerColorId) ?? markerColors[0];
@@ -708,7 +801,24 @@ export function App() {
     theme,
   }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor.value, shapeFill, theme]);
 
+  const { toolbar, dragPoint, gripHandlers, chooser, menu: dockMenu, closeMenu: closeDockMenu, previewLabel, restore } =
+    useToolbarDock(initialToolbar, toolbarVisible, () => {
+      setInsertMenu(null);
+      setOpenColorTool(null);
+      laser.setOptions(false);
+    }, workspaceRef, toolbarRef, toolbarDragHandleRef, toolbarItemsRef);
+  useToolbarMotion(toolbarRef);
   const isToolbarDragging = dragPoint !== null;
+  const covers = useCoverControls({
+    api: liveApi, lessonId: activeLesson.id, tool: activeTool, pan: temporaryHandActive,
+    disabled: !canvasPort || isToolbarDragging || liveCanvas.creatingClip || laser.active,
+    select: tool => {
+      setOpenColorTool(null);
+      setInsertMenu(null);
+      setActiveTool(tool);
+      canvasPort?.selectTool(tool, toolContext);
+    },
+  });
 
   useEffect(() => {
     if (!insertMenu) return;
@@ -731,73 +841,81 @@ export function App() {
     };
   }, [insertMenu]);
 
-  const updateToolbarOverflow = useCallback(() => {
-    const node = toolbarItemsRef.current;
-    if (!node) return;
-    const vertical = toolbar === "left" || toolbar === "right";
-    const dock = toolbarRef.current;
-    if (!dock) return;
-    // At the narrowest split, let the hide button scroll with the actions.
-    // Keep room for the grip, both paging buttons and one full touch target.
-    setCompactDock(!vertical && dock.clientWidth < 5 * 48 + 10);
-    const pager = dock.querySelector<HTMLElement>(".toolbar-overflow-button");
-    const next = toolbarOverflowState({
-      reserved: pager ? 2 * (vertical ? pager.offsetHeight : pager.offsetWidth) : 0,
-      clientSize: vertical ? node.clientHeight : node.clientWidth,
-      scrollOffset: vertical ? node.scrollTop : node.scrollLeft,
-      scrollSize: vertical ? node.scrollHeight : node.scrollWidth,
-    });
-    setToolbarOverflow((current) => (
-      current.backward === next.backward && current.forward === next.forward ? current : next
-    ));
-  }, [toolbar]);
-
   useLayoutEffect(() => {
     const node = toolbarItemsRef.current;
-    const toolbarNode = toolbarRef.current;
-    if (!node || !toolbarNode) return;
-    node.scrollTo({ left: 0, top: 0 });
-    let frame = window.requestAnimationFrame(updateToolbarOverflow);
-    const observer = new ResizeObserver(() => {
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(updateToolbarOverflow);
-    });
-    observer.observe(node);
-    observer.observe(toolbarNode);
-    for (const group of node.children) observer.observe(group);
+    const dock = toolbarRef.current;
+    if (!node || !dock) return;
+    const vertical = toolbar === "left" || toolbar === "right";
+    // A reversal can arrive before React commits the previous page request.
+    let lastPage: number | undefined;
+    let lastCompact = compactDock;
+    const updateToolbarOverflow = (scrolled = false) => {
+      const bounds = dock.getBoundingClientRect();
+      const extent = vertical ? bounds.height : bounds.width;
+      // Keep room for the grip, both paging buttons and one full touch target.
+      const compact = !vertical && extent < 5 * 48 + 10;
+      const pageSize = toolbarWindow(extent, node.querySelectorAll("button").length, compactDock);
+      if (!scrolled && pageSize === lastPage && compact === lastCompact) return;
+      lastPage = pageSize;
+      lastCompact = compact;
+      setCompactDock(compact);
+      // Resize whole slots before paint. Keep the last complete page until
+      // React releases both controls and data-pages together. A synchronous
+      // React commit here can resize the workspace during observer delivery.
+      if (pageSize) dock.style.setProperty("--tool-page", pageSize + "px");
+      const next = pageSize ? toolbarOverflowState({
+        clientSize: pageSize,
+        scrollOffset: vertical ? node.scrollTop : node.scrollLeft,
+        scrollSize: vertical ? node.scrollHeight : node.scrollWidth,
+      }) : { backward: false, forward: false };
+      setToolbarOverflow((current) => (
+        current.backward === next.backward && current.forward === next.forward ? current : next
+      ));
+    };
+    updateToolbarOverflow();
+    const [left, top] = restore.current ?? [0, 0];
+    restore.current = null;
+    node.scrollTo({ left, top, behavior: "instant" });
+    const observer = new ResizeObserver(() => updateToolbarOverflow());
+    observer.observe(dock);
     const handleScroll = () => {
       laser.setOptions(false);
-      setOpenColorTool(null);
+      // WebKit can deliver a focus scroll after the click that opened the palette.
+      const offset = paletteScroll.current;
+      if (!offset || offset.left !== node.scrollLeft || offset.top !== node.scrollTop) {
+        setOpenColorTool(null);
+      }
       setInsertMenu(null);
-      updateToolbarOverflow();
+      updateToolbarOverflow(true);
     };
     node.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", updateToolbarOverflow);
     return () => {
-      window.cancelAnimationFrame(frame);
       observer.disconnect();
       node.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", updateToolbarOverflow);
     };
-  }, [updateToolbarOverflow, compactDock]);
+  }, [toolbar, compactDock]);
 
   useEffect(() => {
-    if (materialPanelOpen) {
-      setMaterialPanelPresent(true);
-      return;
+    if (requestedMaterial && (!materialPanelOpen || requestedMaterial.lessonId !== activeLesson.id)) {
+      setRequestedMaterial(undefined);
     }
-    if (!materialPanelPresent) return;
+  }, [activeLesson.id, materialPanelOpen, requestedMaterial]);
+
+  useEffect(() => {
+    if (materialPanel !== "closing") return;
     const exitDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180;
-    const timer = window.setTimeout(() => setMaterialPanelPresent(false), exitDelay);
+    const timer = window.setTimeout(() => {
+      setMaterialPanel(current => current === "closing" ? "closed" : current);
+    }, exitDelay);
     return () => window.clearTimeout(timer);
-  }, [materialPanelOpen, materialPanelPresent]);
+  }, [materialPanel]);
 
   useLayoutEffect(() => {
     const workspace = workspaceRef.current;
     if (!workspace || !materialPanelPresent) return;
     const updateChromeLayout = () => {
       const bounds = workspace.getBoundingClientRect();
-      const obstacles = [toolbarRecallRef.current, agentActivityDockRef.current].flatMap(node => {
+      const obstacles = [agentActivityDockRef.current].flatMap(node => {
         if (!node || !node.offsetHeight) return [];
         const rect = node.getBoundingClientRect();
         return [{x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height}];
@@ -817,9 +935,11 @@ export function App() {
   }, [materialPanelPresent, materialPosition, toolbar, toolbarVisible]);
 
   const toggleToolbarVisibility = () => {
+    closeDockMenu();
     const focusIsInToolbar = toolbarRef.current?.contains(document.activeElement);
     const focusIsOnRecall = document.activeElement === toolbarRecallRef.current;
     setToolbarVisible((current) => !current);
+    closeDockMenu();
     laser.setOptions(false);
     setInsertMenu(null);
     setOpenColorTool(null);
@@ -842,100 +962,64 @@ export function App() {
     });
   };
 
-  useEffect(() => {
-    const handleDesktopShortcut = (event: globalThis.KeyboardEvent) => {
-      if (chatWorkspaceVisible || (event.target instanceof Element && event.target.closest('.lesson-chat-panel'))) return;
-      if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
-        && /^[1-9]$/.test(event.key) && !isToolShortcutTextTarget(event.target)
-        && !isToolShortcutTextTarget(document.activeElement) && !document.querySelector("dialog[open]")
-        && liveCanvas.clipControls.addSelected.current?.(Number(event.key))) {
-        event.preventDefault(); event.stopImmediatePropagation(); return;
-      }
-      if (
-        event.altKey
-        || event.ctrlKey
-        || event.metaKey
-        || isToolShortcutTextTarget(event.target)
-        || isToolShortcutTextTarget(document.activeElement)
-      ) return;
+  const handleDesktopShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (chatWorkspaceVisible || event.metaKey || event.altKey
+      || (event.target instanceof Element && event.target.closest('.lesson-chat-panel'))
+      || isToolShortcutTextTarget(event.target) || isToolShortcutTextTarget(document.activeElement)) return;
 
-      const toolbarShortcut = desktopToolbarShortcutDecision({
-        code: event.code,
-        key: event.key,
-        repeat: event.repeat,
-      });
-      if (toolbarShortcut.suppress && !document.querySelector("dialog[open]") && !isToolbarDragging) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (toolbarShortcut.toggle) toggleToolbarVisibility();
-        return;
-      }
-
-      if (!event.shiftKey && !event.repeat && /^[1-9]$/.test(event.key)
-        && !document.querySelector("dialog[open]") && liveCanvas.clipControls.shortcut.current?.(Number(event.key))) {
-        event.preventDefault(); event.stopImmediatePropagation(); return;
-      }
-      const clipShortcut = desktopClipShortcutDecision({
-        code: event.code,
-        repeat: event.repeat,
-        shiftKey: event.shiftKey,
-      });
-      if (clipShortcut.suppress && !document.querySelector("dialog[open]")) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (clipShortcut.select && liveCanvas.ready) {
-          laser.cancel();
-          setOpenColorTool(null);
-          liveCanvas.setCreatingClip(true);
-        }
-        return;
-      }
-      const fullscreenShortcut = desktopFullscreenShortcutDecision({
-        code: event.code,
-        repeat: event.repeat,
-        shiftKey: event.shiftKey,
-      });
-      if (fullscreenShortcut.suppress) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (fullscreenShortcut.toggle) toggleFullscreen();
-        return;
-      }
-
-      const rotationShortcut = desktopSelectionRotationShortcutDecision({
-        code: event.code,
-        shiftKey: event.shiftKey,
-      });
-      if (rotationShortcut.suppress) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (rotationShortcut.direction) canvasPort?.rotateSelection(rotationShortcut.direction);
-        return;
-      }
-
-      const shortcut = desktopToolShortcutDecision({
-        code: event.code,
-        repeat: event.repeat,
-        shiftKey: event.shiftKey,
-      });
-      if (!shortcut.suppress) return;
-      // The reset layer owns tool keys even while focus is moving to its Cancel button.
-      if (shortcut.tool && document.querySelector('.interactive-reset-dialog-layer [role="dialog"][aria-modal="true"]')) return;
-
+    const consume = () => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!shortcut.tool) return;
-
-      laser.cancel();
-      liveCanvas.setCreatingClip(false);
-      setActiveTool(shortcut.tool);
-      setOpenColorTool(null);
-      canvasPort?.selectTool(shortcut.tool, toolContext);
     };
+    const dialogOpen = Boolean(document.querySelector("dialog[open]"));
+    if (!dialogOpen && !event.shiftKey && !event.repeat && /^[1-9]$/.test(event.key)) {
+      const clips = liveCanvas.clipControls;
+      const action = event.ctrlKey ? clips.addSelected : clips.shortcut;
+      if (action.current?.(Number(event.key))) return consume();
+    }
+    if (event.ctrlKey) return;
 
+    const clip = desktopClipShortcutDecision(event);
+    if (clip.suppress && !dialogOpen) {
+      consume();
+      restoreToolCursor();
+      if (clip.select && liveCanvas.ready) {
+        laser.cancel();
+        setOpenColorTool(null);
+        liveCanvas.setCreatingClip(true);
+      }
+      return;
+    }
+    const fullscreen = desktopFullscreenShortcutDecision(event);
+    if (fullscreen.suppress) {
+      consume();
+      if (fullscreen.toggle) toggleFullscreen();
+      return;
+    }
+    const rotation = desktopSelectionRotationShortcutDecision(event);
+    if (rotation.direction) {
+      consume();
+      canvasPort?.rotateSelection(rotation.direction);
+      return;
+    }
+    const shortcut = desktopToolShortcutDecision(event);
+    if (!shortcut.suppress) return;
+    // The reset layer owns tool keys even while focus is moving to its Cancel button.
+    if (shortcut.tool && document.querySelector('.interactive-reset-dialog-layer [role="dialog"][aria-modal="true"]')) return;
+    consume();
+    restoreToolCursor();
+    if (!shortcut.tool) return;
+    laser.cancel();
+    liveCanvas.setCreatingClip(false);
+    setActiveTool(shortcut.tool);
+    setOpenColorTool(null);
+    canvasPort?.selectTool(shortcut.tool, toolContext);
+  });
+
+  useEffect(() => {
     window.addEventListener("keydown", handleDesktopShortcut, true);
     return () => window.removeEventListener("keydown", handleDesktopShortcut, true);
-  }, [canvasPort, toolContext, isToolbarDragging, toolbarVisible, chatWorkspaceVisible]);
+  }, []);
 
   useLayoutEffect(() => {
     const protectCanvasSelection = (event: globalThis.KeyboardEvent) => {
@@ -964,46 +1048,18 @@ export function App() {
     }
   };
 
-  const [canvasRevisionConflict, setCanvasRevisionConflict] = useState(false);
-  useEffect(() => subscribeArchiveFileState(state => {
-    setArchiveFileState(state);
-    setCanvasRevisionConflict(hasCanvasRevisionConflict(activeLesson.id));
-  }), [activeLesson.id]);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    if (archiveFileState === "error" || archiveFileState === "browser-only") {
-      archiveSaveFailurePendingRef.current = true;
-      setArchiveSaveFeedback(archiveFileState);
-    } else if (archiveFileState === "saved") {
-      if (archiveSaveFailurePendingRef.current) {
-        archiveSaveFailurePendingRef.current = false;
-        setArchiveSaveFeedback("recovered");
-        timer = window.setTimeout(() => setArchiveSaveFeedback(null), 2400);
-      } else {
-        setArchiveSaveFeedback(null);
-      }
-    } else if (!archiveSaveFailurePendingRef.current) {
-      // Fast archive checks and writes are the normal case and stay silent.
-      timer = window.setTimeout(() => setArchiveSaveFeedback(archiveFileState), 1000);
-    }
-    // While retrying after a failure, retain the warning until a write is
-    // actually confirmed instead of implying safety during the attempt.
-    return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [archiveFileState]);
-
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      const loaded = measurePhase('catalog');
       const fileProfile = await loadFileArchiveProfile();
       if (cancelled || !fileProfile) return;
+      loaded?.();
+      const merged = measurePhase('merge');
       const mergedCatalog = restoreInitialProfile(fileProfile);
       const activeClasses = buildLessonClasses(mergedCatalog, fileProfile.classes);
-      const activeMatch = activeClasses
-        .flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)))
-        .find((lesson) => lesson.id === (initialStoredLessonId.current ?? activeLesson.id))
+      merged?.();
+      const activeMatch = findVisibleLesson(initialStoredLessonId ?? activeLesson.id, activeClasses)
         ?? activeClasses.flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)))[0];
       if (activeMatch) {
         setActiveLesson(activeMatch);
@@ -1024,18 +1080,7 @@ export function App() {
     document.documentElement.dataset.themeVariant = themeVariant;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvasBackgroundColor);
     writeBrowserCache("surface-lab-theme", theme);
-    writeBrowserCache(themeVariantStorageKey, JSON.stringify(themeVariants));
-  }, [canvasBackgroundColor, theme, themeVariant, themeVariants]);
-
-  useLayoutEffect(() => {
-    document.documentElement.dataset.toolbar = toolbar;
-    writeBrowserCache("surface-lab-toolbar", toolbar);
-  }, [toolbar]);
-
-  useEffect(() => {
-    document.documentElement.dataset.archive = archiveOpen ? "open" : "closed";
-    writeBrowserCache(archiveStateStorageKey, archiveOpen ? "open" : "closed");
-  }, [archiveOpen]);
+  }, [canvasBackgroundColor, theme, themeVariant]);
 
   useEffect(() => {
     writeBrowserCache(activeLessonStorageKey, activeLesson.id);
@@ -1066,7 +1111,9 @@ export function App() {
     if (!openColorTool) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest(".tool-ink-options")) return;
-      if (event.target instanceof Element && event.target.closest(".tool-button[data-color-tool]")) return;
+      // ToolButton handles the palette and tool together on click. Closing it
+      // on pointerdown would commit an intermediate state with the old tool.
+      if (event.target instanceof Element && event.target.closest(".tool-button[data-tool]")) return;
       setOpenColorTool(null);
     };
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
@@ -1080,80 +1127,9 @@ export function App() {
     };
   }, [openColorTool]);
 
-  useEffect(() => {
-    const handlePointerMove = (event: PointerEvent) => {
-      const currentDrag = dragPointRef.current;
-      if (currentDrag?.pointerId !== event.pointerId) return;
-      const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
-      const nextPoint = {
-        ...currentDrag,
-        dock: workspaceBounds
-          ? nearestDock(event.clientX, event.clientY, workspaceBounds)
-          : currentDrag.dock,
-      };
-      if (nextPoint.dock === currentDrag.dock) return;
-      dragPointRef.current = nextPoint;
-      setDragPoint(nextPoint);
-    };
-
-    const handlePointerUp = (event: PointerEvent) => {
-      const currentDrag = dragPointRef.current;
-      if (currentDrag?.pointerId !== event.pointerId) return;
-      const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
-      if (Math.hypot(event.clientX - currentDrag.startX, event.clientY - currentDrag.startY) >= 4) {
-        setToolbar(workspaceBounds
-          ? nearestDock(event.clientX, event.clientY, workspaceBounds)
-          : currentDrag.dock);
-      }
-      dragPointRef.current = null;
-      setDragPoint(null);
-    };
-
-    const handlePointerCancel = (event: PointerEvent) => {
-      if (dragPointRef.current?.pointerId !== event.pointerId) return;
-      dragPointRef.current = null;
-      setDragPoint(null);
-    };
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerCancel);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerCancel);
-    };
-  }, []);
-
-  const startToolbarDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0 || dragPointRef.current) return;
-    event.preventDefault();
-    setInsertMenu(null);
-    setOpenColorTool(null);
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const nextPoint = { startX: event.clientX, startY: event.clientY, pointerId: event.pointerId, dock: toolbar };
-    dragPointRef.current = nextPoint;
-    setDragPoint(nextPoint);
-  };
-
-  const dockToolbarWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const dockByKey: Partial<Record<string, ToolbarPosition>> = {
-      ArrowUp: "top",
-      ArrowRight: "right",
-      ArrowDown: "bottom",
-      ArrowLeft: "left",
-    };
-    const nextDock = dockByKey[event.key];
-    if (!nextDock) return;
-    event.preventDefault();
-    setOpenColorTool(null);
-    setInsertMenu(null);
-    setToolbar(nextDock);
-  };
-
   const hasOverflow = toolbarOverflow.forward || toolbarOverflow.backward;
   const isVerticalToolbar = toolbar === "left" || toolbar === "right";
-  const pendingDock = dragPoint?.dock ?? null;
+  const pendingDock = dragPoint;
 
   const scrollToolbar = (direction: -1 | 1) => {
     const node = toolbarItemsRef.current;
@@ -1196,6 +1172,8 @@ export function App() {
           y: triggerBounds.top - toolbarBounds.top + triggerBounds.height / 2,
         });
       }
+      const strip = toolbarItemsRef.current;
+      paletteScroll.current = strip && { left: strip.scrollLeft, top: strip.scrollTop };
       setOpenColorTool(tool);
     } else {
       setOpenColorTool(null);
@@ -1203,10 +1181,12 @@ export function App() {
     canvasPort?.selectTool(tool, toolContext);
   };
 
-  const syncToolFromCanvas = (tool: ToolId) => {
+  // The editor and its gesture listeners also receive this callback on
+  // archive and chat updates. It only uses stable state setters.
+  const syncToolFromCanvas = useCallback((tool: ToolId) => {
     setActiveTool(tool);
     setOpenColorTool(null);
-  };
+  }, []);
 
   const selectToolColor = (tool: InkTool, color: ToolColor) => {
     if (tool === "pen") setPenColorId(color.id);
@@ -1305,7 +1285,7 @@ export function App() {
     persistLessonCatalog(nextCatalog);
   };
 
-  const copyArchiveItemWithState = async (item: ArchiveClipboardItem, target: ArchivePasteTarget) => {
+  const copyArchiveItemWithState = async (item: ArchiveClipboardItem, destination: ArchivePasteTarget | ArchiveDuplicatePlacement) => {
     const sourceLessons = item.kind === "subject"
       ? item.subject.series.flatMap((series) => series.lessons)
       : item.kind === "series"
@@ -1317,60 +1297,22 @@ export function App() {
       localLessonCatalog,
       lessonClasses,
       item,
-      target,
+      "target" in destination ? destination.target : destination,
       (prefix) => `${prefix}-${crypto.randomUUID()}`,
     );
 
-    const stagedMaterialIds: string[] = [];
-    try {
-      const copiedPaths = new Map<string, CopiedMaterialReference>();
-      const copiedMaterialRoots: string[] = [];
-      if (archiveClassDefinitions !== null) {
-        for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
-          const targetLesson = result.catalog.lessons.find(lesson => lesson.id === targetLessonId);
-          if (!targetLesson) throw new Error(t("Unterricht wurde im Archiv nicht gefunden."));
-          const { sourceArchivePath, copiedPaths: paths } = await stageLessonMaterialCopy(sourceLessonId, targetLesson);
-          if (sourceArchivePath) copiedMaterialRoots.push(sourceArchivePath);
-          if (paths.size) stagedMaterialIds.push(targetLessonId);
-          for (const [source, target] of paths) copiedPaths.set(source, target);
-        }
-      }
-      for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
-        await copyCanvasLessonState(sourceLessonId, targetLessonId, copiedPaths, copiedMaterialRoots);
-      }
-      if (getCurrentCatalog() !== localLessonCatalog) {
-        throw new Error(t("Unterrichtsorganisation wurde während des Kopierens geändert. Bitte erneut versuchen."));
-      }
-    } catch (error) {
-      await Promise.allSettled([
-        ...stagedMaterialIds.map(discardStagedLessonMaterialCopy),
-        ...result.lessonCopies.flatMap(copy => [
-          clearCanvasSnapshot(copy.targetLessonId), clearCanvasFiles(copy.targetLessonId),
-        ]),
-      ]);
-      throw error;
+    if ("target" in destination) {
+      const { siblingIds, sourceId, level, parentId } = destination;
+      const orderedIds = reorderSiblingIds([...siblingIds, result.rootCopyId], result.rootCopyId, sourceId, "after");
+      result.catalog = withCatalogOrder(result.catalog, level, parentId, orderedIds);
     }
-
-    return result;
-  };
-
-  const pasteArchiveItem = async (item: ArchiveClipboardItem, target: ArchivePasteTarget) => {
-    const result = await copyArchiveItemWithState(item, target);
-    if (!await persistLessonCatalog(result.catalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
-    setActiveClassId(target.classId);
-  };
-
-  const duplicateArchiveItem = async (item: ArchiveClipboardItem, placement: ArchiveDuplicatePlacement) => {
-    const result = await copyArchiveItemWithState(item, placement.target);
-    const orderedIds = reorderSiblingIds(
-      [...placement.siblingIds, result.rootCopyId],
-      result.rootCopyId,
-      placement.sourceId,
-      "after",
-    );
-    const nextCatalog = withCatalogOrder(result.catalog, placement.level, placement.parentId, orderedIds);
-    if (!await persistLessonCatalog(nextCatalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
-    setActiveClassId(placement.target.classId);
+    // Both actions originate in the selected class. A late save must not
+    // navigate back after the teacher has moved on.
+    await persistArchiveCopy(result, {
+      fileArchive: archiveClassDefinitions !== null,
+      isCurrent: () => getCurrentCatalog() === localLessonCatalog,
+      persistLessonCatalog,
+    });
   };
 
   const renameLesson = (lesson: TestLesson, title: string) => {
@@ -1413,6 +1355,10 @@ export function App() {
   currentClassDefinitions.current = archiveClassDefinitions;
   const currentClasses = (pendingTrash?: ArchiveTrashItem) => {
     const catalog = getCurrentCatalog();
+    // Reuse the projection only while both inputs still match after the save.
+    if (!pendingTrash && catalog === localLessonCatalog && currentClassDefinitions.current === archiveClassDefinitions) {
+      return lessonClasses;
+    }
     return buildLessonClasses(pendingTrash ? moveArchiveItemToTrash(catalog, pendingTrash) : catalog,
       currentClassDefinitions.current ?? browserStartClasses);
   };
@@ -1457,9 +1403,12 @@ export function App() {
     if (fallback && !await openLesson(fallback, { pendingTrash: trashItem })) return;
     persistLessonCatalog(moveArchiveItemToTrash(getCurrentCatalog(), trashItem));
     if (target.kind === "class" && activeClassId === trashItem.classId) {
+      // A fallback switch already selected its class unless the teacher browsed elsewhere.
       const nextClassId = fallback?.classId ?? decision.remainingLessons[0]?.classId ?? currentClasses()[0].id;
-      setActiveClassId(nextClassId);
-      writeBrowserCache("tafelraum-active-class", nextClassId);
+      if (!fallback) setActiveClassId(nextClassId);
+      if (readBrowserCache("tafelraum-active-class") === trashItem.classId) {
+        writeBrowserCache("tafelraum-active-class", nextClassId);
+      }
     }
   };
 
@@ -1471,7 +1420,8 @@ export function App() {
   };
 
   const switchLesson = async (
-    lesson: TestLesson, { agentGuard: guard, pendingTrash }: LessonSwitchOptions, filesDuringSwitch?: LessonSwitchFiles,
+    lesson: TestLesson, { agentGuard: guard, pendingTrash }: LessonSwitchOptions, pendingSwitch?: LessonSwitchState,
+    classIdAtStart = activeClassId,
   ) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
@@ -1480,19 +1430,15 @@ export function App() {
       return false;
     };
     if (canvasPort?.getInkInputState().active) return blockForActiveInk();
+    cancelPreparation.current?.();
+    const presentingAtStart = liveCanvas.room.state.active;
     if (!await liveCanvas.confirmSourceChange(lesson.title)) return false;
-    const unsavedInteractiveHtmlCount = canvasPort?.getUnsavedInteractiveHtmlChangeCount() ?? 0;
-    if (unsavedInteractiveHtmlCount > 0) {
-      const materialLabel = unsavedInteractiveHtmlCount === 1
-        ? t("einem interaktiven Material")
-        : t("{0} interaktiven Materialien", unsavedInteractiveHtmlCount);
-      if (!window.confirm(
-        t("Ungespeicherte Inhalte in {0}\n\nBeim Stundenwechsel gehen dort Eingaben oder Spielstände verloren, weil das Speichern ausgeschaltet ist. Trotzdem wechseln?", materialLabel),
-      )) return false;
-    }
+    const approved = canvasPort?.getUnsavedInteractiveHtmlChanges();
+    if (!confirmDiscardHtmlChanges(approved?.size ?? 0)) return false;
     // A teacher switch is accepted after the presentation and HTML prompts, before saving.
     if (guard) guard();
     else teacherSwitchRevision.current += 1;
+    const switched = measurePhase('switch');
     let savingInkRevision: number | undefined;
     const flushBoard = async () => {
       const ink = canvasPort?.getInkInputState();
@@ -1507,11 +1453,16 @@ export function App() {
       await flushNotes();
       if (!await flushBoard()) return false;
       // The first snapshot can predate a file accepted while A was still on screen.
-      if (filesDuringSwitch?.placement) {
-        if (!await waitForFilePlacement(filesDuringSwitch.placement)) return false;
+      if (pendingSwitch?.placement) {
+        if (!await waitForMaterialPlacement(pendingSwitch.placement)) return false;
         if (!await flushBoard()) return false;
       }
     } catch { setMaterialImportError("Die aktuelle Stunde konnte nicht gespeichert werden. Bitte erneut versuchen."); return false; }
+    // Room can start while the source lesson is still saving. An agent's
+    // guard rejects this case without opening a teacher decision dialog.
+    if (!guard && !presentingAtStart && liveCanvas.room.state.active
+      && !await liveCanvas.confirmSourceChange(lesson.title)) return false;
+    if (!guard && !confirmDiscardHtmlChanges(canvasPort?.getUnsavedInteractiveHtmlChanges(approved).size ?? 0)) return false;
     const ink = canvasPort?.getInkInputState();
     if (ink?.active) return blockForActiveInk();
     if (ink?.commitRevision !== savingInkRevision) {
@@ -1526,8 +1477,12 @@ export function App() {
     setCanvasMaterialUsage(emptyCanvasMaterialUsage);
     setOpenColorTool(null);
     setActiveTool("hand");
-    setActiveClassId(lesson.classId);
+    // The teacher can keep browsing other classes while the source lesson saves.
+    setActiveClassId(current => current === classIdAtStart ? lesson.classId : current);
     setMaterialImportError(null);
+    switched?.();
+    setFailedOpening(undefined);
+    setOpeningBoard(beginSceneRead(lesson.id));
     setActiveLesson(lesson);
     return true;
   };
@@ -1536,19 +1491,20 @@ export function App() {
   const currentSwitchLesson = useRef(switchLesson);
   currentSwitchLesson.current = switchLesson;
   const openLesson = async (lesson: TestLesson, options: LessonSwitchOptions = {}) => {
-    if (lessonSwitchFiles.current) return false;
-    const pending = activeFilePlacement.current;
+    if (lessonSwitch.current) return false;
+    const pending = activePlacement.current;
     // An agent waiting for an archive ACK must still yield to an accepted teacher switch.
     if (options.agentGuard && !pending) return switchLesson(lesson, options);
     options.agentGuard?.();
     if (lesson.id === activeLesson.id) return true;
-    const files: LessonSwitchFiles = { placement: pending };
-    lessonSwitchFiles.current = files;
+    const switching: LessonSwitchState = { placement: pending };
+    lessonSwitch.current = switching;
     try {
-      if (pending && !await waitForFilePlacement(pending)) return false;
+      if (pending && !await waitForMaterialPlacement(pending)) return false;
       const source = teachingStateRef.current;
       const scene = source.port?.initialScene;
-      if (!options.agentGuard && !scene?.ready) {
+      // Only a failed, unmounted editor has no source scene to wait for or save.
+      if (!options.agentGuard && !scene?.ready && !(openingError && !scene)) {
         const notReady = "Die Tafel ist noch nicht bereit. Bitte erneut versuchen oder die Ansicht neu laden.";
         if (!scene) { setMaterialImportError(notReady); return false; }
         setMaterialImportError(current => current === notReady ? null : current);
@@ -1560,63 +1516,29 @@ export function App() {
         if (!ready) { setMaterialImportError(notReady); return false; }
         if (!findVisibleLesson(lesson.id, currentClasses(options.pendingTrash))) return false;
       }
-      return await currentSwitchLesson.current(lesson, options, pending ? undefined : files);
+      return await currentSwitchLesson.current(lesson, options, pending ? undefined : switching, activeClassId);
     } finally {
-      lessonSwitchFiles.current = null;
+      lessonSwitch.current = null;
     }
   };
 
-  async function followChatReference(reference: ChatReference) {
-    const lesson = findVisibleLesson(reference.lessonId, currentClasses());
-    if (!lesson || !await openLesson(lesson)) throw Error(t("Stundenwechsel wurde nicht ausgeführt."));
-    if (reference.kind === 'lesson') return;
-    await new Promise<void>((resolve, reject) => {
-      setChatReference(current => {
-        current?.reject(Error(t('Ein neuer Verweis wurde geöffnet.')));
-        return {reference, resolve, reject};
-      });
-    });
-  }
-
-  const focusChatClip = liveCanvas.focusArea;
-  useEffect(() => {
-    if (!chatReference) return;
-    const {reference, resolve, reject} = chatReference;
-    if (activeLesson.id !== reference.lessonId) {
-      reject(Error(t('Die Stunde wurde gewechselt.')));
-      setChatReference(undefined);
-      return;
-    }
-    if (!canvasPort) return;
-    let current = true;
-    void canvasPort.initialScene.waitUntilReady(8000).then(ready => {
-      if (!current) return;
-      try {
-        if (!ready) throw Error(t('Die Fläche ist noch nicht bereit.'));
-        if (reference.kind === 'material' && reference.archivePath) {
-          if (!canvasPort.focusArchiveMaterial(reference.archivePath, reference.legacyFileName)) {
-            setNotesAnchor(null);
-            setRequestedMaterial({lessonId: reference.lessonId, path: reference.path});
-            setMaterialPanelOpen(true);
-          }
-        } else if (reference.kind === 'clip') {
-          const clip = canvasPort.inspectAgentCanvas().clips.find(item => item.id === reference.clipId);
-          if (!clip) throw Error(t('Dieser Clip ist nicht mehr verfügbar.'));
-          if ('elementId' in clip) {
-            if (!canvasPort.focusMaterialElement(clip.elementId)) throw Error(t('Dieses Clipmaterial ist nicht mehr verfügbar.'));
-          } else focusChatClip(clip);
-        }
-        resolve();
-      } catch (reason) { reject(reason as Error); }
-      finally { setChatReference(undefined); }
-    });
-    return () => { current = false; };
-  }, [activeLesson.id, canvasPort, chatReference, focusChatClip]);
+  const followChatReference = useChatReference({
+    lessonId: activeLesson.id, canvasPort, focusArea: liveCanvas.focusArea,
+    async open(id) {
+      const lesson = findVisibleLesson(id, currentClasses());
+      return !!lesson && openLesson(lesson);
+    },
+    showMaterial(lessonId, path) {
+      setNotesAnchor(null);
+      setRequestedMaterial({lessonId, path});
+      setMaterialPanel("open");
+    },
+  });
 
   // Read current app state after every asynchronous step; another user action wins.
   const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
   teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial};
-  useTeachingAgent(archiveClassDefinitions !== null, async (command, expiresAt) => {
+  useTeachingAgent(hostServicesEnabled && archiveClassDefinitions !== null, async (command, expiresAt) => {
     const readyCanvas = (port: CanvasPort | null) => port?.initialScene.ready ? port.inspectAgentCanvas() : undefined;
     const context = () => {
       const state = teachingStateRef.current;
@@ -1631,7 +1553,7 @@ export function App() {
         {source:'material',workId:command.workId,materialPath:command.materialPath});
       return {ok:true};
     }
-    if (command.type === 'context') return {ok:true,context:context()};
+    if (command.type === 'context') return {ok:true,context:{...context(),canvasSessionId:currentCanvasSession()}};
     const initialTeacherSwitch = teacherSwitchRevision.current;
     const initialCatalog = getCurrentCatalog();
     const guardCatalog = () => {
@@ -1671,7 +1593,7 @@ export function App() {
         guardCatalog();
         const state=teachingStateRef.current;
         if(!port||state.port!==port||state.lessonId!==command.lessonId||state.presenting||state.importing||
-          port.inspectAgentCanvas().busy||port.inspectAgentCanvas().revision!==revision||port.getUnsavedInteractiveHtmlChangeCount())
+          port.inspectAgentCanvas().busy||port.inspectAgentCanvas().revision!==revision||port.getUnsavedInteractiveHtmlChanges().size)
           throw new Error('Zielstunde öffnen und laufende Bearbeitung oder Präsentation beenden. Stand vor Abschluss erneut prüfen.');
         if(activity.work.check(command.lessonId,command.workId)!==version)throw new Error('Arbeitsphase während des Abschlusses verändert.');
       };
@@ -1706,7 +1628,7 @@ export function App() {
       const identity = lessonMaterialIdentities(materials, basis.archivePath)(material);
       const placements = guard().countArchiveMaterial(identity.archivePath, identity.legacyFileName);
       setDeletionRequest({lessonId: command.lessonId, basis, material, placements, revision: command.expectedRevision});
-      setMaterialPanelOpen(true);
+      setMaterialPanel("open");
       return {ok: true, confirmationRequested: true, persisted: false};
     }
     if (command.type === 'openLesson') {
@@ -1719,7 +1641,7 @@ export function App() {
         if (teacherSwitchRevision.current !== initialTeacherSwitch || state.lessonId !== command.expectedLessonId
           || (current?.revision ?? null) !== command.expectedRevision || current?.busy || state.importing)
           throw new Error(t("Lehreransicht wurde verändert oder wird gerade bedient. Kontext erneut lesen."));
-        if (state.lessonId !== target.id && (liveCanvas.room.state.active || state.port?.getUnsavedInteractiveHtmlChangeCount()))
+        if (state.lessonId !== target.id && (liveCanvas.room.state.active || state.port?.getUnsavedInteractiveHtmlChanges().size))
           throw new Error(t("Stundenwechsel benötigt eine Entscheidung in der App: laufende Präsentation oder ungespeicherte HTML-Eingaben."));
       };
       guard();
@@ -1733,251 +1655,104 @@ export function App() {
     return {ok:true,refreshed:true,context:context()};
   },activity.disconnectWork);
 
-  const importMaterialFiles = async (files: readonly File[], point?: { clientX: number; clientY: number }, signal?: AbortSignal) => {
-    if (!canvasPort || isImportingMaterial || files.length === 0) return false;
+  const startMaterialPlacement = async (input: PlacementInput, point?: CanvasViewportPoint) => {
+    const switching = lessonSwitch.current;
+    if (!canvasPort || isImportingMaterial || placingChatMaterial.current || activePlacement.current || switching?.placement) {
+      throw new Error(t("Die Fläche ist noch nicht bereit."));
+    }
+    const controller = new AbortController();
+    const {signal} = controller;
+    setIsImportingMaterial(true);
+    setMaterialImportError(null);
+    // Decoding and browser storage can outlive a network abort.
+    let rejectOnAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      rejectOnAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", rejectOnAbort, { once: true });
+    });
+    let landing: ReturnType<typeof externalLanding>;
+    const external = point && (('files' in input && input.files.length === 1 && !input.archiveOnly) || 'image' in input)
+      ? point : undefined;
+    if (external) point = {...external, onPlaced: info => landing?.placed(info)};
+    if ('files' in input && input.files.length) {
+      const file = input.files[0];
+      const kind = materialFileKind(file.name, file.type);
+      if (input.files.length > 1 || input.archiveOnly || (kind !== 'image' && kind !== 'pdf')) {
+        if (external) landing = externalLanding(external, file.name, kind ?? 'file');
+        else flyMaterial(null, file.name, kind ?? 'file', input.archiveOnly, point);
+      }
+    } else if ('url' in input) {
+      flyMaterial(null, input.label?.trim() || (URL.canParse(input.url) ? new URL(input.url).hostname : 'Link'), 'link', false, point);
+    }
+    // Reuse the importer's first decoded frame without opening a second PDF or image.
+    const result = Promise.race([placeLessonMaterial(canvasPort, activeLesson.id, input, point, signal, pixels => {
+      if (signal.aborted) return;
+      if (external) landing = externalLanding(external, '', 'image', pixels);
+      else flyMaterial(null, '', 'image', false, point, pixels);
+    }), aborted]);
+    const placement = { controller, finished: result.then(() => true, () => false) };
+    activePlacement.current = placement;
+    // Keep an accepted operation on the switch even if it finishes before the first board ACK.
+    if (switching) switching.placement = placement;
+    try {
+      await result;
+      if ('files' in input && input.archiveOnly) {
+        setMaterialPanel("open");
+        setChatTransferNotice({message:t('Im Materialarchiv gespeichert')});
+      }
+    } catch (error) {
+      const fallback = "url" in input ? t("Link konnte nicht hinzugefügt werden.")
+        : "material" in input ? t("Archivmaterial konnte nicht geöffnet werden.") : t("Material konnte nicht importiert werden.");
+      console.error(fallback, error);
+      const failure = error instanceof Error ? error : new Error(fallback);
+      setMaterialImportError(failure.message);
+      throw failure;
+    } finally {
+      landing?.finish();
+      if (rejectOnAbort) signal.removeEventListener("abort", rejectOnAbort);
+      activePlacement.current = null;
+      setMaterialRefreshRevision(revision => revision + 1);
+      setIsImportingMaterial(false);
+    }
+  };
+
+  const startFilePlacement = (files: readonly File[], point?: CanvasViewportPoint, archiveOnly = false) => {
+    if (!files.length) return;
     if (files.some(file => isDocxFileName(file.name))) {
       setMaterialImportError(wordDocumentImportHint);
-      return false;
-    }
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    const placeFiles = async () => {
-      const visualAssets: CanvasImageAsset[] = [];
-      let mediaIndex = 0;
-      for (const file of files) {
-        signal?.throwIfAborted();
-        const uploaded = await uploadLessonMaterial(activeLesson.id, file, signal);
-        const removals = await loadMaterialRemovals(signal);
-        signal?.throwIfAborted();
-        await canvasPort.applyArchiveMaterialRemovals(removals);
-        signal?.throwIfAborted();
-        if (uploaded.material.kind === "audio") {
-          canvasPort.placeAudio({
-            archiveMaterialPath: uploaded.archiveMaterialPath,
-            fileName: uploaded.material.name,
-            lessonId: activeLesson.id,
-            materialPath: uploaded.material.path,
-            mimeType: uploaded.material.mimeType,
-          }, point ? { clientX: point.clientX + mediaIndex * 28, clientY: point.clientY + mediaIndex * 28 } : undefined);
-          mediaIndex += 1;
-          continue;
-        }
-        if (uploaded.material.kind === "video") {
-          canvasPort.placeVideo({
-            archiveMaterialPath: uploaded.archiveMaterialPath,
-            fileName: uploaded.material.name,
-            lessonId: activeLesson.id,
-            materialPath: uploaded.material.path,
-            mimeType: uploaded.material.mimeType,
-          }, point ? { clientX: point.clientX + mediaIndex * 28, clientY: point.clientY + mediaIndex * 28 } : undefined);
-          mediaIndex += 1;
-          continue;
-        }
-        if (uploaded.material.kind !== "image" && uploaded.material.kind !== "pdf") {
-          throw new Error(t("Die Datei wurde nicht als unterstütztes Material erkannt."));
-        }
-        const archivedFile = new File([file], uploaded.material.name, {
-          type: uploaded.material.mimeType,
-          lastModified: file.lastModified,
-        });
-        const assets = await materialFilesToCanvasImages([archivedFile]);
-        visualAssets.push(...assets.map((asset) => ({
-          ...asset,
-          source: {
-            ...asset.source,
-            archiveMaterialPath: uploaded.archiveMaterialPath,
-            fileName: uploaded.material.name,
-          },
-        })));
-      }
-      signal?.throwIfAborted();
-      if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, point, signal);
-    };
-
-    // Decoding and browser storage can outlive a network abort. Late results must not place an image.
-    let rejectOnAbort: (() => void) | undefined;
-    try {
-      if (signal) {
-        const aborted = new Promise<never>((_, reject) => {
-          rejectOnAbort = () => reject(signal.reason);
-          signal.addEventListener("abort", rejectOnAbort, { once: true });
-        });
-        await Promise.race([placeFiles(), aborted]);
-      } else {
-        await placeFiles();
-      }
-      setMaterialRefreshRevision((revision) => revision + 1);
-      return true;
-    } catch (error) {
-      console.error(t("Material konnte nicht importiert werden."), error);
-      setMaterialImportError(error instanceof Error
-        ? error.message
-        : "Das Material konnte nicht in die Stunde übernommen werden.");
-      if (signal) setMaterialRefreshRevision(revision => revision + 1);
-      return false;
-    } finally {
-      if (rejectOnAbort) signal?.removeEventListener("abort", rejectOnAbort);
-      setIsImportingMaterial(false);
-    }
-  };
-
-  const startFilePlacement = (files: readonly File[], point?: { clientX: number; clientY: number }) => {
-    const switching = lessonSwitchFiles.current;
-    if (!canvasPort || isImportingMaterial || placingChatMaterial.current || !files.length || activeFilePlacement.current || switching?.placement) return;
-    const controller = new AbortController();
-    const placement = { controller, finished: importMaterialFiles(files, point, controller.signal) };
-    activeFilePlacement.current = placement;
-    // Keep the accepted operation on the switch even if it finishes before the first board ACK.
-    if (switching) switching.placement = placement;
-    void placement.finished.finally(() => { activeFilePlacement.current = null; });
-  };
-
-  const importLessonMaterial = async (
-    sourceLessonId: string,
-    material: LessonMaterial,
-    point?: CanvasViewportPoint | (() => CanvasViewportPoint | undefined),
-    archiveMaterialPath?: string,
-  ) => {
-    if (!canvasPort || isImportingMaterial || (typeof point !== 'function' && placingChatMaterial.current)) {
-      if (typeof point === 'function') throw Error(t("Die Fläche ist noch nicht bereit."));
       return;
     }
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    const placementPoint = () => typeof point === 'function' ? point() : point;
-    try {
-      await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (material.kind === "audio") {
-        if (!archiveMaterialPath) throw new Error(t("Dem Audiomaterial fehlt der Archivpfad."));
-        canvasPort.placeAudio({
-          archiveMaterialPath,
-          fileName: material.name,
-          lessonId: sourceLessonId,
-          materialPath: material.path,
-          mimeType: material.mimeType,
-        }, placementPoint());
-        return;
-      }
-      if (material.kind === "video") {
-        if (!archiveMaterialPath) throw new Error(t("Dem Videomaterial fehlt der Archivpfad."));
-        canvasPort.placeVideo({
-          archiveMaterialPath,
-          fileName: material.name,
-          lessonId: sourceLessonId,
-          materialPath: material.path,
-          mimeType: material.mimeType,
-        }, placementPoint());
-        return;
-      }
-      if (material.kind === "interactive") {
-        if (!archiveMaterialPath) throw new Error(t("Dem interaktiven Material fehlt der Archivpfad."));
-        canvasPort.placeInteractiveHtml({
-          archiveMaterialPath,
-          id: material.id,
-          title: material.name,
-          lessonId: sourceLessonId,
-          entry: material.entry,
-          print: material.print,
-          defaultViewport: material.defaultViewport,
-        }, placementPoint());
-        return;
-      }
-      if (material.kind === "link") {
-        if (!archiveMaterialPath) throw new Error(t("Dem Link fehlt der Archivpfad."));
-        if (material.provider === "youtube") {
-          canvasPort.placeYouTube({
-            archiveMaterialPath,
-            title: material.name,
-            url: material.url,
-            videoId: material.videoId,
-          }, placementPoint());
-        } else {
-          canvasPort.placeLink({
-            archiveMaterialPath,
-            label: material.name,
-            url: material.url,
-          }, placementPoint());
-        }
-        return;
-      }
-      const file = await lessonMaterialToFile(sourceLessonId, material);
-      const assets = await materialFilesToCanvasImages([file]);
-      await canvasPort.placeImages(assets.map((asset) => ({
-        ...asset,
-        source: {
-          ...asset.source,
-          ...(archiveMaterialPath ? { archiveMaterialPath } : {}),
-        },
-      })), point);
-    } catch (error) {
-      if (typeof point === "function") throw error;
-      console.error(t("Archivmaterial konnte nicht geöffnet werden."), error);
-      setMaterialImportError(error instanceof Error
-        ? error.message
-        : "Das Archivmaterial konnte nicht geöffnet werden.");
-    } finally {
-      setIsImportingMaterial(false);
-    }
+    void startMaterialPlacement({files, archiveOnly}, point).catch(error => {
+      if (error instanceof Error) setMaterialImportError(error.message);
+    });
   };
 
-  const addLessonMaterialLink = async (
-    url: string,
-    point?: { clientX: number; clientY: number },
-    label?: string,
-  ) => {
-    if (!canvasPort || isImportingMaterial) throw new Error(t("Die Fläche ist noch nicht bereit."));
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    try {
-      const saved = await saveLessonMaterialLink(activeLesson.id, url);
-      await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (saved.material.provider === "youtube") {
-        canvasPort.placeYouTube({
-          archiveMaterialPath: saved.archiveMaterialPath,
-          title: saved.material.name,
-          url: saved.material.url,
-          videoId: saved.material.videoId,
-        }, point);
-      } else {
-        canvasPort.placeLink({
-          archiveMaterialPath: saved.archiveMaterialPath,
-          label: label?.trim() || saved.material.name,
-          url: saved.material.url,
-        }, point);
-      }
-      setMaterialRefreshRevision((revision) => revision + 1);
-    } catch (error) {
-      console.error(t("Link konnte nicht hinzugefügt werden."), error);
-      const materialError = error instanceof Error ? error : new Error(t("Link konnte nicht hinzugefügt werden."));
-      setMaterialImportError(materialError.message);
-      throw materialError;
-    } finally {
-      setIsImportingMaterial(false);
-    }
-  };
+  const addLessonMaterialLink = (url: string, point?: CanvasViewportPoint, label?: string) =>
+    startMaterialPlacement({url, label}, point);
 
-  function setChatMaterialDrag(offer?: ChatMaterialOffer) {
-    draggedChatMaterial.current = offer;
-    setChatMaterialDragging(Boolean(offer));
-    setChatDropOutline(undefined);
-  }
+  const importLessonMaterial = (
+    sourceLessonId: string,
+    material: LessonMaterial,
+    point?: CanvasViewportPoint,
+    archiveMaterialPath?: string,
+  ) => startMaterialPlacement({sourceLessonId, material, archiveMaterialPath}, point).catch(() => undefined);
 
   function canPlaceChatMaterial(offer: ChatMaterialOffer) {
     const current = teachingStateRef.current;
-    return current.lessonId === offer.lessonId && !!current.port?.initialScene.ready
-      && !current.presenting && !current.importing && !lessonSwitchFiles.current
+    return !placingChatMaterial.current && current.lessonId === offer.lessonId && !!current.port?.initialScene.ready
+      && !current.presenting && !current.importing && !lessonSwitch.current
       && lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId);
   }
 
   async function placeChatMaterial(offer: ChatMaterialOffer, point?: CanvasViewportPoint, archiveOnly = false) {
     const port = canvasPort;
     const switchRevision = teacherSwitchRevision.current;
-    if (!port || !canPlaceChatMaterial(offer) || placingChatMaterial.current) {
+    if (!port || !canPlaceChatMaterial(offer)) {
       throw Error(t('Übernahme nicht bestätigt. Prüfe zuerst die Zielstunde.'));
     }
     function checkTarget() {
       if (teacherSwitchRevision.current !== switchRevision || teachingStateRef.current.port?.initialScene !== port?.initialScene
-        || lessonSwitchFiles.current || teachingStateRef.current.presenting
+        || lessonSwitch.current || teachingStateRef.current.presenting
         || !lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId)) {
         throw Error(t('Die Stunde wurde gewechselt.'));
       }
@@ -1986,36 +1761,8 @@ export function App() {
     placingChatMaterial.current = true;
     setMaterialImportError(null);
     try {
-      let targetPath: string;
-      let adoptedPaths: string[] | undefined;
-      let existing = false;
-      const source = offer.source;
-      if (source && 'path' in source) {
-        targetPath = source.path;
-        existing = true;
-      } else if (source) {
-        const draft = 'file' in source ? source.file : await chatAction<{name: string; data: string; type: string}>(
-          'context-read', {lessonId: offer.lessonId, id: source.savedId}, offer.connectionId);
-        checkTarget();
-        const file = new File([Uint8Array.from(atob(draft.data), byte => byte.charCodeAt(0))], draft.name, {type: draft.type});
-        const upload = await uploadLessonMaterial(offer.lessonId, file);
-        targetPath = upload.material.path;
-        existing = !upload.created;
-      } else {
-        const {artifact, alreadyArchived} = await chatAction<{artifact: {references?: ChatReference[]}; alreadyArchived?: boolean}>('artifact-adopt',
-          {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
-        // The default is the student material. A drag can also select the solution.
-        const reference = artifact.references?.[offer.referenceIndex ?? 0];
-        adoptedPaths = artifact.references?.flatMap(ref => ref.kind === 'material' ? [ref.path] : []);
-        if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
-        targetPath = reference.path;
-        existing = !!alreadyArchived;
-      }
+      const {collection, material, existing, adoptedPaths} = await resolveChatMaterial(offer, checkTarget);
       checkTarget();
-      const collection = await loadLessonMaterials(offer.lessonId);
-      checkTarget();
-      const material = collection.materials.find(candidate => candidate.path === targetPath);
-      if (!material || collection.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
       if (archiveOnly) {
         setChatTransferNotice({message: existing ? t('Bereits im Materialarchiv') : t('Im Materialarchiv gespeichert'),
           lessonId: offer.lessonId, paths: adoptedPaths});
@@ -2029,10 +1776,14 @@ export function App() {
           archiveMaterialPath: path, point: point && {clientX: point.clientX, clientY: point.clientY}});
         return;
       }
-      await importLessonMaterial(offer.lessonId, material, () => {
-        checkTarget();
-        return anchor?.();
-      }, path);
+      // Chat transfers cancel on navigation instead of holding the source lesson open.
+      setIsImportingMaterial(true);
+      try {
+        await placeArchivedMaterial(port, {sourceLessonId: offer.lessonId, material, archiveMaterialPath: path}, () => {
+          checkTarget();
+          return anchor?.();
+        });
+      } finally { setIsImportingMaterial(false); }
     } finally {
       placingChatMaterial.current = false;
       setMaterialRefreshRevision(revision => revision + 1);
@@ -2044,42 +1795,26 @@ export function App() {
     setChatTransferNotice(undefined);
     try { await placeChatMaterial(offer, point, archiveOnly); }
     catch (error) {
-      setChatTransferNotice({message: error instanceof Error ? error.message : t('Ergebnis nicht verfügbar')});
+      setChatTransferNotice({message: t(error instanceof Error ? error.message : 'Ergebnis nicht verfügbar')});
       throw error;
     }
   }
 
-  function chatTargetDrag(event: ReactDragEvent<HTMLElement>) {
-    if (!event.dataTransfer.types.includes(chatMaterialDragMime) || !(event.target instanceof Element)) return;
-    const target = event.target.closest('.lesson-material-panel[data-state="open"], [data-chat-archive], [data-chat-board]');
-    if (!target || target.closest('[inert]')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setChatDropOutline(undefined);
-    const offer = draggedChatMaterial.current;
-    if (!offer || placingChatMaterial.current || !canPlaceChatMaterial(offer)) {
-      event.dataTransfer.dropEffect = 'none';
-      return;
-    }
-    event.dataTransfer.dropEffect = 'copy';
-    if (event.type !== 'drop') return;
-    setChatMaterialDrag();
-    if (event.dataTransfer.getData(chatMaterialDragMime) === offer.artifactId) {
-      void transferChatMaterial(offer, !target.hasAttribute('data-chat-board')).catch(() => {});
-    }
-  }
+  const chatDrop = useChatMaterialDrop(() => liveApi?.getAppState().zoom.value ?? zoomPercent / 100, canPlaceChatMaterial, transferChatMaterial);
 
-  function isChatMaterialTarget(event: ReactDragEvent<HTMLElement>) {
-    return event.target instanceof Element && !!event.target.closest('.canvas-engine')
-      && !event.target.closest('[inert], button, input, textarea, select, [role=dialog], [contenteditable=true]');
-  }
-
-  const isSupportedMaterialTransfer = (event: ReactDragEvent<HTMLElement>) => (
-    event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes(lessonMaterialDragMime)
+  const externalDrop = useExternalMaterialDrop(startFilePlacement);
+  const isTrayMaterialTransfer = (event: ReactDragEvent<HTMLElement>) => (
+    event.dataTransfer.types.includes(lessonMaterialDragMime)
   );
 
+  const endMaterialDrag = () => {
+    chatDrop.endTray();
+    materialDragDepth.current = 0;
+    setIsMaterialDragActive(false);
+  };
+
   const handleMaterialDragEnter = (event: ReactDragEvent<HTMLElement>) => {
-    if (!isSupportedMaterialTransfer(event)) return;
+    if (!isTrayMaterialTransfer(event)) return;
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -2088,7 +1823,11 @@ export function App() {
   };
 
   const handleMaterialDragLeave = (event: ReactDragEvent<HTMLElement>) => {
-    if (!isSupportedMaterialTransfer(event)) return;
+    if (!isTrayMaterialTransfer(event)) return;
+    if (!(event.relatedTarget instanceof Element) || !event.relatedTarget.closest(".canvas-engine")) chatDrop.showTray();
+    // Tray entries are excluded on dragenter. Their matching leave must
+    // not release the iframe guard just acquired by the canvas underneath.
+    if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
     materialDragDepth.current = Math.max(0, materialDragDepth.current - 1);
@@ -2096,21 +1835,12 @@ export function App() {
   };
 
   const handleMaterialDrop = (event: ReactDragEvent<HTMLElement>) => {
-    if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
-      event.preventDefault();
-      event.stopPropagation();
-      const offer = draggedChatMaterial.current;
-      setChatMaterialDrag();
-      if (!offer || !isChatMaterialTarget(event) || event.dataTransfer.getData(chatMaterialDragMime) !== offer.artifactId) return;
-      void transferChatMaterial(offer, false, event).catch(() => {});
-      return;
-    }
-    if (!isSupportedMaterialTransfer(event)) return;
+    if (chatDrop.onCanvas(event)) return;
+    if (!isTrayMaterialTransfer(event)) return;
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
-    materialDragDepth.current = 0;
-    setIsMaterialDragActive(false);
+    endMaterialDrag();
     const point = { clientX: event.clientX, clientY: event.clientY };
     const materialPayload = parseLessonMaterialDragPayload(event.dataTransfer.getData(lessonMaterialDragMime));
     if (materialPayload) {
@@ -2119,15 +1849,13 @@ export function App() {
           material: materialPayload.material, archiveMaterialPath: materialPayload.archiveMaterialPath, point });
         return;
       }
-      void importLessonMaterial(
-        materialPayload.lessonId,
-        materialPayload.material,
-        point,
-        materialPayload.archiveMaterialPath,
-      );
-      return;
+      const target = materialDropGuide?.snap(materialPayload.material.path, point) ?? point;
+      void canvasDrop(event.nativeEvent, target, at => startMaterialPlacement({
+        sourceLessonId: materialPayload.lessonId,
+        material: materialPayload.material,
+        archiveMaterialPath: materialPayload.archiveMaterialPath,
+      }, at)).catch(() => undefined);
     }
-    startFilePlacement(Array.from(event.dataTransfer.files), point);
   };
 
   const forwardCanvasPaste = (target: Element, sceneText: string) => {
@@ -2138,37 +1866,18 @@ export function App() {
     target.dispatchEvent(event);
   };
 
-  const pasteEditableImages = async (
-    target: Element,
-    scene: NonNullable<ReturnType<typeof readImageClipboardScene>>,
-    sourceLessonId?: string,
-  ) => {
-    if (!canvasPort || isImportingMaterial || archivingImagePaste.current) return;
-    const targetIsCurrent = () => target.isConnected && teachingStateRef.current.lessonId === activeLesson.id;
-    if (!targetIsCurrent()) return;
-    archivingImagePaste.current = true;
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    try {
-      const sceneText = await archiveImagePaste(scene, activeLesson.id, sourceLessonId);
-      if (!targetIsCurrent()) return;
-      await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (targetIsCurrent()) forwardCanvasPaste(target, sceneText);
-    } catch (error) {
-      console.error(t("Material konnte nicht importiert werden."), error);
-      setMaterialImportError(error instanceof Error ? error.message : t("Material konnte nicht importiert werden."));
-    } finally {
-      setMaterialRefreshRevision(revision => revision + 1);
-      setIsImportingMaterial(false);
-      archivingImagePaste.current = false;
-    }
-  };
+  const pasteImage = (target: Element, image: File | ImageClipboardScene) =>
+    void startMaterialPlacement({target, image}, lastCanvasPointerRef.current ?? undefined).catch(() => undefined);
 
-  const handleMaterialPaste = (event: ReactClipboardEvent<HTMLElement>) => {
-    if (forwardedCanvasPastes.current.has(event.nativeEvent)) return;
+  const handleMaterialPaste = useEffectEvent((event: ClipboardEvent) => {
+    if (!event.clipboardData || event.defaultPrevented || forwardedCanvasPastes.current.has(event) || chatWorkspaceVisible) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("input, textarea, [contenteditable='true']")) return;
-    const canvasTarget = target?.closest(".canvas-engine") ? target : null;
+    if (!target || target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], [inert]")) return;
+    const workspace = workspaceRef.current;
+    if (!workspace || workspace.closest('[inert]') || document.querySelector('dialog[open], [aria-modal=true]')) return;
+    const neutral = target === document.body || target === document.documentElement;
+    if (!neutral && !target.closest('.lesson-chat-teacher-shell')) return;
+    const canvasTarget = target.closest(".canvas-engine") ? target : null;
     const sceneText = event.clipboardData.getData("text/plain");
     // Legacy clipboards may contain editable scene data and an exported PNG.
     if (hasCanvasClipboardData(sceneText)) {
@@ -2177,36 +1886,25 @@ export function App() {
       if (!scene && event.clipboardData.files.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
-      if (scene) void pasteEditableImages(canvasTarget, scene);
+      if (scene) pasteImage(canvasTarget, scene);
       else forwardCanvasPaste(canvasTarget, sceneText);
       return;
     }
-    const files = imageFilesFromClipboard(event.clipboardData);
+    const files = materialFilesFromClipboard(event.clipboardData);
     if (files.length > 0) {
-      // Capture external images before Excalidraw's document-level paste handler;
-      // its image tool stays hidden while Tafelraum owns asset persistence.
+      // File pastes into the tray only archive. Neutral focus uses the visible board centre.
       event.preventDefault();
       event.stopPropagation();
-      void (async () => {
-        if (files.length === 1 && canvasTarget) {
-          const copy = await internalSceneForPastedImage(files[0]);
-          if (!canvasTarget.isConnected || teachingStateRef.current.lessonId !== activeLesson.id) return;
-          if (copy?.lessonId === activeLesson.id) {
-            forwardCanvasPaste(canvasTarget, copy.sceneText);
-            return;
-          }
-          const scene = copy && readImageClipboardScene(copy.sceneText);
-          if (scene) {
-            await pasteEditableImages(canvasTarget, scene, copy.lessonId);
-            return;
-          }
-        }
-        await importMaterialFiles(files);
-      })();
+      const archiveOnly = !!target.closest('.lesson-material-panel[data-state="open"]')
+        || ((neutral || target.closest('button[data-chat-archive]') !== null)
+          && !!workspace.querySelector('.lesson-material-panel[data-state="open"]:hover'));
+      const point = canvasTarget ? lastCanvasPointerRef.current ?? undefined : undefined;
+      if (files.length === 1 && canvasTarget && materialFileKind(files[0].name) === 'image') pasteImage(canvasTarget, files[0]);
+      else startFilePlacement(files, point, archiveOnly);
       return;
     }
 
-    if (!target?.closest(".canvas-engine")) return;
+    if (!canvasTarget) return;
     const webUrl = webLinkFromClipboard(event.clipboardData);
     if (!webUrl) return;
     event.preventDefault();
@@ -2229,6 +1927,7 @@ export function App() {
     const availableHeight = workspaceRect?.height ?? window.innerHeight;
     const preferredY = localY + 14;
     setPendingCanvasLink({
+      lessonId: activeLesson.id,
       anchor: {
         x: Math.min(Math.max(localX, margin), Math.max(margin, availableWidth - editorWidth - margin)),
         y: Math.min(
@@ -2240,46 +1939,82 @@ export function App() {
       point,
       url: webUrl,
     });
-  };
+  });
+  useEffect(() => {
+    document.addEventListener('paste', handleMaterialPaste, true);
+    return () => document.removeEventListener('paste', handleMaterialPaste, true);
+  }, []);
 
   // Fast Refresh can retain the pre-metadata lesson object while replacing the catalog module.
   const activeLessonDate = activeLesson.metadata
     ? activeLesson.metadata.scheduledFor
     : findLesson(activeLesson.id, lessonClasses).metadata.scheduledFor;
-  const combinedSaveFeedback = (catalogSaveFailed || privateNotesStatus === 'error') ? 'error'
-    : privateNotesStatus === 'saving' && !['error', 'browser-only'].includes(archiveSaveFeedback ?? '') ? 'saving' : archiveSaveFeedback;
-  const showSceneLoading = waitingForSourceScene && (!combinedSaveFeedback || combinedSaveFeedback === "checking");
-  const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const command = mac ? "⌘" : t("Strg");
+  // Keep the first horizontal tool beside the grip even when paging starts.
+  const previousTools = hasOverflow && (
+    <button
+      className="toolbar-overflow-button"
+      type="button"
+      aria-label={t("Vorherige Werkzeuge")}
+      disabled={!toolbarOverflow.backward}
+      onClick={() => scrollToolbar(-1)}
+    >
+      <FluentToolbarIcon name={isVerticalToolbar ? "chevronUp" : "chevronLeft"}/>
+    </button>
+  );
   const visibilityButton = (
     <button
       className="toolbar-visibility-button"
       type="button"
       aria-label={t("Werkzeugleiste ausblenden")}
-      aria-keyshortcuts="^"
+      aria-controls="teacher-tools"
+      aria-expanded={toolbarVisible}
       onClick={toggleToolbarVisibility}
     >
-      <FluentToolbarIcon name={toolbar === "top" ? "chevronUp" : toolbar === "left" ? "chevronLeft" : toolbar === "right" ? "chevronRight" : "chevronDown"}/>
+      <PanelRightClose size={20} aria-hidden="true"/>
     </button>
   );
 
+  // Keep the teacher mounted. Only enter from a stable, acknowledged board.
+  const practiceBlocked = useRef(false);
+  useEffect(() => {
+    performanceContext(liveCanvas.room.state.active, lessonChat.busy);
+  }, [liveCanvas.room.state.active, lessonChat.busy]);
+
+  practiceBlocked.current = Boolean(liveCanvas.presenting || liveCanvas.room.state.active || isImportingMaterial
+    || agentStatus?.phase === 'working' || lessonChat.busy || lessonChat.running || lessonChat.pending
+    || lessonChat.changing || ['authorizing', 'verifying', 'disconnecting'].includes(lessonChat.status?.phase ?? ''));
+  async function preparePractice() {
+    const ready = () => canvasPort && canvasPort === teachingStateRef.current.port && canvasPort.initialScene.ready
+      && !lessonSwitch.current && !practiceBlocked.current && !canvasPort.inspectAgentCanvas().busy;
+    // A teacher can open the picker before the initial archive read completes.
+    // Wait only for that board, then recheck the full switch and write guards.
+    if (!canvasPort || practiceBlocked.current || lessonSwitch.current) return false;
+    if (!canvasPort.initialScene.ready && !(await canvasPort.initialScene.waitUntilReady(8_000))) return false;
+    if (!ready() || !(await lessonChat.draftsSaved())) return false;
+    await flushNotes();
+    await canvasPort.flushPersistence();
+    await flushArchiveWrites();
+    return Boolean(ready() && !hasPendingCatalogWrite());
+  }
+
   return (
-    <main className="app-shell" onDragOverCapture={chatTargetDrag} onDropCapture={chatTargetDrag} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
+    <main className="app-shell" onDragEnterCapture={chatDrop.onTarget} onDragOverCapture={chatDrop.onTarget} onDropCapture={chatDrop.onTarget} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
       style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
-      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatMaterialDragging || undefined}>
-      <DesktopPersistenceGuard flush={async () => {
-        if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
+      <div className="lesson-chat-teacher-shell" {...externalDrop.handlers} data-external-drag={externalDrop.destination} data-dock={toolbarVisible ? toolbar : undefined} data-folded-dock={!toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
+      <DesktopPersistenceGuard draftsSaved={lessonChat.draftsSaved} flush={async () => {
+        if ((!canvasPort && !openingError) || isImportingMaterial || canvasPort?.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
         }
-        if (canvasPort.getUnsavedInteractiveHtmlChangeCount() > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
+        if (canvasPort?.getUnsavedInteractiveHtmlChanges().size && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
           throw new Error(t("Beenden abgebrochen."));
         }
         liveCanvas.room.stop();
         await flushNotes();
-        await canvasPort.flushPersistence();
+        await canvasPort?.flushPersistence();
         await flushArchiveWrites();
         if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
       }}/>
@@ -2302,30 +2037,22 @@ export function App() {
           <div className="presentation-actions" role="group" aria-label={t("Präsentationswerkzeuge")}>
             <LiveCanvasControls live={liveCanvas}/>
           </div>
-          {ArchiveFeedbackIcon && <div
-              className="save-status"
-              data-state={showSceneLoading ? "checking" : combinedSaveFeedback}
-              role={combinedSaveFeedback === "error" ? "alert" : "status"}
-              aria-label={combinedSaveFeedback === "browser-only"
-                ? t("Änderungen konnten nicht in das Unterrichtsarchiv geschrieben werden.")
-                : undefined}
-            >
-              <ArchiveFeedbackIcon aria-hidden="true"/>
-              <span>{showSceneLoading ? t("Tafel wird geladen …") : combinedSaveFeedback && t(archiveSaveFeedbackCopy[combinedSaveFeedback])}</span>
-              {canvasRevisionConflict && <button className="action-button" type="button"
-                title={t("Aktuellen Entwurf sichern, Stunde neu laden und eine Fassung wählen")}
-                onClick={async () => {
-                  try {
-                    if (!canvasPort || isImportingMaterial) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
-                    if (canvasPort.getUnsavedInteractiveHtmlChangeCount() > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
-                    liveCanvas.room.stop();
-                    await flushNotes();
-                    if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
-                    await canvasPort.cacheRecoveryDraft();
-                    window.location.reload();
-                  } catch (error) { window.alert(error instanceof Error ? error.message : t("Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.")); }
-                }}>{t("Konflikt lösen")}</button>}
-            </div>}
+          <ArchiveSaveStatus
+            lessonId={activeLesson.id}
+            catalogSaveFailed={catalogSaveFailed}
+            waitingForSourceScene={waitingForSourceScene}
+            onResolveConflict={async () => {
+              try {
+                if (!canvasPort || isImportingMaterial) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
+                if (canvasPort.getUnsavedInteractiveHtmlChanges().size > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
+                liveCanvas.room.stop();
+                await flushNotes();
+                if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
+                await canvasPort.cacheRecoveryDraft();
+                window.location.reload();
+              } catch (error) { window.alert(error instanceof Error ? error.message : t("Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.")); }
+            }}
+          />
           <span className="topbar-utility-divider" aria-hidden="true"/>
           <div className="topbar-utility-group">
             <SettingsMenu
@@ -2333,24 +2060,18 @@ export function App() {
               onAgentRights={setAgentRightsTrigger}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
-              onThemeVariant={(variant) => setThemeVariants((current) => ({ ...current, [theme]: variant }))}
               theme={theme}
-              themeVariant={themeVariant}
             />
+            {LessonButton && <Suspense fallback={null}><LessonButton prepare={preparePractice} disabled={!canvasPort}/></Suspense>}
             <ActionButton icon="fullscreen" label={isFullscreen ? t("Vollbild verlassen") : t("Vollbild")} shortcut={{ aria: "V", display: "V" }} onClick={toggleFullscreen}/>
           </div>
         </div>
       </header>
 
-      {studentsEditor && <CourseStudentsEditor key={studentsEditor.classId} classId={studentsEditor.classId} anchor={studentsEditor.anchor}
-        onClose={() => setStudentsEditor(null)}/>}
-      {notesAnchor && <StudentNotes key={activeLesson.id} lessonId={activeLesson.id} anchor={notesAnchor}
-        onClose={() => setNotesAnchor(null)} onEditStudents={classId => {
-          setStudentsEditor({ classId, anchor: notesAnchor }); setNotesAnchor(null);
-        }}/>}
+      {notesAnchor && <LessonNotes key={activeLesson.id} lessonId={activeLesson.id} anchor={notesAnchor}
+        onClose={() => setNotesAnchor(null)}/>}
       <ArchiveNavigation
         activities={activity.byLesson}
-        onEditStudents={(classId, anchor) => { setNotesAnchor(null); setMaterialPanelOpen(false); setStudentsEditor({ classId, anchor }); }}
         classesEditable={archiveClassDefinitions !== null}
         onClassSave={async (id, label, previousLabel) => {
           const classes = await saveFileArchiveClass(id, label, previousLabel);
@@ -2360,16 +2081,15 @@ export function App() {
         }}
         activeClassId={activeClassId}
         activeLessonId={activeLesson.id}
-        isOpen={archiveOpen}
         lessonClasses={lessonClasses}
         onArchiveItemTrash={trashArchiveItem}
         onClassSelect={(id) => { setActiveClassId(id); writeBrowserCache("tafelraum-active-class", id); }}
-        onDuplicateArchiveItem={duplicateArchiveItem}
+        onDuplicateArchiveItem={copyArchiveItemWithState}
         onLessonCreate={createLesson}
         onLessonRename={renameLesson}
         onLessonSelect={openLesson}
         onOrderChange={changeArchiveOrder}
-        onPasteArchiveItem={pasteArchiveItem}
+        onPasteArchiveItem={copyArchiveItemWithState}
         onSeriesCreate={createSeries}
         onSeriesRename={renameSeries}
         onSubjectCreate={createSubject}
@@ -2378,108 +2098,96 @@ export function App() {
         trashItems={localLessonCatalog.trash}
       />
 
-      <button
-        ref={archiveToggleButtonRef}
-        className="archive-toggle"
-        type="button"
-        aria-controls="archive-navigation"
-        aria-expanded={archiveOpen}
-        aria-label={archiveOpen ? t("Unterricht schließen") : t("Unterricht öffnen")}
-        title={archiveOpen ? t("Unterricht schließen") : t("Unterricht öffnen")}
-        onClick={toggleArchive}
-      >
-        <span className="archive-toggle-icon archive-toggle-icon-close" aria-hidden="true">
-          <Icon name="archiveClose"/>
-        </span>
-        <span className="archive-toggle-icon archive-toggle-icon-open" aria-hidden="true">
-          <Icon name="archiveOpen"/>
-        </span>
-      </button>
-
       <section
+        data-ui="workspace"
         ref={workspaceRef}
-        className={`workspace${isMaterialDragActive ? " is-material-dragging" : ""}${materialPanelOpen ? " is-material-panel-open" : ""}`}
-        data-chat-material-drag={chatMaterialDragging || undefined}
+        className={`workspace${isMaterialDragActive || externalDrop.destination === "canvas" ? " is-material-dragging" : ""}${materialPanelOpen ? " is-material-panel-open" : ""}`}
+        data-chat-material-drag={chatDrop.dragging || undefined}
         aria-label={t("Arbeitsfläche")}
-        onDragEnterCapture={handleMaterialDragEnter}
-        onDragLeaveCapture={event => {
-          if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
-            if (!(event.relatedTarget instanceof Element) || !event.relatedTarget.closest('.canvas-engine')) setChatDropOutline(undefined);
-          } else handleMaterialDragLeave(event);
-        }}
-        onDragOverCapture={(event) => {
-          if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
-            const offer = draggedChatMaterial.current;
-            if (!offer || !isChatMaterialTarget(event) || placingChatMaterial.current || !canPlaceChatMaterial(offer)) {
-              setChatDropOutline(undefined);
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            event.dataTransfer.dropEffect = 'copy';
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const size = offer.kind === 'audio' ? {width: audioPlayerWidth, height: audioPlayerHeight}
-              : offer.kind === 'video' ? {width: videoPlayerWidth, height: videoPlayerHeight}
-              : offer.imageSize ? displaySize({pixelWidth: offer.imageSize.width, pixelHeight: offer.imageSize.height})
-              : offer.kind === 'worksheet' || offer.pdf ? {width: 480, height: 680} : {width: 480, height: 320};
-            const zoom = zoomPercent / 100;
-            const width = size.width * zoom, height = size.height * zoom;
-            setChatDropOutline({left: event.clientX - bounds.left - width / 2, top: event.clientY - bounds.top - height / 2, width, height});
-            return;
+        onDragStart={event => {
+          // A frame can sit directly under the tray edge. Keep it transparent
+          // to native drops even before the first canvas dragenter.
+          if (!event.defaultPrevented && event.dataTransfer.types.includes(lessonMaterialDragMime)) {
+            materialDragDepth.current = 1;
+            setIsMaterialDragActive(true);
           }
-          if (!isSupportedMaterialTransfer(event)) return;
+        }}
+        onDragEndCapture={endMaterialDrag}
+        onDragEnterCapture={handleMaterialDragEnter}
+        onDragLeaveCapture={event => { if (!chatDrop.onCanvas(event)) handleMaterialDragLeave(event); }}
+        onDragOverCapture={(event) => {
+          if (chatDrop.onCanvas(event)) return;
+          if (!isTrayMaterialTransfer(event)) return;
+          chatDrop.showTray(event);
           if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
           event.preventDefault();
           event.stopPropagation();
           event.dataTransfer.dropEffect = "copy";
         }}
         onDropCapture={handleMaterialDrop}
-        onPasteCapture={handleMaterialPaste}
         onPointerMoveCapture={(event) => {
           if (!(event.target instanceof Element) || !event.target.closest(".canvas-engine")) return;
           lastCanvasPointerRef.current = { clientX: event.clientX, clientY: event.clientY };
         }}
       >
-        {chatDropOutline && <div className="chat-material-drop-outline" style={chatDropOutline} aria-hidden="true"/>}
-        <CanvasSurface
-          key={activeLesson.id}
-          activeShape={activeShape}
-          activeTool={activeTool}
-          canvasBackgroundColor={canvasBackgroundColor}
-          lessonId={activeLesson.id}
-          lessonSeed={activeLesson.seed}
-          markerColor={markerColor.value}
-          markerStrokeWidth={toolContext.markerStrokeWidth}
-          materialShadows={true}
-          getFocusViewport={() => {
-            const bounds = workspaceRef.current?.getBoundingClientRect();
-            const panel = workspaceRef.current?.querySelector('.lesson-material-panel[data-state="open"]')?.getBoundingClientRect();
-            return bounds ? { left: bounds.left, top: bounds.top, height: bounds.height,
-              width: Math.max(1, (panel?.left ?? bounds.right) - bounds.left) } : undefined;
-          }}
-          onMaterialFocusChange={setFocusedMaterialUsage}
-          onMaterialUsageChange={setCanvasMaterialUsage}
-          onPortReady={setCanvasPort}
-          onLiveApiReady={setLiveApi}
-          onTimerRuntimeReady={onTimerRuntimeReady}
-          onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
-          clipControls={liveCanvas.clipControls}
-          materialControls={liveCanvas.materialControls}
-          laserControls={laser}
-          onShapeColorChange={(color) => {
-            const option = shapeColorOptions.find((candidate) => candidate.value.toLowerCase() === color.toLowerCase());
-            if (option) setShapeColorId(option.id);
-          }}
-          onTemporaryPanChange={setTemporaryHandActive}
-          onToolChange={syncToolFromCanvas}
-          onZoomChange={setZoomPercent}
-          penColor={penColor.value}
-          penStrokeWidth={toolContext.penStrokeWidth}
-          shapeColor={shapeColor.value}
-          shapeFill={shapeFill}
-          theme={theme}
-          onShapeFillChange={setShapeFill}
-        />
+        <div className="chat-material-drop-outline" ref={chatDrop.outline} hidden style={{left: 0, top: 0}} aria-hidden="true"/>
+        {openingError ? (
+          <dialog open className="shortcut-help canvas-recovery-dialog canvas-opening-error" aria-labelledby="canvas-load-error">
+            <h2 id="canvas-load-error">{t("Die Tafel konnte nicht geöffnet werden.")}</h2>
+            <p role="alert">{t(openingError.message)}</p>
+            <div className="canvas-recovery-actions">
+              <button type="button" className="action-button" onClick={() => {
+                if (lessonSwitch.current) return;
+                setOpeningBoard(beginSceneRead(activeLesson.id));
+                setFailedOpening(undefined);
+                setMaterialImportError(null);
+              }}>{t("Erneut versuchen")}</button>
+            </div>
+          </dialog>
+        ) : <div className="canvas-viewport">
+          <CanvasSurface
+            key={activeLesson.id}
+            activeShape={activeShape}
+            activeTool={activeTool}
+            canvasBackgroundColor={canvasBackgroundColor}
+            lessonId={activeLesson.id}
+            lessonSeed={activeLesson.seed}
+            openingBoard={openingBoard}
+            onInitialLoadError={setFailedOpening}
+            markerColor={markerColor.value}
+            markerStrokeWidth={toolContext.markerStrokeWidth}
+            materialShadows={true}
+            getFocusViewport={() => {
+              const bounds = workspaceRef.current?.getBoundingClientRect();
+              const panel = workspaceRef.current?.querySelector('.lesson-material-panel[data-state="open"]')?.getBoundingClientRect();
+              return bounds ? { left: bounds.left, top: bounds.top, height: bounds.height,
+                width: Math.max(1, (panel?.left ?? bounds.right) - bounds.left) } : undefined;
+            }}
+            onMaterialFocusChange={setFocusedMaterialUsage}
+            onMaterialUsageChange={setCanvasMaterialUsage}
+            onPortReady={setCanvasPort}
+            onLiveApiReady={setLiveApi}
+            onTimerRuntimeReady={onTimerRuntimeReady} onWheelRuntimeReady={onWheelRuntimeReady} onCalculatorRuntimeReady={onCalculatorRuntimeReady}
+            onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
+            coverControls={covers}
+            clipControls={liveCanvas.clipControls}
+            materialControls={liveCanvas.materialControls}
+            laserControls={laser}
+            onShapeColorChange={(color) => {
+              const option = shapeColorOptions.find((candidate) => candidate.value.toLowerCase() === color.toLowerCase());
+              if (option) setShapeColorId(option.id);
+            }}
+            onTemporaryPanChange={setTemporaryHandActive}
+            onToolChange={syncToolFromCanvas}
+            onZoomChange={showDevControls ? setZoomPercent : undefined}
+            penColor={penColor.value}
+            penStrokeWidth={toolContext.penStrokeWidth}
+            shapeColor={shapeColor.value}
+            shapeFill={shapeFill}
+            theme={theme}
+            onShapeFillChange={setShapeFill}
+          />
+        </div>}
         {pendingCanvasLink && (
           <form
             className="canvas-link-label-editor"
@@ -2491,7 +2199,7 @@ export function App() {
               const label = pending.label.trim();
               if (!label || isImportingMaterial) return;
               void addLessonMaterialLink(pending.url, pending.point, label)
-                .then(() => setPendingCanvasLink(null))
+                .then(() => setPendingCanvasLink(current => current === pending ? null : current))
                 .catch(() => undefined);
             }}
           >
@@ -2558,6 +2266,7 @@ export function App() {
         </dialog>
         {materialPanelPresent && (
           <LessonMaterialPanel
+            onPickup={materialDropGuide ? undefined : chatDrop.startTray}
             lessonId={activeLesson.id}
             open={materialPanelOpen}
             importing={isImportingMaterial}
@@ -2581,7 +2290,7 @@ export function App() {
             materialUsage={canvasMaterialUsage}
             refreshRevision={materialRefreshRevision}
             onAddLink={addLessonMaterialLink}
-            onClose={() => setMaterialPanelOpen(false)}
+            onClose={closeMaterialPanel}
             onInsert={(material, archiveMaterialPath) => void importLessonMaterial(
               activeLesson.id,
               material,
@@ -2650,10 +2359,15 @@ export function App() {
             {t(materialImportError)}
           </div>
         )}
-        {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
+        {pendingDock && <div key={pendingDock} className="dock-preview" data-side={pendingDock}
+          data-arrived={pendingDock === toolbar ? "" : undefined} aria-hidden="true"/>}
       </section>
 
       <nav
+        data-ui="toolbar"
+        data-pages={hasOverflow ? "" : undefined}
+        id="teacher-tools"
+        data-preview={pendingDock ?? undefined}
         ref={toolbarRef}
         className={`toolbar${dragPoint ? " is-dragging" : ""}${!toolbarVisible ? " is-concealed" : ""}${!dragPoint && (openColorTool || activeTool === "shape" || insertMenu) ? " has-context-options" : ""}`}
         aria-label={t("Werkzeuge")}
@@ -2665,35 +2379,25 @@ export function App() {
           className="drag-handle"
           type="button"
           aria-label={t("Werkzeugleiste verschieben")}
-          onPointerDown={startToolbarDrag}
-          onKeyDown={dockToolbarWithKeyboard}
+          aria-expanded={dockMenu}
+          {...gripHandlers}
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
-        {hasOverflow && (
-          <button
-            className="toolbar-overflow-button"
-            type="button"
-            aria-label={t("Vorherige Werkzeuge")}
-            disabled={!toolbarOverflow.backward}
-            onClick={() => scrollToolbar(-1)}
-          >
-            <FluentToolbarIcon name={isVerticalToolbar ? "chevronUp" : "chevronLeft"}/>
-          </button>
-        )}
-        <div className="toolbar-items" ref={toolbarItemsRef}>
+        {isVerticalToolbar && previousTools}
+        <div data-ui="toolbar-items" className="toolbar-items" ref={toolbarItemsRef}>
           <div className="tool-group">
             {tools.map((tool) => (
               <ToolButton
                 key={tool.id}
                 {...tool}
-                active={!laser.active && !liveCanvas.creatingClip && (temporaryHandActive ? "hand" : activeTool) === tool.id}
+                active={!covers.armed && !laser.active && !liveCanvas.creatingClip && (temporaryHandActive ? "hand" : activeTool) === tool.id}
                 color={tool.id === "pen" ? penColor.value : tool.id === "marker" ? markerColor.value : undefined}
                 optionsOpen={openColorTool === tool.id}
                 shapeAppearance={tool.id === "shape"
                   ? { color: shapeColor.value, fillMode: shapeFill, shape: activeShape }
                   : undefined}
-                onSelect={(tool, trigger) => {laser.cancel(); liveCanvas.setCreatingClip(false); selectTool(tool, trigger);}}
+                onSelect={(tool, trigger) => {covers.cancel();laser.cancel(); liveCanvas.setCreatingClip(false); selectTool(tool, trigger);}}
               />
             ))}
           </div>
@@ -2705,7 +2409,10 @@ export function App() {
               label={isImportingMaterial ? t("Wird importiert") : t("Material hinzufügen")}
               disabled={!canvasPort || isImportingMaterial}
               expanded={materialPanelOpen}
-              onClick={() => { setNotesAnchor(null); setMaterialPanelOpen((current) => !current); }}
+              onClick={() => {
+                setNotesAnchor(null);
+                setMaterialPanel(current => current === "open" ? "closing" : "open");
+              }}
             />
             {embeddedApps.length > 0 && <div className="embedded-app-menu" ref={appsMenuRef}>
               <ActionButton
@@ -2726,19 +2433,20 @@ export function App() {
           <div className="canvas-history-actions" role="group" aria-label={t("Canvasaktionen")}>
             <LaserToolButton laser={laser} disabled={!liveApi} dock={toolbar}/>
             <LiveClipTool live={liveCanvas} iconOnly/>
-            <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
-            <button type="button" className="student-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
-              onClick={event => {
-                const {left, top, right, bottom} = event.currentTarget.getBoundingClientRect();
-                setMaterialPanelOpen(false);
-                setStudentsEditor(null);
-                setNotesAnchor(current => current ? null : { left, top, right, bottom, dock: toolbar });
-              }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
-            <ActionButton icon="undo" shortcut={{ aria: `${mac ? "Meta" : "Control"}+Z`, display: `${command} Z` }} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
-            <ActionButton icon="redo" shortcut={{ aria: `${mac ? "Meta" : "Control"}+Shift+Z`, display: `${command} ⇧ Z` }} label={t("Wiederholen")} disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
+            <CoverButton controls={covers}/>
+          <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
+          <button type="button" className="lesson-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
+            onClick={event => {
+              const anchor = event.currentTarget.getBoundingClientRect();
+              closeMaterialPanel();
+              setNotesAnchor(current => current ? null : {left:anchor.left,top:anchor.top,right:anchor.right,bottom:anchor.bottom,dock:toolbar});
+            }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
+          <ActionButton icon="undo" shortcut={{aria:`${mac?"Meta":"Control"}+Z`,display:`${command} Z`}} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
+          <ActionButton icon="redo" shortcut={{aria:`${mac?"Meta":"Control"}+Shift+Z`,display:`${command} ⇧ Z`}} label={t("Wiederholen")} disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
           </div>
           {compactDock && visibilityButton}
         </div>
+        {!isVerticalToolbar && previousTools}
         {hasOverflow && (
           <button
             className="toolbar-overflow-button"
@@ -2751,7 +2459,8 @@ export function App() {
           </button>
         )}
         {!compactDock && visibilityButton}
-        {toolbarVisible && <ToolbarTooltip dock={toolbar}/>}
+        {toolbarVisible && !dockMenu && !dragPoint && <ToolbarTooltip dock={toolbar}/>}
+        {toolbarVisible && chooser}
         {insertMenu && (
           <div
             ref={insertPopoverRef}
@@ -2760,9 +2469,15 @@ export function App() {
             aria-label={insertMenu === "apps" ? t("Apps auswählen") : t("Widgets auswählen")}
             style={insertMenuStyle}
           >
-            {insertMenu === "widgets" ? <button type="button" role="menuitem" aria-label={t("Timer einfügen")} onClick={() => {
+            {insertMenu === "widgets" ? <><button type="button" role="menuitem" aria-label={t("Timer einfügen")} onClick={() => {
               canvasPort?.placeTimer(); setInsertMenu(null);
-            }}><Timer aria-hidden="true"/><span>Timer</span></button> : embeddedApps.map((app) => (
+            }}><Timer aria-hidden="true"/><span>Timer</span></button>
+            <button type="button" role="menuitem" aria-label={t("Glücksrad einfügen")} onClick={() => {
+              canvasPort?.placeWheel(); setInsertMenu(null);
+            }}><Dices aria-hidden="true"/><span>{t("Glücksrad")}</span></button>
+            <button type="button" role="menuitem" aria-label={t("Taschenrechner einfügen")} onClick={() => {
+              canvasPort?.placeCalculator(); setInsertMenu(null);
+            }}><Calculator aria-hidden="true"/><span>{t("Taschenrechner")}</span></button></> : embeddedApps.map((app) => (
               <button
                 type="button"
                 role="menuitem"
@@ -2802,15 +2517,18 @@ export function App() {
         )}
       </nav>
 
-      {!toolbarVisible && <button
+      {previewLabel}
+      <button
         ref={toolbarRecallRef}
+        inert={toolbarVisible}
+        aria-controls="teacher-tools"
+        aria-expanded={toolbarVisible}
         className="toolbar-recall"
         type="button"
         aria-label={t("Werkzeugleiste einblenden")}
-        aria-keyshortcuts="^"
-        title={t("Werkzeugleiste einblenden (^)")}
+        title={t("Werkzeugleiste einblenden")}
         onClick={toggleToolbarVisibility}
-      ><FluentToolbarIcon name="toolbarToggle"/></button>}
+      ><PencilRuler aria-hidden="true" size={17}/>{t("Werkzeugleiste")}</button>
 
       <input
         ref={materialInputRef}
@@ -2828,18 +2546,12 @@ export function App() {
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: setChatMaterialDrag, onPlace: offer => transferChatMaterial(offer, false), onArchive: offer => transferChatMaterial(offer, true)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
-        lessonName={id => {
-          const lesson = findVisibleLesson(id, lessonClasses);
-          if (!lesson) return;
-          const group = lessonClasses.find(item => item.id === lesson.classId);
-          const subject = group?.subjects.find(item => item.id === lesson.subjectId);
-          const series = subject?.series.find(item => item.id === lesson.seriesId);
-          return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
-        }}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+        lessonName={chatLessonName}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
-      {chatMaterialDragging && <div className="chat-drop-targets" data-full={chatWorkspaceVisible || undefined} aria-hidden="true">
+      {externalDrop.preview}
+      {chatDrop.dragging && <div className="chat-drop-targets" data-full={chatWorkspaceVisible || undefined} aria-hidden="true">
         <span data-chat-archive>{t('Materialarchiv')}</span>
         {chatWorkspaceVisible && <span data-chat-board>{t('Canvas')}</span>}
       </div>}

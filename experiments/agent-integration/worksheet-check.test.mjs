@@ -51,6 +51,15 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     return {path, assets, browser, printScript, root, nodeBinary: process.execPath, role: 'worksheet'};
   }
 
+  await t.test('accepts native SVG on a printed page with editable fields and rejects an unmarked canvas', async () => {
+    const native = await fixture('native-chart', section(task + '<svg width="100" height="60"><text y="20">Zeit</text></svg>'));
+    const proof = await checkWorksheet(native);
+    assert.equal(proof.actualPages, 1);
+    assert.ok(proof.exercised);
+    const raster = await fixture('raster-chart', section(task + '<canvas width="100" height="60"></canvas>'));
+    await assert.rejects(checkWorksheet(raster), /Zoomprüfung.*v1/);
+  });
+
   await t.test('measures styled screen pages when CSS arrives after DOMContentLoaded', async () => {
     const {path} = await fixture('late-screen-css', section(task) + section(continuation));
     const context = await browser.newContext({viewport: {width: 794, height: 1123}});
@@ -138,6 +147,20 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     assert.ok(report.images.some(image => image.kind === 'print' && image.page === 2));
   });
 
+  await t.test('checks a realistic answer on screen separately from the blank print template', async () => {
+    const options = await fixture('worked-answer', section(task), {
+      style: 'textarea{height:30px}@media print{textarea{color:transparent}}',
+    });
+    const answer = {id:'observation',value:'6 km / 15 km/h = 0,4 h\n0,4 h = 24 min\n24 min + 5 min = 29 min'};
+    await assert.rejects(checkWorksheet({...options,testAnswers:[answer,answer]}), /eindeutige/);
+    const report = await checkWorksheet({...options,testAnswers:[answer]});
+    assert.equal(report.actualPages,1);
+    assert.ok(report.images.some(image => image.kind === 'filled' && image.attention));
+    assert.match(report.notes.join(' '), /Scrollraum.*Browserdruck.*crop/);
+    assert.doesNotMatch(report.notes.join(' '), /6 km/);
+    assert.doesNotMatch(await readFile(join(options.path,'pages/worksheet.html'),'utf8'), /6 km/);
+  });
+
   await t.test('operates optional native selection fields without carrying the test values to print', async () => {
     const options = await fixture('choices', section('<h1>Wähle passende Aussagen</h1>'
       + '<label><input type="checkbox">Erste Aussage</label>'
@@ -145,7 +168,24 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
       + '<label>Eintrag<select><option value="">Wählen</option><option value="yes">Ja</option></select></label>'));
     const report = await checkWorksheet(options);
     assert.ok(report.images.some(image => image.kind === 'filled' && image.page === 1));
+    assert.equal(report.exercised, 3);
     assert.deepEqual(report.notes, []);
+  });
+
+  await t.test('separates static solutions, locked controls and intentionally blank print fields', async () => {
+    const key = await checkWorksheet({...await fixture('static-key', section(continuation)), role: 'solution'});
+    assert.equal(key.exercised, 0);
+    assert.doesNotMatch(key.notes.join(' '), /kein Feld/);
+    const locked = await checkWorksheet({...await fixture('locked-key', section(continuation +
+      '<textarea readonly aria-label="Hinweis"></textarea>')), role: 'solution'});
+    assert.equal(locked.exercised, 0);
+    assert.match(locked.notes.join(' '), /schreibgeschützt.*kein Feld/);
+    const blank = await checkWorksheet({...await fixture('blank-print', section(task), {
+      style: '@media print{textarea{color:transparent}}',
+    }), testAnswers: [{id: 'observation', value: 'Eine kurze Probe'}]});
+    assert.equal(blank.exercised, 1);
+    assert.match(blank.notes.join(' '), /Nur im Browserdruck ausgeblendet: observation/);
+    assert.doesNotMatch(blank.notes.join(' '), /crop|Eine kurze Probe/);
   });
 
   await t.test('distinguishes hidden steps, case formatting and decoration from lost input and displaced tasks', async () => {

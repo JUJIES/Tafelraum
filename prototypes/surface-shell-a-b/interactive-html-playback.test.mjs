@@ -185,3 +185,49 @@ test('shared view preserves the package state API, fences parent status and stop
   api.command({type:'play'},{frame:2});assert.equal(sent.at(-1).state.frame,2);
   now=3000;tick();assert.equal(api.getStatus(),null);api.command({type:'play'});assert.equal(sent.length,1);
 });
+
+test('two-scene HTML player retries only the current failed source and reports a stalled play',async()=>{
+  for(const mode of ['recover','fail','pause','release','scene','expiry']){
+    const f=outputFixture();
+    let onError,loads=0,starts=0;
+    const first={tagName:'VIDEO',paused:true,networkState:0,NETWORK_NO_SOURCE:3,
+      querySelector:()=>true,addEventListener:(_,listener)=>{onError=listener;},
+      removeEventListener:()=>{onError=null;},load(){loads++;this.networkState=0;}};
+    const second={...first};
+    let scene=first;
+    f.api.getFullscreenTarget=()=>scene;
+    f.api.execute=command=>{
+      if(command.type==='pause'){scene.paused=true;return;}
+      if(command.type!=='play')return;
+      scene.paused=false;
+      starts++;
+      if(scene===second||starts===2&&mode==='recover')return;
+      // WebKit can fail the child source without rejecting the video play promise.
+      scene.networkState=3;
+      onError({target:{parentNode:scene}});
+      return new Promise(()=>{});
+    };
+    await f.send({action:'lease',token});
+    const play=f.send({action:'command',token,sequence:1,command:{type:'play'}});
+    await new Promise(resolve=>setImmediate(resolve));
+    if(mode==='pause')await f.send({action:'command',token,sequence:2,command:{type:'pause'}});
+    if(mode==='release')await f.send({action:'release'});
+    if(mode==='scene')scene=second;
+    if(mode==='expiry')f.advance(2500);
+    f.timeout();
+    await play;
+    assert.equal(loads,['recover','fail'].includes(mode)?1:0,mode);
+    assert.equal(starts,1+loads);
+    assert.equal(onError,null);
+    if(mode==='fail'){
+      f.tick();
+      assert.equal(first.paused,true);
+      assert.ok(f.sent.at(-1).status.error);
+      scene=second;
+      await f.send({action:'command',token,sequence:2,command:{type:'play'}});
+      f.tick();
+      assert.equal(second.paused,false);
+      assert.equal(f.sent.at(-1).status.error,undefined);
+    }
+  }
+});

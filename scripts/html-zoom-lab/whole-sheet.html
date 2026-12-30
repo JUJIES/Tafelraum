@@ -1,0 +1,17 @@
+<style media="screen">
+  :root.chartOnly[data-tafelraum-density="2"] .sheetBounds {
+    height: auto; overflow: visible;
+  }
+  :root.chartOnly[data-tafelraum-density="2"] main {
+    zoom: 1; transform: none;
+  }
+  :root.chartOnly[data-tafelraum-density="2"] main [data-tafelraum-paint] {
+    zoom: 2; transform-origin: 0 0; transform: scale(.5);
+  }
+</style>
+<script>
+  addEventListener("message", (e) => {
+    if (e.source === parent && e.data?.type === "lab-mode")
+      document.documentElement.classList.toggle("chartOnly", e.data.chartOnly);
+  });
+</script>

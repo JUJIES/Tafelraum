@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import type { RoomInkCommand } from './room-ink.ts';
 
+const makeElement = (value: object) => ({...value, id:'generated',groupIds:[],isDeleted:false});
 mock.module('@excalidraw/excalidraw', { namedExports: {
-  convertToExcalidrawElements: (values:unknown[]) => values.map(value => ({
-    ...value as object, id:'generated',groupIds:[],isDeleted:false,
-  })),
+  newFreeDrawElement: makeElement, newLinearElement: makeElement,
 } });
 const { roomInkElement, validRoomInkCommand } = await import('./room-ink.ts');
 
@@ -25,6 +24,21 @@ test('Room accepts native canvas IDs and rebuilds only supported ink geometry',(
   assert.equal(marker.id,command.id);
   assert.equal(marker.type,'line');
   assert.equal(marker.customData?.role,'marker-ribbon');
+});
+
+test('Room keeps only native ink data and enforces the marker outline limit',()=>{
+  const supplied = {...command, customData:{role:'private'}, link:'untrusted', groupIds:['origin'], opacity:0};
+  const pen = roomInkElement(supplied);
+  assert.deepEqual(pen.customData,{role:'ink-pen',penGeometryVersion:3});
+  assert.ok(!pen.link);
+  assert.equal(pen.opacity,100);
+  assert.deepEqual(pen.groupIds,[]);
+  assert.deepEqual(pen.points,[[0,0],[15,10],[30,20]]);
+  assert.ok(pen.type === 'freedraw');
+  assert.deepEqual(pen.pressures,[.5,.5,.5]);
+  assert.throws(()=>roomInkElement({...command,kind:'marker'}, {
+    x:0,y:0,width:1,height:1,points:Array(20_001).fill([0,0]),
+  }),/zu lang/);
 });
 
 test('Room rejects malformed or oversized gestures before touching the lesson',()=>{

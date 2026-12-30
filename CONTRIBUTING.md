@@ -23,11 +23,20 @@ and run the relevant check in `prototypes/surface-shell-a-b/`. Check links for
 docs, rendered states for UI, and save/reload with synthetic data for persistence.
 For concurrent edits also test delayed replies. See [browser setup and coverage](scripts/BROWSER_TESTS.md).
 
+The Node suite renders reference materials and previews in Chromium. After
+`npm ci`, run `npm exec -- playwright install chromium` from the app directory.
+On Linux use `npm exec -- playwright install --with-deps chromium`.
 Before submitting application changes run `npm test` and `npm run build`.
 The build includes the app typecheck. Use `npm run typecheck` for faster iteration
 and `npm run typecheck:live` for presentation types. [CI](docs/CI.md) retains
 the full platform checks. Node tests belong at the app root, under `src/` or
 in the repository's `scripts/` as `*.test.{js,mjs,cjs,ts}`.
+The full suite includes the files selected by `test:live` and `test:html-playback`.
+Use these shorter runs during iteration.
+
+When changing direct npm packages, update the [notices](THIRD_PARTY_NOTICES.md)
+with the locked versions, licences and dependency groups. Check the inventory
+from the repository root with `node --test scripts/distribution-notices.test.mjs`.
 
 Before adding a dependency, check existing capabilities and weigh the user
 benefit against shipped size, platform support, security updates, licences and

@@ -4,9 +4,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { flushSync } from "react-dom";
 
-export function DesktopPersistenceGuard({ flush }: { flush: () => Promise<void> }) {
+export function DesktopPersistenceGuard(props: { flush: () => Promise<void>; draftsSaved: () => Promise<boolean> }) {
   useUiLocale();
-  const current = useRef(flush); current.current = flush;
+  const current = useRef(props); current.current = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const activeRequest = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -24,7 +24,14 @@ export function DesktopPersistenceGuard({ flush }: { flush: () => Promise<void> 
         await new Promise<void>(resolve => window.setTimeout(resolve, 0));
         let saved = false;
         let failure: string | undefined;
-        try { await current.current(); saved = true; }
+        try {
+          await current.current.flush();
+          if (disposed || activeRequest.current !== event.payload) return;
+          const confirmed = await current.current.draftsSaved();
+          if (disposed || activeRequest.current !== event.payload) return;
+          saved = confirmed || window.confirm(t("Nicht gespeicherte Chatentwürfe verwerfen und beenden?"));
+          if (!saved) failure = t("Beenden abgebrochen.");
+        }
         catch (error) { failure = error instanceof Error ? error.message : String(error); console.error(t("Speichern vor dem Beenden fehlgeschlagen."), error); }
         if (disposed || activeRequest.current !== event.payload) return;
         try { await invoke("confirm_desktop_persistence", { id: event.payload, saved, ...(failure ? { error: failure } : {}) }); }

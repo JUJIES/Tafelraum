@@ -21,7 +21,10 @@ export function TextBoxSelection({api,root,scrollOffsets,onError,panReady,onBusy
   const drag=useRef<Drag|null>(null);
   const selectedText=()=>{
     const state=api.getAppState();
-    if(panReady||state.activeTool.type!=='selection'||state.editingTextElement||state.croppingElementId)return null;
+    // The custom handles replace the interactive canvas, including its live marquee.
+    if(panReady||state.selectionElement||state.activeTool.type!=='selection'||state.editingTextElement||state.croppingElementId)return null;
+    // Camera updates are frequent, including when there are no handles.
+    if (!Object.keys(state.selectedElementIds).length) return null;
     const selected=api.getSceneElements().filter(item=>!item.isDeleted&&state.selectedElementIds[item.id]);
     const item=selected.length===1&&selected[0].type==='text'?selected[0]:null;
     if(!item||item.locked||item.containerId)return null;
@@ -45,21 +48,26 @@ export function TextBoxSelection({api,root,scrollOffsets,onError,panReady,onBusy
   useEffect(()=>{
     let frame=0;
     const refresh=()=>{
-      const item=selectedText(),state=api.getAppState(),rect=root.getBoundingClientRect();
-      const visible=item&&normalized(item);
-      const center=visible&&sceneCoordsToViewportCoords({sceneX:visible.x+visible.width/2,sceneY:visible.y+visible.height/2},state);
-      const next=visible&&center?{id:visible.id,centerX:center.x-rect.left,centerY:center.y-rect.top,
-        width:visible.width*state.zoom.value,height:visible.height*state.zoom.value,angle:visible.angle}:null;
+      const item=selectedText();
+      if (!item) {
+        setSelection(null);
+        return;
+      }
+      const state=api.getAppState(),rect=root.getBoundingClientRect();
+      const visible=normalized(item);
+      const center=sceneCoordsToViewportCoords({sceneX:visible.x+visible.width/2,sceneY:visible.y+visible.height/2},state);
+      const next={id:visible.id,centerX:center.x-rect.left,centerY:center.y-rect.top,
+        width:visible.width*state.zoom.value,height:visible.height*state.zoom.value,angle:visible.angle};
       setSelection(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
     };
     const scroll=(event:MessageEvent)=>{if(event.data?.type==='tafelraum:interactive-scroll'){
       cancelAnimationFrame(frame);frame=requestAnimationFrame(refresh);
     }};
     const resize=new ResizeObserver(refresh);resize.observe(root);
-    const stop=api.onChange(refresh),stopScroll=api.onScrollChange(refresh);
+    const stop=api.onChange(refresh);
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&drag.current){event.preventDefault();event.stopPropagation();cancel();}};
     window.addEventListener('message',scroll);window.addEventListener('blur',cancel);window.addEventListener('keydown',escape,true);refresh();
-    return()=>{stop();stopScroll();resize.disconnect();cancelAnimationFrame(frame);window.removeEventListener('message',scroll);
+    return()=>{stop();resize.disconnect();cancelAnimationFrame(frame);window.removeEventListener('message',scroll);
       window.removeEventListener('blur',cancel);window.removeEventListener('keydown',escape,true);cancel();};
   },[api,root,scrollOffsets,panReady]);
 

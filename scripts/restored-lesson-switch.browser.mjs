@@ -14,7 +14,7 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
   const hold = Promise.withResolvers();
   const requests = [];
   const initialRead = 'initial source board GET';
-  const sourceSave = 'outgoing board PUT';
+  const sourceSave = 'outgoing board confirmation';
   const targetRead = 'restored lesson board GET';
   const pendingBoardResponses = new Set([initialRead]);
   const matchBoardResponse = (label, matches) => {
@@ -71,7 +71,11 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
     }
     if (outcome === 'read-error') {
       hold.resolve();
-      await notReady.waitFor();
+      // A rejected initial read unmounts the editor. Only a slow read uses notReady.
+      const failure = page.getByRole('dialog', {name:'Die Tafel konnte nicht geöffnet werden.'});
+      await failure.getByRole('alert').filter({hasText:'Prüfarchiv vorübergehend nicht lesbar'}).waitFor();
+      await failure.getByRole('button', {name:'Erneut versuchen', exact:true}).waitFor();
+      assert.equal(await page.locator('.canvas-engine').count(), 0);
       await waiting.waitFor({state:'detached'});
       assert.equal(await saveError.count(), 0);
       assert.ok(requests.every(([url, method]) => url === sourceBoard && method === 'GET'));
@@ -91,8 +95,8 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
     pendingBoardResponses.add(targetRead);
     await Promise.all([
       page.waitForResponse(r => matchBoardResponse(sourceSave,
-        r.url() === sourceBoard && r.request().method() === 'PUT')).then(response => {
-        assert.ok(response.ok(), `Outgoing board PUT returned HTTP ${response.status()}`);
+        r.url() === sourceBoard && ['PUT', 'POST'].includes(r.request().method()))).then(response => {
+        assert.ok(response.ok(), `Outgoing board confirmation returned HTTP ${response.status()}`);
       }),
       page.waitForResponse(r => matchBoardResponse(targetRead,
         r.url() === targetBoard && r.request().method() === 'GET')),
@@ -101,7 +105,7 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
     await page.getByRole('heading', {name:target.title,exact:true}).waitFor();
     await page.waitForFunction(id => localStorage.getItem('surface-lab-active-lesson') === id, target.id);
     await row.and(page.locator('[aria-current="page"]')).waitFor();
-    const savedSource = requests.findIndex(([url, method]) => url === sourceBoard && method === 'PUT');
+    const savedSource = requests.findIndex(([url, method]) => url === sourceBoard && ['PUT', 'POST'].includes(method));
     assert.ok(savedSource >= 0 && savedSource < requests.findIndex(([url]) => url === targetBoard));
     assert.equal(await saveError.count(), 0);
   } catch (error) {

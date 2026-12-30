@@ -1,19 +1,62 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash, randomUUID} from 'node:crypto';
+import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
-import {resolve, join} from 'node:path';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createKitAuthoring} from './kit-authoring.mjs';
-import {openLabTeacher} from './canvas-browser.mjs';
-import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
-import {connectLessons} from './lesson.mjs';
+import {lessonFixture} from './test-support/lesson-fixture.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
-import {bindLesson, withStudioTools} from './studio.mjs';
+import {createLiveTurn} from './live-turn.mjs';
+import {bindLesson, toolResult, withStudioTools, withToolOutput} from './studio.mjs';
 import {findTeachingLessons, resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
-import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
+
+test('visual Code Mode separates images from reports, errors and legacy replies', () => {
+  const image = {type:'inputImage', imageUrl:'data:image/png;base64,AAAA'};
+  const report = {type:'inputText', text:'Prüfung'};
+  for (const tool of ['stage_worksheet','stage_worksheet_pair','revise_worksheet','view_proof','lesson_context','web_browser']) {
+    const params = {tool, supportedResultFormat:'structuredContent'};
+    const items = tool === 'view_proof' ? [image] : [report, image];
+    assert.deepEqual(toolResult(params, true, items), {success:true, structuredContent:{
+      images:[image.imageUrl], report:tool === 'view_proof' ? '' : report.text,
+    }});
+    assert.deepEqual(toolResult(params, false, [report]), {success:false, errorMessage:report.text});
+    assert.deepEqual(toolResult({tool}, true, items), {success:true, contentItems:items});
+  }
+  assert.deepEqual(toolResult({tool:'stage_worksheet_pair', supportedResultFormat:'structuredContent'}, true, [report]),
+    {success:true, structuredContent:{report:report.text, images:[]}});
+});
+
+test('Code Mode exposes fields and ordered image URLs without mixing them into text', () => {
+  const metadata = {text:'Zeile 1\nZeile 2', page:2, source:{path:'scan.pdf'}};
+  const items = [{type:'inputText', text:JSON.stringify(metadata)}];
+  const images = ['data:image/jpeg;base64,AAAA','data:image/png;base64,BBBB'];
+  for (const tool of ['read_material', 'search_kit', 'image_assets', 'view_canvas', 'inspect_canvas']) {
+    const params = {tool, supportedResultFormat:'structuredContent'};
+    assert.deepEqual(toolResult(params, true, items).structuredContent, {...metadata, images:[]});
+    const mixed = [...items, ...images.map(imageUrl => ({type:'inputImage', imageUrl}))];
+    assert.deepEqual(toolResult(params, true, mixed).structuredContent, {...metadata, images});
+    assert.deepEqual(toolResult({tool}, true, mixed), {success:true, contentItems:mixed});
+    assert.equal(toolResult(params, true, [{type:'inputText', text:'invalid'}]).success, false);
+  }
+});
+
+test('archive receipts expose both confirmed paths in Code Mode and retain the legacy response', () => {
+  const tool = 'archive_worksheet';
+  const params = {tool, supportedResultFormat: 'structuredContent'};
+  const receipt = {lesson: 'lesson-1', persisted: true, worksheet: 'a', solution: 'b', canvasChanged: false};
+  const items = [{type: 'inputText', text: JSON.stringify(receipt)}];
+  const {properties} = withToolOutput({name: tool}).outputSchema;
+  for (const [field, value] of Object.entries(receipt)) assert.equal(properties[field].type, typeof value);
+  assert.deepEqual(toolResult(params, true, items), {success: true, structuredContent: receipt});
+  assert.deepEqual(toolResult({tool}, true, items), {success: true, contentItems: items});
+  const denied = [{type: 'inputText', text: 'not approved'}];
+  assert.deepEqual(toolResult(params, false, denied), {success: false, errorMessage: 'not approved'});
+  assert.equal(toolResult(params, true, denied).success, false);
+});
 
 async function migrateHistory(t, history) {
   const archive = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-history-')));
@@ -27,24 +70,35 @@ async function migrateHistory(t, history) {
   return createConversations(files);
 }
 
-async function openStudio(t) {
-  const folder = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-')));
-  t.after(() => rm(folder, {recursive: true, force: true}));
-  const archive = join(folder, 'synthetic-archive');
-  const workspace = join(folder, 'workspace');
-  const webRoot = join(folder, 'web');
-  await mkdir(workspace);
-  await symlink(resolve(process.env.TAFELRAUM_STUDIO_TEST_WEB_ROOT ?? 'prototypes/surface-shell-a-b/dist'), webRoot, 'dir');
-  await prepareAgentKit(resolve('.'), join(folder, 'agent-kit'));
-  const server = await createDesktopServer({archiveRoot: archive, webRoot});
-  t.after(() => { server.close(); server.closeAllConnections(); });
-  const origin = 'http://127.0.0.1:' + server.address().port;
-  const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
-  const lab = await openLabTeacher(origin);
-  t.after(() => lab.close());
-  const {page} = lab;
-  return {folder, workspace, origin, lessons, page};
+async function openTeacherKit(t, currentSession, archive) {
+  const server = createServer((request, response) => {
+    const data = archive && request.url === '/api/archive' ? archive : {sessions: [currentSession()]};
+    response.end(JSON.stringify(data));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return {appUrl: 'http://127.0.0.1:' + server.address().port};
 }
+
+function openStudio(t) {
+  return lessonFixture(t, {prefix: 'tafelraum-studio-', archiveName: 'synthetic-archive', webName: 'web',
+    webSource: process.env.TAFELRAUM_STUDIO_TEST_WEB_ROOT});
+}
+
+test('adding a link twice preserves its existing archive title and path', async t => {
+  const {lessons} = await openStudio(t);
+  const {id: lesson} = await lessons.context({open: true});
+  const signal = () => AbortSignal.timeout(30000);
+  const link = 'https://example.invalid/repeat';
+  const original = await lessons.archiveCommand('link', {lesson, link}, signal());
+  const repeated = await lessons.archiveCommand('link', {lesson, link, title: 'Quelltitel'}, signal());
+  assert.equal(repeated.result.created, false);
+  assert.deepEqual(repeated.result.material, original.result.material);
+});
 
 test('archive deletion always goes through the teacher dialog, including draft and prepare', async t => {
   const {workspace, lessons, page} = await openStudio(t);
@@ -123,6 +177,23 @@ test('archive_file binds approval to frozen bytes and records lesson files witho
   for (const path of ['alias.pdf', 'fake.mp3', '../Karte.pdf', '/outside.pdf', 'file.html']) {
     await assert.rejects(save(prepare, {path}));
   }
+  // Cancelling just the file transfer must leave the ongoing turn available for questions.
+  const liveTurn = createLiveTurn('test', 'archive', []);
+  const transfer = new AbortController();
+  const ask = liveTurn.ask;
+  liveTurn.ask = (...args) => {
+    const answer = ask(...args);
+    const {pending} = liveTurn.snapshot('test');
+    transfer.abort();
+    assert.equal(liveTurn.answer(pending.id, true), false);
+    return answer;
+  };
+  const cancelled = withStudioTools({}, target, undefined, scratch, undefined, {
+    personal: true, workMode: 'confirm', attachmentStaging: workspace, liveTurn,
+  });
+  await assert.rejects(cancelled.call('archive_file', {lesson, ...request}, transfer.signal), {name: 'AbortError'});
+  assert.equal(liveTurn.snapshot('test').pending, undefined);
+  assert.equal(effects.length, 0);
   assert.match(await save(confirm, request), /nicht zugestimmt/);
   assert.equal(effects.length, 0);
   approved = true;
@@ -144,7 +215,7 @@ test('archive_file binds approval to frozen bytes and records lesson files witho
 });
 
 test('archive checked pairs independently of a populated board and place one later', async t => {
-  const {workspace, origin, lessons, page} = await openStudio(t);
+  const {cleanup, workspace, origin, lessons, page} = await openStudio(t);
   const {id: lesson} = await lessons.context({open: true});
   const inspect = async () => (await lessons.inspectCanvas(lesson)).state;
   await lessons.editCanvas(lesson, {type: 'apply', expectedRevision: (await inspect()).revision,
@@ -156,7 +227,6 @@ test('archive checked pairs independently of a populated board and place one lat
   const worksheetHistory = new Map();
   const provider = await createKitAuthoring({kit: lessons.kit, workspace, lessons: target,
     navigation: true, allowPrivateDraft: true, worksheetHistory});
-  t.after(() => provider.close());
   let approved = false;
   const studio = mode => withStudioTools(provider, target, undefined, workspace, page, {
     personal: true, workMode: mode, worksheetHistory, async checkWorkMode() {},
@@ -170,7 +240,7 @@ test('archive checked pairs independently of a populated board and place one lat
   const html = body => '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Messung</title>'
     + '<link rel="stylesheet" href="style.css"></head><body><main data-tafelraum-page><h1>Messung</h1>'
     + body + '</main></body></html>';
-  const pair = {title: 'Messung', solutionTitle: 'Lösung zur Messung', revision: false,
+  const pair = {title: 'Messung', solutionTitle: 'Lösung zur Messung',
     worksheetHtml: html('<label for="wert">Messwert</label><textarea id="wert" name="wert"></textarea>'),
     solutionHtml: html('<p>29 Grad</p>'),
     css: '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}'
@@ -183,11 +253,10 @@ test('archive checked pairs independently of a populated board and place one lat
   assert.equal(effects.length, 0);
   approved = true;
   const first = await save(confirm);
-  assert.deepEqual(first, {persisted: true, worksheet: first.worksheet, solution: first.solution, canvasChanged: false});
+  assert.deepEqual(first, {persisted: true, lesson, worksheet: first.worksheet, solution: first.solution, canvasChanged: false});
   assert.equal(provider.hasWorksheetDraft(), false);
   assert.deepEqual(worksheetHistory.get(lesson).installed.map(item => item.path), [first.worksheet, first.solution]);
   const prepare = studio('prepare');
-  await run(prepare, 'begin_worksheet');
   await run(prepare, 'stage_worksheet', {...pair, title: 'Zweite Messung'});
   const second = await save(prepare);
   const paths = [first.worksheet, first.solution, second.worksheet, second.solution];
@@ -198,7 +267,7 @@ test('archive checked pairs independently of a populated board and place one lat
   assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), before);
   assert.equal((await inspect()).revision, revision);
   const style = async (agent, action, options = {}) => (await run(agent, 'archive_request',
-    {action, optionsJson: JSON.stringify({lesson, path: first.worksheet, ...options})}))[0].text;
+    {action, options: {lesson, path: first.worksheet, ...options}}))[0].text;
   const initial = JSON.parse(await style(studio('draft'), 'style-status'));
   const correction = {revision: initial.revision, css: pair.css + 'h1{font-size:22pt}'};
   await assert.rejects(style(studio('draft'), 'update-style', correction), /Nur entwerfen/);
@@ -212,20 +281,19 @@ test('archive checked pairs independently of a populated board and place one lat
     {revision: changed.revision, restore: changed.previousRevision}));
   assert.equal(restored.revision, initial.revision);
   assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), before);
-  const commandJson = JSON.stringify({type: 'apply', expectedRevision: revision,
-    operations: [{type: 'material', key: 'sheet', path: first.worksheet, x: 40, y: 160}]});
-  await run(prepare, 'edit_canvas', {lesson, commandJson});
+  const command = {type: 'apply', expectedRevision: revision,
+    operations: [{type: 'material', key: 'sheet', path: first.worksheet, x: 40, y: 160}]};
+  await run(prepare, 'edit_canvas', {lesson, command});
   assert.equal((await inspect()).objects.filter(item => item.materialPath?.endsWith(first.worksheet)).length, 1);
 });
 
 test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
-  const {folder, workspace, origin, lessons, page} = await openStudio(t);
+  const {cleanup, folder, workspace, origin, lessons, page} = await openStudio(t);
   const bound = bindLesson(lessons, undefined);
   const scratch = join(folder, 'scratch');
   await mkdir(scratch);
   const receipts = [];
   const author = await createKitAuthoring({kit: lessons.kit, workspace, lessons: bound, navigation: true});
-  t.after(() => author.close());
   const adapter = withStudioTools(author, bound, undefined, scratch, page, {
     async recordEffect(effect) { receipts.push(effect); },
   });
@@ -233,7 +301,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
     const [item] = await adapter.call(name, args, AbortSignal.timeout(30000), () => {});
     return JSON.parse(item.text);
   };
-  const archiveCall = (action, options) => call('archive_request', {action, optionsJson: JSON.stringify(options)});
+  const archiveCall = (action, options) => call('archive_request', {action, options});
   assert.equal((await lessons.context({open: true})).id, 'lesson-start');
   const {lessons: matches} = await archiveCall('find', {query: 'Datenwerkstatt'});
   assert.equal(matches.length, 2);
@@ -258,21 +326,37 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal(work.lesson, lesson);
   await work.close(true);
   const [card] = (await archiveCall('materials', {lesson})).materials;
+  for (const [tool, args] of [
+    ['copy_material', {from: source, path: first.path}],
+    ['import_package', {directory: 'testkarte'}],
+    ['edit_canvas', {command: {}}],
+    ['inspect_canvas', {}], ['view_canvas', {}], ['undo_canvas', {}],
+  ]) {
+    await assert.rejects(call(tool, args), /ausdrückliche Stunde/, tool);
+  }
+  assert.equal((await archiveCall('materials', {lesson})).materials.length, 1);
   const copy = await call('copy_material', {from: source, path: first.path, target: lesson});
   assert.equal(copy.persisted, true);
   assert.equal((await archiveCall('materials', {lesson})).materials.length, 2);
   const inspect = async () => (await call('inspect_canvas', {lesson})).state;
-  const edit = command => call('edit_canvas', {lesson, commandJson: JSON.stringify(command)});
+  const edit = command => call('edit_canvas', {lesson, command});
   const command = {type: 'apply', expectedRevision: (await inspect()).revision, operations: [
     {type: 'material', key: 'card', path: card.path, x: 50, y: 120},
     {type: 'text', key: 'title', text: 'Messwert 29 °C', x: 50, y: 40},
   ]};
   const saved = await edit(command);
   assert.equal(saved.persisted, true);
+  assert.ok(saved.commitRevision);
+  assert.equal(saved.state.revision, saved.commitRevision);
+  assert.equal(saved.state.objects.length, 2);
+  const clipped = await edit({type: 'clip', number: 1, elementId: saved.created.card[0],
+    expectedRevision: saved.state.revision});
+  assert.equal(clipped.persisted, true);
+  assert.ok(clipped.commitRevision);
+  assert.equal(clipped.state.revision, clipped.commitRevision);
+  assert.equal(clipped.state.clips[0].number, 1);
   await assert.rejects(edit(command));
-  const state = await inspect();
-  assert.equal(state.objects.length, 2);
-  await edit({type: 'clip', number: 1, elementId: saved.created.card[0], expectedRevision: state.revision});
+  assert.equal((await inspect()).revision, clipped.state.revision);
   const board = await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json();
   assert.deepEqual(adapter.references.find(reference => reference.kind === 'clip'),
     {kind: 'clip', lessonId: lesson, clipId: board.clips[0].id, title: 'Clip 1'});
@@ -291,8 +375,8 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   }
   assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), board);
 
-  await assert.rejects(call('archive_request', {action: 'find', optionsJson: '[}privat'}), /^Error: optionsJson muss ein gültiges JSON-Objekt sein\.$/);
-  await assert.rejects(call('edit_canvas', {lesson, commandJson: '[]'}), /commandJson muss ein gültiges JSON-Objekt sein/);
+  await assert.rejects(call('archive_request', {action: 'find', options: '[}privat'}), /^Error: options muss ein Objekt sein\.$/);
+  await assert.rejects(call('edit_canvas', {lesson, command: []}), /Ungültiger Agent-Befehl/);
   const readFrame = path => call('browser', {target: 'canvas', path, actions: [{type: 'read'}]});
   assert.match((await readFrame(card.path)).results[0].text, /Auffälligkeit/);
   await assert.rejects(readFrame('../archive.json'));
@@ -313,9 +397,6 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
       applyState(s) { if (typeof s?.text === 'string') output.textContent = s.text; }
     };`);
   await assert.rejects(call('import_package', {lesson: source, directory: 'testkarte'}));
-  await author.call('begin_worksheet', {});
-  await author.releaseEmptyWorksheet(source);
-  await assert.rejects(author.call('begin_worksheet', {}), /bereits geöffnet/);
   const installed = await call('import_package', {lesson, directory: 'testkarte'});
   assert.ok(installed.persisted && installed.verified);
   assert.ok(installed.materials.some(m => m.id === 'testkarte'));
@@ -339,14 +420,14 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
       return true;
     }},
   });
-  await assert.rejects(personal.call('edit_canvas', {lesson, commandJson: JSON.stringify(pendingEdit)}, AbortSignal.timeout(30000)),
+  await assert.rejects(personal.call('edit_canvas', {lesson, command: pendingEdit}, AbortSignal.timeout(30000)),
     /Stand wurde geändert/);
   assert.ok((await inspect()).objects.every(item => item.text !== 'NICHT_BESTÄTIGTE_REVISION'));
 
   // A fresh chat can discover the series without a preselected destination.
   const fresh = withStudioTools({}, bindLesson(lessons, (await lessons.context()).id));
   async function request(action, options) {
-    const [response] = await fresh.call('archive_request', {action, optionsJson: JSON.stringify(options)},
+    const [response] = await fresh.call('archive_request', {action, options},
       AbortSignal.timeout(30000), () => {});
     return JSON.parse(response.text);
   }
@@ -369,7 +450,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
     }},
   });
   const [createdPersonal] = await creation.call('archive_request', {action: 'create',
-    optionsJson: JSON.stringify({series, title: 'Diagramme vergleichen'})}, AbortSignal.timeout(30000));
+    options: {series, title: 'Diagramme vergleichen'}}, AbortSignal.timeout(30000));
   assert.equal(JSON.parse(createdPersonal.text).lesson.seriesId, series);
   assert.equal(creation.destination, created.lesson.id);
 
@@ -378,7 +459,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
     liveTurn: {async ask(approval) { assert.fail(approval.text); }},
   });
   const prepareCall = async (name, args) => JSON.parse((await prepared.call(name, args, AbortSignal.timeout(30000)))[0].text);
-  const prepareArchive = (action, options) => prepareCall('archive_request', {action, optionsJson: JSON.stringify(options)});
+  const prepareArchive = (action, options) => prepareCall('archive_request', {action, options});
   const newLesson = await prepareArchive('create', {series, title: 'Messwerte ordnen'});
   assert.equal(newLesson.created, true);
   await prepareArchive('open', {lesson: newLesson.lesson.id});
@@ -388,7 +469,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.deepEqual((await prepareArchive('materials', {lesson: destination})).materials.map(item => item.path),
     [preparedPackage.material.path]);
   const start = await prepareCall('inspect_canvas', {lesson: destination});
-  const preparedEdit = command => prepareCall('edit_canvas', {lesson: destination, commandJson: JSON.stringify(command)});
+  const preparedEdit = command => prepareCall('edit_canvas', {lesson: destination, command});
   const placed = await preparedEdit({type: 'apply', expectedRevision: start.state.revision,
     operations: [{type: 'material', key: 'material', path: preparedPackage.material.path, x: 32, y: 24}]});
   const firstClip = await preparedEdit({type: 'clip', expectedRevision: placed.state.revision, number: 1,
@@ -412,10 +493,10 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const existingCanvas = await prepareCall('inspect_canvas', {lesson});
   await assert.rejects(preparedEdit({type: 'apply', expectedRevision: 'stale-revision',
     operations: [{type: 'shape', shape: 'rectangle', key: 'shape', x: 30, y: 80, width: 120, height: 75}]}), /Zielstunde/);
-  await assert.rejects(prepareCall('edit_canvas', {lesson, commandJson: JSON.stringify({
+  await assert.rejects(prepareCall('edit_canvas', {lesson, command: {
     type: 'apply', expectedRevision: 'stale-revision',
     operations: [{type: 'shape', shape: 'rectangle', key: 'shape', x: 30, y: 80, width: 120, height: 75}],
-  })}), /Canvas wurde geändert/);
+  }}), /Canvas wurde geändert/);
   assert.equal((await prepareCall('inspect_canvas', {lesson})).state.revision, existingCanvas.state.revision);
 });
 
@@ -496,7 +577,7 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   const author = {async call(name) { effects.push([name]); return [{type: 'inputText', text: marker}]; }};
   let adapter = withStudioTools(author, bound, chats, undefined, undefined, contextFiles);
   const call = async (name, args) => (await adapter.call(name, args, signal, () => {}))[0].text;
-  const request = (action, options) => call('archive_request', {action, optionsJson: JSON.stringify(options)});
+  const request = (action, options) => call('archive_request', {action, options});
 
   assert.deepEqual(JSON.parse(await request('find', {})).lessons.map(item => item.id), ['a', 'b']);
   assert.doesNotMatch(await request('resolve', {lesson: 'b'}), /NICHT_IM_KATALOG/);
@@ -549,6 +630,11 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   assert.equal(asks.length, approvalCount + 1);
   assert.match(asks.at(-1), /zweiter-link/);
 
+  await assert.rejects(request('rename', {lesson: 'b', path: material.path, 'previous-name': marker}), /Materialname/);
+  for (const paths of [[], [material.path, material.path], ['unbekannt']]) {
+    await assert.rejects(request('order', {lesson: 'b', order: {previousPaths: [material.path], paths}}), /genau einmal/);
+  }
+  assert.equal(asks.length, approvalCount + 1);
   duringApproval = () => { material.modifiedAt = '2026-01-03'; };
   await assert.rejects(request('rename', {lesson: 'Stunde b', path: material.path, name: 'Neuer Name', 'previous-name': marker}),
     /Stand wurde geändert/);
@@ -585,13 +671,55 @@ test('catalog results register every visible source before returning without gra
     checkAccess: () => visible || observed.length < 5,
   });
   const signal = AbortSignal.timeout(5000);
-  const request = action => adapter.call('archive_request', {action, optionsJson: '{}'}, signal);
+  const request = action => adapter.call('archive_request', {action, options: {}}, signal);
   await request('find');
   await request('resolve');
   await adapter.call('lesson_status', {}, signal);
   assert.deepEqual(observed, ['a', 'b', 'b', 'a']);
   visible = false;
   await assert.rejects(request('find'), /widerrufen/);
+});
+
+test('native detail checks the requested revision before returning pixels', async () => {
+  const lesson={id:'target',title:'Test'};
+  const adapter=withStudioTools({},bindLesson({
+    archiveCommand:async()=>({lesson}), context:async()=>({ready:true,id:'target'}),
+  },lesson.id),undefined,undefined,undefined,{
+    personal:true, workMode:'draft', trackCanvasMaterials:async()=>true,
+    captureCanvas:async(id,elementId)=>{
+      assert.equal(id,lesson.id);
+      assert.equal(elementId,'line');
+      return {image:'data:image/jpeg;base64,AAAA',revision:'r2',persistent:true,materialPaths:[]};
+    },
+  });
+  const view=expectedRevision=>adapter.call('view_canvas',{lesson:'target',elementId:'line',expectedRevision},AbortSignal.timeout(5000));
+  await assert.rejects(view('r1'),/Tafelstand/);
+  assert.equal((await view('r2'))[1].type,'inputImage');
+});
+
+test('canvas inspection reuses the resolved target and checks it again after reading', async () => {
+  const calls = [];
+  let title = 'Auswertung', change = false;
+  const adapter = withStudioTools({}, bindLesson({
+    async archiveCommand(action, options) {
+      calls.push([action, options.lesson]);
+      return {lesson: {id: 'target', title}};
+    },
+    async context({navigationOnly}) {
+      assert.equal(navigationOnly, true);
+      return {ready: true, id: 'target'};
+    },
+    async inspectCanvas(id) {
+      calls.push(['inspect', id]);
+      if (change) title = 'Andere Fassung';
+      return {state: {revision: 'r1', objects: [], clips: []}};
+    },
+  }, 'target'), undefined, undefined, undefined, {personal: true, workMode: 'draft'});
+  const inspect = () => adapter.call('inspect_canvas', {lesson: 'Auswertung'}, AbortSignal.timeout(5000));
+  assert.equal(JSON.parse((await inspect())[0].text).state.revision, 'r1');
+  assert.deepEqual(calls, [['resolve', 'Auswertung'], ['inspect', 'target'], ['resolve', 'target']]);
+  change = true;
+  await assert.rejects(inspect(), /Quelle wurde während des Zugriffs geändert/);
 });
 
 test('collection grants allow visible reads and global chat search without granting writes', async () => {
@@ -653,7 +781,7 @@ test('collection grants allow visible reads and global chat search without grant
   ]);
 
   await assert.rejects(call('lesson_context', {action: 'save', lesson: 'physics', id: 'attachment'}), /Zielstunde/);
-  await call('archive_request', {action: 'open', optionsJson: '{"lesson":"physics"}'});
+  await call('archive_request', {action: 'open', options: {lesson:'physics'}});
   assert.match(await call('lesson_context', {action: 'save', lesson: 'physics', id: 'attachment'}), /nicht zugestimmt/);
   assert.match(observed.at(-1)[1], /Anhang.txt.*Sichtbare Stunde/);
   await assert.rejects(call('search_lesson_chats', {scope: 'collection', query: 'Widerruf'}), /widerrufen/);
@@ -687,13 +815,15 @@ test('an empty lesson context resolves only explicit targets and retains confirm
     async recordEffect(effect) { receipts.set(effect.id, effect); },
   });
   const signal = AbortSignal.timeout(5000);
-  const request = (action, options) => studio.call('archive_request', {action, optionsJson: JSON.stringify(options)}, signal);
+  const request = (action, options) => studio.call('archive_request', {action, options}, signal);
   const link = lesson => request('link', {lesson, link: 'https://example.invalid/synthetic'});
   await request('find', {});
   await assert.rejects(link('a'), /Zielstunde/);
   await assert.rejects(request('open', {}), /ausdrückliche Stunde/);
   assert.deepEqual(calls, [['find', undefined]]);
   await request('open', {lesson: 'a'});
+  await assert.rejects(request('link', {lesson: 'a', link: 'https://example.invalid/synthetic', name: 'Link'}), /Unbekannte Archivoption/);
+  assert.ok(![...receipts.values()].some(item => item.kind === 'link'));
   await link('a');
   await request('open', {lesson: 'b'});
   await assert.rejects(link('a'), /Zielstunde/);
@@ -704,6 +834,47 @@ test('an empty lesson context resolves only explicit targets and retains confirm
   assert.deepEqual(links.map(({lessonId, status, path}) => [lessonId, status, path]), [
     ['a', 'confirmed', 'link.url'], ['b', 'uncertain', undefined],
   ]);
+});
+
+test('a target switch during the pending receipt permits retry before dispatch', async () => {
+  const lesson = {id: 'a', title: 'Stunde A'};
+  let active = lesson.id;
+  let switchOnce = true;
+  const receipts = new Map();
+  const writes = [];
+  const bound = bindLesson({
+    context: async () => ({ready: true, id: active}),
+    async archiveCommand(action, options) {
+      if (action === 'resolve') return {lesson};
+      assert.equal(action, 'link');
+      writes.push(options.lesson);
+      const material = {path: 'link.url', name: 'Link'};
+      return {lesson, persisted: true, verified: true, result: {material}, materials: [material]};
+    },
+  }, lesson.id);
+  const studio = withStudioTools({}, bound, undefined, undefined, undefined, {
+    personal: true, workMode: 'prepare', async checkWorkMode() {},
+    async recordEffect(effect) {
+      receipts.set(effect.id, effect);
+      if (switchOnce && effect.status === 'pending') {
+        switchOnce = false;
+        active = 'b';
+      }
+    },
+    async discardPending(id) {
+      assert.equal(receipts.get(id).status, 'pending');
+      receipts.delete(id);
+    },
+  });
+  const link = () => studio.call('archive_request', {action: 'link',
+    options: {lesson: 'a', link: 'https://example.invalid/retry'}}, AbortSignal.timeout(5000));
+  await assert.rejects(link(), /Zielstunde/);
+  assert.deepEqual(writes, []);
+  assert.equal(receipts.size, 0);
+  active = lesson.id;
+  await link();
+  assert.deepEqual(writes, ['a']);
+  assert.deepEqual([...receipts.values()].map(item => item.status), ['confirmed']);
 });
 
 test('archive mutations require the bound lesson and cannot be redirected by title', async () => {
@@ -724,15 +895,11 @@ test('archive mutations require the bound lesson and cannot be redirected by tit
 
 test('canvas approval names positions, dimensions, transformations and the starting view', async t => {
   const lesson = {id: 'room', title: 'Probe A'};
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: 'teacher', lessonId: lesson.id}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: 'teacher', lessonId: lesson.id}));
   const approvals = [];
   const committed = [];
   const bound = bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({ready: true, id: lesson.id}),
     archiveCommand: async () => ({lesson}),
     inspectCanvas: async () => ({state: {revision: 'r1', objects: [
@@ -750,7 +917,7 @@ test('canvas approval names positions, dimensions, transformations and the start
   });
   async function edit(operations, viewport) {
     await adapter.call('edit_canvas', {lesson: lesson.id,
-      commandJson: JSON.stringify({type: 'apply', expectedRevision: 'r1', operations, viewport})},
+      command: {type: 'apply', expectedRevision: 'r1', operations, viewport}},
     AbortSignal.timeout(5000), () => {});
   }
   for (const x of [25, 500]) {
@@ -763,6 +930,13 @@ test('canvas approval names positions, dimensions, transformations and the start
     {scrollX: 15, scrollY: 30, zoom: 1.25});
   assert.match(approvals[2], /Merksatz.*bisher x=10, y=20.*x=42, y=70.*200 × 80.*90°.*Startansicht.*x=15, y=30.*125 %/);
   assert.deepEqual(committed.map(command => command.operations[0].x), [25, 500, 42]);
+  await edit([{type:'shape',key:'card',x:80,y:40,width:160,height:80,label:{text:'Wind'}},
+    {type:'arrow',key:'link',start:{key:'card'},end:{x:340,y:80}},
+    {type:'style',target:{key:'link'},color:'#224466'}]);
+  assert.match(approvals[3], /Rechteck.*Wind.*Pfeil.*card.*x=340, y=80.*Stil.*link/);
+  assert.equal(committed[3].operations[1].start.key,'card');
+  await edit([{type:'move',targets:[{elementId:'box'}],dx:13,dy:-4}]);
+  assert.match(approvals[4],/verschieben.*dx=13, dy=-4.*Merksatz/);
 });
 
 test('global confirm mode ignores legacy grants and rechecks the teacher session after approval', async t => {
@@ -773,18 +947,14 @@ test('global confirm mode ignores legacy grants and rechecks the teacher session
   let revision = 'r1';
   let access = true;
   let nextInspect;
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: session, lessonId: active}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: session, lessonId: active}));
 
   const approvals = [];
   let approvalsLeft = 0;
   const dispatched = [];
   const progress = [];
   const adapter = (id = lesson.id, options = {}) => withStudioTools({}, bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({ready: true, id: active}),
     archiveCommand: async action => {
       const target = active === lesson.id ? lesson : other;
@@ -812,7 +982,7 @@ test('global confirm mode ignores legacy grants and rechecks the teacher session
   });
   const edit = async (studio, command) => {
     const [item] = await studio.call('edit_canvas', {lesson: active,
-      commandJson: JSON.stringify({expectedRevision: revision, ...command})},
+      command: {expectedRevision: revision, ...command}},
     AbortSignal.timeout(5000), message => progress.push(message));
     return item.text.startsWith('{') ? JSON.parse(item.text) : item.text;
   };
@@ -835,6 +1005,8 @@ test('global confirm mode ignores legacy grants and rechecks the teacher session
   assert.match(approvals.at(-1), /Startansicht/);
   assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', x: 10, y: 10})), /nicht zugestimmt/);
   assert.match(approvals.at(-1), /Material Bild\.png .*platzieren/);
+  assert.match(await edit(studio, apply({type:'material',key:'fit',path:'Bild.png',x:10,y:10,width:400,height:220})), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Material Bild\.png .*proportional in 400 × 220 platzieren/);
   assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', replaceElementId: 'old'})), /nicht zugestimmt/);
   assert.match(approvals.at(-1), /Quelle von Objekt old durch Bild\.png ersetzen/);
   assert.match(await edit(studio, apply(remove('placement', 'old'))), /nicht zugestimmt/);
@@ -879,35 +1051,26 @@ test('a fresh approval rebinds the checked worksheet to the replacement teacher 
   let active = lesson.id;
   let session = 'teacher-original';
   let revision = 'r1';
-  const oldPhase = {lesson: lesson.id, session, async close(cancel) { actions.push(['close', this.session, cancel]); }};
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: session, lessonId: active}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: session, lessonId: active}));
   const bound = bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({ready: true, id: active}),
     archiveCommand: async () => ({lesson}),
     inspectCanvas: async () => ({state: {revision}}),
-    async beginWork(signal, scope, id, expectedSession) {
-      assert.equal(id, lesson.id);
+    async place({expectedLesson, expectedSession, expectedRevision, authored, verify}) {
+      assert.equal(expectedLesson, lesson.id);
       assert.equal(expectedSession, session);
-      actions.push(['begin', session]);
-      return {lesson: id, session, async close(cancel) { actions.push(['close', this.session, cancel]); }};
-    },
-    async place({phase, expectedRevision, authored}) {
-      assert.equal(phase.session, session);
+      await verify();
       assert.equal(expectedRevision, revision);
       assert.deepEqual(authored, [proof]);
-      actions.push(['write', phase.session, expectedRevision]);
+      actions.push(['write', expectedSession, expectedRevision]);
     },
   }, lesson.id);
   let approvals = 0;
   const adapter = withStudioTools({
     evidence: () => ({proof}),
-    async call(name, args, signal) {
-      await bound.place({phase: oldPhase, authored: [proof], signal});
+    async call(name, args, signal, progress, approval) {
+      await bound.place({...approval, authored: [proof], signal});
       return [];
     },
   }, bound, undefined, undefined, undefined, {
@@ -930,7 +1093,7 @@ test('a fresh approval rebinds the checked worksheet to the replacement teacher 
   await adapter.call('place_worksheet', {}, AbortSignal.timeout(5000));
   assert.equal(approvals, 2);
   assert.deepEqual(actions, [
-    ['close', 'teacher-original', true], ['begin', 'teacher-returned'], ['write', 'teacher-returned', 'r2'],
+    ['write', 'teacher-returned', 'r2'],
   ]);
 });
 
@@ -956,7 +1119,7 @@ test('studio reports listed material and the archived files underlying worksheet
     checkAccess() { checked = [...seen]; return true; },
   });
   const signal = AbortSignal.timeout(5000);
-  await adapter.call('archive_request', {action: 'materials', optionsJson: JSON.stringify({lesson: lesson.id})}, signal);
+  await adapter.call('archive_request', {action: 'materials', options: {lesson: lesson.id}}, signal);
   assert.deepEqual(checked, [[lesson.id, worksheet.path], [lesson.id, solution.path]]);
   await adapter.call('read_worksheet_source', {}, signal);
   assert.deepEqual(checked.slice(2), [[lesson.id, worksheet.path], [lesson.id, solution.path]]);
@@ -994,7 +1157,7 @@ test('a free prepare turn keeps the unready teacher ID through target resolution
     personal: true, workMode: 'prepare', collection: true, async checkWorkMode() {},
   });
   const select = () => studio.call('archive_request', {action: 'select_target',
-    optionsJson: JSON.stringify({lesson: destination.id})}, AbortSignal.timeout(5000));
+    options: {lesson: destination.id}}, AbortSignal.timeout(5000));
 
   teacherSwitch = 'during-selection';
   await assert.rejects(select(), /Lehrkraft hat die Stunde gewechselt/);
@@ -1036,12 +1199,12 @@ test('an explicit return uses the observed view without inheriting the teacher�
   const studio = withStudioTools({}, bound, undefined, undefined, undefined,
   {personal: true, workMode: 'prepare', collection: true, async checkWorkMode() {}});
   const signal = AbortSignal.timeout(5000);
-  const open = lesson => studio.call('archive_request', {action: 'open', optionsJson: JSON.stringify({lesson})}, signal);
+  const open = lesson => studio.call('archive_request', {action: 'open', options: {lesson}}, signal);
   active = 'c';
   const status = await studio.call('lesson_status', {}, signal);
   assert.match(status[0].text, /"id":"c"/);
   assert.equal(studio.destination, 'a');
-  await assert.rejects(studio.call('edit_canvas', {lesson: 'c', commandJson: '{}'}, signal), /Zielstunde/);
+  await assert.rejects(studio.call('edit_canvas', {lesson: 'c', command: {}}, signal), /Zielstunde/);
   duringResolve = () => { active = 'd'; };
   await assert.rejects(open('a'), /Stunde gewechselt/);
   duringResolve = () => {};
@@ -1076,7 +1239,7 @@ test('prepare checks archive consent and the selected lesson before granting a w
       liveTurn: {async ask(approval) { assert.fail(approval.text); }},
     });
   const call = (studio, action, options = {lesson: destination.id}) =>
-    studio.call('archive_request', {action, optionsJson: JSON.stringify(options)}, AbortSignal.timeout(5000));
+    studio.call('archive_request', {action, options}, AbortSignal.timeout(5000));
 
   await assert.rejects(call(makeStudio(false), 'select_target'), /freigegebenem Archiv/);
   await assert.rejects(call(makeStudio(true, 'confirm'), 'select_target'), /Selbstständig vorbereiten/);
@@ -1111,17 +1274,13 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   let revision = 'r1';
   let objects = [];
   let materialReads = [];
+  let contentReads = 0;
   let creationIsNew = false;
   const effects = [];
   const approvals = [];
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify(request.url === '/api/archive' ? archive :
-      {sessions: [{id: 'teacher', lessonId: active?.id}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: 'teacher', lessonId: active?.id}), archive);
   const lessons = {
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => active ? {id: active.id, ready: true} : {ready: false},
     async archiveCommand(action, options) {
       switch (action) {
@@ -1144,8 +1303,9 @@ test('prepare binds a newly created lesson from an empty view without expanding 
           assert.fail(action);
       }
     },
-    inspectCanvas: async () => ({state: {revision, objects, clips: []}}),
+    inspectCanvas: async () => ({state: {revision, objects, clips: []}, materials: [{kind: 'image', path: 'a.png'}]}),
     async readMaterial() {
+      contentReads++;
       return {source: {lessonId: created.id, path: link.path}, text: 'Quelle'};
     },
     async editCanvas(id, command, signal, requestId, session) {
@@ -1172,8 +1332,12 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   });
   let studio = makeStudio();
   const call = async (name, args) => JSON.parse((await studio.call(name, args, AbortSignal.timeout(5000)))[0].text);
-  const request = (action, options) => call('archive_request', {action, optionsJson: JSON.stringify(options)});
+  const request = (action, options) => call('archive_request', {action, options});
   const create = () => request('create', {series: 'series', title: 'Neue Stunde'});
+  for (const date of [null, '2026-02-30', '12.03.2026']) {
+    await assert.rejects(request('create', {series: 'series', title: 'Neue Stunde', date}), /Archivoption|Unterrichtsdatum/);
+  }
+  assert.deepEqual(effects, []);
   assert.equal((await create()).created, false);
   await assert.rejects(request('open', {lesson: created.id}), /neuen Auftrag/);
 
@@ -1192,13 +1356,18 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   assert.equal((await request('link', {lesson: created.id, link: 'https://example.org'})).material.path, link.path);
   const denied = async (name, args) => (await studio.call(name, args, AbortSignal.timeout(5000)))[0].text;
   assert.match(await denied('read_material', {lesson: created.id, path: link.path}), /ohne Rückfrage/);
-  assert.match(await denied('archive_request', {action: 'materials', optionsJson: JSON.stringify({lesson: created.id})}), /ohne Rückfrage/);
+  assert.match(await denied('archive_request', {action: 'materials', options: {lesson: created.id}}), /ohne Rückfrage/);
 
   const inspect = () => call('inspect_canvas', {lesson: created.id});
-  const edit = expectedRevision => call('edit_canvas', {lesson: created.id, commandJson: JSON.stringify({
+  const edit = expectedRevision => call('edit_canvas', {lesson: created.id, command: {
     type: 'apply', expectedRevision, operations: [{type: 'shape', shape: 'rectangle', key: 'shape', x: 30, y: 80, width: 120, height: 75}],
-  })});
+  }});
   const starting = await inspect();
+  // Access to our new canvas does not grant access to its material bytes.
+  for (const option of [{imagePath: 'a.png'}, {soleImage: true}]) {
+    assert.match(await denied('inspect_canvas', {lesson: created.id, ...option}), /ohne Rückfrage/);
+  }
+  assert.equal(contentReads, 0);
   const [first, stale] = await Promise.allSettled([edit(starting.state.revision), edit(starting.state.revision)]);
   assert.equal(first.status, 'fulfilled');
   assert.equal(stale.status, 'rejected');
@@ -1209,9 +1378,9 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   assert.equal(approvals.length, 0);
   assert.ok(effects.some(effect => effect.kind === 'link' && effect.status === 'confirmed'));
 
-  const selection = await call('edit_canvas', {lesson: created.id, commandJson: JSON.stringify({
+  const selection = await call('edit_canvas', {lesson: created.id, command: {
     type: 'apply', expectedRevision: 'r3', operations: [{type: 'select', elementIds: ['owned-shape']}],
-  })});
+  }});
   assert.equal(selection.selectionOnly, true);
   assert.equal(selection.state, undefined);
   assert.match(await denied('inspect_canvas', {lesson: created.id}), /ohne Rückfrage/);
@@ -1228,7 +1397,7 @@ test('studio draft blocks navigation and product writes, and checks revocation a
     },
   }, lesson.id);
   const callArchive = (studio, action, options) => studio.call('archive_request',
-    {action, optionsJson: JSON.stringify(options)}, AbortSignal.timeout(5000));
+    {action, options}, AbortSignal.timeout(5000));
   const draft = withStudioTools({}, lessons, undefined, undefined, undefined, {
     personal: true, workMode: 'draft', async checkWorkMode() {},
     async offerMaterial({kind, title}) { return {id: 'draft', kind, title}; },
@@ -1260,13 +1429,9 @@ test('studio undo uses the exact host-owned canvas proof and conceals its ID', a
   let previous = {...proof, session: 'other-teacher'};
   let revoked = false;
   const committed = [];
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: 'teacher', lessonId: lesson.id}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: 'teacher', lessonId: lesson.id}));
   const lessons = bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({id: lesson.id, ready: true}),
     archiveCommand: async () => ({lesson}),
     inspectCanvas: async () => ({state: {revision}}),
@@ -1290,7 +1455,7 @@ test('studio undo uses the exact host-owned canvas proof and conceals its ID', a
   await assert.rejects(undo(), /Modus widerrufen/);
   revoked = false;
   await assert.rejects(studio.call('edit_canvas', {lesson: lesson.id,
-    commandJson: JSON.stringify({type: 'undo', undoId, expectedRevision: revision})}, AbortSignal.timeout(5000)), /Verwende undo_canvas/);
+    command: {type: 'undo', undoId, expectedRevision: revision}}, AbortSignal.timeout(5000)), /Verwende undo_canvas/);
   assert.deepEqual(committed, []);
   const [response] = await undo();
   assert.deepEqual(JSON.parse(response.text), {persisted: true});
@@ -1379,7 +1544,7 @@ test('private folder pair, proof and offer share the draft queue without opening
     },
   });
   const calls = [
-    studio.call('stage_worksheet_pair', {worksheetPath: 'local-student', solutionPath: 'local-key', revision: false}, signal),
+    studio.call('stage_worksheet_pair', {worksheetPath: 'local-student', solutionPath: 'local-key'}, signal),
     studio.call('view_proof', {page: 'solution-print', number: 2}, signal),
     studio.call('offer_material', {kind: 'worksheet', title: 'Wind'}, signal),
   ];
@@ -1426,4 +1591,102 @@ test('studio lists and reopens private results and passes the revision origin to
   assert.deepEqual(await call('reopen_material_result', {id}), copy);
   assert.deepEqual(await call('offer_material', {kind: 'worksheet', title: 'Neu', revisionOf: id}),
     {id: 'neu', kind: 'worksheet', title: 'Neu', private: true});
+});
+
+test('compact material search respects source scope, provenance, paging and revocation', async () => {
+  const lesson = {id: 'older', breadcrumb: 'A → Science → Energy → Motion', scheduledFor: '2026-03-01'};
+  const materials = Array.from({length: 21}, (_, i) =>
+    ({path: 'docs/map-' + i + '.pdf', displayName: 'Map ' + i, kind: 'pdf', privateField: 'hidden'}));
+  let reads = 0, allowed = true;
+  const seen = [];
+  const bound = bindLesson({
+    async archiveCommand(action) {
+      if (action === 'resolve') return {lesson};
+      assert.equal(action, 'materials');
+      reads++;
+      return {lesson, lessonId: lesson.id, materials, basis: 'private', archiveRoot: '/private'};
+    },
+  }, 'current');
+  function search(collection, options = {}) {
+    const adapter = withStudioTools({}, bound, undefined, undefined, undefined, {
+      personal: true, collection, workMode: 'draft', checkAccess: () => allowed,
+      trackMaterial(id, path) { seen.push([id, path]); },
+    });
+    return adapter.call('archive_request', {action: 'materials',
+      options: {lesson: lesson.id, compact: true, ...options}}, AbortSignal.timeout(5000));
+  }
+  assert.match((await search(false))[0].text, /ohne Rückfrage/);
+  await assert.rejects(search(true, {extra: 'invalid'}), /Archivoption/);
+  await assert.rejects(search(true, {offset: -1}), /Materialsuche/);
+  assert.equal(reads, 0);
+  const first = JSON.parse((await search(true, {query: 'PDF map'}))[0].text);
+  assert.equal(first.total, 21);
+  assert.equal(first.materials.length, 20);
+  assert.equal(first.nextOffset, 20);
+  assert.equal(first.source, lesson.breadcrumb);
+  assert.equal(first.scheduledFor, lesson.scheduledFor);
+  assert.doesNotMatch(JSON.stringify(first), /hidden|private/);
+  assert.deepEqual(seen, materials.map(({path}) => [lesson.id, path]));
+  const last = JSON.parse((await search(true, {offset: first.nextOffset}))[0].text);
+  assert.deepEqual(last.materials, [{path: materials[20].path, title: 'Map 20', kind: 'pdf'}]);
+  assert.equal(last.nextOffset, undefined);
+  assert.equal(JSON.parse((await search(true, {query: 'map audio'}))[0].text).total, 0);
+  allowed = false;
+  await assert.rejects(search(true), /widerrufen/);
+  assert.equal(reads, 3);
+});
+
+test('search_kit compares a worksheet, an interaction and a film still in a single draft call', async t => {
+  const {workspace, lessons} = await openStudio(t);
+  const {id} = await lessons.context({open:true});
+  const tools = withStudioTools({}, bindLesson(lessons, id), undefined, workspace, undefined,
+    {personal:true, workMode:'draft', async checkWorkMode() {}});
+  const search = args => tools.call('search_kit', args, AbortSignal.timeout(10000));
+  const [overview] = await search({overview:true});
+  const paths = JSON.parse(overview.text).references.flatMap(r => r.previewPaths ?? []);
+  const previewPaths = ['docs/agent-references/physik-fahrzeit', 'docs/agent-video/examples/diagramm.js',
+    'docs/agent-references/digital-coach', 'docs/agent-video/animationstechniken/lauf.js'];
+  for (const name of previewPaths) assert.ok(paths.includes(name),name);
+  const [metadata, ...images] = await search({previewPaths});
+  assert.deepEqual(JSON.parse(metadata.text).firstPages, previewPaths);
+  assert.equal(images.length, 4);
+  for (const image of images) assert.match(image.imageUrl, /^data:image\/png;base64,iVBOR/);
+  await assert.rejects(search({overview:true, previewPaths}), /separat/);
+});
+test('optional canvas image is explicit, version tracked and scoped to the current lesson', async () => {
+  const catalog = [{kind:'image',path:'x.png'},{kind:'interactive',path:'html'}];
+  let active = 'a', reads = 0, allowed = true, change = () => {};
+  const tracked = [];
+  const lessons = {
+    context: async () => ({ready:true, id:active}),
+    archiveCommand: async (_, {lesson}) => ({lesson:{id:lesson}}),
+    inspectCanvas: async () => ({state:{revision:'r1'}, materials:catalog}),
+    async readMaterial(lessonId, path) {
+      reads++;
+      change();
+      return {source:{lessonId,path}, materialVersion:'v'+reads, imageUrl:'data:image/png;base64,AAAA'};
+    },
+  };
+  const studio = withStudioTools({}, bindLesson(lessons,'a'), undefined, undefined, undefined, {
+    personal:true, checkAccess:async()=>allowed, trackMaterial:(...args)=>tracked.push(args),
+  });
+  const inspect = imagePath => studio.call('inspect_canvas',{lesson:'a',imagePath},AbortSignal.timeout(3000));
+  assert.equal((await inspect()).length,1);
+  for(const path of ['html','../x.png',''])await assert.rejects(inspect(path), /imagePath/);
+  assert.equal(reads,0);
+  const items = await inspect('x.png');
+  assert.equal(JSON.parse(items[0].text).imageSource.path,'x.png');
+  assert.equal(items[1].type,'inputImage');
+  assert.deepEqual(tracked,[['a','x.png','v1']]);
+  const sole = imagePath => studio.call('inspect_canvas',{lesson:'a',soleImage:true,imagePath},AbortSignal.timeout(3000));
+  await assert.rejects(sole('x.png'), /soleImage/);
+  assert.equal((await sole())[1].type,'inputImage');
+  catalog.push({kind:'image',path:'y.png'});
+  assert.equal((await sole()).length,1);
+  assert.equal(reads,2);
+  change=()=>{allowed=false;};
+  await assert.rejects(inspect('x.png'), /widerrufen/);
+  allowed=true;
+  change=()=>{active='b';};
+  await assert.rejects(inspect('x.png'), /Zielstunde/);
 });

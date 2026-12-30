@@ -1,7 +1,7 @@
 import {helperPython} from './host-layout.mjs';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {lstat, realpath, stat} from 'node:fs/promises';
+import {lstat, realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
@@ -10,7 +10,7 @@ import {readPdf, textSection} from './document-read.mjs';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
 export const workModes = Object.freeze(['draft', 'confirm', 'prepare']);
-const maxBytes = 3 * 1024 * 1024;
+export const attachmentMaxBytes = 3 * 1024 * 1024;
 const textExtension = /\.(txt|srt|vtt|md|csv|tsv|json|html|css)$/i;
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const metadata = ({id, name, type, size}) => ({id, name, type, size});
@@ -55,6 +55,78 @@ async function operate(archive, identity, command, args, data, decode = value =>
   }
 }
 
+// Reuse just the interpreter across nearby profile reads. The helper opens,
+// locks and checks the store anew for each line. Keep one read in flight.
+function profileReader(archive, identity, profile, profileId) {
+  let worker, idle;
+  let queue = Promise.resolve();
+  function start() {
+    const child = spawn(helperPython, ['-I', '-S', '-B', helper, archive, JSON.stringify(identity), 'read-profiles', profile, profileId],
+      {stdio: ['pipe', 'pipe', 'pipe']});
+    let error = '';
+    child.stderr.setEncoding('utf8').on('data', chunk => { error = (error + chunk).slice(0, 2048); });
+    child.once('error', () => { error = 'Die Einstellungen konnten nicht geprüft werden.'; });
+    child.stdin.on('error', () => child.kill());
+    const closed = new Promise(resolve => child.once('close', resolve));
+    const lines = createInterface({input: child.stdout, crlfDelay: Infinity})[Symbol.asyncIterator]();
+    let sequence = 0;
+    return {
+      async read(command, data) {
+        const id = ++sequence;
+        child.stdin.write(JSON.stringify([id, command, data]) + '\n');
+        const line = await lines.next();
+        if (line.done) {
+          await closed;
+          throw Error(error.trim() || 'Die Einstellungen konnten nicht geprüft werden.');
+        }
+        const [reply, values] = JSON.parse(line.value);
+        if (reply !== id || !Array.isArray(values) || values.length !== (command === 'profile-settings' ? 2 : 1)) {
+          throw Error('Die Einstellungen konnten nicht geprüft werden.');
+        }
+        return values;
+      },
+      get exited() { return child.exitCode !== null || child.signalCode !== null; },
+      async close() {
+        child.stdin.end();
+        const timeout = setTimeout(this.kill, 1000);
+        try { await closed; }
+        finally { clearTimeout(timeout); }
+      },
+      kill() { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); },
+    };
+  }
+  function stop() {
+    clearTimeout(idle);
+    const previous = worker;
+    worker = undefined;
+    return previous?.close();
+  }
+  function serial(task) {
+    const next = queue.then(task);
+    queue = next.then(() => {}, () => {});
+    return next;
+  }
+  return {
+    active: () => !!worker && !worker.exited,
+    close: () => serial(stop),
+    read: (command, data) => serial(async () => {
+      clearTimeout(idle);
+      if (worker?.exited) await stop();
+      worker ??= start();
+      const timeout = setTimeout(worker.kill, 10_000);
+      try {
+        const result = await worker.read(command, data);
+        idle = setTimeout(stop, 2500);
+        return result;
+      } catch (error) {
+        worker.kill();
+        await stop();
+        throw error;
+      } finally { clearTimeout(timeout); }
+    }),
+  };
+}
+
 export function materialHeaderType(name, bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
   else if (bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'image/jpeg';
@@ -65,11 +137,11 @@ export function materialHeaderType(name, bytes) {
 
 export function attachment(value) {
   if (typeof value?.name !== 'string' || value.name.length > 200 || /[\u0000-\u001f/\\]/.test(value.name)
-      || !value.name.trim() || typeof value.data !== 'string' || value.data.length > Math.ceil(maxBytes / 3) * 4) {
+      || !value.name.trim() || typeof value.data !== 'string' || value.data.length > Math.ceil(attachmentMaxBytes / 3) * 4) {
     throw Error('Ungültiger Anhang oder Datei größer als 3 MB.');
   }
   const bytes = Buffer.from(value.data, 'base64');
-  if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64') !== value.data) throw Error('Ungültige Dateidaten.');
+  if (!bytes.length || bytes.length > attachmentMaxBytes || bytes.toString('base64') !== value.data) throw Error('Ungültige Dateidaten.');
   let type = materialHeaderType(value.name, bytes);
   if (!type && textExtension.test(value.name)) {
     const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
@@ -104,7 +176,7 @@ ${text ?? ''}`},
     ...(imageUrl ? [{type: 'inputImage', imageUrl}] : [])];
 }
 
-function verifiedContext(file, id) {
+export function verifiedContext(file, id) {
   try {
     const verified = attachment(file);
     if (verified.id === id && file.id === id && file.type === verified.type && file.size === verified.size) return verified;
@@ -112,6 +184,11 @@ function verifiedContext(file, id) {
     // All invalid V1 contexts use the same error.
   }
   throw Error('Ungültige gespeicherte Kontextdatei.');
+}
+
+// Device numbers pin live handles but can change after a macOS restart.
+export function persistentDirectoryId(info) {
+  return info.birthtimeNs > 0n ? `born:${info.birthtimeNs}:${info.ino}` : `${info.dev}:${info.ino}`;
 }
 
 export async function openLessonFiles(archive, workspace) {
@@ -122,37 +199,39 @@ export async function openLessonFiles(archive, workspace) {
   const [identity] = await operate(path, null, 'init', []);
   // The profile is outside the archive. A copied archive cannot grant itself access.
   const profile = workspace && await realpath(workspace);
-  const info = profile && await stat(profile, {bigint: true});
+  const store = join(path, '_private', 'lesson-agent');
+  const dirs = profile && await Promise.all([path, join(path, '_private'), store, join(store, 'conversations'), profile]
+    .map(dir => lstat(dir, {bigint: true})));
+  if (dirs && dirs.some((info, i) => !info.isDirectory() || (i < identity.length && `${info.dev}:${info.ino}` !== identity[i]))) {
+    throw Error('Das Archiv oder Profil wurde ausgetauscht.');
+  }
+  const info = dirs && dirs.at(-1);
   const profileId = info && `${info.dev}:${info.ino}`;
+  const reader = profileReader(path, identity, profile, profileId);
   function profileScope(kind, recipient) {
     if (profile && typeof recipient === 'string' && keyPattern.test(recipient)) {
-      return digest(JSON.stringify([kind, path, identity, profile, profileId, recipient]));
+      return {
+        scope: digest(JSON.stringify([kind + '-v2', path, profile, dirs.map(persistentDirectoryId), recipient])),
+        legacyScope: digest(JSON.stringify([kind + '-v1', path, identity, profile, profileId, recipient])),
+      };
     }
   }
   async function collection(recipient, granted) {
-    const scope = profileScope('collection-read-v1', recipient);
+    const scope = profileScope('collection-read', recipient);
     if (!scope) {
       if (granted === undefined) return false;
       throw Error('Für die Sammlung wird ein verifiziertes Konto benötigt.');
     }
-    // Most profiles have no grant. Absence can only deny access. A positive
-    // decision always goes through the descriptor-relative store.
-    if (granted === undefined) {
-      try { await lstat(join(profile, 'collection-' + scope + '.json')); }
-      catch (error) {
-        if (error.code === 'ENOENT') return false;
-        throw error;
-      }
-    }
-    const [active] = await run(granted === undefined ? 'collection' : 'set-collection',
-      [profile, profileId], {scope, granted});
-    return active === true;
+    const [active] = granted === undefined ? await reader.read('collection', scope)
+      : await run('set-collection', [profile, profileId], {...scope, granted});
+    if (typeof active !== 'boolean') throw Error('Die Sammlungsfreigabe konnte nicht geprüft werden.');
+    return active;
   }
   async function workMode(recipient, mode, expectedMode) {
-    const scope = profileScope('work-mode-v1', recipient);
+    const scope = profileScope('work-mode', recipient);
     if (!scope) throw Error('Für den Arbeitsmodus wird ein verifiziertes Konto benötigt.');
-    const [saved] = await run(mode === undefined ? 'work-mode' : 'set-work-mode',
-      [profile, profileId], {scope, mode, expectedMode});
+    const [saved] = mode === undefined ? await reader.read('work-mode', scope)
+      : await run('set-work-mode', [profile, profileId], {...scope, mode, expectedMode});
     if (mode !== undefined && saved === false) return false;
     if (!workModes.includes(saved)) throw Error('Der Arbeitsmodus konnte nicht geprüft werden.');
     return saved;
@@ -163,7 +242,16 @@ export async function openLessonFiles(archive, workspace) {
     return [digest(lessonId), id];
   };
   return {
+    closeProfileReader: reader.close,
     conversationStoreId: identity[3],
+    async profileSettings(recipient) {
+      const collection = profileScope('collection-read', recipient);
+      const workMode = profileScope('work-mode', recipient);
+      if (!collection || !workMode) throw Error('Für die Einstellungen wird ein verifiziertes Konto benötigt.');
+      const [granted, mode] = await reader.read('profile-settings', {collection, workMode});
+      if (typeof granted !== 'boolean' || !workModes.includes(mode)) throw Error('Die Einstellungen konnten nicht geprüft werden.');
+      return {granted, workMode: mode};
+    },
     collectionGranted: recipient => collection(recipient),
     setCollectionGranted: (recipient, granted) => collection(recipient, granted),
     getWorkMode: recipient => workMode(recipient),
@@ -184,9 +272,13 @@ export async function openLessonFiles(archive, workspace) {
     readConversations(ids) {
       return run('read-conversations', [], ids);
     },
-    async conversationSelection() {
-      const [selection] = await run('selection');
-      return selection?.schemaVersion === 2 ? selection.id : undefined;
+    async conversationView() {
+      const [{selection, order}] = await run('selection');
+      return {selection: selection?.schemaVersion === 2 ? selection.id : undefined, order};
+    },
+    async orderConversations(previous, ids) {
+      const [saved] = await run('order-conversations', [], {previous, ids});
+      return saved;
     },
     async selectConversation(id) {
       await run('select-conversation', [id]);
@@ -197,7 +289,14 @@ export async function openLessonFiles(archive, workspace) {
       return result;
     },
     async listContext(lessonId) {
-      return run('list-context', [digest(lessonId)], undefined, ([id, file]) => metadata(verifiedContext(file, id)));
+      const lesson = digest(lessonId);
+      // A warm reader can confirm an empty context list without starting Python
+      // again. Keep file bytes and their validation in the one-shot helper.
+      if (reader.active()) {
+        const [present] = await reader.read('has-context', {lesson});
+        if (present === false) return [];
+      }
+      return run('list-context', [lesson], undefined, ([id, file]) => metadata(verifiedContext(file, id)));
     },
     async readContext(lessonId, id) {
       const [file] = await run('read-context', contextArgs(lessonId, id), undefined, value => verifiedContext(value, id));

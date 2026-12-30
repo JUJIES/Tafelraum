@@ -1,4 +1,4 @@
-:root{color-scheme:light;--ink:#18324d;--body:#283b4b;--muted:#617481;--coral:#cc6245;--task:#fbeee9;--teal:#257f82;--soft:#e8f3f2;--line:#becdd3;font-family:Arial,"Segoe UI",sans-serif;color:var(--body);background:#fffdfa}
+:root{color-scheme:light;--ink:#18324d;--body:#283b4b;--muted:#617481;--coral:#a33f29;--task:#fbeee9;--teal:#15646a;--soft:#e8f3f2;--line:#becdd3;font-family:Arial,"Segoe UI",sans-serif;color:var(--body);background:#fffdfa}
 
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
@@ -13,7 +13,7 @@ h1{margin:0;font:700 clamp(28px,4.8vw,43px)/1.08 Georgia,serif;color:var(--ink);
 h2{margin:0 0 4px;color:var(--ink);font-size:20px;line-height:1.2}
 .assignment p{margin:0;font-size:16px;line-height:1.4}
 .item-number{color:var(--coral);font-size:14px;font-weight:800;flex:0 0 22px}
-input{font:700 20px Arial;color:var(--ink);border:1.5px solid var(--line);border-radius:6px;background:#fff;min-width:0;text-align:center}
+input{font:700 20px Arial;color:var(--ink);border:1.5px solid #6c8490;border-radius:6px;background:#fff;min-width:0;text-align:center}
 input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 .sentence-bank{background:var(--soft);padding:18px 22px;margin:20px 0;border-left:4px solid var(--teal)}
 .sentence-bank p{margin:0 0 12px;font-size:18px;line-height:1.45}
@@ -30,7 +30,7 @@ input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 .tf-row p{display:flex;align-items:baseline;gap:10px;margin:0;font-size:18px;line-height:1.4}
 .choice{position:relative;display:flex;align-items:center;justify-content:center;min-height:48px;cursor:pointer;border-radius:7px}
 .choice input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-.radio-mark{display:grid;place-items:center;width:29px;height:29px;border:2px solid #8299a5;border-radius:50%;background:#fff;pointer-events:none}
+.radio-mark{display:grid;place-items:center;width:29px;height:29px;border:2px solid #516e7c;border-radius:50%;background:#fff;pointer-events:none}
 .choice:has(input:checked){background:#dfeeed;box-shadow:inset 0 0 0 2px var(--teal)}
 input:checked+.radio-mark{background:var(--teal);border-color:var(--teal)}
 input:checked+.radio-mark:after{content:"✓";color:white;font-size:21px;font-weight:800}
@@ -64,34 +64,38 @@ h1{font-size:25pt}
 .number{flex-basis:7mm;width:7mm;height:7mm;font-size:11pt}
 h2{font-size:12pt;margin-bottom:1mm}
 .assignment p{font-size:10pt;line-height:1.35}
-.item-number{font-size:9pt;flex-basis:5mm}
+.item-number{font-size:10pt;flex-basis:5mm}
 
  .sentence-bank{margin:5mm 0;padding:4mm 5mm}
 .sentence-bank p{font-size:11.5pt;line-height:1.5;margin-bottom:3mm}
-.sentence-bank p>span{width:7mm}
+.sentence-bank p>span{width:8mm;margin-right:3mm;border-right:.35mm solid #87afae}
+.sentence-bank strong{color:var(--ink)}
 
- .definition{min-height:13mm;gap:4mm}
+ .definition{min-height:14mm;gap:4mm;padding:0 2mm}
+.definition:nth-child(even){background:#f4f7f7}
 .definition label{font-size:11pt;gap:3mm}
-.definition input{width:16mm;height:10mm;font-size:11pt}
+.definition input{width:16mm;height:11mm;font-size:11pt}
 
  .tf-head,.tf-row{grid-template-columns:minmax(0,1fr) 17mm 17mm;column-gap:2mm}
-.tf-head{margin-top:3mm;padding:0 2mm 2mm;font-size:9pt}
+.tf-head{margin-top:3mm;padding:1.6mm 2mm;font-size:10pt;background:var(--soft);border-bottom:.4mm solid var(--teal)}
+.tf-head span:first-child{text-align:left}
+.lead strong{color:var(--teal)}
 .tf-row{padding:1.5mm 2mm;min-height:12mm;break-inside:avoid}
 .tf-row p{font-size:10.5pt;line-height:1.4;gap:2.5mm}
 .choice{min-height:9mm;border-radius:0}
-.radio-mark{width:5mm;height:5mm;border:1pt solid #8299a5}
+.radio-mark{width:6mm;height:6mm;border:1pt solid #516e7c}
 .choice input{width:100%;height:100%}
 .choice:has(input:checked){background:transparent;box-shadow:none}
-.choice input:checked+.radio-mark{background:white;border-color:#8299a5}
+.choice input:checked+.radio-mark{background:white;border-color:#516e7c}
 .choice input:checked+.radio-mark:after{content:none}
 .mobile-label{display:none}
 
  .number-task{margin-top:6mm}
 .number-bank{gap:3mm;margin:3mm 0 1mm}
-.number-bank span{font-size:11pt;min-width:12mm;padding:1.5mm 3mm}
-.number-answer{min-height:13mm;gap:4mm;break-inside:avoid}
+.number-bank span{font-size:12pt;border:.3mm solid var(--teal);min-width:18mm;padding:1.5mm 3mm}
+.number-answer{min-height:14mm;gap:4mm;break-inside:avoid}
 .number-answer label{font-size:10.5pt;line-height:1.4;gap:2.5mm}
-.number-answer input{width:18mm;height:10mm;font-size:11pt}
+.number-answer input{width:20mm;height:11mm;font-size:11pt}
 
  input{border:1pt solid #9eafb7;border-radius:1mm;background:white}
 footer{padding-top:5mm;font-size:7pt;margin-top:3mm}
@@ -121,7 +125,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent,var(--
  input,textarea,select{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;resize:none!important;box-shadow:none!important;outline:none!important}
  input::placeholder,textarea::placeholder{color:transparent!important}
  .choice:has(input:checked){background:transparent;box-shadow:none}
- .choice input:checked+.radio-mark{background:white;border-color:#8299a5}
+ .choice input:checked+.radio-mark{background:white;border-color:#516e7c}
  .choice input:checked+.radio-mark:after{content:none}
 }
 

@@ -1,11 +1,13 @@
+import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t, useUiLocale } from "../i18n";
+import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget } from '../widgets/timer';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
-import { FluentToolbarIcon } from "../icons/FluentToolbarIcon";
+import { ClipGlyph } from "../ToolbarIcons";
 import { canBeMaterialClipElement, isMaterialClip, type ClipScrollAnchor, type ClipFrame, type PresentationClip } from "../canvas/clip-frames";
 import { StudentPreview } from "./StudentPreview";
 import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, Square, X } from "lucide-react";
@@ -41,7 +43,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
     previewOpen, setPreviewOpen, room, roomState, presenting: active,
     open, setOpen, pendingLesson, creatingClip, setCreatingClip,
     materialControls: {
-      showTimer: (id:string) => { if (active) room.showMaterial(id,'Timer'); },
+      showWidget: (id:string, title:string) => { if (active) room.showMaterial(id,title); },
       active,
       activeId: target.kind === 'material' ? target.id : null,
       show: (elementId:string) => {
@@ -63,7 +65,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
         if (isMaterialClip(clip)) {
           const element = api?.getSceneElements().find(candidate => candidate.id === clip.elementId && canBeMaterialClipElement(candidate));
           if (!element) return;
-          const title = isTimerWidget(element) ? 'Timer' : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
+          const title = isTimerWidget(element) ? 'Timer' : isWheelWidget(element) ? t('Glücksrad') : isCalculatorWidget(element) ? t('Taschenrechner') : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
           room.showMaterial(clip.elementId, title, clip.id, clip.number);
         } else room.showClip(clip,scrollAnchor);
       },
@@ -85,6 +87,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
       activeId: target.kind === 'clip' ? target.clip.id : target.kind === 'material' ? target.cueId ?? null : null,
       pending: active && !ready,
       shown: active && ready,
+      shownMaterialId: active && ready && target.kind === 'material' ? target.id : null,
       shortcut: clipShortcut, addSelected: addSelectedClip,
     },
     ready: Boolean(api),
@@ -98,9 +101,9 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
 
 export function LiveClipTool({ live, iconOnly = false }: {live: ReturnType<typeof useLiveCanvas>; iconOnly?: boolean}) {
   useUiLocale();
-  return <button type="button" className="tool-button live-clip-tool" title={iconOnly ? undefined : t("Clip aufnehmen (C)")} data-hint={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : undefined} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
+  return <button type="button" className="tool-button live-clip-tool" data-hint={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : undefined} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
     onClick={() => live.setCreatingClip(!live.creatingClip)}>
-    <FluentToolbarIcon name="clip"/>{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
+    <ClipGlyph/>{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
   </button>;
 }
 
@@ -183,6 +186,10 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   const roomStartupLabel=roomState.startup==='waiting'?t("Wird vorbereitet …"):roomState.startup==='failed'?t("Nicht bereit"):null;
   const roomLabel=blockedChannel ? t("Touchboard gesperrt") : roomStartupLabel??targetModeLabel;
   const roomError=roomState.startup==='failed'?"Room Canvas konnte nicht starten.":roomState.error;
+  // A failed player cannot recover through its normal controls alone.
+  useEffect(()=>{
+    if(roomState.active&&roomState.mediaError)live.setOpen(true);
+  },[roomState.active,roomState.mediaError,live.setOpen]);
   const hasTarget=target.kind!=='waiting'&&(target.kind!=='canvas'||roomState.active);
   useEffect(() => {
     if (!live.open) return;
@@ -199,7 +206,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   }, [live.pendingLesson]);
   return <>
     {live.previewOpen && <RoomPreview room={room} screen={roomState.screen} onFocus={live.focusArea} onClose={()=>live.setPreviewOpen(false)}/>}
-    {!live.presenting&&<button type="button" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
+    {!live.presenting&&<button type="button" data-ui="room-start" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
       aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht starten")}</span></button>}
     {showPresentationMenu && <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
       aria-label={live.presenting ? `Room Canvas, ${blockedChannel ? roomLabel : roomStartupLabel??targetLabel}` : t("Präsentieren")}

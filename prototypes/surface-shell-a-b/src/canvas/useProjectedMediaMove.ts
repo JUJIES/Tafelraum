@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { flushSync } from "react-dom";
 import { isEmbeddedAppElement } from "../embedded-apps";
 import { applyMaterialBundleMove, type MaterialBundleMoveDrag, type MaterialMovePhase } from "./apply-material-bundle-move";
+import { listenCanvasDrag } from "./canvas-drag-events";
 import type { CanvasTool } from "./canvas-port";
 import { isInteractiveHtmlMaterialElement, type InteractiveHtmlMaterialMoveMessage } from "./interactive-html-embed";
 import { extendMaterialDragSelection, getMaterialMoveSelection, movesWithMaterialAnnotations } from "./material-bundle-drag";
 import { isYouTubeMaterialElement } from "./youtube-embed";
 
 type ProjectedMediaDrag = MaterialBundleMoveDrag & {
+  awaitingRelease?: boolean;
   htmlSource?: { elementId: string; screenX: number; screenY: number };
   onMoved?: () => void;
 };
@@ -123,23 +125,37 @@ export function useProjectedMediaMove(
       event.preventDefault();
       event.stopPropagation();
     };
-    const move = (event: PointerEvent) => route("move", event);
-    const end = (event: PointerEvent) => route("end", event);
-    const cancel = (event: PointerEvent) => route("cancel", event);
-    const blur = () => {
+    const move = (event: PointerEvent) => {
       const drag = projectedMediaMoveDrag.current;
-      if (drag) updateProjectedMediaMove("cancel", {pointerId:drag.pointerId,clientX:drag.startClientX,clientY:drag.startClientY}, drag.htmlSource ? "html" : "native");
+      if (drag?.awaitingRelease) {
+        // WebKit can report buttons=0 on capture loss even mid-drag.
+        // A subsequent pressed move proves capture was lost before release.
+        if (event.buttons !== 0) route("cancel", event);
+        return;
+      }
+      route("move", event);
     };
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("pointerup", end, true);
-    window.addEventListener("pointercancel", cancel, true);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", end, true);
-      window.removeEventListener("pointercancel", cancel, true);
-      window.removeEventListener("blur", blur);
+    const end = (event: PointerEvent) => route("end", event);
+    const cancel = (event: PointerEvent | FocusEvent) => {
+      const drag = projectedMediaMoveDrag.current;
+      if (!drag) return;
+      if ("pointerId" in event) {
+        if (event.pointerId !== drag.pointerId) return;
+        // Some webviews report capture loss just before the mouse release.
+        // Let pointerup commit its exact coordinates. A missing release still
+        // cancels this gesture, never a later one reusing the mouse pointer ID.
+        if (event.type === "lostpointercapture" && event.pointerType === "mouse" && event.buttons === 0 && !drag.htmlSource) {
+          drag.awaitingRelease = true;
+          window.setTimeout(() => {
+            if (projectedMediaMoveDrag.current === drag) route("cancel", event);
+          }, 100);
+          return;
+        }
+        return route("cancel", event);
+      }
+      updateProjectedMediaMove("cancel", {pointerId:drag.pointerId,clientX:drag.startClientX,clientY:drag.startClientY}, drag.htmlSource ? "html" : "native");
     };
+    return listenCanvasDrag(move, end, cancel);
   }, [updateProjectedMediaMove]);
 
   const routeInteractiveHtmlMaterialMove = useCallback((elementId: string, message: InteractiveHtmlMaterialMoveMessage, viewportPoint: {x: number; y: number}) => {

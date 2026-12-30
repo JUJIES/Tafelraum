@@ -6,6 +6,7 @@ import { boundTextY, type BoundTextVerticalAlign } from "./bound-text-vertical-a
 import { isFormattableText, type TextFormattingContext } from "./canvas-formatting-context";
 import { alignRichText, rebaseRichText, richTextFromNative, styleRichText, type RichTextStyle } from "./rich-text";
 import { applyRichTextScene, reconcileRichTextScene, richTextOf } from "./rich-text-scene";
+import { editedTextNote } from "./text-box-transform";
 import { transformBulletedLines } from "./rich-text-selection";
 
 export type TextFontOption = {
@@ -14,6 +15,21 @@ export type TextFontOption = {
   lineHeight: ExcalidrawTextElement["lineHeight"];
   value: number;
 };
+
+// Record the native source and its rendered counterpart as a single undo step.
+// The editor, if active, must keep pointing at the updated source.
+function commitFormattedText(
+  api: ExcalidrawImperativeAPI,
+  elements: readonly ExcalidrawElement[],
+  updated: ExcalidrawTextElement,
+  editing: boolean,
+) {
+  const next = elements.map(element => element.id === updated.id ? updated : element);
+  const scene = richTextOf(updated)
+    ? reconcileRichTextScene(next, editing ? updated.id : null)
+    : { elements: next, files: [] };
+  applyRichTextScene(api, { ...scene, changed: true }, CaptureUpdateAction.IMMEDIATELY, editing ? updated : undefined);
+}
 
 export function useCanvasTextFormatting(
   api: ExcalidrawImperativeAPI | null,
@@ -68,47 +84,13 @@ export function useCanvasTextFormatting(
       strokeColor: "transparent",
     });
     try {
-      const scene = reconcileRichTextScene(elements.map(element => element.id === updatedText.id ? updatedText : element), editingThisText ? updatedText.id : null);
-      applyRichTextScene(api, { ...scene, changed: true }, CaptureUpdateAction.IMMEDIATELY, editingThisText ? updatedText : undefined);
+      commitFormattedText(api, elements, updatedText, editingThisText);
       if (editingThisText) keepTextEditorFocused(selection);
-      return true;
     } catch (error: unknown) {
       onError(error instanceof Error ? error.message : "Textformatierung fehlgeschlagen.");
-      return true;
     }
+    return true;
   }, [api, findFormattingTarget, keepTextEditorFocused, onError, rootRef, textFormattingContext]);
-
-  const setActiveTextSize = useCallback((fontSize: number) => {
-    if (!api || !textFormattingContext) return;
-    if (applyRichTextFormatting({ kind: "style", style: { fontSize } })) return;
-    const elements = api.getSceneElements();
-    const textElement = findFormattingTarget(elements);
-    if (!textElement || textElement.fontSize === fontSize) return;
-
-    const scale = fontSize / textElement.fontSize;
-    const nextWidth = Math.max(1, textElement.width * scale);
-    const nextHeight = Math.max(1, textElement.height * scale);
-    const horizontalOffset = textElement.textAlign === "center"
-      ? (textElement.width - nextWidth) / 2
-      : textElement.textAlign === "right"
-        ? textElement.width - nextWidth
-        : 0;
-    const nextTextElement = newElementWith(textElement, {
-      fontSize,
-      height: nextHeight,
-      width: nextWidth,
-      x: textElement.x + horizontalOffset,
-    });
-    api.updateScene({
-      elements: elements.map((element) => element.id === nextTextElement.id ? nextTextElement : element),
-      appState: {
-        currentItemFontSize: fontSize,
-        editingTextElement: api.getAppState().editingTextElement?.id === nextTextElement.id ? nextTextElement : null,
-      },
-      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-    });
-    keepTextEditorFocused();
-  }, [api, applyRichTextFormatting, findFormattingTarget, keepTextEditorFocused, textFormattingContext]);
 
   const setActiveTextFont = useCallback((option: TextFontOption) => {
     if (!api || !textFormattingContext) return;
@@ -117,19 +99,22 @@ export function useCanvasTextFormatting(
     const textElement = findFormattingTarget(elements);
     if (!textElement || textElement.fontFamily === option.value) return;
 
-    const nextTextElement = newElementWith(textElement, {
-      fontFamily: option.value,
-      lineHeight: option.lineHeight,
-    });
+    const editing = api.getAppState().editingTextElement?.id === textElement.id;
+    const font = { fontFamily: option.value, lineHeight: option.lineHeight };
+    // Without a textarea, no input event will refresh native wrapping or handles.
+    const metrics = editing ? {} : editedTextNote({ ...textElement, ...font }, textElement.originalText ?? textElement.text);
+    const nextTextElement = newElementWith(textElement, { ...font, ...metrics });
     api.updateScene({
       elements: elements.map((element) => element.id === nextTextElement.id ? nextTextElement : element),
       appState: {
         currentItemFontFamily: option.value,
-        editingTextElement: api.getAppState().editingTextElement?.id === nextTextElement.id ? nextTextElement : null,
+        editingTextElement: editing ? nextTextElement : null,
       },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
+    if (!editing) return;
     window.requestAnimationFrame(() => {
+      if (api.getAppState().editingTextElement?.id !== textElement.id) return;
       const editor = rootRef.current?.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg");
       editor?.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
       editor?.focus();
@@ -170,12 +155,7 @@ export function useCanvasTextFormatting(
       y,
       ...(richTextOf(text) ? { customData: { ...text.customData, richTextVerticalAnchorV1: true } } : {}),
     });
-    const nextElements = elements.map(element => element.id === text.id ? updated : element);
-    const editingThisText = api.getAppState().editingTextElement?.id === text.id;
-    const scene = richTextOf(updated)
-      ? reconcileRichTextScene(nextElements, editingThisText ? text.id : null)
-      : { elements: nextElements, files: [] };
-    applyRichTextScene(api, { ...scene, changed: true }, CaptureUpdateAction.IMMEDIATELY, editingThisText ? updated : undefined);
+    commitFormattedText(api, elements, updated, api.getAppState().editingTextElement?.id === text.id);
     keepTextEditorFocused();
   }, [api, findFormattingTarget, keepTextEditorFocused, textFormattingContext]);
 
@@ -204,8 +184,23 @@ export function useCanvasTextFormatting(
 
   const toggleActiveTextBullets = useCallback(() => {
     if (!api) return;
-    const target = findFormattingTarget(api.getSceneElements());
-    if (!target || api.getAppState().editingTextElement?.id !== target.id) return;
+    const elements = api.getSceneElements();
+    const target = findFormattingTarget(elements);
+    if (!target) return;
+    const editing = api.getAppState().editingTextElement;
+    if (!editing) {
+      const original = target.originalText ?? target.text;
+      const { replacement } = transformBulletedLines(original);
+      if (replacement === original) return;
+      try {
+        const updated = newElementWith(target, editedTextNote(target, replacement));
+        commitFormattedText(api, elements, updated, false);
+      } catch (error: unknown) {
+        onError(error instanceof Error ? error.message : "Textformatierung fehlgeschlagen.");
+      }
+      return;
+    }
+    if (editing.id !== target.id) return;
     const editor = rootRef.current?.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg");
     if (!editor) return;
     const transformed = transformBulletedLines(editor.value, editor.selectionStart, editor.selectionEnd);
@@ -217,10 +212,10 @@ export function useCanvasTextFormatting(
     );
     editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
     editor.focus();
-  }, [api, findFormattingTarget, rootRef]);
+  }, [api, findFormattingTarget, onError, rootRef]);
 
   return {
-    keepTextEditorFocused, applyRichTextFormatting, setActiveTextSize, setActiveTextFont,
+    keepTextEditorFocused, applyRichTextFormatting, setActiveTextFont,
     setActiveTextAlign, setActiveTextVerticalAlign, setActiveTextColor, toggleActiveTextBullets,
   };
 }

@@ -5,8 +5,11 @@ export async function previewConnection(address, {fixture = false} = {}) {
     headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error', signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw Error('Verbindung zur Testvorschau fehlgeschlagen.');
-  const {connectionId, conversationId, status} = await response.json();
+  const {connectionId, conversationId, status, busy} = await response.json();
   if ((!fixture && !connectionId) || status?.phase !== 'connected') throw Error('Melde dich in der Testvorschau an.');
   if (!conversationId) throw Error('Wähle ein Gespräch in der Testvorschau.');
-  return {conversationId, headers: fixture ? {} : {'X-Tafelraum-Chat-Connection': connectionId}};
+  if (!fixture && (busy || !status.model || !status.models?.some(entry => entry.slug === status.model))) {
+    throw Error('Die Testvorschau braucht eine freie Sitzung mit einem verfügbaren Modell.');
+  }
+  return {conversationId, model: status.model, headers: fixture ? {} : {'X-Tafelraum-Chat-Connection': connectionId}};
 }

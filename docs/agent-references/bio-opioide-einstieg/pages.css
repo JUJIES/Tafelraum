@@ -1,5 +1,5 @@
 
-:root{color-scheme:light;--ink:#173f43;--body:#293b36;--muted:#5d746b;--accent:#347553;--soft:#eef5f0;--line:#b8ccc0;--secondary:#426c83;font-family:Arial,"Segoe UI",sans-serif}
+:root{color-scheme:light;--ink:#173f43;--body:#293b36;--muted:#415e52;--accent:#347553;--soft:#eef5f0;--line:#88a99a;--secondary:#426c83;font-family:Arial,"Segoe UI",sans-serif}
 
 *{box-sizing:border-box}
 html,body{margin:0;background:#fff;color:var(--body)}
@@ -19,7 +19,7 @@ h2{font-size:20px;color:var(--ink);margin:0 0 6px;line-height:1.25}
 .text-section{margin-bottom:15px}
 .text-section p{margin:0}
 .read-order,.work-order{margin:0 0 16px;padding:10px 13px;border-left:4px solid var(--accent);background:var(--soft);font-size:15px;line-height:1.4}
-.reading-text{font-size:18px;line-height:1.55;text-align:justify;text-align-last:left;hyphens:auto;-webkit-hyphens:auto}
+.reading-text{font-size:18px;line-height:1.55;text-align:left;hyphens:auto;-webkit-hyphens:auto}
 .text-section h2{hyphens:manual;-webkit-hyphens:manual}
 .task{margin:0 0 20px}
 .task h2{padding:7px 10px;border-left:4px solid var(--accent);background:var(--soft);font-size:21px}
@@ -33,7 +33,7 @@ textarea:focus{outline:2px solid var(--accent);outline-offset:2px}
 .classification thead th{text-align:left;background:var(--soft);color:var(--ink)}
 .classification th:first-child{width:24%}
 .classification th:last-child{width:23%}
-.classification tbody th{font-weight:400;text-align:left;padding-top:12px}
+.classification tbody th{font-weight:700;text-align:left;padding-top:12px}
 .classification textarea{width:100%;height:64px;display:block;padding:4px;border:0;font:16px/1.45 Arial;background:#fff;resize:vertical}
 blockquote{font:italic 18px/1.4 Georgia,serif;margin:10px 0;padding:0 0 0 12px;border-left:2px solid var(--secondary);color:var(--ink)}
 .cause-chain{display:grid;grid-template-columns:1fr 20px 1fr 20px 1fr;gap:5px;align-items:center}
@@ -73,7 +73,7 @@ footer{font-size:10px;line-height:1.35;color:var(--muted);margin-top:auto;paddin
 
 
 /* Vier Einstiegsaufgaben: größere Schrift und ruhiger Abstand statt Verdichtung. */
-.bio-opioide-material{--ink:#173f43;--body:#293b36;--muted:#5d746b;--accent:#347553;--soft:#eef5f0;--line:#b8ccc0;--secondary:#426c83;color:var(--body)}
+.bio-opioide-material{--ink:#173f43;--body:#293b36;--muted:#415e52;--accent:#347553;--soft:#eef5f0;--line:#88a99a;--secondary:#426c83;color:var(--body)}
 
 .tasks .task{margin-bottom:30px}
 .tasks .task h2{font-size:23px;padding:10px 12px}
@@ -92,7 +92,7 @@ html,body,main{margin:0;background:#fff;width:auto;font-size:10.5pt;line-height:
 
 header{padding-top:1mm;padding-bottom:1.5mm;border-bottom:.4mm solid var(--ink);margin-bottom:2mm;break-inside:avoid;page-break-inside:avoid}
 
-.eyebrow{display:block;font-size:8pt;line-height:1.4;letter-spacing:normal;margin:0 0 1mm}
+.eyebrow{display:block;font-size:8pt;line-height:1.4;letter-spacing:.08em;margin:0 0 1mm}
 
 h1{font-size:16pt;margin:0 0 1.5mm}
 h1 span{display:inline;font-size:12pt;margin:0}
@@ -110,10 +110,10 @@ h1 span::before{content:' · '}
 
 .reading .read-order{padding:1mm 2mm;margin-bottom:2mm}
 
-.reading-text,.reading .text-section{font-size:12pt;line-height:1.4}
+.reading-text,.reading .text-section{font-size:12pt;line-height:1.45}
 
 .text-section{margin-bottom:4mm;break-inside:avoid;page-break-inside:avoid}
-.text-section h2{display:block;font-size:12pt;line-height:1.3;margin:0 0 2mm}
+.text-section h2{display:block;font-size:13pt;line-height:1.3;margin:0 0 2mm}
 .text-section p{display:block}
 
 .task{margin:0 0 2mm;break-inside:avoid}
@@ -124,19 +124,19 @@ h1 span::before{content:' · '}
 
 .answer-label{font-size:9.7pt;line-height:1.3;margin:2mm 0 1mm}
 
-.answer{height:var(--answer-height);min-height:var(--answer-height);padding:2mm 3mm;font-size:10.5pt;border:.3mm solid var(--line);border-radius:1.5mm;resize:none;color:transparent;overflow:hidden}
+.answer{height:var(--answer-height);min-height:var(--answer-height);padding:2mm 3mm;font-size:10.5pt;border:.3mm solid var(--line);border-radius:1.5mm;resize:none;color:var(--body);overflow:auto}
 
 .classification{font-size:10pt}
 .classification th,.classification td{padding:1.5mm;border-width:.3mm}
-.classification thead th{background:transparent;font-size:9pt}
+.classification thead th{background:var(--soft);font-size:9pt}
 .classification tbody th{padding-top:2mm}
 
-.classification textarea{height:14mm;min-height:14mm;padding:0;resize:none;font-size:10pt;color:transparent;overflow:hidden}
+.classification textarea{height:14mm;min-height:14mm;padding:0;resize:none;font-size:10pt;color:var(--body);overflow:auto}
 
 blockquote{font-size:10.5pt;line-height:1.3;margin:2mm 0;padding-left:3mm;border-left-width:.4mm}
 
 .cause-chain{grid-template-columns:1fr 4mm 1fr 4mm 1fr;gap:1.5mm}
-.cause-chain textarea{height:18mm;min-height:18mm;font-size:10pt;padding:2mm;border-width:.3mm;resize:none;color:transparent;overflow:hidden}
+.cause-chain textarea{height:18mm;min-height:18mm;font-size:10pt;padding:2mm;border-width:.3mm;resize:none;color:var(--body);overflow:auto}
 .cause-chain span{font-size:15pt;transform:none}
 
 figure{margin:0 0 2mm}
@@ -167,16 +167,18 @@ footer{font-size:6.7pt;line-height:1.25;padding-top:2mm;margin-top:2mm}
 
 .section-continuation h1{font-size:18pt;line-height:1.15;margin-bottom:2mm}
 
-.section-continuation h1 span{display:inline;font-size:12.5pt;margin:0}
+.section-continuation h1 span{display:inline;font-size:13pt;margin:0}
 .reading-continuation .text-section{margin-bottom:3mm}
 .reading-continuation .text-section:last-child{margin-bottom:0}
 .reading-continuation footer{padding-top:1mm;margin-top:1mm}
 
-.tasks .work-order{font-size:10.5pt;line-height:1.4;padding:2mm 3mm;margin-bottom:5mm}
+.tasks .work-order{font-size:10.5pt;line-height:1.4;padding:3mm 3.5mm;margin-bottom:5mm;background:var(--soft)}
 
 .tasks .task{margin-bottom:5mm;break-inside:avoid;page-break-inside:avoid}
 
-.tasks .task h2{font-size:13pt;line-height:1.3;padding:1.5mm 2.5mm;margin-bottom:3mm}
+.tasks .task h2{font-size:13pt;line-height:1.3;border:0;padding:0;margin-bottom:3mm}
+.tasks .task-number{width:7mm;line-height:7mm;text-align:center;border-radius:50%;background:var(--accent);color:white;font-size:11pt}
+.tasks .answer-label{font-weight:600}
 
 .tasks .task p{font-size:11pt;line-height:1.4;margin:2mm 0 4mm}
 
@@ -191,12 +193,15 @@ footer{font-size:6.7pt;line-height:1.25;padding-top:2mm;margin-top:2mm}
 .tasks .classification textarea{height:16mm;min-height:16mm;font-size:11pt}
 
 .tasks .answer{font-size:11pt}
+@media print{
+ .tasks .answer{background:repeating-linear-gradient(white 0 7.65mm,#a1baae 7.65mm 8mm)}
+}
 
 .material figure{margin-bottom:7mm}
 .material figcaption{font-size:11pt;line-height:1.4;margin-bottom:2mm}
 
-.material figure img{height:45mm}
-.material .data-note{margin-top:2mm;line-height:1.35}
+.material figure img{height:54mm}
+.material .data-note{margin-top:2mm;line-height:1.35;font-size:9pt}
 
 .tasks footer{padding-top:2mm;margin-top:2mm}
 .tasks .task:last-of-type{margin-bottom:0}

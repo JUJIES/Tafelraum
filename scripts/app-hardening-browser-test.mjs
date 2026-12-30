@@ -4,7 +4,7 @@ import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-f
 import assert from 'node:assert/strict';
 import {createTeachingClient} from './tafelraum-unterricht.mjs';
 import {createRequire} from 'node:module';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -22,16 +22,23 @@ const archiveRoot=path.join(temporary,'archive');
 const output=path.join(repository,'output/app-hardening-regression');
 await mkdir(output,{recursive:true});
 await initializeEmptyArchive(archiveRoot);
+function installDesktopBridge() {
+  window.isTauri=true;window.handlers={};window.ack=[];
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
+  window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
+    transformCallback:fn=>fn,invoke:async(cmd,args)=>{
+      if(cmd==='plugin:event|listen'){window.handlers[args.event]=args.handler;return 1;}
+      if(cmd==='confirm_desktop_persistence')window.ack.push(args);
+    }};
+}
 const guardHtml=`<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {DesktopPersistenceGuard} from '/src/DesktopPersistenceGuard.tsx';import '/src/styles.css';
-window.isTauri=true;window.handlers={};window.ack=[];window.flushStarted=false;
-window.__TAURI_INTERNALS__={transformCallback:fn=>fn,invoke:async(cmd,args)=>{
- if(cmd==='plugin:event|listen'){window.handlers[args.event]=args.handler;return 1;}
- if(cmd==='confirm_desktop_persistence')window.ack.push(args);
-}};
+window.flushStarted=false;
 createRoot(document.getElementById('root')).render(React.createElement(React.Fragment,null,
- React.createElement('input',{'aria-label':'Draft'}),React.createElement(DesktopPersistenceGuard,{flush:async()=>{
+ React.createElement('input',{'aria-label':'Draft'}),React.createElement(DesktopPersistenceGuard,{
+ draftsSaved:()=>new Promise(resolve=>window.finishDrafts=()=>resolve(true)),
+ flush:async()=>{
  window.focusDuringFlush=document.activeElement?.tagName;window.flushStarted=true;await new Promise((resolve,reject)=>window.finishFlush=ok=>ok?resolve():reject(Error('Synthetic disk failure')));
 }})));
 </script></body></html>`;
@@ -45,6 +52,62 @@ const server=await createServer({configFile:false,root:app,cacheDir:path.join(te
   });
   vite.middlewares.use(createArchiveMiddleware(archiveRoot));
  }}]});
+
+async function checkFailedOpening(page, origin) {
+  const archivePath=path.join(archiveRoot,'archive.json');
+  const archive=JSON.parse(await readFile(archivePath,'utf8'));
+  const [source]=archive.catalog.lessons;
+  source.title='Quelle';
+  const target={...source,id:'lesson-retry',title:'Leseprüfung'};
+  archive.catalog.lessons.push(target);
+  archive.catalog.lessonOrderBySeriesId['series-start'].push(target.id);
+  await writeFile(archivePath,JSON.stringify(archive));
+  await page.addInitScript(installDesktopBridge);
+  const boardUrl=origin+'/api/archive/lessons/'+target.id+'/board';
+  let fail=true;
+  const writes=[];
+  await page.route(boardUrl,route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method());
+    else if(fail)return route.fulfill({status:500,json:{error:'Simulated read failure /'+'a'.repeat(160)}});
+    return route.continue();
+  });
+  await page.goto(origin+'/?dev=1');
+  const toggle=page.locator('button[aria-controls="archive-navigation"]:not([inert])');
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  const open=lesson=>page.locator('.lesson-link').filter({hasText:lesson.title}).click();
+  const retry=page.getByRole('button',{name:'Erneut versuchen',exact:true});
+  await open(target);
+  await retry.waitFor();
+  assert.equal(await page.locator('.canvas-engine').count(),0);
+  const ack=await page.evaluate(async()=>{
+    await window.handlers['tafelraum-flush-before-exit']({payload:88});
+    window.handlers['tafelraum-exit-released']({});
+    return window.ack;
+  });
+  assert.deepEqual(ack,[{id:88,saved:true}]);
+  await open(source);
+  await page.getByRole('heading',{name:source.title,exact:true}).waitFor();
+  await open(target);
+  await retry.waitFor();
+  assert.deepEqual(writes,[],'A failed scene must never write an empty board');
+  fail=false;
+  const size=page.viewportSize();
+  await page.setViewportSize({width:960,height:640});
+  const failure=page.getByRole('dialog',{name:'Die Tafel konnte nicht geöffnet werden.'});
+  assert.ok(await failure.evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth),'Wrap long paths in the board pane');
+  const read=page.waitForResponse(response=>response.url()===boardUrl);
+  await retry.click();
+  await read;
+  await page.setViewportSize(size);
+  await page.getByRole('button',{name:'Stift',exact:true}).click();
+  await page.mouse.move(650,470);await page.mouse.down();
+  await page.mouse.move(820,470,{steps:10});await page.mouse.up();
+  await open(source);
+  await page.getByRole('heading',{name:source.title,exact:true}).waitFor();
+  const saved=await page.request.get(boardUrl);
+  assert.ok(saved.ok());
+  assert.equal((await saved.json()).elements.filter(e=>e.type==='freedraw').length,1);
+}
 
 async function checkCatalogTitles(page, origin, engine) {
   const archivePath = path.join(archiveRoot, 'archive.json');
@@ -119,7 +182,25 @@ async function checkCatalogTitles(page, origin, engine) {
   assert.equal(await page.evaluate(key => localStorage.getItem(key), dirtyKey), null);
   assert.deepEqual(firstSave, expected, `${engine}: startup must keep the confirmed titles in archive.json`);
   await expectTitles(active.title, inactive.title);
-  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: reload must keep confirmed and migrated titles`);
+  // Simulate restoring a snapshot from before another confirmed lesson.
+  await page.evaluate(() => {
+    const key = 'surface-lab-local-lesson-catalog-v1';
+    const cache = JSON.parse(localStorage.getItem(key));
+    cache.lessons.push({...cache.lessons[0], id:'later-only', title:'Later only'});
+    localStorage.setItem(key, JSON.stringify(cache));
+  });
+  const cleanReload = async () => {
+    const writes = [];
+    const observe = response => { if (catalogPut(response)) writes.push(response.status()); };
+    page.on('response', observe);
+    await page.reload();
+    await page.waitForFunction(() => !localStorage.getItem('surface-lab-local-lesson-catalog-v1').includes('later-only'));
+    await page.locator('.canvas-engine canvas.interactive').first().waitFor({state:'attached'});
+    page.off('response', observe);
+    assert.deepEqual(writes, [], 'clean cache must not write back into the restored archive');
+    return readSavedTitles();
+  };
+  assert.deepEqual(await cleanReload(), expected, `${engine}: reload must keep confirmed and migrated titles`);
   await expectTitles(active.title, inactive.title);
 
   const draftTitle = 'Unbestätigter neuer Unterrichtstitel';
@@ -139,14 +220,48 @@ async function checkCatalogTitles(page, origin, engine) {
   await page.unroute('**/api/archive');
   page.on('dialog', dialog => dialog.accept());
 
+  // Another view confirms a different lesson title while our rename is pending.
+  const concurrent = (await readArchive()).catalog;
+  const remoteTitle = 'In der zweiten Ansicht bestätigt';
+  concurrent.lessons.find(lesson => lesson.id === inactive.id).title = remoteTitle;
+  assert.ok((await page.request.put(origin + '/api/archive', {data: {catalog: concurrent}})).ok());
+  expected[inactive.id] = remoteTitle;
   expected[active.id] = draftTitle;
   assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: retry must save the pending catalog title`);
-  await expectTitles(draftTitle, inactive.title);
+  await expectTitles(draftTitle, remoteTitle);
   await page.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
-  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: confirmed rename must survive another reload`);
-  await expectTitles(draftTitle, inactive.title);
+  assert.deepEqual(await cleanReload(), expected, `${engine}: confirmed rename must survive another reload`);
+  await expectTitles(draftTitle, remoteTitle);
   assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(legacyKeys)),
     legacyKeys, 'startup and modern renames must leave historical title keys untouched');
+
+  // A second tab already mounted with the old cache before the failed rename.
+  const second = await page.context().newPage();
+  const release = Promise.withResolvers();
+  await second.route('**/api/archive', async route => {
+    if (route.request().method() === 'GET') await release.promise;
+    await route.continue();
+  });
+  const latest = 'Entwurf während des zweiten Starts';
+  try {
+    await Promise.all([second.waitForRequest(origin + '/api/archive'), second.goto(origin)]);
+    await page.route('**/api/archive', route => route.fulfill({status:503, json:{error:'Synthetic archive failure'}}), {times:1});
+    const failed = page.waitForResponse(catalogPut);
+    await lessonRow(draftTitle).click({button:'right'});
+    await page.getByRole('menuitem', {name:'Umbenennen', exact:true}).click();
+    await input.fill(latest);
+    await input.press('Enter');
+    assert.equal((await failed).status(), 503);
+    const retried = second.waitForResponse(catalogPut);
+    release.resolve();
+    assert.equal((await retried).status(), 200);
+    assert.equal((await readSavedTitles())[active.id], latest, 'A delayed startup must recover the draft matching its marker');
+    await second.getByRole('heading', {name:latest, exact:true}).waitFor();
+    await second.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
+  } finally {
+    release.resolve();
+    await second.close();
+  }
 }
 
 const checks=[],errors=[],outbound=[];
@@ -283,8 +398,8 @@ try{
   await page.evaluate(async()=>{
     const snapshot=await (await fetch('/api/archive/lessons/lesson-start/board')).json();
     snapshot.viewport.scrollX+=75;
-    const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('tafelraum-surface-lab',3);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
-    await new Promise((resolve,reject)=>{const tx=db.transaction('canvas-snapshots','readwrite');tx.objectStore('canvas-snapshots').put(snapshot,'lesson-start');tx.oncomplete=resolve;tx.onerror=reject;});db.close();
+    const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('tafelraum-surface-lab');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+    await new Promise((resolve,reject)=>{const tx=db.transaction(['canvas-snapshots','canvas-snapshot-status'],'readwrite');tx.objectStore('canvas-snapshot-status').delete('lesson-start');tx.objectStore('canvas-snapshots').put(snapshot,'lesson-start');tx.oncomplete=resolve;tx.onerror=reject;});db.close();
   });
   await page.goto(origin+'/?dev=1');
   await page.getByRole('heading',{name:'Welche Fassung öffnen?',exact:true}).waitFor();
@@ -294,6 +409,21 @@ try{
   await page.getByRole('button',{name:'Material hinzufügen',exact:true}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Welche Fassung öffnen?',exact:true}).isVisible(),false);
   checks.push(name+': actual StrictMode Canvas recovery resolves once and loads the saved elements');
+
+  // Keep the old tool and its palette together until the next click commits.
+  const markerTool=page.getByRole('button',{name:'Marker',exact:true});
+  const selectionTool=page.getByRole('button',{name:'Auswahl',exact:true});
+  await markerTool.click();
+  await selectionTool.hover();
+  await page.mouse.down();
+  assert.equal(await markerTool.getAttribute('aria-expanded'),'true');
+  await page.mouse.up();
+  assert.equal(await selectionTool.getAttribute('aria-pressed'),'true');
+  assert.equal(await markerTool.getAttribute('aria-expanded'),'false');
+  await markerTool.click();
+  await page.keyboard.press('Escape');
+  assert.equal(await markerTool.getAttribute('aria-expanded'),'false');
+  assert.equal(await markerTool.getAttribute('aria-pressed'),'true');
 
   // A second writer changes the board after this teacher loaded its revision.
   const otherRead=await page.request.get(origin+'/api/archive/lessons/lesson-start/board');
@@ -314,11 +444,14 @@ try{
   // A 409 can belong to a queued save from before this gesture. Wait for this
   // stroke, identified against the previous board, in the durable draft.
   const readDraft=()=>page.evaluate(async oldIds=>{
-   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('tafelraum-surface-lab',3);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-   const record=await new Promise((resolve,reject)=>{const r=db.transaction('canvas-snapshots').objectStore('canvas-snapshots').get('lesson-start');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('tafelraum-surface-lab');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+   const tx=db.transaction(['canvas-snapshots','canvas-snapshot-status']);
+   const read=name=>new Promise((resolve,reject)=>{const r=tx.objectStore(name).get('lesson-start');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+   const [body,status]=await Promise.all([read('canvas-snapshots'),read('canvas-snapshot-status')]);db.close();
+   const record=status && {...status,snapshot:JSON.parse(body)};
    return record?.pending && record.snapshot.elements.some(element=>
     element.type==='freedraw' && !element.isDeleted && !oldIds.includes(element.id) &&
-    element.customData?.penGeometryVersion===2 && element.width>=49 && element.height>=49) ? record : null;
+    element.customData?.penGeometryVersion===3 && element.width>=49 && element.height>=49) ? record : null;
   },oldInkIds);
   let savedDraft;
   const draftDeadline=Date.now()+10000;
@@ -335,16 +468,30 @@ try{
     || warning.x + warning.width <= dock.x || warning.x >= dock.x + dock.width,
     'the conflict action must not cover the integrated toolbar at minimum width');
   // A failed safety copy must leave the current scene and the action available.
-  await page.evaluate(()=>{window.originalTransaction=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(...args){if(args[0]==='canvas-snapshots'&&args[1]==='readwrite')throw Error('Synthetic recovery cache failure');return window.originalTransaction.apply(this,args);};});
+  await page.evaluate(()=>{window.originalTransaction=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(...args){if([args[0]].flat().includes('canvas-snapshots')&&args[1]==='readwrite')throw Error('Synthetic recovery cache failure');return window.originalTransaction.apply(this,args);};});
   if(!distribution.embeddedApps.length)page.on('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Konflikt lösen',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Konflikt lösen',exact:true}).isVisible(),true);
   await page.evaluate(()=>{IDBDatabase.prototype.transaction=window.originalTransaction;});
   await page.getByRole('button',{name:'Konflikt lösen',exact:true}).click();
   await page.getByRole('heading',{name:'Welche Fassung öffnen?',exact:true}).waitFor();
-  const recovered=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
+  // The chosen draft is cached before its first recovery PUT. Simulate a disk
+  // failure and a fresh app start while the archive still holds the other edit.
+  const boardPattern='**/lessons/lesson-start/board';
+  const failedRecovery=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.status()===503);
+  await page.route(boardPattern,route=>route.request().method()==='PUT'
+    ? route.fulfill({status:503,json:{error:'Archive temporarily unavailable'}}) : route.continue());
   await page.getByRole('button',{name:'Entwurf wiederherstellen',exact:true}).click();
+  assert.equal((await failedRecovery).request().headers()['x-tafelraum-recovery'],'1');
+  await page.unroute(boardPattern);
+  const recovered=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
+  await page.reload();
   await recovered;
+  const history=(await readdir(archiveRoot,{recursive:true}))
+    .filter(file=>file.includes(path.join('.history','board','scene-')));
+  const previous=await Promise.all(history.map(file=>readFile(path.join(archiveRoot,file),'utf8')));
+  assert.ok(previous.some(text=>JSON.stringify(JSON.parse(text))===JSON.stringify(otherBoard)),
+    'the first successful recovery write must preserve the replaced archive version even after reload');
   const restored=await (await page.request.get(origin+'/api/archive/lessons/lesson-start/board')).json();
   // Excalidraw hydration normalizes absent bindings from null to an empty list.
   const bindings=elements=>elements.map(element=>({...element,boundElements:element.boundElements??[]}));
@@ -354,7 +501,7 @@ try{
   checks.push(name+': live board conflict, failed draft backup, explicit reload recovery and confirmed commit without losing the stroke');
 
 
-  const guard=await context.newPage();await guard.goto(origin+'/guard.html');
+  const guard=await context.newPage();await guard.addInitScript(installDesktopBridge);await guard.goto(origin+'/guard.html');
   await guard.waitForFunction(()=>window.handlers?.['tafelraum-flush-before-exit']);
   await guard.getByRole('textbox',{name:'Draft'}).fill('unsaved');
   await guard.evaluate(()=>{void window.handlers['tafelraum-flush-before-exit']({payload:17});});
@@ -369,6 +516,9 @@ try{
   assert.equal(await guard.locator('dialog[open]').count(),0);
   await guard.evaluate(()=>{window.flushStarted=false;void window.handlers['tafelraum-flush-before-exit']({payload:18});});
   await guard.waitForFunction(()=>window.flushStarted);await guard.evaluate(()=>window.finishFlush(true));
+  await guard.waitForFunction(()=>window.finishDrafts);
+  assert.equal(await guard.evaluate(()=>window.ack.length),1,'the chat draft still awaits confirmation');
+  await guard.evaluate(()=>{window.finishDrafts();window.finishDrafts=null;});
   await guard.waitForFunction(()=>window.ack.length===2);
   assert.deepEqual(await guard.evaluate(()=>window.ack[1]),{id:18,saved:true});
   assert.equal(await guard.locator('dialog[open]').count(),1,'keep input blocked until native exit or release');
@@ -381,7 +531,10 @@ try{
   await guard.evaluate(()=>window.oldFinish(true));
   assert.equal(await guard.locator('dialog[open]').count(),1);
   assert.equal(await guard.evaluate(()=>window.ack.length),2,'expired completion cannot approve a new exit');
-  await guard.evaluate(()=>window.finishFlush(true));await guard.waitForFunction(()=>window.ack.length===3);
+  await guard.evaluate(()=>window.finishFlush(true));
+  await guard.waitForFunction(()=>window.finishDrafts);
+  await guard.evaluate(()=>window.finishDrafts());
+  await guard.waitForFunction(()=>window.ack.length===3);
   assert.deepEqual(await guard.evaluate(()=>window.ack[2]),{id:20,saved:true});
   checks.push(name+': desktop handshake blocks edits, waits for commit, rejects errors and releases after cancelled update');
   await guard.close();
@@ -455,6 +608,13 @@ try{
   await limited.close();
   await context.close();
   checks.push(name+': unavailable localStorage keeps teacher usable, late ACK preserves the pending catalog, read-only agent refresh and durable retry');
+  await rm(archiveRoot,{recursive:true,force:true});await initializeEmptyArchive(archiveRoot);
+  const failed=await browser.newPage({viewport:{width:1440,height:1000}});
+  await failed.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+  failed.on('pageerror',error=>errors.push({engine:name,error:error.message}));
+  await checkFailedOpening(failed,origin);
+  await failed.close();
+  checks.push(name+': failed initial load allows desktop exit, lesson switch and retry without an empty write');
   await rm(archiveRoot,{recursive:true,force:true});await initializeEmptyArchive(archiveRoot);
   const titleContext=await browser.newContext({viewport:{width:1440,height:1000}});
   await titleContext.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());

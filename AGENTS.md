@@ -11,6 +11,8 @@ this repository. Use synthetic archives only, including for reports and screensh
   The app lives in `prototypes/surface-shell-a-b/`.
 - **Change UI** — Use the [style guide](docs/design/00_UI_UX_STYLEGUIDE.md)
   and the relevant brief section. Follow [UI review](.agents/skills/tafelraum-ui-review/SKILL.md).
+- **Interactive product onboarding** — Use the [onboarding skill](.agents/skills/tafelraum-onboarding/SKILL.md)
+  for guided app lessons, narration and separate tutorial checks.
 - **Prepare lessons** — Use the [teaching workflows](docs/AGENT_WORKFLOW.md).
   [Tutorials](docs/agent-video/README.md) use local interactive HTML.
 - **Change desktop resources, versions or delivery** — Consult

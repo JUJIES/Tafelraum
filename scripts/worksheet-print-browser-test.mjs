@@ -20,7 +20,7 @@ const files = await json(path.join(references,'files.json'));
 // Optional package paths exercise the same host plus tighter printable areas.
 const requested = process.argv.slice(3).map(directory=>path.resolve(directory));
 const starter = path.join(kit,'docs/agent-examples/starter-worksheet');
-const folders = requested.length ? requested : [starter,
+const folders = requested.length ? requested : [starter, path.join(kit,'docs/agent-examples/starter-chart'),
   ...files.filter(f=>f.endsWith('/manifest.json')).map(f=>path.join(references,path.dirname(f)))];
 const temporary = await mkdtemp(path.join(tmpdir(),'worksheet-proof-'));
 const pdf = path.join(temporary,'proof.pdf');
@@ -39,7 +39,18 @@ try {
     if(requested.length)await promisify(execFile)(process.execPath,[
       path.join(kit,'scripts/check-interactive-material.mjs'),'--source-dir',directory,'--require-print']);
     const manifest = await json(path.join(directory,'manifest.json'));
+    if (!requested.length && !manifest.print) continue;
+    await page.emulateMedia({media:'screen'});
     await page.goto(pathToFileURL(path.join(directory,manifest.entry)).href);
+    if (!requested.length) {
+      // Print-only text masking must not hide answers in the bundled worksheets.
+      const invisible = await page.locator('textarea:visible, input:is([type=text],[type=number],:not([type])):visible')
+        .evaluateAll(fields => fields.filter(field => {
+          const style = getComputedStyle(field);
+          return style.webkitTextFillColor === 'rgba(0, 0, 0, 0)' || style.fontSize === '0px' || style.opacity === '0';
+        }).map(field => field.id || field.name));
+      assert.deepEqual(invisible, [], manifest.id + ' hides screen answers in ' + invisible.join(', '));
+    }
     await page.emulateMedia({media:'print'});
     await page.evaluate(async()=>{
       await document.fonts.ready;
@@ -66,14 +77,37 @@ try {
     pages += count;
   }
   for (const [content,reason] of [
-    ['<p>First</p><p style="break-before:page">Unexpected</p>',/statt 1 Seiten/],
+    ['<p>First</p><p style="break-before:page">Unexpected</p>',/statt 1 Seiten.*Feldhöhen/],
     ['',/Leere Seite/],
-    ['<p style="margin:0">Too close</p>',/A4-Rand/],
+    ['<p style="margin:0">Too close</p>',/A4-Rand.*13 mm.*10 mm.*Gemessen in mm/],
   ]) {
     await page.setContent('<style>@page{size:A4;margin:0}body{margin:0}</style>'+content);
     await page.pdf({path:pdf,preferCSSPageSize:true});
     await assert.rejects(check(starter,1),reason);
   }
+  // A package can separate screen layout and print layout. Neither a screen
+  // rule nor a responsive rule should leak into the live teacher document.
+  const isolation = path.join(temporary,'screen-styles');
+  await mkdir(isolation);
+  await writeFile(path.join(isolation,'index.html'),`<!doctype html><head>
+    <style media="screen">body { visibility:hidden }</style>
+    <link rel="stylesheet" media="(min-width: 1px)" href="sheet.css">
+    </head><body><section class="page">Worksheet</section>
+    <style>body { padding-left: 35px }</style></body>`);
+  await writeFile(path.join(isolation,'sheet.css'),'body { margin-left:41px }');
+  const layout = () => host.page.evaluate(()=>{
+    const {visibility,marginLeft,paddingLeft} = getComputedStyle(document.body);
+    return [visibility,marginLeft,paddingLeft];
+  });
+  const originalLayout = await layout();
+  await host.mount(isolation,{print:{entry:'index.html',orientation:'portrait'}});
+  assert.deepEqual(await layout(),originalLayout,'Worksheet CSS changed the teacher view');
+  await host.page.emulateMedia({media:'print'});
+  assert.deepEqual(await layout(),['visible','41px','35px']);
+  await host.page.emulateMedia({media:null});
+  await host.page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  await host.cleaned();
+
   const fixture = path.join(temporary,'proof-sheet');
   await mkdir(fixture);
   const manifest = {...await json(path.join(starter,'manifest.json')),id:'proof-sheet'};
@@ -122,7 +156,7 @@ try {
   await check(fixture,1);
   await page.addStyleTag({content:'@page{size:A4 landscape;margin:15mm 13mm !important}'});
   await page.pdf({path:pdf,preferCSSPageSize:true});
-  await assert.rejects(check(fixture,1),/statt 1 Seiten/);
+  await assert.rejects(check(fixture,1),/statt 1 Seiten.*Feldhöhen/);
   manifest.print.orientation='portrait';
   await save();
   await rm(pdf);

@@ -1,0 +1,18 @@
+{
+  "goal": "Heute lernst du, wie du Bilder auf der Tafel platzierst. Das erste zeige ich dir, das zweite setzt du selbst daneben.",
+  "canvas": "Die große freie Fläche ist deine digitale Tafel. Wir nennen sie auch Canvas. Hier entsteht gleich unser Tafelbild.",
+  "tools": "Schau mal an den unteren Rand. Dort findest du die Werkzeugleiste.",
+  "open": "Rechts von den Zeichenwerkzeugen findest du ein Blatt mit einem Plus. Damit öffne ich die Materialablage.",
+  "library": "Die Materialablage gehört zu deiner Unterrichtsstunde. Hier sammelst du zum Beispiel Bilder und Arbeitsblätter.",
+  "panel": "Rechts siehst du jetzt die Bilder für diese Stunde. Oben ist der Morgen, darunter die Nacht.",
+  "compare": "Beide Bilder sind schon in der Ablage. Schau jetzt nach links. Die Tafel ist noch leer.",
+  "purpose": "Damit du ein Bild auf der Tafel zeigen kannst, ziehst du es aus der Ablage an die gewünschte Stelle.",
+  "pick": "Ich klicke auf das kleine Bild vom Morgen und halte die Maustaste gedrückt.",
+  "drag": "Mit gedrückter Maustaste ziehe ich das Bild nach links auf die freie Fläche.",
+  "drop": "Jetzt lasse ich die Maustaste los. Du siehst das Bild auf der Tafel und rechts in der Ablage.",
+  "placed": "Das kleine Häkchen zeigt dir, dass das Bild schon auf der Tafel liegt.",
+  "try": "Jetzt bist du dran. Zieh das Bild von der Nacht auf die Tafel, direkt neben den Sonnenaufgang.",
+  "reopen": "Öffne die Materialablage, um weiterzumachen.",
+  "missing": "Hol auch das Morgenbild wieder auf die Tafel.",
+  "done": "Geschafft! Jetzt kannst du beide Bilder verschieben und die Werkzeuge ausprobieren."
+}

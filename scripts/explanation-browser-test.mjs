@@ -109,6 +109,45 @@ try {
   const interrupted = await local();
   await interrupted.locator('#toggle').click();
   await interrupted.waitForFunction(()=>window.tafelraumPlayback.getStatus().position > .3);
+  // Measure the actual board magnification while the native player keeps
+  // its original layout, audio and input targets.
+  const layout = () => interrupted.evaluate(() =>
+    ['main', '#stage', '#caption', '#toggle', '#seek'].flatMap(selector => {
+      const {x,y,width,height} = document.querySelector(selector).getBoundingClientRect();
+      return [x,y,width,height];
+    }));
+  const initial = await layout();
+  const start = await interrupted.evaluate(() => document.querySelector('audio').currentTime);
+  const camera = await host.evaluate(() => {
+    const {scrollX,scrollY} = window.clipFixture.api.getAppState();
+    return {scrollX,scrollY};
+  });
+  const playerFrame = await interrupted.frameElement();
+  const originalWidth = await playerFrame.evaluate(el => el.getBoundingClientRect().width);
+  for (const zoom of [2,1]) {
+    await host.evaluate(({camera,value}) => {
+      const {api} = window.clipFixture;
+      const film = api.getSceneElements().find(e => e.customData?.materialKind === 'interactive-html');
+      // Keep the controls in view while magnifying, then restore the camera.
+      const offset = value === 1 ? camera : {scrollX:20-film.x,scrollY:440-film.y-film.height};
+      api.updateScene({appState:{...offset,zoom:{value}}});
+    },{camera,value:zoom});
+    await host.waitForFunction(({frame,width}) =>
+      Math.abs(frame.getBoundingClientRect().width - width) < 1,
+      {frame:playerFrame, width:originalWidth * zoom}, {timeout:3000});
+    const current = await layout();
+    assert.ok(current.every((n,i) => Math.abs(n-initial[i]) < 1),
+      JSON.stringify({zoom, initial, current}));
+    if (zoom === 2) {
+      for (const volume of [0,1]) {
+        await interrupted.click('#volume');
+        assert.equal(await interrupted.evaluate(() => window.tafelraumPlayback.getStatus().volume),volume);
+      }
+    }
+    assert.ok(await interrupted.evaluate(() =>
+      window.tafelraumPlayback.getStatus().playing && !document.querySelector('audio').paused));
+  }
+  assert.ok(await interrupted.evaluate(t => document.querySelector('audio').currentTime > t, start));
   const checkpoint = await interrupted.evaluate(()=>{
     const audio = document.querySelector('audio');
     audio.dispatchEvent(new Event('error'));

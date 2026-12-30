@@ -1,7 +1,7 @@
 // Exercise the archive menu and the actual lesson-save boundary on an isolated archive.
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -84,6 +84,97 @@ try {
 
   await page.goto(origin);
   await current(a);
+  // A protected last lesson must still be operable without reaching for the mouse.
+  await row(a).press("Shift+F10");
+  const menu = page.getByRole("menu", {name: "Aktionen für " + a});
+  await menu.waitFor();
+  const focused = () => menu.locator("button:focus").allTextContents();
+  assert.deepEqual(await focused(), ["Kopieren"]);
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await focused(), ["Umbenennen"], "Skip disabled delete when wrapping");
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await focused(), ["Kopieren"]);
+  await page.keyboard.press("End");
+  assert.deepEqual(await focused(), ["Umbenennen"]);
+  await page.keyboard.press("Home");
+  assert.deepEqual(await focused(), ["Kopieren"]);
+  await page.keyboard.press("Escape");
+  await menu.waitFor({state:"hidden"});
+  assert.ok(await row(a).evaluate(element => document.activeElement === element));
+
+  // Simulate a long archive by restricting the real tree's scroll area.
+  const tree = page.locator(".archive-tree");
+  await tree.evaluate(el => { el.style.maxHeight = "120px"; });
+  await row(a).click({button: "right"});
+  await menu.waitFor();
+  await page.locator(".topbar").dispatchEvent("scroll");
+  assert.ok(await menu.isVisible(), "Unrelated scrolling must not dismiss the menu");
+  await tree.dispatchEvent("scroll");
+  assert.ok(await menu.isVisible(), "A queued scroll with no further row movement must preserve the menu");
+  const distance = await tree.evaluate(el => {
+    const start = el.scrollTop;
+    el.scrollTop = start === 0 ? 20 : 0;
+    return Math.abs(el.scrollTop - start);
+  });
+  assert.ok(distance > 0, "The archive row must actually move");
+  await menu.waitFor({state: "detached", timeout: 3000});
+  await tree.evaluate(el => { el.style.removeProperty("max-height"); el.scrollTop = 0; });
+  await row(a).press("Shift+F10");
+  await menu.waitFor();
+  await page.setViewportSize({width: 1024, height: 600});
+  await menu.waitFor({state: "detached", timeout: 3000});
+  assert.ok(await row(a).evaluate(el => el === document.activeElement));
+  await page.setViewportSize({width: 1440, height: 1000});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+  await row(a).press("Shift+F10");
+  await menu.locator("button:focus").press("Enter");
+  await menu.waitFor({state:"hidden"});
+  const copied = page.locator(".lesson-link.is-copy-source");
+  await copied.waitFor();
+  assert.ok(await row(a).evaluate(element => document.activeElement === element));
+  const settings = button("Einstellungen");
+  await settings.click();
+  const popover = page.getByRole("group", {name:"Einstellungen"});
+  await popover.waitFor();
+  await page.keyboard.press("Escape");
+  await popover.waitFor({state:"hidden"});
+  assert.equal(await copied.count(), 1, "Dismissing settings must preserve the archive copy");
+  await settings.press("Enter");
+  await button("Tastenkürzel").press("Enter");
+  const help = page.getByRole("dialog", {name:"Tastenkürzel"});
+  await help.waitFor();
+  await page.keyboard.press("Escape");
+  await help.waitFor({state:"hidden"});
+  assert.ok(await popover.isVisible());
+  assert.equal(await copied.count(), 1, "The shortcut dialog owns the first Escape");
+  await page.keyboard.press("Escape");
+  await popover.waitFor({state:"hidden"});
+  assert.ok(await settings.evaluate(element => document.activeElement === element));
+  assert.equal(await copied.count(), 1, "Returning focus to settings must preserve the archive copy");
+  await settings.press("Enter");
+  await page.locator(".settings-version").press("Enter");
+  const version = page.getByRole("dialog", {name:/^Version/});
+  await version.waitFor();
+  await settings.focus();
+  await page.keyboard.press("Escape");
+  await version.waitFor({state:"hidden"});
+  assert.equal(await copied.count(), 1, "The version dialog handles Escape even with focus outside it");
+  const classTrigger = page.locator(".class-picker-trigger");
+  await classTrigger.press("ArrowDown");
+  await page.locator(".class-picker-actions").getByRole("button", {name:"Umbenennen"}).press("Enter");
+  const editor = page.locator(".class-picker-editor");
+  assert.deepEqual(await editor.locator("button").allTextContents(), ["", ""]);
+  await editor.getByRole("button", {name:"Speichern"}).locator("svg.lucide-check").waitFor();
+  await editor.getByRole("button", {name:"Abbrechen"}).locator("svg.lucide-x").waitFor();
+  await page.locator("#class-picker-name").press("Escape");
+  await page.locator('.class-picker-option[aria-current="true"]:focus').waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".class-picker-popover").waitFor({state:"hidden"});
+  assert.ok(await classTrigger.evaluate(element => document.activeElement === element));
+  assert.equal(await copied.count(), 1, "Dismissing the class editor and picker must preserve the archive copy");
+  await page.keyboard.press("Escape");
+  await copied.waitFor({state:"hidden"});
   const aId = "lesson-start";
   const originalA = await draw(aId, 400);
   await row(a).click({button: "right"});
@@ -101,13 +192,49 @@ try {
   await Promise.all([confirmedCatalog(c => c.lessons.some(l => l.title === b)), title.press("Enter")]);
   await current(b);
   const bId = (await catalog()).lessons.find(l => l.title === b).id;
+  async function checkArchivePin() {
+    await page.waitForFunction(() => {
+      const pin = document.querySelector('.archive-path circle[opacity="1"]');
+      const title = document.querySelector('.lesson-link[aria-current="page"] .lesson-link-title');
+      if (!pin || !title) return false;
+      const dot = pin.getBoundingClientRect();
+      const line = title.getBoundingClientRect();
+      return dot.width > 0 && dot.right < line.left &&
+        Math.abs(dot.top + dot.height / 2 - line.top - parseFloat(getComputedStyle(title).lineHeight) / 2) < 1;
+    });
+  }
+  await checkArchivePin();
   await row(a).click();
   await current(a);
+  await checkArchivePin();
+  // Native keyboard toggles must not change the active lesson. With reduced
+  // motion the path ends at the closed series and resumes at its title.
+  await page.emulateMedia({reducedMotion: "reduce"});
+  const branch = page.locator(".archive-series > summary").first();
+  await branch.press("Enter");
+  await page.locator('.archive-path circle[opacity="0"]').waitFor({state: "attached"});
+  assert.equal(await page.locator('.lesson-link[aria-current="page"]').getAttribute("data-lesson-id"), aId);
+  await branch.press("Enter");
+  await checkArchivePin();
+  // The panel owns its disclosure. A round trip must keep the same native
+  // details element, focus target and active lesson, even with motion disabled.
+  await branch.press("Enter");
+  const closedSeries = await branch.elementHandle();
+  await page.locator(".archive-toggle").press("Enter");
+  await page.locator(".archive-edge:focus").waitFor();
+  assert.equal(await page.locator("#archive-navigation").evaluate(panel => panel.inert), true);
+  await page.keyboard.press("Enter");
+  await page.locator(".archive-toggle:focus").waitFor();
+  assert.ok(await closedSeries.evaluate(summary => summary.isConnected && !summary.parentElement.open));
+  await branch.press("Enter");
+  await checkArchivePin();
+  await current(a);
+  await page.emulateMedia({reducedMotion: "no-preference"});
   await trash(a, false);
   assert.deepEqual((await catalog()).trash, []);
 
   // Prevent a successful switch by failing the final board write.
-  const failSave = route => route.request().method() === "PUT"
+  const failSave = route => ["PUT", "POST"].includes(route.request().method())
     ? route.fulfill({status: 503, json: {error: "Synthetischer Speicherfehler"}}) : route.continue();
   await page.route(boardUrl(aId), failSave);
   await trash(a);
@@ -121,16 +248,16 @@ try {
     const gate = Promise.withResolvers();
     releaseSave = gate.resolve;
     const holdSave = async route => {
-      if (route.request().method() !== "PUT") return route.continue();
+      if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
       await gate.promise;
       await route.continue();
     };
     await page.route(boardUrl(aId), holdSave);
-    const saving = page.waitForRequest(r => r.url() === boardUrl(aId) && r.method() === "PUT");
+    const saving = page.waitForRequest(r => r.url() === boardUrl(aId) && ["PUT", "POST"].includes(r.method()));
     await trash(name, true, target);
     await saving;
     await Promise.all([confirmedCatalog(c => c.trash.some(i => i.id === fallbackId)), trash(fallbackName)]);
-    const saved = page.waitForResponse(r => r.url() === boardUrl(aId) && r.request().method() === "PUT" && r.ok());
+    const saved = page.waitForResponse(r => r.url() === boardUrl(aId) && ["PUT", "POST"].includes(r.request().method()) && r.ok());
     releaseSave();
     await saved;
     await page.unroute(boardUrl(aId), holdSave);
@@ -224,7 +351,7 @@ try {
   const ack = Promise.withResolvers();
   releaseSave = ack.resolve;
   const delayAck = async route => {
-    if (route.request().method() !== "PUT") return route.continue();
+    if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
     const response = await route.fetch();
     committed.resolve(response.status());
     await ack.promise;
@@ -239,7 +366,7 @@ try {
   await trash(b);
   await (await hidden).finished();
   await row(b).waitFor({state: "detached"});
-  const acknowledged = page.waitForResponse(r => r.url() === boardUrl(aId) && r.request().method() === "PUT" && r.ok());
+  const acknowledged = page.waitForResponse(r => r.url() === boardUrl(aId) && ["PUT", "POST"].includes(r.request().method()) && r.ok());
   releaseSave();
   await (await acknowledged).finished();
   await page.unroute(boardUrl(aId), delayAck);
@@ -301,6 +428,7 @@ try {
   const restored = await catalog();
   assert.deepEqual(restored.trash.map(item => item.id), [aId]);
   restored.trash = [];
+  restored.lessons.find(lesson => lesson.id === aId).title = "Extern bestätigt";
   assert.ok((await fetch(catalogUrl, {method: "PUT", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({catalog: restored})})).ok);
   await row(b).click({button: "right"});
@@ -313,6 +441,33 @@ try {
   deleteAck.resolve();
   await renamed;
   assert.deepEqual((await catalog()).trash, [], "the queued rename must not replay the acknowledged delete");
+  assert.equal((await catalog()).lessons.find(lesson => lesson.id === aId).title, "Extern bestätigt",
+    "the queued rename must preserve another lesson's confirmed title");
+  // Deleting the current class opens the fallback lesson. Browsing a third class stays independent.
+  const profilePath = path.join(archive, "archive.json");
+  const profile = JSON.parse(await readFile(profilePath, "utf8"));
+  profile.classes.push({id:"fallback", label:"Zielklasse"}, {id:"browse", label:"Andere Klasse"});
+  const ids = {classId:"fallback", subjectId:"fallback-subject", seriesId:"fallback-series"};
+  profile.catalog.subjects.push({id:ids.subjectId, classId:ids.classId, label:"Fach"});
+  profile.catalog.series.push({...ids, id:ids.seriesId, label:"Reihe", archiveRole:"navigation"});
+  profile.catalog.lessons.push({...profile.catalog.lessons[0], ...ids, id:"fallback-lesson", title:"Zielstunde"});
+  await writeFile(profilePath, JSON.stringify(profile));
+  await page.reload();
+  await current("Dritte Stunde");
+  const picker = page.locator(".class-picker-trigger");
+  await page.route(boardUrl(thirdId), async route => {
+    if (!["PUT", "POST"].includes(route.request().method())) return route.continue();
+    const response = await route.fetch();
+    await picker.click();
+    await page.locator(".class-picker-option").filter({hasText:"Andere Klasse"}).click();
+    await route.fulfill({response});
+  });
+  await picker.click();
+  page.once("dialog", dialog => dialog.accept());
+  await Promise.all([confirmedCatalog(cat => cat.trash.some(item => item.kind === "class")), button("Löschen").click()]);
+  await page.locator(".topbar-lesson-title").filter({hasText:"Zielstunde"}).waitFor();
+  assert.equal(await picker.textContent(), "Andere Klasse");
+  assert.equal(await page.evaluate(() => localStorage.getItem("tafelraum-active-class")), "browse");
   console.log(engine, "– Manueller Wechsel mit ausgeblendetem Ziel, Strich in A, Reload und sichtbares Ziel bestanden.");
   console.log(engine, "– Papierkorbschutz, Speicherfehler, Wechselziel, Reload und Wiederherstellung bestanden.");
 } finally {

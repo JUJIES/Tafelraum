@@ -1,3 +1,4 @@
+import { segmentsWithinRadius } from "./segment-distance.ts";
 import polygonClipping, { type MultiPolygon } from "polygon-clipping";
 
 export type MarkerPoint = readonly [number, number];
@@ -17,6 +18,7 @@ type MarkerBuildState = {
 
 const markerBuildStates = new WeakMap<MarkerUnionCache, MarkerBuildState>();
 
+export const markerWidth = (toolWidth: number) => toolWidth * 4.25;
 export const markerOpacity = 32;
 export const markerRole = "marker-ribbon";
 
@@ -80,7 +82,13 @@ function smoothedCenter(input: readonly MarkerPoint[], index: number) {
     + (current[1] - before[1]) * (after[1] - current[1]) < 0) {
     return [start, current, end].map(snappedPoint);
   }
-  const steps = Math.max(2, Math.min(12, Math.ceil(Math.hypot(end[0] - start[0], end[1] - start[1]) / 3)));
+  // On gentle runs, join the two midpoints directly. The maximum
+  // displacement from the quadratic is |2*control - start - end| / 4.
+  // Limit it to 5% of the chord (0.2 CSS px at normal marker spacing).
+  // This averages out fine wobble and saves one swept face and union.
+  const chord = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const deviation = Math.hypot(2 * current[0] - start[0] - end[0], 2 * current[1] - start[1] - end[1]) / 4;
+  const steps = deviation <= chord * 0.05 ? 1 : Math.max(2, Math.min(12, Math.ceil(chord / 3)));
   const points: MarkerPoint[] = [];
   for (let step = index === 1 ? 0 : 1; step <= steps; step++) {
     const t = step / steps, u = 1 - t;
@@ -164,6 +172,38 @@ function unionFaces(faces: MultiPolygon) {
   return batches[0];
 }
 
+export type MarkerCursor = Pick<MarkerBuildState, "nextCenter" | "stableLast" | "stableAngle">;
+
+// The last sample is provisional until it has a successor. Both raster
+// preview and polygon assembly advance exactly the same nib and centreline.
+export function sweepMarker(state: MarkerCursor, input: readonly MarkerPoint[], width: number, tip: MarkerPoint) {
+  const newFaces: MultiPolygon = [];
+  for (let index = state.nextCenter; index < input.length - 1; index++) {
+    const smoothed = smoothedCenter(input, index);
+    state.stableAngle = appendSweptFaces(newFaces, state.stableLast, smoothed, width, state.stableAngle);
+    state.stableLast = smoothed.at(-1) ?? state.stableLast;
+  }
+  state.nextCenter = Math.max(state.nextCenter, input.length - 1);
+  const tailFaces: MultiPolygon = [];
+  appendSweptFaces(tailFaces, state.stableLast, [snappedPoint(input[input.length - 1]), snappedPoint(tip)], width, state.stableAngle);
+  return {newFaces, tailFaces};
+}
+
+export type MarkerCheckpoint = MarkerCursor & { stable: MultiPolygon };
+
+export function markerCheckpoint(cache: MarkerUnionCache): MarkerCheckpoint {
+  const {nextCenter, stableLast, stableAngle, stable} = markerBuildStates.get(cache)!;
+  return {nextCenter, stableLast, stableAngle, stable};
+}
+
+// Resume on the original append-only sampler. Merge the remaining faces
+// and actual release tip together to avoid sweeping the prefix twice.
+export function finishMarker(checkpoint: MarkerCheckpoint, input: readonly MarkerPoint[], width: number, tip: MarkerPoint) {
+  const {newFaces, tailFaces} = sweepMarker({...checkpoint}, input, width, tip);
+  const rest = unionFaces([...newFaces, ...tailFaces]);
+  return geometryFromOutline(polygonOutline(checkpoint.stable.length ? union(checkpoint.stable, rest) : rest));
+}
+
 function buildMarker(input: readonly MarkerPoint[], width: number, cache?: MarkerUnionCache, tip = input[input.length - 1]) {
   let state = cache ? markerBuildStates.get(cache) : undefined;
   if (!state || state.input !== input || state.width !== width || state.nextCenter > input.length - 1) {
@@ -172,19 +212,11 @@ function buildMarker(input: readonly MarkerPoint[], width: number, cache?: Marke
   }
   if (state.result && state.resultLength === input.length
     && state.resultTip?.[0] === tip[0] && state.resultTip?.[1] === tip[1]) return state.result;
-  const newFaces: MultiPolygon = [];
-  for (let index = state.nextCenter; index < input.length - 1; index++) {
-    const smoothed = smoothedCenter(input, index);
-    state.stableAngle = appendSweptFaces(newFaces, state.stableLast, smoothed, width, state.stableAngle);
-    state.stableLast = smoothed.at(-1) ?? state.stableLast;
-  }
-  state.nextCenter = Math.max(state.nextCenter, input.length - 1);
+  const {newFaces, tailFaces} = sweepMarker(state, input, width, tip);
   if (newFaces.length) {
     const addition = unionFaces(newFaces);
     state.stable = state.stable.length ? union(state.stable, addition) : addition;
   }
-  const tailFaces: MultiPolygon = [];
-  appendSweptFaces(tailFaces, state.stableLast, [snappedPoint(input[input.length - 1]), snappedPoint(tip)], width, state.stableAngle);
   const tail = unionFaces(tailFaces);
   const result = state.stable.length && tail.length ? union(state.stable, tail) : state.stable.length ? state.stable : tail;
   state.result = result;
@@ -201,6 +233,10 @@ export function markerOutline(input: readonly MarkerPoint[], width: number, cach
   // repeated passes stay one translucent painted area instead of XOR holes.
   const polygons = buildMarker(input, width, cache, tip);
   if (!polygons.length) return markerStamp(input[0], width);
+  return polygonOutline(polygons);
+}
+
+function polygonOutline(polygons: MultiPolygon) {
   const anchor = polygons[0][0][0];
   const outline: MarkerPoint[] = [anchor];
   // Retraced bridges have zero area. Retain genuine interior holes (e.g. a
@@ -212,7 +248,10 @@ export function markerOutline(input: readonly MarkerPoint[], width: number, cach
 }
 
 export function markerGeometry(points: readonly MarkerPoint[], width: number, cache?: MarkerUnionCache, tip = points[points.length - 1]) {
-  const outline = markerOutline(points, width, cache, tip);
+  return geometryFromOutline(markerOutline(points, width, cache, tip));
+}
+
+function geometryFromOutline(outline: MarkerPoint[]) {
   if (!outline.length) throw new Error("A marker needs at least one point.");
   const [x, y] = outline[0];
   let minX = x, maxX = x, minY = y, maxY = y;
@@ -242,24 +281,26 @@ export function markerContainsPoint(points: readonly MarkerPoint[], point: { x: 
   return winding !== 0;
 }
 
-/** Hit the painted ribbon, excluding its retraced zero-area bridges. */
-export function markerRibbonHit(points: readonly MarkerPoint[], point: { x: number; y: number }, radius: number) {
+/** Sweep the whole eraser segment once. Only nearby edges can contribute,
+ * and retraced bridges cancel in pairs even when the sweep crosses them. */
+export function markerRibbonHit(points: readonly MarkerPoint[], point: { x: number; y: number }, radius: number, previous = point) {
   if (markerContainsPoint(points, point)) return true;
-  const edges = new Map<string, { a: MarkerPoint; b: MarkerPoint; winding: number }>();
+  const start: MarkerPoint = [previous.x, previous.y], end: MarkerPoint = [point.x, point.y];
+  const left = Math.min(start[0], end[0]) - radius, right = Math.max(start[0], end[0]) + radius;
+  const top = Math.min(start[1], end[1]) - radius, bottom = Math.max(start[1], end[1]) + radius;
+  const edges = new Map<string, number>();
   for (let index = 1; index < points.length; index++) {
     const a = points[index - 1], b = points[index];
-    const aKey = `${a[0]},${a[1]}`, bKey = `${b[0]},${b[1]}`;
-    if (aKey === bKey) continue;
-    const key = aKey < bKey ? `${aKey}:${bKey}` : `${bKey}:${aKey}`;
-    const edge = edges.get(key) ?? { a, b, winding: 0 };
-    edge.winding += aKey < bKey ? 1 : -1;
-    edges.set(key, edge);
+    if (Math.max(a[0], b[0]) < left || Math.min(a[0], b[0]) > right
+      || Math.max(a[1], b[1]) < top || Math.min(a[1], b[1]) > bottom) continue;
+    if (a[0] === b[0] && a[1] === b[1]) continue;
+    const forward = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+    const from = forward ? a : b, to = forward ? b : a;
+    if (!segmentsWithinRadius(start, end, from, to, radius)) continue;
+    const key = `${from}:${to}`;
+    const winding = (edges.get(key) ?? 0) + (forward ? 1 : -1);
+    if (winding) edges.set(key, winding);
+    else edges.delete(key);
   }
-  for (const { a, b, winding } of edges.values()) {
-    if (!winding) continue;
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const t = Math.max(0, Math.min(1, ((point.x - a[0]) * dx + (point.y - a[1]) * dy) / (dx * dx + dy * dy)));
-    if (Math.hypot(point.x - a[0] - t * dx, point.y - a[1] - t * dy) <= radius) return true;
-  }
-  return false;
+  return edges.size > 0;
 }

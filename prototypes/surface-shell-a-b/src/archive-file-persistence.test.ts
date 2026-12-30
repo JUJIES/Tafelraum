@@ -247,6 +247,33 @@ for (const { firstFails, successorFails } of [
   });
 }
 
+test("board transport can start early but a failed material check cannot adopt a revision or a reset", async t => {
+  const archive = await freshArchive();
+  archive.restoreFileCanvasRevision("target", '"base"');
+  const responses = [
+    Response.json(snapshot, { headers: { ETag: '"discarded"' } }),
+    Response.json({}, { status: 404 }),
+    Response.json(snapshot, { headers: { ETag: '"ready"' } }),
+  ];
+  const fetchBoard = t.mock.method(globalThis, "fetch", async () => responses.shift());
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const check = Promise.withResolvers<void>();
+    const load = archive.loadFileCanvasSnapshot("target", undefined, check.promise);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fetchBoard.mock.callCount(), attempt);
+    assert.equal(archive.fileCanvasRevision("target"), '"base"');
+    if (attempt < 3) {
+      check.reject(new Error("Material list unavailable"));
+      await assert.rejects(load, /Material list unavailable/);
+      assert.equal(archive.fileCanvasRevision("target"), '"base"');
+    } else {
+      check.resolve();
+      assert.deepEqual(await load, snapshot);
+      assert.equal(archive.fileCanvasRevision("target"), '"ready"');
+    }
+  }
+});
+
 test("a material cleanup only adopts a matching board and never adopts an archive reset", async t => {
   const archive = await freshArchive();
   const cleanedSnapshot = { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 1 } };
@@ -335,19 +362,193 @@ for (const success of [true, false]) {
   test(`a queued rename ${success ? "forgets confirmed" : "retries failed"} trash edits`, async t => {
     const archive = await freshArchive();
     const sent: string[][] = [];
+    const records: string[][] = [];
     const ack = Promise.withResolvers<Response>();
     t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       sent.push(body.trashChanges);
+      records.push(body.catalogChanges);
       return sent.length === 1 ? ack.promise : ok({ catalog: body.catalog });
     });
     const catalog = { trash: [{ kind: "lesson", id: "first" }] } as never;
-    const remove = archive.saveFileArchiveCatalog(catalog, ["lesson:first"]);
-    const rename = archive.saveFileArchiveCatalog(catalog, []);
+    const remove = archive.saveFileArchiveCatalog(catalog, {trashChanges: ["lesson:first"], catalogChanges: ["subjects:english"]});
+    const rename = archive.saveFileArchiveCatalog(catalog, {trashChanges: [], catalogChanges: ["lessons:second"]});
     ack.resolve(success ? ok({ catalog }) : Response.json({ error: "disk" }, { status: 503 }));
     if (success) await remove;
     else await assert.rejects(remove, /disk/);
     await rename;
     assert.deepEqual(sent, [["lesson:first"], success ? [] : ["lesson:first"]]);
+    assert.deepEqual(records, [["subjects:english"], success ? ["lessons:second"] : ["subjects:english", "lessons:second"]]);
   });
 }
+
+test("opening a lesson consumes only its own board once and waits for recovery checks", async t => {
+  const archive = await freshArchive();
+  const fetchBoard = t.mock.method(globalThis, "fetch", async () =>
+    Response.json(snapshot, { headers: { ETag: '"loaded"' } }));
+  const opening = archive.beginBoardRead("target");
+  assert.equal(fetchBoard.mock.callCount(), 1);
+  const check = Promise.withResolvers<void>();
+  const load = archive.loadFileCanvasSnapshot("target", undefined, check.promise, opening);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(archive.fileCanvasRevision("target"), undefined);
+  check.resolve();
+  assert.deepEqual(await load, snapshot);
+  assert.equal(archive.fileCanvasRevision("target"), '"loaded"');
+  assert.equal(fetchBoard.mock.callCount(), 1);
+  await archive.loadFileCanvasSnapshot("target", undefined, undefined, opening);
+  assert.equal(fetchBoard.mock.callCount(), 2);
+  const unrelated = archive.beginBoardRead("other");
+  await archive.loadFileCanvasSnapshot("target", undefined, undefined, unrelated);
+  assert.equal(fetchBoard.mock.callCount(), 4);
+  assert.equal(archive.fileCanvasRevision("other"), undefined);
+});
+
+test("a prepared reset cannot replace a revision changed during startup", async t => {
+  const archive = await freshArchive();
+  archive.restoreFileCanvasRevision("target", '"base"');
+  const responses = [
+    new Response(null, { status: 404 }),
+    Response.json(snapshot, { headers: { ETag: '"new"' } }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const check = Promise.withResolvers<void>();
+  const load = archive.loadFileCanvasSnapshot("target", undefined, check.promise, archive.beginBoardRead("target"));
+  archive.acceptMaterialCleanupRevision("target", { previous: '"base"', revision: '"new"' });
+  check.resolve();
+  assert.deepEqual(await load, snapshot);
+  assert.equal(archive.fileCanvasRevision("target"), '"new"');
+});
+
+test("opening discards a stale board even when the revision changes while decoding", async t => {
+  const archive = await freshArchive();
+  const decoding = Promise.withResolvers<void>();
+  const decoded = Promise.withResolvers<typeof snapshot>();
+  const stale = Response.json(snapshot, { headers: { ETag: '"old"' } });
+  t.mock.method(stale, "json", () => { decoding.resolve(); return decoded.promise; });
+  const current = { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 42 } };
+  const responses = [stale, Response.json(current, { headers: { ETag: '"new"' } })];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const load = archive.loadFileCanvasSnapshot("target", undefined, undefined, archive.beginBoardRead("target"));
+  await decoding.promise;
+  archive.restoreFileCanvasRevision("target", '"new"');
+  decoded.resolve(snapshot);
+  assert.deepEqual(await load, current);
+  assert.equal(archive.fileCanvasRevision("target"), '"new"');
+});
+
+test("a failed startup check discards a prepared board without adopting its revision", async t => {
+  const archive = await freshArchive();
+  const response = Response.json(snapshot, { headers: { ETag: '"unused"' } });
+  t.mock.method(globalThis, "fetch", async () => response);
+  const opening = archive.beginBoardRead("target");
+  const check = Promise.reject(new Error("Material list unavailable"));
+  await assert.rejects(archive.loadFileCanvasSnapshot("target", undefined, check, opening), /Material list unavailable/);
+  assert.equal(archive.fileCanvasRevision("target"), undefined);
+  assert.equal(response.bodyUsed, false);
+  assert.equal(opening.take("target"), undefined);
+});
+
+test("a delayed view acknowledgement keeps a return to the original view and never replaces an edit", async t => {
+  const archive = await freshArchive();
+  const previousWindow = globalThis.window;
+  Object.assign(globalThis, {window: {setTimeout, clearTimeout}});
+  t.after(() => {Object.assign(globalThis, {window: previousWindow});});
+  const view = {...snapshot, viewport: {...snapshot.viewport, scrollX: 30}};
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const sent: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    if (!init.method) return Response.json(snapshot, {headers: {
+      "ETag": '"r1"', "X-Tafelraum-Archive-Session": "one",
+    }});
+    sent.push([init.method, JSON.parse(String(init.body)), new Headers(init.headers).get("If-Match")]);
+    if (sent.length === 1) { started.resolve(); await release.promise; }
+    return ok({saved: true, revision: init.method === "PUT" ? '"r2"' : '"r1"'});
+  });
+  await archive.loadFileCanvasSnapshot("one");
+  assert.equal(archive.queueConfirmedView("one", view, false), true);
+  const first = archive.flushFileCanvasSnapshot("one");
+  await started.promise;
+  assert.equal(archive.queueConfirmedView("one", snapshot, false), true);
+  release.resolve();
+  await first;
+  await archive.flushFileCanvasSnapshot("one");
+  assert.deepEqual(sent, [["POST", {viewport: view.viewport}, '"r1"'], ["POST", {viewport: snapshot.viewport}, '"r1"']]);
+  const edited = {...view, elements: [{id: "new"} as never]};
+  assert.equal(archive.queueConfirmedView("one", edited, false), false);
+  archive.queueFileCanvasSnapshot("one", edited);
+  assert.equal(archive.queueConfirmedView("one", view, false), false);
+  await archive.flushFileCanvasSnapshot("one");
+  assert.deepEqual(sent.at(-1), ["PUT", edited, '"r1"']);
+});
+
+test("matching element versions cannot hide a changed drawing, clip or interactive state", async t => {
+  const archive = await freshArchive();
+  const original = {...snapshot, elements: [{id: "pen", version: 1, x: 10}]};
+  t.mock.method(globalThis, "fetch", async () => Response.json(original, {headers: {
+    "ETag": '"r1"', "X-Tafelraum-Archive-Session": "one",
+  }}));
+  const loaded = (await archive.loadFileCanvasSnapshot("one"))!;
+  assert.equal(archive.queueConfirmedView("one", loaded, true), true);
+  assert.equal(archive.queueConfirmedView("one", {...loaded, clips: [{id: "clip"} as never]}, true), false);
+  assert.equal(archive.queueConfirmedView("one", {...loaded, interactiveHtmlStates: {html: {} as never}}, true), false);
+  Object.assign(loaded.elements[0], {x: 25});
+  assert.equal(archive.queueConfirmedView("one", loaded, true), false);
+});
+
+test("the replica comparison uses the exact projection returned by this read", async t => {
+  const archive = await freshArchive();
+  const original = {...snapshot, elements: [{id: "sheet", version: 1} as never]};
+  const bodies = [original, snapshot];
+  t.mock.method(globalThis, "fetch", async () => Response.json(bodies.shift(), { headers: {
+    ETag: '"same"', "X-Tafelraum-Archive-Session": "one",
+  }}));
+  const first = (await archive.loadFileCanvasSnapshotWithEncoding("one"))!;
+  // Removing material can change what a GET returns without changing scene.json.
+  const second = (await archive.loadFileCanvasSnapshotWithEncoding("one"))!;
+  assert.equal(first.encoded, archive.encodeSnapshot(original));
+  assert.equal(second.encoded, archive.encodeSnapshot(snapshot));
+  assert.notEqual(first.encoded, second.encoded);
+  assert.equal(archive.queueConfirmedView("one", first.snapshot, true), false);
+  assert.equal(archive.queueConfirmedView("one", second.snapshot, true), true);
+  // A later in-place edit must not change the stored comparison.
+  Object.assign(second.snapshot, { clips: [{id: "new"}] });
+  assert.notEqual(second.encoded, archive.encodeSnapshot(second.snapshot));
+  assert.equal(archive.queueConfirmedView("one", second.snapshot, true), false);
+});
+
+test("queued retries keep the accepted bytes and comparison key across in-place edits", async t => {
+  const previousWindow = globalThis.window;
+  Object.assign(globalThis, { window: { setTimeout, clearTimeout } });
+  t.after(() => { Object.assign(globalThis, { window: previousWindow }); });
+  const archive = await freshArchive();
+  const bodies: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => {
+    if (!init?.method) return Response.json(snapshot, { headers: {
+      ETag: '"r1"', "X-Tafelraum-Archive-Session": "one",
+    } });
+    bodies.push(String(init.body));
+    return bodies.length === 1 ? Response.json({ error: "Disk full" }, { status: 503 }) : ok();
+  });
+  const scene = (await archive.loadFileCanvasSnapshot("one"))!;
+  const element = { id: "shape", x: 370, version: 1 };
+  scene.elements = [element as never];
+  const accepted = structuredClone(scene);
+  archive.queueFileCanvasSnapshot("one", scene);
+  element.x = 468;
+  await assert.rejects(archive.flushFileCanvasSnapshot("one"), /Disk full/);
+  element.x = 560;
+  element.version++;
+  scene.viewport.scrollX = 21;
+  await archive.flushFileCanvasSnapshot("one");
+  const encoded = archive.encodeSnapshot(accepted);
+  assert.deepEqual(bodies, [encoded, encoded]);
+  assert.equal(archive.queueConfirmedView("one", scene, true), false);
+  assert.equal(archive.queueConfirmedView("one", accepted, true), true);
+  accepted.viewport.scrollX = 10;
+  assert.equal(archive.queueConfirmedView("one", accepted, false), true);
+  accepted.viewport.scrollX = 20;
+  await archive.flushFileCanvasSnapshot("one");
+  assert.equal(JSON.parse(bodies[2]).viewport.scrollX, 10);
+});

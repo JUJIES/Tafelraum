@@ -181,10 +181,21 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.displayTest.actions.slice(window.displayTest.beforeStopActions)),['reserve','start','close']);
   await page.evaluate(()=>window.clipFixture.room.start());
   await page.waitForFunction(()=>window.clipFixture.room.state.ready);
-  await page.evaluate(async()=>{
+  const reconnected=await page.evaluate(async()=>{
+    const room=window.clipFixture.room;
+    const player=room.htmlPlayback;
+    // Simulate a visible player and an iframe reload after the rejected close.
+    const material={instanceId:'video',roomLocalId:'local',roomPlayback:true,x:0,y:0,width:20,height:20,angle:0};
+    player.getScene=()=>({generation:1,materials:[material],viewport:{x:0,y:0,width:100,height:100}});
+    const ready={type:'html-playback',channel:window.displayTest.channel,generation:1,instanceId:'video'};
+    player.receive(ready);
     window.displayTest.failClose=true;
-    await window.clipFixture.room.stop();
+    await room.stop();
+    player.clear();
+    player.receive(ready);
+    return player.hasOutputs;
   });
+  assert.equal(reconnected,true,'An open Room must accept the player again after a failed close');
   assert.equal(await page.evaluate(()=>window.clipFixture.room.state.active && Boolean(document.querySelector('#display-test-room'))),true);
   await page.evaluate(()=>window.clipFixture.room.retry());
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);

@@ -2,12 +2,8 @@ import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto'
 import {mkdir, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {teacherMac, kitRoot, serverModule, vendor} from './host-layout.mjs';
-import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
-import {connectLessons} from './lesson.mjs';
+import {teacherMac, kitRoot, lessonChatPrefix, serverModule, vendor} from './host-layout.mjs';
 import {readJson} from './read-json.mjs';
-import {checkSandbox} from './sandbox-check.mjs';
-import {personalMedia} from './personal-media.mjs';
 
 export async function createPersonalLessonChat(archive, getOrigin, approval, captureCanvas) {
   if (!teacherMac) throw Error('Der Unterrichtsassistent benötigt die passende Mac-Version.');
@@ -34,6 +30,11 @@ export async function createPersonalLessonChat(archive, getOrigin, approval, cap
 
   async function open() {
     const previewOrigin = getOrigin();
+    // Desktop readiness only needs routing and access checks.
+    // Share the full runtime import through the existing opening promise.
+    const [{createLessonChatHost}, {connectLessons}, {checkSandbox}, {personalMedia}] = await Promise.all([
+      import('./chat-host.mjs'), import('./lesson.mjs'), import('./sandbox-check.mjs'), import('./personal-media.mjs'),
+    ]);
     const local = join(dirname(archive), 'lesson-chat');
     await mkdir(local, {recursive: true, mode: 0o700});
     if (await realpath(local) !== local) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
@@ -72,7 +73,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval, cap
       res.end();
     },
     sourcesRemoved: (ids, path) => chat?.sourcesRemoved(ids, path),
-    entryMarker: '<meta name="tafelraum-lesson-chat" content="personal">',
+    entryMarker: approval ? '<meta name="tafelraum-lesson-chat" content="personal">' : '',
     matches: url => url.pathname.startsWith(lessonChatPrefix),
     async handle(req, res, url) {
       const json = (status, data) => {

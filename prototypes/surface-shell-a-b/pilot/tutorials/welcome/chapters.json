@@ -1,0 +1,13 @@
+[
+  {"id": "start", "title": "Willkommen", "cues": ["goal", "purpose", "practice", "bar"]},
+  {"id": "overview", "title": "Die drei Bereiche", "cues": ["scenario", "organize", "teach", "create", "examples", "tour"]},
+  {"id": "archive", "title": "Unterrichtsarchiv", "cues": ["archive", "lesson"]},
+  {"id": "canvas", "title": "Digitale Tafel", "cues": ["canvas"]},
+  {"id": "tools", "title": "Werkzeuge", "cues": ["question", "lead", "tools"]},
+  {"id": "video", "title": "Interaktive Präsentation", "cues": ["video", "lens", "compare", "play", "solution", "result"]},
+  {"id": "library", "title": "Materialablage", "cues": ["library", "worksheet"]},
+  {"id": "room", "title": "Raumansicht", "cues": ["room", "keySheet", "view", "answers", "student"]},
+  {"id": "assistant", "title": "Unterrichtsassistent", "cues": ["origin", "assistant"]},
+  {"id": "settings", "title": "Einstellungen", "cues": ["settings"]},
+  {"id": "recap", "title": "Rückblick", "cues": ["recap", "formats", "bye"]}
+]

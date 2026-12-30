@@ -24,15 +24,7 @@ async function call(action, data) {
   return payload;
 }
 
-if (live) {
-  const plan = JSON.parse(await readFile(join(record, 'plan-proof.json'), 'utf8'));
-  const session = await call('session');
-  assert.equal(plan.terminalEvent, 'response.completed');
-  assert.equal(plan.markerMatched, true);
-  assert.equal(session.phase, 'connected');
-  assert.equal(session.model, plan.model);
-}
-const {headers, conversationId} = await previewConnection(address, {fixture: !live});
+const {headers, conversationId, model} = await previewConnection(address, {fixture: !live});
 connection = headers;
 const lesson = await call('lesson', {});
 assert.equal(lesson.ready, true, 'Keep one teacher view open for the synthetic lesson.');
@@ -46,6 +38,7 @@ const files = (await readdir(record)).filter(name => /^turn-\d+\.json$/.test(nam
   .sort((left, right) => parseInt(left.slice(5)) - parseInt(right.slice(5)));
 assert.ok(files.length, 'The agent must produce a turn record.');
 const turn = JSON.parse(await readFile(join(record, files.at(-1)), 'utf8'));
+if (live) assert.equal(turn.model, model);
 assert.equal(turn.applied?.persisted, true, turn.text);
 const {filesRead, references, proof} = turn.authoring;
 for (const path of ['README.md', 'AGENTS.md', 'docs/agent-references/README.md', 'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md',

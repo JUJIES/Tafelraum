@@ -171,9 +171,13 @@ export function lessonMaterialFileUrl(lessonId: string, materialPath: string) {
   return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/file?${query}`;
 }
 
+export function lessonInteractivePackageUrl(lessonId: string, materialId: string) {
+  return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/interactive/${encodeURIComponent(materialId)}`;
+}
+
 export function lessonInteractiveMaterialUrl(lessonId: string, materialId: string, resourcePath: string) {
   const resource = resourcePath.split("/").map(encodeURIComponent).join("/");
-  return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/interactive/${encodeURIComponent(materialId)}/${resource}`;
+  return `${lessonInteractivePackageUrl(lessonId, materialId)}/${resource}`;
 }
 
 export async function loadLessonMaterials(lessonId: string, signal?: AbortSignal) {
@@ -208,11 +212,12 @@ export async function uploadLessonMaterial(lessonId: string, file: File, signal?
   return await response.json() as { archiveMaterialPath: string; created: boolean; material: LessonMaterial };
 }
 
-export async function saveLessonMaterialLink(lessonId: string, url: string) {
+export async function saveLessonMaterialLink(lessonId: string, url: string, signal?: AbortSignal) {
   const response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/links`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
+    signal,
   });
   if (!response.ok) throw new Error(await materialError(response));
   return await response.json() as {

@@ -31,8 +31,13 @@ export function RichTextSelectionOverlay({ element, appState, root, selectionRev
   const value = editor?.value ?? element.originalText ?? element.text;
   const richText = stored && stored.text !== value ? rebaseRichText(stored, value) : stored;
   const wrap = Boolean(element.containerId) || !element.autoResize;
+  // The textarea can lead the scene by one update. Reconciliation replaces
+  // the rebased document with an equivalent object and adjusts auto width.
+  // As for the rendition, only a wrapping width changes the glyph layout.
+  const content = useMemo(() => JSON.stringify(richText), [richText]);
+  const wrapWidth = wrap ? element.width : null;
   const layout = useMemo(() => richText ? layoutRichText(richText, element.width, wrap, element.lineHeight) : null,
-    [richText, element.width, wrap, element.lineHeight, fontRevision]);
+    [content, wrapWidth, element.lineHeight, fontRevision]);
   const zoom = appState.zoom.value;
   const localPointFromClient = (clientX: number, clientY: number, bounds: DOMRect, width: number, height: number) => {
     const cx = bounds.left + bounds.width / 2, cy = bounds.top + bounds.height / 2;
@@ -50,7 +55,7 @@ export function RichTextSelectionOverlay({ element, appState, root, selectionRev
     const context = canvas.getContext("2d");
     if (!context) return;
     context.scale(zoom * density, zoom * density);
-    paintRichText(context, layout, element.lineHeight);
+    paintRichText(context, layout);
     onPreviewPainted(element.id);
   }, [layout, zoom, element.lineHeight, element.id, fontRevision, onPreviewPainted]);
   useLayoutEffect(() => {

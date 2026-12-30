@@ -1,6 +1,6 @@
 {
-  "version": "v22.23.4",
-  "source": "https://github.com/nodejs/node/blob/v22.23.4/LICENSE",
+  "version": "v22.24.0",
+  "source": "https://github.com/nodejs/node/blob/v22.24.0/LICENSE",
   "gitBlobSha": "a640a1f4708257449c53645022c8762488d7261f",
   "file": "LICENSE",
   "sha256": "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4",

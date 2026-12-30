@@ -3,7 +3,7 @@ import {ChevronRight, Shield, ShieldAlert, X} from 'lucide-react';
 import {AgentRightRow} from './AgentRightRow';
 import {ChatAutomation} from './ChatAutomation';
 import {t} from './i18n';
-import {chatAction, type LessonChat, type WorkMode} from './lesson-chat-client';
+import {chatAction, lessonChatMode, type LessonChat, type WorkMode} from './lesson-chat-client';
 import './lesson-chat.css';
 import './agent-rights-popover.css';
 
@@ -25,31 +25,43 @@ export function chatRecipient(chat: LessonChat) {
   return chat.status?.email ?? t('Verbundenes ChatGPT-Konto');
 }
 
+// The authoring preview can manage archive access without offering desktop work modes.
+function servicesOnly(chat: LessonChat) {
+  return chat.connected && lessonChatMode !== 'personal' && !chat.workMode && !chat.workModeError;
+}
+
 export function AgentRightsEntry({chat, settings, onOpen, iconOnly}: {
   chat: LessonChat; settings?: boolean; iconOnly?: boolean; onOpen(trigger: HTMLButtonElement): void;
 }) {
-  const state = chat.workModeError ? 'locked' : chat.workMode ?? (chat.connected || chat.status?.phase === 'unavailable' ? 'locked' : 'offline');
-  const status = state === 'locked' ? t('Schreibrechte nicht verfügbar')
+  const state = iconOnly && chat.practiceModels ? 'prepare' : chat.status?.phase === 'unavailable' ? 'unavailable' : servicesOnly(chat) ? 'services'
+    : chat.workModeError ? 'locked' : chat.workMode ?? (chat.connected ? 'locked' : 'offline');
+  const status = state === 'unavailable' ? t('Verbindung unterbrochen')
+    : state === 'services' ? t('Agentenrechte')
+    : state === 'locked' ? t('Schreibrechte nicht verfügbar')
     : state === 'offline' ? t('ChatGPT nicht verbunden') : chat.manualRights ? t('Manuell') : t(workModeLabels[state]);
-  const label = `${t('Agentenrechte')} · ${status}`;
+  const label = state === 'services' ? status : `${t('Agentenrechte')} · ${status}`;
   if (settings) return <button className="settings-option agent-rights-entry" type="button" data-mode={state}
     aria-label={label} title={label} aria-haspopup="dialog" onClick={event => onOpen(event.currentTarget)}>
-    <span>{t('Agentenrechte')}<small>{status}</small></span><ChevronRight size={20} aria-hidden="true"/>
+    <span>{t('Agentenrechte')}{state !== 'services' && <small>{status}</small>}</span><ChevronRight size={20} aria-hidden="true"/>
   </button>;
-  const shortStatus = state === 'locked' || state === 'offline' || chat.manualRights ? status : t(shortModeLabels[state]);
+  if (state === 'services') return <button type="button" className="action-button agent-rights-shield icon-only"
+    aria-label={label} title={label} aria-haspopup="dialog" data-mode={state} onClick={event => onOpen(event.currentTarget)}>
+    <Shield size={19} aria-hidden="true"/>
+  </button>;
+  const shortStatus = state === 'unavailable' || state === 'locked' || state === 'offline' || chat.manualRights ? status : t(shortModeLabels[state]);
   return <AgentRightsQuickEntry key={`${chat.connected}/${chat.connectionId ?? ''}`} chat={chat} state={state}
     iconOnly={iconOnly} label={label} shortStatus={shortStatus} onOpen={onOpen}/>;
 }
 
 function AgentRightsQuickEntry({chat, label, shortStatus, state, onOpen, iconOnly}: {
-  iconOnly?: boolean; chat: LessonChat; label: string; shortStatus: string; state: WorkMode | 'locked' | 'offline';
+  iconOnly?: boolean; chat: LessonChat; label: string; shortStatus: string; state: WorkMode | 'locked' | 'offline' | 'unavailable';
   onOpen(trigger: HTMLButtonElement): void;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const Icon = state === 'locked' ? ShieldAlert : Shield;
+  const Icon = state === 'locked' || state === 'unavailable' ? ShieldAlert : Shield;
 
   useEffect(() => {
     if (!open) return;
@@ -141,13 +153,14 @@ function useRightsActions(chat: LessonChat, onChoose?: () => void) {
 type RightsActions = ReturnType<typeof useRightsActions>;
 
 function ModeChoices({chat, actions, quick}: {chat: LessonChat; actions: RightsActions; quick?: boolean}) {
+  if (servicesOnly(chat)) return null;
   return <fieldset className="agent-rights-modes" aria-label={t('Arbeitsweise')} disabled={!!actions.saving}>
     {chat.connected && chat.workMode && !chat.workModeError ? workModes.map(([mode, label]) =>
       <button key={mode} className="action-button" data-mode={mode} type="button" aria-label={t(label)}
         aria-pressed={!chat.manualRights && mode === chat.workMode}
         onClick={event => void actions.changeMode(mode, false, event.currentTarget)}>
         <Shield size={17} aria-hidden="true"/>{t(quick ? label : shortModeLabels[mode])}
-      </button>) : <p role="alert">{t('Schreibrechte nicht verfügbar')}</p>}
+      </button>) : <p role="alert">{t(chat.status?.phase === 'unavailable' ? 'Verbindung unterbrochen' : 'Schreibrechte nicht verfügbar')}</p>}
   </fieldset>;
 }
 

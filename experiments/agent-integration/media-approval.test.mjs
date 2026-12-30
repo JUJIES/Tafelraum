@@ -315,3 +315,16 @@ test('dialogue approval signs the exact combined notes per speaker, including de
   assert.equal(bound, hash(turn.id, media));
   assert.notEqual(bound, hash(turn.id, {...media, segments: request.segments}));
 });
+
+test('Live consent binds text context and duration-based estimates before dispatch', async () => {
+  const request = {...speech, voice:'halo', dialogue:true, segments:['When?', {voice:'vesper', text:'Ten forty.'}]};
+  let bound;
+  const {turn, proposal, result} = start({confirm(_id, digest) { bound = digest; return syntheticKey; }}, request);
+  const {id, media} = await proposal();
+  assert.equal(media.dialogueContext, 'text');
+  assert.equal(media.estimatedCents, 16);
+  turn.answer(id, {mediaAction: randomUUID()});
+  assert.equal((await result).maximumUsd, 0.16);
+  assert.equal(bound, hash(turn.id, media));
+  assert.notEqual(bound, hash(turn.id, {...media, dialogueContext: undefined}));
+});

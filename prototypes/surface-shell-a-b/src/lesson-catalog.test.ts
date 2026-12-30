@@ -1,8 +1,10 @@
+import { catalogChangeKeys } from "../catalog-hierarchy.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   archiveTrashDecision,
   buildLessonClasses,
+  defaultLesson,
   copyArchiveItem,
   mergeLocalLessonCatalog,
   reconcileFileAndBrowserCatalog,
@@ -413,4 +415,47 @@ test("class tombstones survive the browser catalog reader; mismatched class iden
   Object.defineProperty(globalThis,"window",{configurable:true,value:{localStorage:{getItem:()=>JSON.stringify({...catalog,trash:[valid,{...valid,id:"mismatch"}]})}}});
   try { assert.deepEqual(loadLocalLessonCatalog().trash,[valid]); }
   finally { if(previous)Object.defineProperty(globalThis,"window",previous);else Reflect.deleteProperty(globalThis,"window"); }
+});
+
+test("recovering a rename keeps the other view's names and order, including browser-only additions", () => {
+  const base = emptyCatalog();
+  base.subjects = ["a","b"].map(id => ({id, classId:"class", label:id}));
+  base.subjectOrderByClassId = {class:["a","b"]};
+  const draft = structuredClone(base);
+  draft.subjects[0].label = "Local";
+  const edits = catalogChangeKeys(base, draft);
+  assert.deepEqual(edits, ["subjects:a"]);
+  const current = structuredClone(base);
+  current.subjects[1].label = "Remote";
+  current.subjectOrderByClassId.class.reverse();
+  draft.subjects.push({id:"c", classId:"class", label:"Browser"});
+  draft.subjectOrderByClassId.class.push("c");
+  const merged = reconcileFileAndBrowserCatalog(current, draft, true, [], edits);
+  assert.deepEqual(merged.subjects.map(item => item.label), ["Local", "Remote", "Browser"]);
+  assert.deepEqual(merged.subjectOrderByClassId.class, ["b","a","c"]);
+  const restored = reconcileFileAndBrowserCatalog(current, draft, true, [], edits, true);
+  assert.deepEqual(restored.subjects.map(item => item.label), ["Local", "Remote"]);
+  assert.deepEqual(restored.subjectOrderByClassId.class, ["b","a"]);
+  const reordered = catalogChangeKeys(base, draft);
+  assert.deepEqual(reconcileFileAndBrowserCatalog(current, draft, true, [], reordered, true).subjects.map(item => item.label), ["Local", "Remote", "Browser"]);
+  assert.deepEqual(reordered, ["subjects:a", "subjects:c", "subjectOrderByClassId:class"]);
+  assert.deepEqual(reconcileFileAndBrowserCatalog(current, draft, true, [], reordered).subjectOrderByClassId.class, ["a","b","c"]);
+});
+
+test("local replacements keep the first position and respect hidden lessons before sorting", () => {
+  const catalog = emptyCatalog();
+  const first = { ...defaultLesson, id: "first" };
+  const hidden = { ...defaultLesson, id: "hidden" };
+  const added = { ...defaultLesson, id: "new" };
+  const base = [{ id: first.classId, label: "Class", subjects: [{
+    id: first.subjectId, label: "Subject", series: [{
+      id: first.seriesId, label: "Series", lessons: [hidden, first],
+    }],
+  }] }];
+  catalog.hiddenLessonIds = [hidden.id];
+  catalog.lessons = [added, hidden, { ...first, title: "Edited" }, { ...added, title: "Latest" }];
+  catalog.lessonOrderBySeriesId[first.seriesId] = [added.id, first.id];
+  const lessons = buildLessonClasses(catalog, base)[0].subjects[0].series[0].lessons;
+  assert.deepEqual(lessons.map(lesson => lesson.title), ["Latest", "Edited"]);
+  assert.deepEqual(base[0].subjects[0].series[0].lessons, [hidden, first]);
 });

@@ -1,5 +1,6 @@
 // Exercise the teacher's formatting palettes with the real CanvasSurface and a temporary lesson.
 import assert from 'node:assert/strict';
+import { checkCanvasControlTargets, dragCanvas } from './canvas-formatting-controls.mjs';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -19,7 +20,7 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-arrangement', 'lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
+const historyLessons = ['lesson-cursor', 'lesson-arrangement', 'lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover', 'lesson-menu-targets', 'lesson-text-format', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
   'lesson-ink-navigation', 'lesson-ink-target', 'lesson-ink-recovery'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
@@ -44,6 +45,51 @@ const server = await createServer({
     vite.middlewares.use(createArchiveMiddleware(archive));
   }}],
 });
+async function checkSpacePanCursor(page) {
+  // A browser can check the hand shape and the native request separately.
+  // Leave the mouse still between Space down, repeat and release.
+  await page.getByRole('button', {name:'Auswahl',exact:true}).click();
+  await page.locator('.canvas-engine .excalidraw').focus();
+  const canvas = page.locator('.canvas-engine canvas.interactive').first();
+  await canvas.hover();
+  await page.evaluate(() => {
+    window.panRequests = 0;
+    window.__TAURI_INTERNALS__ = {invoke: async command => {
+      if (command === 'restore_pan_cursor') window.panRequests++;
+    }};
+  });
+  const mac = await page.evaluate(() => navigator.userAgent.includes('Mac'));
+  const painted = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  for (const count of [1,2]) {
+    await page.keyboard.down('Space');
+    await painted();
+    await expect(canvas).toHaveCSS('cursor','grab');
+    assert.equal(await page.evaluate(() => window.panRequests),mac ? count : 0);
+  }
+  await page.mouse.down();
+  await expect(canvas).toHaveCSS('cursor','grabbing');
+  for (const type of ['pointerup', 'pointercancel']) {
+    await page.evaluate(type => window.dispatchEvent(new PointerEvent(type, {pointerId: 9002, pointerType: 'touch'})), type);
+    await painted();
+    await expect(canvas).toHaveCSS('cursor','grabbing');
+    await expect(page.locator('.pan-cursor-guard')).toHaveCount(1);
+  }
+  await page.mouse.up();
+  await expect(page.locator('.pan-cursor-guard')).toHaveCount(0);
+  await expect(canvas).toHaveCSS('cursor','grab');
+  await page.keyboard.up('Space');
+  await expect(canvas).not.toHaveCSS('cursor','grab');
+  await page.evaluate(() => document.body.appendChild(document.createElement('input')).focus());
+  await page.keyboard.press('Space');
+  await painted();
+  assert.equal(await page.evaluate(() => document.activeElement.value),' ');
+  assert.equal(await page.evaluate(() => window.panRequests),mac ? 2 : 0);
+  await page.evaluate(() => {
+    document.activeElement.remove();
+    delete window.__TAURI_INTERNALS__;
+  });
+}
+
 async function applyHistory(page, command) {
   await page.evaluate(async command => {
     window.clipFixture.port[command]();
@@ -76,7 +122,9 @@ async function checkInkPersistence(page) {
   let scrollX = 0;
   for (const [tool, type, y] of [['Stift', 'freedraw', 450], ['Marker', 'line', 550]]) {
     await page.getByRole('button', {name: tool, exact: true}).click();
-    for (const cancelled of [true, false]) {
+    for (const outcome of ['cancel', 'release', 'chord']) {
+      const cancelled = outcome === 'cancel';
+      const chord = outcome === 'chord';
       await page.mouse.move(650, y);
       await page.mouse.down();
       await page.mouse.move(750, y, {steps: 8});
@@ -99,7 +147,19 @@ async function checkInkPersistence(page) {
         }
       }
       if (cancelled) await page.keyboard.press('Escape');
+      if (chord) await page.mouse.down({button: 'middle'});
       await page.mouse.up();
+      let releasedWidth;
+      if (chord) {
+        const released = await page.evaluate(id => ({
+          active: window.clipFixture.port.getInkInputState().active,
+          width: window.clipFixture.api.getSceneElements().find(element => element.id === id).width,
+        }), preview.id);
+        assert.equal(released.active, false, 'Releasing the primary button ends the stroke even with the wheel held');
+        releasedWidth = released.width;
+        await page.mouse.move(1150, y);
+        await page.mouse.up({button: 'middle'});
+      }
       if (!cancelled) committed.push(preview.id);
       await expect.poll(async () => (await readBoard()).elements
         .filter(element => !element.isDeleted).map(element => element.id)).toEqual([...baseline, ...committed]);
@@ -111,6 +171,7 @@ async function checkInkPersistence(page) {
         const saved = (await readBoard()).elements.find(element => element.id === preview.id);
         assert.equal(saved.type, type);
         assert.ok(saved.width >= 90);
+        if (chord) assert.equal(saved.width, releasedWidth, 'Wheel motion must not extend the saved stroke');
         for (const [command, deleted] of [['undo', true], ['redo', false]]) {
           await applyHistory(page, command);
           await expect.poll(async () => (await readBoard()).elements
@@ -160,7 +221,7 @@ async function checkInkLessonSwitch(page) {
   const runningAction = 'Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.';
   await page.goto(origin + '/?dev=1');
   // The panel can already be open while its lesson catalog is still loading.
-  const archiveToggle = page.locator('button[aria-controls="archive-navigation"]');
+  const archiveToggle = page.locator('button[aria-controls="archive-navigation"]:not([inert])');
   if (await archiveToggle.getAttribute('aria-expanded') === 'false') await archiveToggle.click();
   await lesson(source).click();
   await heading(source).waitFor();
@@ -269,6 +330,218 @@ async function checkInkRecovery(page) {
     }
   }
   console.log('Ink during recovery draft acknowledgement: held gesture blocks reload, cancelled gesture allows it.');
+}
+
+async function checkDrawingCursors(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await page.goto(origin + '/?dev=1');
+  const tool = id => page.locator(`.toolbar [data-tool="${id}"]`);
+  const surface = page.locator('canvas.excalidraw__canvas.interactive').first();
+  const settleContact = direction => surface.evaluate(async (canvas, direction) => {
+    const animation = canvas.getAnimations().find(a => a.id === 'tool-contact');
+    if (!animation) throw new Error('Missing tool contact motion');
+    await animation.ready;
+    if (animation.playbackRate !== direction) throw new Error('Incorrect tool contact direction');
+    await animation.finished;
+  }, direction);
+  const cursor = (ready = false) => surface.evaluate(async (canvas, ready) => {
+    const css = getComputedStyle(canvas).cursor;
+    const url = css.match(/url\("([^"]+)"\)/)?.[1];
+    if (!url) return css;
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const svg = decodeURIComponent(url);
+    if (ready) {
+      const dot = new DOMParser().parseFromString(svg.slice(svg.indexOf('<svg')), 'image/svg+xml')
+        .querySelector('svg > circle');
+      if (!dot || dot.getAttribute('cx') !== '5' || dot.getAttribute('cy') !== '26'
+        || !css.includes(') 5 26,')) throw new Error('Tool dot must coincide with the shared lower-left hotspot');
+    }
+    return svg;
+  }, ready);
+  const drag = async (id, y) => {
+    await page.mouse.move(680, y);
+    const ready = await cursor(true);
+    assert.match(ready, /<svg/, id);
+    const ink = id === 'pen' || id === 'marker';
+    if (ink) await page.evaluate(() => {
+      window.inkCapture = null;
+      window.addEventListener('gotpointercapture', event => { window.inkCapture = event.target; },
+        { capture: true, once: true });
+    });
+    await page.mouse.down();
+    await page.mouse.move(800, id === 'shape' ? y + 80 : y, {steps: 4});
+    if (ink) assert.ok(await surface.evaluate(canvas => canvas === window.inkCapture),
+      id + ' keeps pointer capture on the canvas carrying the cursor');
+    if (id !== 'shape') await settleContact(1);
+    const drawing = await cursor(id === 'marker');
+    assert.notEqual(drawing, ready, id + ' changes at contact');
+    if (id !== 'shape') assert.match(drawing, /rotate\(/, id + ' stays visible');
+    await page.mouse.up();
+    if (id !== 'shape') {
+      await settleContact(-1);
+      assert.equal(await cursor(), ready, id + ' lifts without mouse movement');
+    }
+    return { ready, drawing };
+  };
+  await tool('pen').click();
+  await page.getByRole('option', {name:'Stift: Tafelblau'}).click();
+  const pen = await drag('pen', 440);
+  assert.match(pen.ready, /#2f6f92|#8fc7df/);
+  assert.match(pen.ready, /rotate\(/);
+  await page.mouse.click(830, 440);
+  await expect.poll(() => cursor()).toBe(pen.ready);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.mouse.down();
+  assert.equal(await cursor(), pen.drawing, 'reduced motion goes straight to the drawing tip');
+  await page.mouse.up();
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.match(pen.drawing, /#2f6f92|#8fc7df/);
+  await tool('marker').click();
+  const marker = await drag('marker', 520);
+  assert.doesNotMatch(marker.drawing, /<polygon|<rect/);
+  const zoom = page.locator('.canvas-zoom-value');
+  const current = await zoom.innerText();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -180);
+  await page.keyboard.up('Control');
+  await expect(zoom).not.toHaveText(current);
+  assert.equal((await drag('marker', 580)).drawing, marker.drawing, 'marker dot stays fixed across zoom levels');
+  await tool('shape').click();
+  const rectangle = await cursor(true);
+  const outlines = scope => scope.locator('.fluent-shape-icon-outline')
+    .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).maskImage));
+  const distinct = new Set();
+  for (const name of ['Rechteck', 'Ellipse', 'Raute']) {
+    await page.locator(`.shape-option[aria-label="${name}"]`).click();
+    const [outline] = await outlines(tool('shape'));
+    assert.ok(outline && outline !== 'none');
+    distinct.add(outline);
+    assert.deepEqual(await outlines(page.locator('.shape-options')), [outline, outline, outline]);
+  }
+  assert.equal(distinct.size, 3, 'Each fill preview follows the chosen geometry');
+  const expectedFillIcons = await outlines(page.locator('.shape-options'));
+  const diamond = await drag('shape', 640);
+  const selectedShape = page.getByRole('toolbar', { name: 'Form formatieren' });
+  await expect(selectedShape).toBeVisible();
+  assert.deepEqual(await outlines(selectedShape), expectedFillIcons, 'Selection shows the same three diamond previews');
+  assert.notEqual(diamond.ready, rectangle);
+  assert.doesNotMatch(diamond.ready, /rotate\(/);
+  await tool('text').click();
+  await page.mouse.move(930, 390);
+  const textCursor = await cursor();
+  assert.match(textCursor, /<line x1="5" y1="18" x2="5" y2="34"/);
+  assert.match(textCursor, /<path/);
+  assert.doesNotMatch(textCursor, /<circle|rotate\(/);
+  await expect(surface).toHaveCSS('cursor', /\) 5 26, text$/);
+  await page.mouse.click(930, 390);
+  const editor = page.locator('textarea.excalidraw-wysiwyg');
+  await expect(editor).toBeFocused();
+  // WebKit returns auto for a native textarea, Chromium returns text.
+  await expect(editor).toHaveCSS('cursor', /^(auto|text)$/);
+  await page.keyboard.type('Aa');
+  await expect(editor).toHaveValue('Aa');
+  await expect(editor).toHaveCSS('border-bottom-width', '0px');
+  await page.keyboard.press('Escape');
+
+  // The first toggle converts native text to a bitmap. Measure the painted
+  // letters, since the text box itself can stay still while the glyphs jump.
+  const inkBounds = () => page.locator('.text-box-selection__frame').evaluate(frame => {
+    const canvas = document.querySelector('canvas.excalidraw__canvas.static');
+    const box = frame.getBoundingClientRect(), bounds = canvas.getBoundingClientRect();
+    const scale = canvas.width / bounds.width;
+    const left = Math.round((box.left - bounds.left) * scale);
+    const top = Math.round((box.top - bounds.top) * scale);
+    const { data, width } = canvas.getContext('2d').getImageData(left, top,
+      Math.round(box.width * scale), Math.round(box.height * scale));
+    const rows = [];
+    for (let i = 0; i < data.length; i += 4) {
+      if (Math.abs(data[i] - data[0]) + Math.abs(data[i + 3] - data[3]) > 120) {
+        rows.push((top + Math.floor(i / 4 / width)) / scale);
+      }
+    }
+    return rows.length ? [rows[0], rows.at(-1), rows.length] : null;
+  });
+  const italic = page.getByRole('button', { name: 'Kursiv', exact: true });
+  await expect(italic).toBeVisible();
+  await expect.poll(inkBounds).not.toBeNull();
+  const native = await inkBounds();
+  let previous = native;
+  for (const pressed of [true, false]) {
+    await italic.click();
+    await expect(italic).toHaveAttribute('aria-pressed', String(pressed));
+    await expect.poll(async () => {
+      const current = await inkBounds();
+      return current && current[2] !== previous[2]
+        && Math.abs(current[0] - native[0]) <= 2 && Math.abs(current[1] - native[1]) <= 2;
+    }).toBe(true);
+    previous = await inkBounds();
+  }
+
+  await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-cursor');
+  await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  const choose = name => page.getByRole('button', {name, exact:true}).click();
+  const ribbons = () => page.evaluate(() => window.clipFixture.api.getSceneElements()
+    .filter(e => e.customData?.role === 'marker-ribbon').length);
+  await choose('Marker');
+  await drag('marker', 460);
+  assert.equal(await ribbons(), 1);
+  await choose('Radierer');
+  await page.mouse.move(730, 360);
+  const eraser = await cursor(true);
+  await page.mouse.down();
+  await page.mouse.move(730, 560, {steps: 12});
+  await expect(page.locator('.canvas-engine .SVGLayer')).toBeHidden();
+  await settleContact(1);
+  const ring = await cursor();
+  assert.match(ring, /<circle/);
+  assert.match(ring, /<path/, 'the eraser stays on its ring');
+  await page.mouse.up();
+  await settleContact(-1);
+  assert.equal(await cursor(), eraser);
+  await expect.poll(ribbons).toBe(0);
+  await applyHistory(page, 'undo');
+  await expect.poll(ribbons).toBe(1);
+}
+
+async function checkToolCursor(page) {
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?dev=1`);
+  await page.getByRole('button', {name:'Stift', exact:true}).click();
+  await page.mouse.move(700,500);
+  await page.locator(".canvas-engine .excalidraw").first().focus();
+  // DOM cursor styles alone cannot detect AppKit's hide-until-movement state.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'userAgent', {value:'Macintosh'});
+    window.isTauri = true;
+    window.cursorRestores = 0;
+    window.__TAURI_INTERNALS__ = {invoke: async command => {
+      if (command === 'restore_pan_cursor') window.cursorRestores++;
+    }};
+  });
+  const restores = () => page.evaluate(() => new Promise(resolve =>
+    setTimeout(() => resolve(window.cursorRestores), 0)));
+  for (const key of ['m','r','s','a','t','Space','y','c']) {
+    const before = await restores();
+    await page.keyboard.down(key);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+    assert.equal(await restores(), before + 2, key + ' restores the stationary pointer on press and repeat');
+  }
+  await page.keyboard.press("a");
+  await expect(page.locator(".cover-tool")).toBeEnabled();
+  const beforeCover = await restores();
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', {code:'Backquote', key:'Dead', cancelable:true}));
+    window.dispatchEvent(new KeyboardEvent('keyup', {code:'Backquote', key:'Dead'}));
+  });
+  assert.equal(await restores(), beforeCover + 1, 'cover shortcut also restores the cursor');
+  await page.evaluate(() => document.body.appendChild(document.createElement('textarea')).focus());
+  const before = await restores();
+  await page.keyboard.type('mrsat yc');
+  assert.equal(await restores(), before, 'typing keeps normal macOS cursor hiding');
 }
 
 async function checkInkToolHistory(page) {
@@ -538,9 +811,39 @@ async function checkYouTubeNudgeHistory(page) {
   const start = await positions();
   const offset = (dx, dy) => start.map(([x, y]) => [x + dx, y + dy]);
   const box = await surface.boundingBox();
-  await page.mouse.move(box.x + 390, box.y + 190);
-  await page.mouse.down();
+  const beginDrag = async () => {
+    await surface.evaluate(button => button.addEventListener('pointerdown', event => {
+      button.dataset.pointerId = String(event.pointerId);
+    }, {once:true}));
+    await page.mouse.move(box.x + 390, box.y + 190);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 410, box.y + 200, {steps:3});
+    assert.deepEqual(await positions(), offset(20, 10));
+  };
+  // WebKit can deliver a zero-button capture loss both before a normal
+  // release and while the primary button is still down.
+  const loseCapture = () => surface.evaluate(button => button.dispatchEvent(new PointerEvent('lostpointercapture', {
+    pointerId: Number(button.dataset.pointerId), pointerType: 'mouse', buttons: 0, bubbles: true,
+  })));
+  for (const reason of ['lostpointercapture', 'pressedMove', 'missingRelease', 'pointercancel', 'blur']) {
+    await beginDrag();
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else if (reason === 'lostpointercapture') await surface.evaluate(button => button.releasePointerCapture(Number(button.dataset.pointerId)));
+    else if (reason === 'pointercancel') await surface.evaluate(button => button.dispatchEvent(
+      new PointerEvent('pointercancel', {pointerId: Number(button.dataset.pointerId), bubbles: true})));
+    else await loseCapture();
+    if (reason === 'missingRelease') await expect.poll(positions).toEqual(start);
+    await page.mouse.move(box.x + 411, box.y + 200);
+    assert.deepEqual(await positions(), start, reason + ' must restore both elements before mouseup');
+    await page.mouse.up();
+    assert.deepEqual(await positions(), start, reason + ' must restore the player and its note');
+  }
+  await beginDrag();
   await page.mouse.move(box.x + 430, box.y + 210, {steps:5});
+  await loseCapture();
+  await surface.evaluate(button => button.dispatchEvent(new PointerEvent('pointermove', {
+    pointerId: Number(button.dataset.pointerId) + 1, buttons: 1, bubbles: true,
+  })));
   await page.mouse.up();
   const dragged = offset(40, 20), nudged = offset(41, 20);
   assert.deepEqual(await positions(), dragged);
@@ -562,6 +865,10 @@ async function checkYouTubeNudgeHistory(page) {
   await page.getByRole('button', {name:'Video abspielen oder verschieben'}).waitFor();
   await expect.poll(commands, {timeout: 3000, message: 'Playback commands received by the provider'}).toEqual(['playVideo', 'pauseVideo']);
   assert.deepEqual(await positions(), nudged);
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await page.reload();
+  await surface.waitFor();
+  assert.deepEqual(await positions(), nudged, 'Reload must preserve the player and its note together');
 }
 
 async function checkLockedTextFormatting(page) {
@@ -585,7 +892,7 @@ async function checkLockedTextFormatting(page) {
   await page.goto(origin + '/?dev=1');
   await loaded;
   const canvas = page.locator('.excalidraw').first();
-  const format = button('Textgestaltung öffnen');
+  const format = page.getByRole('toolbar', { name: 'Textgestaltung' });
   const selectWithHand = async text => {
     await button('Hand').click();
     const box = await canvas.boundingBox();
@@ -593,7 +900,7 @@ async function checkLockedTextFormatting(page) {
     await page.waitForFunction(() => document.querySelector('button[aria-label="Auswahl"]')?.getAttribute('aria-pressed') === 'true');
   };
   const makeRed = async () => {
-    await format.click();
+    await expect(format).toBeVisible();
     await button('Textfarbe').click();
     await button('Textfarbe Rot').click();
   };
@@ -692,6 +999,23 @@ async function checkLaserTextDoubleClick(page) {
       await editor.waitFor({timeout: 5000});
       assert.match(await editor.inputValue(), /Arbeitsblatt 1/);
       await editor.press('Escape');
+      await editor.waitFor({state:'detached'});
+      await button(activation === 'held' ? 'Hand' : 'Auswahl').click();
+      await page.evaluate(() => {
+        const {api} = window.clipFixture;
+        api.updateScene({
+          elements: api.getSceneElements().map(e => e.type === 'text' ? {...e, locked:true, version:e.version + 1} : e),
+          appState: {selectedElementIds:{}, selectedGroupIds:{}},
+        });
+      });
+      await page.mouse.dblclick(point.x, point.y);
+      // The canvas dispatches Enter on the next frame when opening an annotation editor.
+      const editingLocked = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return !!(window.clipFixture.api.getAppState().editingTextElement
+          || document.querySelector('dialog[open] textarea, textarea.excalidraw-wysiwyg'));
+      });
+      assert.equal(editingLocked, false, `Locked ${kind} must not open an editor after ${activation} laser use`);
       await page.evaluate(() => window.clipFixture.port.flushPersistence());
     }
   }
@@ -715,7 +1039,7 @@ async function checkImageActionsAfterLeaving(page) {
     return images.map(e=>({id:e.id,x:(e.x+100+s.scrollX)*s.zoom.value+s.offsetLeft,
       y:(e.y+100+s.scrollY)*s.zoom.value+s.offsetTop}));
   });
-  const action = page.locator('.image-material-quick-actions .image-cover-button');
+  const action = page.locator('.cover-tool');
   await page.mouse.move(first.x,first.y);
   await page.mouse.move(second.x,second.y);
   await button('Testbild').hover();
@@ -726,24 +1050,34 @@ async function checkImageActionsAfterLeaving(page) {
   assert.deepEqual((await coverTargets()).map(id=>id===first.id?'A':id===second.id?'B':id), ['A'],
     'After leaving the canvas the visible action must cover only the selected image A');
 
-  await page.mouse.move(second.x,second.y);
+  await page.mouse.click(second.x,second.y);
   await action.click();
   await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.role==='image-cover').length===2);
-  assert.deepEqual((await coverTargets()).sort(), [first.id,second.id].sort(), 'Moving to the hovered image action keeps its target');
+  assert.deepEqual((await coverTargets()).sort(), [first.id,second.id].sort(), 'Selecting B covers only B');
   await page.evaluate(({first,second})=>{
     const {api}=window.clipFixture;
     api.updateScene({elements:api.getSceneElements().filter(e=>e.id!==second.id && e.customData?.imageId!==second.id),
       appState:{selectedElementIds:{[first.id]:true},selectedGroupIds:{}}});
   },{first,second});
-  const frame = page.locator('.image-cover-controls');
+  const frame = page.locator('.cover-hit');
   await frame.waitFor();
   const bounds = await frame.boundingBox();
   assert.ok(bounds.x < first.x && first.x < bounds.x+bounds.width, 'The surviving frame encloses A');
-  await button('Stift').click();
-  assert.equal(await action.count(),0,'Pen mode hides image actions');
-  await button('Auswahl').click();
+  await button('Bild zuschneiden').click();
+  await page.getByRole('menuitem',{name:'Ränder trimmen',exact:true}).click();
+  const crop = page.locator('.image-crop-selection-frame');
+  await crop.waitFor();
+  await expect(frame).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(crop).toHaveCount(0);
   await page.mouse.move(first.x,first.y);
-  await action.click();
+  await expect(frame).toBeVisible();
+  assert.deepEqual(await coverTargets(), [first.id], 'Cancelling trim preserves the cover');
+
+  await button('Stift').click();
+  assert.equal(await frame.count(),0,'Pen mode hides cover handles');
+  await button('Auswahl').click();
+  await page.mouse.click(first.x,first.y);
   await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements().some(e=>e.customData?.role==='image-cover'));
   assert.deepEqual(await coverTargets(), [], 'Returning to selection reveals the surviving image');
 }
@@ -787,9 +1121,10 @@ async function checkVideoCoverHandle(page) {
     const video = api.getSceneElements().find(e => e.customData?.materialKind === 'video');
     api.updateScene({appState:{selectedElementIds:{[video.id]:true},selectedGroupIds:{}}});
   });
-  await page.locator('.video-material-quick-actions .image-cover-button').click();
+  await page.locator('.cover-tool').click();
   const grip = page.getByRole('button',{name:'Rechte Kante der Abdeckung ziehen',exact:true});
   await grip.waitFor();
+  await page.locator('.cover-face').last().hover();
   await grip.hover();
   assert.ok(await grip.isVisible(), 'The cover grip must remain reachable as the pointer arrives');
 }
@@ -831,7 +1166,7 @@ async function checkTextToolbarResize(page) {
   await page.waitForFunction(() => window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
   await button('Lange Textbox').click();
   const original = await position();
-  await button('Textgestaltung öffnen').click();
+  await expect(page.getByRole('toolbar', { name: 'Textgestaltung' })).toBeVisible();
   const grip = button('Formatleiste verschieben');
   // Initial layout can move the grip between a
   // bounding-box read and pointerdown. Wait for a stable, hittable target.
@@ -839,10 +1174,6 @@ async function checkTextToolbarResize(page) {
     await document.fonts.ready;
     await Promise.all(element.closest('[role="toolbar"]').getAnimations().map(animation => animation.finished));
   });
-  await grip.hover();
-  await page.mouse.down();
-  await page.mouse.move(1550, 400, {steps:10});
-  await page.mouse.up();
   const palette = page.getByRole('toolbar', {name:'Textgestaltung'});
   // Resizing can move the canvas in the viewport. Its palette remains positioned within it.
   const placement = () => palette.evaluate(toolbar => {
@@ -850,9 +1181,33 @@ async function checkTextToolbarResize(page) {
     const canvas = toolbar.offsetParent.getBoundingClientRect();
     return {x: box.x - canvas.x, y: box.y - canvas.y, width: box.width, height: box.height};
   });
+  const interrupt = async reason => {
+    const before = await placement();
+    await grip.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.pointer = String(e.pointerId); }, {once:true}));
+    await grip.hover();
+    await page.mouse.down();
+    await page.mouse.move(750, 570, {steps:5});
+    assert.notDeepEqual(await placement(), before);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else if (reason === 'lostpointercapture') await grip.evaluate(el => el.releasePointerCapture(Number(el.dataset.pointer)));
+    else await grip.dispatchEvent('pointercancel', {pointerId:Number(await grip.getAttribute('data-pointer'))});
+    await page.mouse.move(740, 560);
+    await page.mouse.up();
+    await settle();
+    assert.deepEqual(await placement(), before, reason);
+  };
+  await interrupt('pointercancel');
+  assert.equal(await palette.and(page.locator('.is-detached')).count(), 0);
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(1550, 400, {steps:10});
+  await page.mouse.up();
   await palette.and(page.locator('.is-detached')).waitFor();
   const detached = await placement();
+  assert.equal(detached.height, 64, 'Single row of 48px controls with padding');
   assert.ok(detached.x > 850);
+  await interrupt('blur');
+  await interrupt('lostpointercapture');
   await page.setViewportSize({width:1700, height:950});
   await settle();
   assert.deepEqual(await placement(), detached, 'Keep a manually placed palette when it still fits');
@@ -900,6 +1255,35 @@ async function checkImageRotation(page) {
     const matrix = new DOMMatrix(getComputedStyle(el).transform);
     return Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI * 100) / 100;
   });
+  if (page.context().browser().browserType().name() === 'chromium') {
+    const session = await page.context().newCDPSession(page);
+    const send = async (type, touchPoints) => {
+      await session.send('Input.dispatchTouchEvent', {type, touchPoints});
+      await paint();
+    };
+    try {
+      await session.send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:2});
+      const first = {...controls, id:1};
+      const mid = {...first, x:first.x + 80};
+      const second = {...controls, id:2};
+      await send('touchStart', [first]);
+      await send('touchMove', [mid]);
+      const angle = await angleDegrees();
+      assert.notEqual(angle, 13);
+      await send('touchStart', [mid, second]);
+      await send('touchMove', [mid, {...second, x:second.x - 60}]);
+      assert.equal(await preview.count(), 1, 'A second touch must preserve the rotation preview');
+      assert.equal(await angleDegrees(), angle, 'Another finger must not take over a rotation');
+      await send('touchMove', [{...mid, x:mid.x + 50}, {...second, x:second.x - 60}]);
+      assert.notEqual(await angleDegrees(), angle);
+      await send('touchCancel', []);
+      assert.equal(await preview.count(), 0);
+      assert.deepEqual(await snapshot(), [image, note]);
+    } finally {
+      await session.send('Emulation.setTouchEmulationEnabled', {enabled:false});
+      await session.detach();
+    }
+  }
   const start = async () => {
     await page.mouse.move(controls.x, controls.y);
     await page.evaluate(() => window.addEventListener('pointerdown', e => {
@@ -926,13 +1310,24 @@ async function checkImageRotation(page) {
     await paint();
     assert.equal(await angleDegrees(), 105);
   };
-  await turn();
-  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', {pointerId: window.rotationPointerId})));
-  await page.mouse.up();
-  await preview.waitFor({state:'hidden'});
-  assert.deepEqual(await snapshot(), [image, note]);
+  for (const reason of ['pointercancel', 'lostpointercapture', 'blur']) {
+    await turn();
+    await page.evaluate(reason => {
+      const pointerId = window.rotationPointerId;
+      if (reason === 'lostpointercapture') document.querySelector('.canvas-engine').releasePointerCapture(pointerId);
+      else if (reason === 'blur') window.dispatchEvent(new FocusEvent('blur'));
+      else window.dispatchEvent(new PointerEvent('pointercancel', {pointerId}));
+    }, reason);
+    // Browsers deliver lostpointercapture before the next pointer event.
+    await page.mouse.move(controls.x + 30, controls.y + 20);
+    await paint();
+    assert.equal(await preview.count(), 0, reason);
+    await page.mouse.up();
+    assert.deepEqual(await snapshot(), [image, note], reason);
+  }
 
   await turn();
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('lostpointercapture', {pointerId: window.rotationPointerId + 1})));
   await page.mouse.up();
   await page.keyboard.up('Shift');
   await preview.waitFor({state:'hidden'});
@@ -964,12 +1359,14 @@ async function checkTwoFingerTextMove(page) {
   const button = name => page.getByRole('button', {name, exact:true});
   await page.waitForFunction(() => window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
   await button('Lange Textbox').click();
-  await button('Textgestaltung öffnen').click();
-  const grip = button('Text verschieben');
-  const contact = id => grip.evaluate((el, id) => {
+  await expect(page.getByRole('toolbar', { name: 'Textgestaltung' })).toBeVisible();
+  await expect(button('Text verschieben')).toHaveCount(0);
+  const surface = page.locator('canvas.excalidraw__canvas.interactive').first();
+  const frame = page.locator('.text-box-selection__frame');
+  const contact = id => frame.evaluate((el, id) => {
     const box = el.getBoundingClientRect();
     const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
-    if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Touch misses the visible text grip');
+    if (!document.elementFromPoint(x, y)?.matches('canvas.interactive')) throw new Error('Text is obscured');
     return {id, x, y};
   }, id);
   const position = () => page.evaluate(() => {
@@ -989,9 +1386,14 @@ async function checkTwoFingerTextMove(page) {
   const send = async (type, point, contacts) => {
     if (session) {
       await session.send('Input.dispatchTouchEvent', {type, touchPoints:contacts});
+    } else if (point.id === first.id) {
+      // WebKit requires a real active pointer for canvas capture.
+      if (type !== 'touchEnd') await page.mouse.move(point.x, point.y);
+      if (type === 'touchStart') await page.mouse.down();
+      if (type === 'touchEnd') await page.mouse.up();
     } else {
       const event = {touchStart:'pointerdown', touchMove:'pointermove', touchEnd:'pointerup'}[type];
-      await grip.dispatchEvent(event, {pointerType:'touch', pointerId:point.id, isPrimary:point.id === first.id,
+      await surface.dispatchEvent(event, {pointerType:'touch', pointerId:point.id, isPrimary:point.id === first.id,
         clientX:point.x, clientY:point.y, button:type === 'touchMove' ? -1 : 0, buttons:type === 'touchEnd' ? 0 : 1});
     }
     await paint();
@@ -1031,27 +1433,30 @@ async function checkTextMoveHistory(page) {
   const button = name => page.getByRole('button', { name, exact: true });
   await page.waitForFunction(() => window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
   await button('Lange Textbox').click();
-  await button('Textgestaltung öffnen').click();
-  const grip = button('Text verschieben');
+  await expect(page.getByRole('toolbar', { name: 'Textgestaltung' })).toBeVisible();
+  await expect(button('Text verschieben')).toHaveCount(0);
+  const surface = page.locator('canvas.excalidraw__canvas.interactive').first();
+  const frame = page.locator('.text-box-selection__frame');
   const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const snapshot = () => page.evaluate(() => {
     const text = window.clipFixture.api.getSceneElements().find(e => e.id === 'resize-text' && !e.isDeleted);
     return text ? { id: text.id, x: text.x, y: text.y, width: text.width,
       text: text.originalText, richText: text.customData.richText } : null;
   });
-  const drag = async (dx, dy, cancel = false) => {
-    const box = await grip.boundingBox();
+  const drag = async (dx, dy, cancel) => {
+    const box = await frame.boundingBox();
     const x = Math.round(box.x + box.width / 2);
     const y = Math.round(box.y + box.height / 2);
-    await grip.evaluate(el => el.addEventListener('pointerdown', e => {
+    await surface.evaluate(el => window.addEventListener('pointerdown', e => {
       el.dataset.testPointerId = String(e.pointerId);
-    }, { once: true }));
+    }, { once: true, capture: true }));
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy);
     await paint();
     const preview = await snapshot();
-    if (cancel) await grip.dispatchEvent('pointercancel', { pointerId: Number(await grip.getAttribute('data-test-pointer-id')) });
+    if (cancel === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else if (cancel) await surface.dispatchEvent('pointercancel', { pointerId: Number(await surface.getAttribute('data-test-pointer-id')) });
     await page.mouse.up();
     await paint();
     return preview;
@@ -1059,7 +1464,11 @@ async function checkTextMoveHistory(page) {
   const initial = await snapshot();
   const tinyPreview = await drag(1, 0);
   const afterTap = await snapshot();
-  const cancelPreview = await drag(24, 12, true);
+  for (const reason of ['pointercancel', 'blur']) {
+    const preview = await drag(24, 12, reason);
+    assert.deepEqual(preview, { ...afterTap, x: afterTap.x + 24, y: afterTap.y + 12 });
+    assert.deepEqual(await snapshot(), afterTap, reason + ' must restore the text at the start of this drag');
+  }
   const afterCancel = await snapshot();
   await drag(40, 24);
   const moved = await snapshot();
@@ -1068,11 +1477,32 @@ async function checkTextMoveHistory(page) {
   await applyHistory(page, 'redo');
   const redone = await snapshot();
   const target = { ...afterCancel, x: afterCancel.x + 40, y: afterCancel.y + 24 };
-  assert.deepEqual(cancelPreview, { ...afterTap, x: afterTap.x + 24, y: afterTap.y + 12 });
-  assert.deepEqual(afterCancel, afterTap, 'Cancelling must restore the text at the start of this drag');
   assert.deepEqual({ tinyPreview, afterTap, moved, undone, redone },
     { tinyPreview: initial, afterTap: initial, moved: target, undone: afterCancel, redone: target },
     'A subthreshold gesture must leave the note still and one real move must have one history step');
+
+  // The textarea and the reconciled source describe the same new glyphs.
+  // Resetting canvas.width clears the preview even when its size is unchanged.
+  const box = await frame.boundingBox();
+  await page.mouse.dblclick(box.x + 30, box.y + 16);
+  const editor = page.locator('textarea.excalidraw-wysiwyg');
+  await expect(editor).toBeFocused();
+  await editor.evaluate(field => field.setSelectionRange(field.value.length, field.value.length));
+  await paint();
+  const preview = page.locator('canvas.rich-text-live-preview');
+  await expect(preview).toBeVisible();
+  const resets = await preview.evaluateHandle(canvas => {
+    let count = 0;
+    const observer = new MutationObserver(records => count += records.length);
+    observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });
+    return () => { observer.disconnect(); return count; };
+  });
+  await page.keyboard.press('x');
+  await expect.poll(async () => (await snapshot()).richText.text).toBe(target.text + 'x');
+  await paint();
+  assert.equal(await resets.evaluate(stop => stop()), 1,
+    'One new character paints the live preview once, including after scene reconciliation');
+  await editor.press('Escape');
 }
 
 async function createCoveredTestImage(page) {
@@ -1082,8 +1512,8 @@ async function createCoveredTestImage(page) {
   await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.customData?.sourceFileName === 'Testbild.png'));
   await button('Auswahl').click();
   await page.mouse.click(330, 310);
-  await button('Abdeckung hinzufügen').click();
-  await button('Inhalt verschieben').waitFor();
+  await button('Abdecken').click();
+  await button('Objekt aufdecken').waitFor();
   return page.evaluate(() => {
     const elements = window.clipFixture.api.getSceneElements();
     const image = elements.find(e => e.customData?.sourceFileName === 'Testbild.png');
@@ -1117,6 +1547,13 @@ async function checkCoverGripHistory(page) {
   }, ids);
   const full = await snapshot();
   assert.equal(full.cover.rect.width, 1);
+  await page.locator('.cover-face').hover();
+  await drag(button('Rechte Kante der Abdeckung ziehen'), -32, async () => {
+    assert.ok((await snapshot()).cover.rect.width < 1);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  });
+  assert.deepEqual(await snapshot(), full, 'Window blur must discard a cover resize even after a late pointerup');
+  await page.locator('.cover-face').hover();
   await drag(button('Rechte Kante der Abdeckung ziehen'), -64);
   const partial = await snapshot();
   assert.ok(Math.abs(partial.cover.rect.width - 0.9) < 1e-8);
@@ -1130,7 +1567,7 @@ async function checkCoverGripHistory(page) {
   await page.evaluate(id => window.clipFixture.api.updateScene({
     appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {} },
   }), ids[0]);
-  const surface = button('Abdeckung verschieben');
+  const surface = button('Objekt aufdecken');
   await surface.waitFor();
   await surface.evaluate(el => el.addEventListener('pointerdown', event => {
     el.dataset.testPointerId = String(event.pointerId);
@@ -1154,6 +1591,30 @@ async function checkCoverGripHistory(page) {
     'Each cover gesture must have one history step, preserving the cover ID and the image geometry');
 }
 
+async function checkCoveredPlayerCopy(page, copiedIds, positions) {
+  await page.evaluate(id => window.clipFixture.api.updateScene({
+    appState: {selectedElementIds: {[id]: true}, selectedGroupIds: {}},
+  }), copiedIds.videoId);
+  await page.locator('.cover-tool[aria-label="Abdecken"]').click();
+  const surface = page.getByRole('button', {name:'Objekt aufdecken', exact:true});
+  await surface.waitFor({timeout:5000});
+  const before = await positions();
+  const box = await surface.boundingBox();
+  await page.mouse.move(box.x + 100, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 110, {steps: 5});
+  await page.mouse.up();
+  const moved = await positions();
+  assert.deepEqual(moved.slice(0, 2), before.slice(0, 2));
+  assert.notDeepEqual(moved[2], before[2]);
+  assert.deepEqual(moved.slice(2), before.slice(2).map(p => ({x:p.x + 60, y:p.y + 30})),
+    'The pasted note must move with the covered copy');
+  await applyHistory(page, 'undo');
+  assert.deepEqual(await positions(), before);
+  await applyHistory(page, 'redo');
+  assert.deepEqual(await positions(), moved);
+}
+
 async function checkCoveredImageMoveHistory(page) {
   const ids = await createCoveredTestImage(page);
   const snapshot = () => page.evaluate(ids => ids.map(id => {
@@ -1161,20 +1622,23 @@ async function checkCoveredImageMoveHistory(page) {
     return element ? { id, x: element.x, y: element.y } : null;
   }), ids);
   const before = await snapshot();
-  const surface = page.getByRole('button', { name: 'Inhalt verschieben', exact: true });
+  const surface = page.getByRole('button', { name: 'Objekt aufdecken', exact: true });
   const box = await surface.boundingBox();
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
-  await surface.evaluate(el => el.addEventListener('pointerdown', event => {
-    el.dataset.testPointerId = String(event.pointerId);
-  }, { once: true }));
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 24, y + 12, { steps: 3 });
-  assert.notDeepEqual(await snapshot(), before, 'The interrupted drag must have produced a preview');
-  await surface.dispatchEvent('pointercancel', { pointerId: Number(await surface.getAttribute('data-test-pointer-id')) });
-  await page.mouse.up();
-  assert.deepEqual(await snapshot(), before, 'Cancelling the preview must restore both original positions');
+  for (const reason of ['pointercancel', 'blur']) {
+    await surface.evaluate(el => el.addEventListener('pointerdown', event => {
+      el.dataset.testPointerId = String(event.pointerId);
+    }, { once: true }));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 24, y + 12, { steps: 3 });
+    assert.notDeepEqual(await snapshot(), before, 'The interrupted drag must have produced a preview');
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else await surface.dispatchEvent('pointercancel', { pointerId: Number(await surface.getAttribute('data-test-pointer-id')) });
+    await page.mouse.up();
+    assert.deepEqual(await snapshot(), before, reason + ' must restore both original positions');
+  }
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y + 30, { steps: 5 });
@@ -1245,7 +1709,7 @@ async function checkRapidImageCovers(page) {
   for (const reducedMotion of ['no-preference', 'reduce']) {
     await page.emulateMedia({ reducedMotion });
     await selectImage(ids[0]);
-    const add = page.locator('.image-cover-button[aria-label="Abdeckung hinzufügen"]');
+    const add = page.locator('.cover-tool[aria-label="Abdecken"]');
     if (reducedMotion === 'no-preference') {
       // Hold the sweep open across browser round trips, even on a busy runner.
       await add.hover();
@@ -1268,11 +1732,12 @@ async function checkRapidImageCovers(page) {
     await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
     const covered = await covers();
     assert.deepEqual(covered.map(list => list.length), [1, 1], 'Both cover commands must commit once');
+    await expect(page.locator(".jade-layer .jade-mask:not(.leaving)")).toHaveCount(2);
     await selectImage(ids[0]);
-    await button('Abdeckung entfernen').click();
+    await button('Aufdecken').click();
     assert.deepEqual(await covers(), [[], covered[1]], 'Revealing the first image must preserve the second cover');
     await selectImage(ids[1]);
-    await button('Abdeckung entfernen').click();
+    await button('Aufdecken').click();
     await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -1303,17 +1768,26 @@ async function checkArrangementMove(page) {
   await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
   await page.getByRole('button', {name:'Auswahl', exact:true}).click();
   const positions = () => page.evaluate(() => window.clipFixture.api.getSceneElements().map(e => [e.id,e.x,e.y]));
-  const drag = async (x,y,dx,dy) => {
-    await page.mouse.move(x,y);
-    await page.mouse.down();
-    // Give the engine a frame for each sample, including the final marquee.
-    for (let step = 1; step <= 4; step++) {
-      await page.mouse.move(x + dx * step / 4, y + dy * step / 4);
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-    }
-    await page.mouse.up();
-  };
   const initial = await positions();
+  const selectedIds = () => page.evaluate(() => Object.keys(window.clipFixture.api.getAppState().selectedElementIds));
+  const handles = page.locator('.text-box-selection');
+  const interactive = page.locator('.canvas-engine canvas.interactive').first();
+  // Stop over exactly one text before continuing across the gap to the second.
+  await page.mouse.move(110, 650);
+  await page.mouse.down();
+  await page.mouse.move(600, 900);
+  await expect.poll(selectedIds).toHaveLength(1);
+  await expect(interactive).toHaveCSS('opacity', '1');
+  await expect(handles).toHaveCount(0);
+  await page.mouse.move(1620, 900);
+  await expect.poll(selectedIds).toHaveLength(2);
+  await page.mouse.up();
+  await expect(handles).toHaveCount(0);
+  // Empty space inside the former shared box must start another marquee.
+  await dragCanvas(page, 650, 680, 900, 200);
+  await expect.poll(selectedIds).toHaveLength(1);
+  await expect(handles).toHaveCount(1);
+  assert.deepEqual(await positions(), initial);
   for (const [label, textsOnly, x, y] of [
     ['texts', true, 240, 705],
     ['image', false, 1100, 300],
@@ -1321,10 +1795,10 @@ async function checkArrangementMove(page) {
   ]) {
     const top = textsOnly ? 650 : 120;
     await page.mouse.click(1700,900);
-    await drag(110,top,1510,900-top);
+    await dragCanvas(page, 110,top,1510,900-top);
     const selected = await page.evaluate(() => Object.keys(window.clipFixture.api.getAppState().selectedElementIds));
     assert.equal(selected.length, textsOnly ? 2 : 5, label);
-    await drag(x,y,40,20);
+    await dragCanvas(page, x,y,40,20);
     const expected = initial.map(([id,x,y]) => textsOnly && y<610 ? [id,x,y] : [id,x+40,y+20]);
     assert.deepEqual(await positions(),expected,label);
     await applyHistory(page,'undo');
@@ -1347,15 +1821,18 @@ try {
   await checkArrangementMove(arrangementPage);
   await arrangementPage.close();
   const inkPage = await browser.newPage({viewport:{width:1800, height:1000}});
+  await checkDrawingCursors(inkPage);
+  await checkToolCursor(inkPage);
   await checkInkPersistence(inkPage);
   await checkInkLessonSwitch(inkPage);
   await checkInkRecovery(inkPage);
   await checkInkToolHistory(inkPage);
   await inkPage.close();
-  const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});
   const playerPage = await browser.newPage({viewport:{width:1800, height:1000}});
   await checkYouTubeNudgeHistory(playerPage);
   await playerPage.close();
+  // An idle second page can intercept WebKit clicks in the player fixture.
+  const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});
   await checkLockedTextFormatting(targetPage);
   await checkLaserTextDoubleClick(targetPage);
   await targetPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-actions-hover`);
@@ -1366,10 +1843,13 @@ try {
   await checkResetTarget(targetPage);
   await targetPage.evaluate(()=>window.clipFixture.api.updateScene({elements:[]}));
   await targetPage.evaluate(()=>window.clipFixture.port.flushPersistence());
+  await checkSpacePanCursor(targetPage);
   await targetPage.close();
   const historyPage = await browser.newPage({ viewport: { width: 1920, height: 1050 } });
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-toolbar-resize`);
   await checkTextToolbarResize(historyPage);
+  await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-text-format&mixedText&paragraphText`);
+  await checkCanvasControlTargets(historyPage, { expect, applyHistory });
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-rotation`);
   await checkImageRotation(historyPage);
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-text-move&mixedText`);
@@ -1404,6 +1884,15 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const button = name => page.getByRole('button', {name, exact: true});
+  // Hold the dialog boundary so both browsers can inspect the pending action.
+  await page.route('**/src/canvas/image-print.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      export * from '/src/canvas/image-print.ts?real';
+      export function openImagePrintDialog() {
+        return new Promise(resolve => { window.finishPrint = resolve; });
+      }`,
+  }));
   await page.route('**/src/canvas/image-dimensions.ts', route => route.fulfill({
     contentType: 'application/javascript',
     body: `
@@ -1423,12 +1912,56 @@ try {
   await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.type === 'image' && e.customData?.sourceFileName === 'Testbild.png'));
   await button('Auswahl').click();
   await page.mouse.click(330,310);
+  // The untrimmed photo permits perspective corrections before the fixed crop tests below.
+  await page.route('**/api/document-image/status', route => route.fulfill({ json: { configured: true } }), { times: 1 });
+  const photo = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 427;
+    return canvas.toDataURL();
+  });
+  await page.route('**/api/document-image/process', route => route.fulfill({ json: {
+    dataURL: photo, width: 640, height: 427, rect: {x:.1,y:.1,width:.8,height:.8}, uncertain:false,
+  } }), { times: 1 });
+  await button('Bild verbessern').click();
+  const corner = page.locator('.document-image-handle').first();
+  const position = () => corner.evaluate(el => [el.style.left, el.style.top]);
+  await expect.poll(position).toEqual(['10%', '10%']);
+  for (const reason of ['blur', 'pointercancel', 'lostpointercapture', 'release']) {
+    const box = await corner.boundingBox();
+    const before = await position();
+    await corner.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.pointer = e.pointerId; }, {once:true}));
+    await page.mouse.move(box.x + box.width/2, box.y + box.height/2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y + 60, {steps:4});
+    const moved = await position();
+    assert.notDeepEqual(moved, before);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    if (reason === 'pointercancel') await corner.dispatchEvent('pointercancel', {pointerId:Number(await corner.getAttribute('data-pointer'))});
+    if (reason === 'lostpointercapture') {
+      await corner.evaluate(el => el.releasePointerCapture(Number(el.dataset.pointer)));
+      await page.mouse.move(box.x + 61, box.y + 61);
+    }
+    await page.mouse.up();
+    await expect.poll(position, {message:reason}).toEqual(reason === 'release' ? moved : before);
+  }
+  await button('Abbrechen').click();
+  await corner.waitFor({state:'hidden'});
   const cropFrame = page.locator('.image-crop-selection-frame');
   const startCrop = async mode => {
     await button('Bild zuschneiden').click();
     await page.getByRole('menuitem', {name:mode, exact:true}).click();
   };
   await button('Bild zuschneiden').waitFor();
+  await button('Material drucken').click();
+  const preparing = button('Druck wird vorbereitet');
+  await preparing.waitFor();
+  assert.equal(await preparing.isDisabled(), true);
+  assert.equal(await preparing.getAttribute('aria-busy'), 'true');
+  await page.waitForFunction(() => typeof window.finishPrint === 'function');
+  await page.evaluate(() => window.finishPrint());
+  await button('Material drucken').waitFor();
+  assert.equal(await button('Material drucken').isEnabled(), true);
   await page.evaluate(() => { window.delayCropMeasurement = true; });
   await startCrop('Ausschnitt wählen');
   await page.waitForFunction(() => typeof window.finishCropMeasurement === 'function');
@@ -1457,6 +1990,11 @@ try {
   const rightX = east.x + east.width / 2;
   const rightY = east.y + east.height / 2;
   await page.mouse.move(rightX, rightY);
+  await page.mouse.down({button:'right'});
+  await page.mouse.move(rightX - 25, rightY);
+  await page.mouse.up({button:'right'});
+  assert.deepEqual(await readImage(), beforeTrim, 'A secondary-button drag must not trim the image');
+  await page.mouse.move(rightX, rightY);
   await page.mouse.down();
   await page.mouse.move(rightX - 25, rightY, { steps: 5 });
   await page.mouse.up();
@@ -1480,14 +2018,20 @@ try {
     await page.mouse.down();
     await page.mouse.move(startX + box.width / 2, startY + box.height / 2, { steps: 4 });
   };
-  await cropSurface.evaluate(el => el.addEventListener('pointerdown', e => {
-    window.cropTestPointerId = e.pointerId;
-  }, { once: true }));
-  await drawRect();
-  await cropSurface.dispatchEvent('pointercancel', { pointerId: await page.evaluate(() => window.cropTestPointerId) });
-  await page.mouse.up();
-  assert.deepEqual(await readImage(), trimmed, 'An interrupted selection must preserve the previous crop');
-  assert.equal(await cropFrame.locator('.image-crop-selection-window').count(), 0);
+  for (const reason of ['pointercancel', 'blur', 'lostpointercapture']) {
+    await cropSurface.evaluate(el => el.addEventListener('pointerdown', e => {
+      window.cropTestPointerId = e.pointerId;
+    }, { once: true }));
+    await drawRect();
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else if (reason === 'lostpointercapture') {
+      await cropSurface.evaluate(el => el.releasePointerCapture(window.cropTestPointerId));
+      await page.mouse.move(startX + box.width / 2 + 1, startY + box.height / 2);
+    } else await cropSurface.dispatchEvent('pointercancel', { pointerId: await page.evaluate(() => window.cropTestPointerId) });
+    await page.mouse.up();
+    assert.deepEqual(await readImage(), trimmed, reason + ' must preserve the previous crop');
+    assert.equal(await cropFrame.locator('.image-crop-selection-window').count(), 0);
+  }
   await drawRect();
   await page.mouse.up();
   await cropFrame.waitFor({state:'hidden'});
@@ -1577,8 +2121,15 @@ try {
   await button('Originaldarstellung verwenden').click();
   assert.deepEqual(await enhancementState(), movedImage);
   await button('Lange Textbox').click();
-  await button('Textgestaltung öffnen').click();
-  await button('Textgröße L').click();
+  await expect(page.getByRole('toolbar', { name: 'Textgestaltung' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Textgröße |^Text bearbeiten$|^Textgestaltung öffnen$/ })).toHaveCount(0);
+  // Scale the 420px fixture to 150% using its corner, then change only its color.
+  const textCorner = await page.locator('[data-text-box-handle="se"]').boundingBox();
+  const cornerX = textCorner.x + textCorner.width / 2, cornerY = textCorner.y + textCorner.height / 2;
+  await page.mouse.move(cornerX, cornerY);
+  await page.mouse.down();
+  await page.mouse.move(cornerX + 210, cornerY, { steps: 8 });
+  await page.mouse.up();
   await button('Textfarbe').click();
   await button('Textfarbe Rot').click();
   await page.waitForFunction(() => {
@@ -1615,6 +2166,26 @@ try {
   await page.mouse.click(surface.x + 105, surface.y + 110);
   const palette = page.getByRole('toolbar', {name: 'Form formatieren'});
   await palette.getByRole('button', {name: 'Form ohne Füllung'}).click();
+  const shapeHandle = palette.getByRole('button', {name: 'Formleiste verschieben'});
+  const interruptShapeDrag = async reason => {
+    await palette.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const before = await palette.boundingBox();
+    await shapeHandle.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.owner = e.pointerId; }, {once:true}));
+    await shapeHandle.hover();
+    await page.mouse.down();
+    await page.mouse.move(surface.x + surface.width - 10, surface.y + surface.height / 2, {steps: 6});
+    await expect(palette).toHaveClass(/is-dragging/);
+    await expect(page.locator('.shape-toolbar-dock-preview')).toHaveCount(1);
+    await shapeHandle.dispatchEvent('pointercancel', {pointerId:9002, pointerType:'touch'});
+    await expect(palette).toHaveClass(/is-dragging/);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else await shapeHandle.dispatchEvent(reason, {pointerId:Number(await shapeHandle.getAttribute('data-owner'))});
+    await expect(palette).not.toHaveClass(/is-dragging/);
+    await expect(page.locator('.shape-toolbar-dock-preview')).toHaveCount(0);
+    await page.mouse.up();
+    await expect.poll(() => palette.boundingBox()).toEqual(before);
+  };
+  for (const reason of ['blur', 'pointercancel', 'lostpointercapture']) await interruptShapeDrag(reason);
   const grip = await palette.getByRole('button', {name: 'Formleiste verschieben'}).boundingBox();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -1624,6 +2195,15 @@ try {
     const rect = document.querySelector('.context-formatting-toolbar.is-shape')?.getBoundingClientRect();
     return rect && rect.x < left + 30 && rect.height > rect.width;
   }, surface.x);
+  // The left-centred palette must still follow its viewport after detaching.
+  await palette.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  const originalViewport = page.viewportSize();
+  const docked = await palette.boundingBox();
+  await page.setViewportSize({...originalViewport, height: originalViewport.height - 120});
+  await expect.poll(async () => Math.round((await palette.boundingBox()).y - docked.y)).toBe(-60);
+  await page.setViewportSize(originalViewport);
+  await expect.poll(() => palette.boundingBox()).toEqual(docked);
+  await interruptShapeDrag('blur');
   await palette.getByRole('radio', {name: 'Formfarbe: Grün'}).click();
   await palette.getByRole('button', {name: 'Form deckend gefüllt'}).click();
   await page.waitForFunction(() => {
@@ -1759,6 +2339,7 @@ try {
   await applyHistory(page, 'redo');
   assert.deepEqual(await positions(), after, 'Projected player and note must move together again on Redo');
   if (browser.browserType().name() === 'chromium') await checkTwoFingerPlayerDrag(page, original, copiedIds, positions);
+  await checkCoveredPlayerCopy(page, copiedIds, positions);
   console.log('Copied player and note moved together, both originals stayed in place.');
   // Exercise both inputs from a selection of the pasted sheet alone. Selecting
   // its note as well could mask a missed binding through native group movement.
@@ -1924,8 +2505,7 @@ try {
     assert.equal(await secondNote.getAttribute('data-test-captured'), null, 'The second contact must not capture');
     assert.deepEqual(await visiblePositions(), positions, 'Only the first contact may change note positions');
   };
-  const measured = [];
-  for (const [zoom, distance] of [[0.5, 1], [2, 3]]) {
+  for (const [zoom, distance, reason] of [[0.5, 1], [2, 3, 'pointercancel'], [2, 3, 'lostpointercapture'], [2, 3, 'blur']]) {
     await page.evaluate(([id, zoom]) => {
       const {api} = window.clipFixture;
       const sheet = api.getSceneElements().find(e => e.id === id);
@@ -1944,20 +2524,22 @@ try {
     await page.mouse.down();
     await page.mouse.move(x + distance, y);
     await paint();
-    measured.push(offsets(before, await visiblePositions()));
-    if (zoom === 2) {
+    const expected = [[0,0],[0,0],[0,0], zoom === 2 ? [3,0] : [0,0]];
+    assert.deepEqual(offsets(before, await visiblePositions()), expected, 'Only the three-pixel drag moves the copied note');
+    if (reason === 'pointercancel') {
       await secondContact('pointercancel');
       await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', {pointerId:window.noteTestPointerId})));
+    } else if (reason === 'lostpointercapture') {
+      await copiedNote.evaluate(el => el.ownerSVGElement.releasePointerCapture(window.noteTestPointerId));
+      await page.mouse.move(x + distance + 1, y);
+    } else if (reason === 'blur') {
+      await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
     }
     await page.mouse.up();
     await paint();
-    measured.push(offsets(before, await visiblePositions()));
-    if (zoom === 2) assert.deepEqual(await noteState(), initial, 'Cancel restores the scene position, group, scroll anchor and owning sheet');
+    assert.deepEqual(await visiblePositions(), before);
+    assert.deepEqual(await noteState(), initial, (reason ?? 'Tap') + ' must preserve position, group, scroll anchor and owning sheet');
   }
-  assert.deepEqual(measured, [
-    [[0,0],[0,0],[0,0],[0,0]], [[0,0],[0,0],[0,0],[0,0]],
-    [[0,0],[0,0],[0,0],[3,0]], [[0,0],[0,0],[0,0],[0,0]],
-  ], 'Only a three-pixel drag at 200% moves the copied note; one pixel at 50% is a tap');
   await page.evaluate(camera => window.clipFixture.api.updateScene({appState:camera}), camera);
   await paint();
   const startPositions = await visiblePositions();
@@ -2028,5 +2610,5 @@ try {
 } finally {
   await browser?.close();
   await server.close();
-  await rm(temporary, {recursive: true, force: true});
+  await rm(temporary, {recursive: true, force: true, maxRetries: 3});
 }

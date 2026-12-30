@@ -36,13 +36,14 @@ await writeFile(path.join(pkg,'index.html'),`<!doctype html><button>0</button><s
     notify()};
 </script>`);
 // Two identically named fields exercise the form bridge's occurrence keys.
+const worksheetEntry='Übung 1.html';
 const worksheetSource=path.join(temporary,'two-pages');
 await mkdir(worksheetSource);
 await writeFile(path.join(worksheetSource,'manifest.json'),JSON.stringify({
-  format:'tafelraum-interactive-html',schemaVersion:1,id:'two-pages',title:'Zwei Seiten',entry:'index.html',
-  print:{entry:'index.html',page:'A4',orientation:'portrait',mode:'template',layout:'shared-pages'},
+  format:'tafelraum-interactive-html',schemaVersion:1,id:'two-pages',title:'Zwei Seiten',entry:worksheetEntry,
+  print:{entry:worksheetEntry,page:'A4',orientation:'portrait',mode:'template',layout:'shared-pages'},
 }));
-await writeFile(path.join(worksheetSource,'index.html'),`<!doctype html><meta charset="utf-8">
+await writeFile(path.join(worksheetSource,worksheetEntry),`<!doctype html><meta charset="utf-8">
   <style>body{margin:0}section{min-height:297mm;break-after:page}@page{size:A4;margin:10mm 13mm}
   @media print{section{min-height:0}section:last-child{break-after:auto}}</style>
   <section data-tafelraum-page><label>Seite 1<textarea name="answer"></textarea></label>
@@ -59,6 +60,16 @@ for(const id of ['original','revision','incompatible']){
   await writeFile(path.join(dir,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,...asset,id,title:id}));
   await writeFile(path.join(dir,'index.html'),`<!doctype html><h1>${id}</h1><textarea name="${id==='incompatible'?'other':'response'}"></textarea>`);
 }
+const filmDir=path.join(archive,revisionAsset('film').archiveMaterialPath);
+await mkdir(filmDir,{recursive:true});
+await writeFile(path.join(filmDir,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,
+  ...asset,id:'film',title:'Film',playback:{protocol:'room-v1',initialState:{version:1,position:0}}}));
+await writeFile(path.join(filmDir,'index.html'),`<!doctype html><h1>Film</h1><output>0</output><button>Seek</button><script>
+  let position=0;
+  function render(){document.querySelector('output').textContent=String(position)}
+  window.tafelraumLive={getState:()=>({version:1,position}),applyState(s){position=s.position;render()}};
+  document.querySelector('button').onclick=()=>{position=17;render();window.dispatchEvent(new CustomEvent('tafelraum:statechange'))};
+</script>`);
 const server=await createServer({configFile:false,root,cacheDir:path.join(temporary,'vite'),
   define:{__TAFELRAUM_VERSION__:JSON.stringify('state-test')},server:{host:'127.0.0.1',port:0,hmr:false},
   plugins:[react(),localExcalidrawFonts(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
@@ -97,12 +108,19 @@ try {
     const partial=plan(html,'<input id="a"><select id="d"><option>C</option></select>',form(fields));
     check(partial.risk && partial.state.fields['input:text:a'].value==='' &&
       partial.state.fields['select:select:d'].value==='C','Deleted option and retained edits');
+    const position={version:1,position:12};
+    check(!plan(script,'<p>New film</p>',position,true).risk,'Playback position only');
+    check(plan(script,'<p>New film</p>',position).risk,'Game position is not playback');
+    check(plan(script,'<p>New film</p>',{...position,responses:{answer:'B'}},true).risk,'Player with answers');
     const pkg={points:2};
     check(plan(script,'<style>body{color:red}</style>'+script,pkg).state===pkg &&
       plan(script,'<p>Hello</p>',pkg).risk,'Custom state');
     const anonymous=form({'textarea:textarea:textarea-textarea-1':value('A')});
     check(!plan('<textarea></textarea>','<textarea style="color:red"></textarea>',anonymous).risk,'Anonymous CSS change');
   });
+  // The frame URL encodes the entry name. The descriptor still belongs to the package root.
+  const descriptor=page.waitForResponse(response=>response.request().resourceType()==='fetch'
+    &&response.url().includes('/materials/interactive/two-pages'));
   const worksheetId=await page.evaluate(async material=>{
     const {api,port}=window.clipFixture;
     await port.placeInteractiveHtml({...material,lessonId:'lesson-next',archiveMaterialPath:'next-material/interaktiv/two-pages'},
@@ -110,6 +128,9 @@ try {
     await port.flushPersistence();
     return api.getSceneElements().find(e=>e.customData?.interactiveHtmlId===material.id).id;
   },worksheet);
+  const response=await descriptor;
+  assert.equal(response.status(),200,response.url());
+  assert.equal((await response.json()).print.entry,worksheetEntry);
   await openFixture('lesson-start');
   const place=x=>page.evaluate(async ({asset,x})=>{
     const {api,port}=window.clipFixture;
@@ -182,16 +203,26 @@ try {
   assert.equal(await remember.getAttribute('aria-pressed'),'false');
   await counter(first).click();
   assert.equal(await counter(first).innerText(), '1', 'Erster Klick auf Blatt A');
-  await counter(second).click();
-  assert.equal(await counter(second).innerText(), '1', 'Erster Klick auf Blatt B');
-  await counter(second).click();
   const prompts=[];
   let allowSwitch=false;
   page.on('dialog',async dialog=>{
     prompts.push(dialog.message());
     if (allowSwitch) await dialog.accept(); else await dialog.dismiss();
   });
+  // An answer with persistence disabled may first arrive while the switch
+  // is waiting for its source board. Cancellation must retain the answer.
+  const write=Promise.withResolvers();
+  await page.route(boardUrl, route=>write.resolve(route),{times:1});
   await next.click();
+  const held=await write.promise;
+  assert.equal(held.request().method(),'PUT');
+  await counter(second).click();
+  assert.equal(await counter(second).innerText(), '1', 'Erster Klick auf Blatt B');
+  await page.waitForFunction(async id=>(await import('/src/canvas/interactive-html-live.ts')).getInteractiveHtmlState(id)===1,second);
+  const warning=page.waitForEvent('dialog').then(()=>true);
+  const switched=sheet(second).waitFor({state:'detached'}).then(()=>false);
+  await held.fallback();
+  assert.equal(await Promise.race([warning, switched]),true,'late unsaved answers need a decision');
   assert.equal(prompts.length,1);
   assert.match(prompts[0],/Ungespeicherte Inhalte in einem interaktiven Material/);
   const assertScores = async (firstScore, secondScore) => {
@@ -200,6 +231,7 @@ try {
     assert.equal(await counter(first).innerText(), String(firstScore));
     assert.equal(await counter(second).innerText(), String(secondScore));
   };
+  await counter(second).click();
   await assertScores(1, 2);
   await select(first);
   const openReset = page.getByRole('button', {name:'Inhalte zurücksetzen', exact:true});
@@ -306,6 +338,18 @@ try {
   await page.getByRole('button',{name:'Auswahl',exact:true}).click();
   await counter(first).click();
   await counter(first).filter({hasText:/^2$/}).waitFor();
+  await select(first);
+  await toolButton('Interaktives Material fokussieren').click();
+  const spotlight = page.locator('.element-focus-layer').first();
+  await spotlight.waitFor();
+  await openReset.click();
+  await resetDialog.waitFor();
+  assert.ok(await spotlight.isVisible(), 'Opening the reset dialog keeps material focus');
+  await page.keyboard.press('Escape');
+  await resetDialog.waitFor({state:'detached'});
+  assert.ok(await spotlight.isVisible(), 'Escape cancels reset without exiting material focus');
+  await page.keyboard.press('Escape');
+  await spotlight.waitFor({state:'detached'});
   await select(first);
   await openReset.click();
   await cancelReset.click();
@@ -598,7 +642,16 @@ try {
   await teacherFrame.locator('textarea').blur();
   await waitForValue(roomFrame.locator('textarea'),'Antwort');
   const dialog=page.locator('dialog.html-replacement-dialog');
+  const undoSwap=page.getByRole('button',{name:'Austausch rückgängig',exact:true});
+  await page.evaluate(()=>{document.documentElement.dataset.theme='dark'});
   const pending=replace('incompatible');
+  await dialog.waitFor();
+  assert.ok((await dialog.boundingBox()).height<340);
+  for (const button of await dialog.getByRole('button').all()) {
+    const {height}=await button.boundingBox();
+    assert.ok(height>=40 && height<70, 'dialog button height '+height);
+  }
+  if(process.env.DIALOG_SCREENSHOT)await dialog.screenshot({path:process.env.DIALOG_SCREENSHOT});
   await dialog.getByRole('button',{name:'Abbrechen'}).click();
   const incompatible=await pending;
   assert.equal(incompatible.applied,false);
@@ -633,14 +686,23 @@ try {
     await frame.locator('h1',{hasText:'original'}).waitFor();
     await waitForValue(frame.locator('textarea'),'Antwort');
   }
-  const approved=replace('incompatible');
-  await dialog.getByRole('button',{name:'Trotzdem austauschen'}).click();
-  const changed=await approved;
+  const [changed]=await Promise.all([replace('incompatible'),
+    dialog.getByRole('button',{name:'Trotzdem austauschen'}).click()]);
   assert.ok(changed.persisted,JSON.stringify(changed));
   for(const frame of [teacherFrame,roomFrame]){
     await frame.locator('h1',{hasText:'incompatible'}).waitFor();
     await waitForValue(frame.locator('textarea'),'');
   }
+  await undoSwap.click();
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'original'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'Antwort');
+  }
+  await teacherFrame.locator('textarea').fill('');
+  await teacherFrame.locator('textarea').blur();
+  await waitForValue(roomFrame.locator('textarea'),'');
+  assert.ok((await replace('incompatible')).persisted);
+  await teacherFrame.locator('h1',{hasText:'incompatible'}).waitFor();
   const empty=await replace('original');
   assert.ok(empty.persisted,JSON.stringify(empty));
   await teacherFrame.locator('h1',{hasText:'original'}).waitFor();
@@ -658,8 +720,48 @@ try {
   await teacherFrame.locator('h1',{hasText:'revision'}).waitFor();
   await waitForValue(teacherFrame.locator('textarea'),'Nur temporär');
   await page.evaluate(()=>window.clipFixture.port.flushPersistence());
+  await undoSwap.click();
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'original'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'Nur temporär');
+  }
+  await page.evaluate(()=>window.clipFixture.port.flushPersistence());
   const finalBoard=await (await page.request.get(origin+'/api/archive/lessons/lesson-next/board')).text();
   assert.ok(finalBoard.includes(placement) && !finalBoard.includes('Nur temporär'));
+  await revisionRoom.close();
+  // Closing the window precedes the host handing playback back to the teacher.
+  await page.waitForFunction(()=>!window.clipFixture.room.state.active);
+  await teacherFrame.locator('textarea').fill('');
+  await teacherFrame.locator('textarea').blur();
+  await page.waitForFunction(async id=>{
+    const live=await import('/src/canvas/interactive-html-live.ts');
+    return Object.values(live.getInteractiveHtmlState(id)?.fields??{}).some(field=>field.value==='');
+  },placement);
+  const toFilm=await replace('film');
+  assert.ok(toFilm.persisted,JSON.stringify(toFilm));
+  await teacherFrame.getByRole('button',{name:'Seek'}).click();
+  await page.waitForFunction(async id=>{
+    const live=await import('/src/canvas/interactive-html-live.ts');
+    return live.isHtmlPlayback(id)&&live.getInteractiveHtmlState(id)?.position===17;
+  },placement);
+  const filmSwap=await replace('revision');
+  assert.ok(filmSwap.persisted && filmSwap.undo,JSON.stringify(filmSwap));
+  await teacherFrame.locator('textarea').waitFor();
+  await undoSwap.click();
+  await teacherFrame.locator('output',{hasText:'17'}).waitFor();
+  await page.waitForFunction(async id=>{
+    const live=await import('/src/canvas/interactive-html-live.ts');
+    return live.isHtmlPlayback(id)&&live.getInteractiveHtmlState(id)?.position===17&&!live.interactiveHtmlApplyPending(id);
+  },placement);
+  const stale=await replace('revision');
+  assert.ok(stale.undo,JSON.stringify(stale));
+  await teacherFrame.locator('textarea').fill('Neue Antwort');
+  await teacherFrame.locator('textarea').blur();
+  await page.waitForFunction(revision=>window.clipFixture.port.inspectAgentCanvas().revision!==revision,stale.undo.revision);
+  const refused=await page.evaluate(({revision,id})=>window.clipFixture.port.executeAgentCommand({
+    type:'undo',expectedRevision:revision,undoId:id}),stale.undo);
+  assert.equal(refused.applied,false);
+  await waitForValue(teacherFrame.locator('textarea'),'Neue Antwort');
   console.log('HTML-Quellenwechsel und Undo in Regie und Room, Nachfrage nur bei drohendem Eingabeverlust.');
 } finally {
   await browser?.close();

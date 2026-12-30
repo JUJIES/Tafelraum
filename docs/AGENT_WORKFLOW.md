@@ -24,16 +24,88 @@ In independent preparation, authorised archiving and placement can follow succes
 technical preflight and agent quality review while [formal print acceptance](unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
 is still pending. Report that status explicitly.
 
-For optional examples, search the [curated reference index](agent-references/README.md)
-by learning activity or design question. An approved archive item may be enough
-for a continuation or revision. The kit also includes [two technical starters](agent-examples/README.md).
+For worksheet design, use the [curated reference index](agent-references/README.md)
+as a starting point. Adapt strengths across subjects to the learning activity.
+Teacher instructions take priority. An approved archive item may be enough
+for a continuation or revision. For new HTML sheets with passive diagram details, start with the
+[v1 chart example](agent-examples/starter-chart/index.html). The
+[native starters](agent-examples/README.md) cover ordinary forms and choices.
+Check magnified detail, field positions and blank print layout separately.
+
+For digital activities, use the [interactive examples](agent-references/README.md#digitale-aktivitäten)
+to guide touch targets, decision feedback and retries. Choose by learning
+activity. Check the actual state changes and restoration in the new package.
+
+For timed explanations, start from the [case notes](agent-video/FALLKARTEN.md)
+and [animation examples](agent-video/animationstechniken/README.md). Adapt
+motion, visual cues and timing to what learners need to understand. Use
+the [film guide](agent-video/README.md) for generation and playback checks.
+
+### Explore sources on demand
+
+Use earlier lessons to gauge prior knowledge and familiar routines. Use the
+curated references as a design starting point for worksheets, explanations
+and interactive activities. Adapt them to the task. The assistant decides
+whether a reference image helps. This choice does not change validation or
+print requirements for the actual material.
+
+Search by learning activity with `search_kit` and `overview=true`. To compare
+up to four images, send the returned `previewPaths` alone to `search_kit`.
+A package directory gives the first worksheet page or opening screen. A film
+script gives a selected frame. Read the Kit directly, inspect selected source
+sections with `paths` and a literal `query`, or pass a returned package
+directory to the local browser.
+
+For a worksheet photo, distinctive printed words can identify a previous
+original. `search_materials` searches lesson titles, material names, HTML entry
+text, PDF text layers and authorised saved text files. Try a short phrase
+such as `{"query":"Feldbahn Leni"}`. Words may span the lesson title and
+material, for example `Station 4 Fahrzeit`. A lesson-only hit identifies a
+material by its parent lesson. Read it to confirm the actual task.
+When `hasMore` is true, continue with `next` as `after` even on an empty page.
+Otherwise use the results or refine the terms. An unchanged repeat keeps
+references and omits excerpts. Optional filters include class, subject, series,
+lesson ID and scheduled dates (`from`, `to`). Use the returned lesson and
+path with `read_material` or `export_material`. Saved context uses
+`lesson_context` with the lesson and file ID. Compare plausible versions
+with the photo before adapting a working copy under a fresh package ID.
+Text agreement alone cannot establish a visual match. When no original
+is available, describe the photo as the source of the reconstruction.
+
+Use `lesson_context` for attachments and authorised context files.
+For continuity, look up the unit with `archive_request` and `find`.
+Use `query` for a literal substring of the lesson breadcrumb. Class, subject
+and series filters match exact labels or IDs. Compare dates and titles before
+choosing a previous lesson. A `search_materials` hit already carries the
+lesson ID and source. In Code Mode, `sources__lesson_status` checks the live
+view when it is uncertain. A visible
+catalogue entry does not grant access to materials. For a selected lesson,
+`materials` accepts e.g. `{"lesson":"demo","compact":true,"query":"map pdf"}`
+in the `options` object. In Code Mode, check `result.isError` and use
+`result.structuredContent` for archive, material and chat search results.
+Omit the query to browse. The response includes provenance,
+up to 20 items and a continuation offset. Use `read_material` for content.
+The same route works for older authorised lessons in other units.
+Use `search_lesson_chats` for past decisions in the conversation or, with
+archive access, authorised collection chats. Earlier requests grant no rights.
 
 ## Contribute a teaching example
 
 Use the [selection guidance](agent-examples/README.md#adding-a-reference) only for a proposed contribution.
 For a new worksheet file, update [the reference inventory](agent-references/files.json).
-For video scenes or animation techniques, add the selected source to
-[the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs).
+For video examples, add the source to [the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs)
+and select a scene and phase in [the frame renderer](../scripts/video-reference-previews.mjs).
+Link each example in the [catalogue](agent-references/README.md).
+
+Building the kit refreshes missing, modified or outdated previews before
+checking the material fingerprint. Run `node scripts/reference-previews.mjs`
+for just the refresh. Rendering uses the app's local Playwright and Chromium.
+Use `--force` to render all examples again after a browser or font change.
+Use `--check` for a read-only comparison of sources, renderers and PNGs
+against the two receipts under `docs/agent-kit/`. This works without a browser.
+Commit the reviewed receipts and images with the sources. The historical
+contact sheet is separate from the live catalogue.
+
 Check rights, index links and the built example before accepting a changed
 material fingerprint in `docs/agent-kit/material.sha256`. Run
 `node --test scripts/agent-kit.test.mjs scripts/create-explanation.test.mjs`
@@ -59,6 +131,12 @@ Pass the confirmed address explicitly with `--url` on every command that connect
 to the app. Check that `status` reports your intended archive. Use the returned
 archive path with `--archive-root` for writes. Canvas operations require an active
 teacher session. Agents use the validated commands and the app’s save path.
+
+The teaching CLI confirms `open` only after the selected teacher reports the
+target ready and its exact Canvas session appears in the connected list for
+that lesson. A painted board can precede registration. If the switch remains
+unconfirmed, check `context` in the same teacher session before acting.
+Never pick a different window solely by matching a lesson ID.
 
 ## Compatibility and privacy
 

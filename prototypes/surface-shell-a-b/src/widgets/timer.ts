@@ -1,5 +1,6 @@
 /** Saved configuration only; running time never enters the lesson snapshot. */
-export type TimerConfig = { id: string; durationSeconds: number; soundEnabled: boolean };
+// soundEnabled retains its original meaning (the end alarm) for older scenes and Room.
+export type TimerConfig = { id: string; durationSeconds: number; soundEnabled: boolean; tickEnabled: boolean };
 export type TimerState = TimerConfig & {
   status: 'ready' | 'running' | 'paused' | 'finished';
   remainingMs: number;
@@ -9,7 +10,11 @@ export type TimerState = TimerConfig & {
 export type TimerAction =
   | { type: 'start' | 'pause' | 'reset' }
   | { type: 'duration'; seconds: number }
-  | { type: 'sound'; enabled: boolean };
+  | { type: 'sound' | 'tick'; enabled: boolean };
+
+export function changesTimerConfig(action: TimerAction) {
+  return action.type === 'duration' || action.type === 'sound' || action.type === 'tick';
+}
 export type TimerWidget = TimerState & {
   x: number; y: number; width: number; height: number; angle: number; version: number;
 };
@@ -26,7 +31,7 @@ export function validTimerAction(value: unknown): value is TimerAction {
   const action = value as Partial<TimerAction> & { seconds?: unknown; enabled?: unknown };
   return action.type === 'start' || action.type === 'pause' || action.type === 'reset'
     || action.type === 'duration' && validTimerDuration(action.seconds)
-    || action.type === 'sound' && typeof action.enabled === 'boolean';
+    || (action.type === 'sound' || action.type === 'tick') && typeof action.enabled === 'boolean';
 }
 export function timerRemainingMs(state: TimerState, now = Date.now()): number {
   return state.status === 'running' && state.deadline !== null
@@ -48,7 +53,18 @@ export function timerConfig(element: TimerElement): TimerConfig | null {
   return { id: element.id,
     durationSeconds: validTimerDuration(element.customData?.timerDurationSeconds)
       ? element.customData!.timerDurationSeconds as number : defaultTimerDuration,
-    soundEnabled: element.customData?.timerSoundEnabled === true };
+    soundEnabled: element.customData?.timerSoundEnabled === true,
+    tickEnabled: element.customData?.timerTickEnabled === true };
+}
+
+/** Avoid allocating an empty array per unrelated stroke on every canvas change. */
+export function timerConfigs(elements: readonly TimerElement[]): TimerConfig[] {
+  const configs: TimerConfig[] = [];
+  for (const element of elements) {
+    const config = timerConfig(element);
+    if (config) configs.push(config);
+  }
+  return configs;
 }
 
 type RuntimeOptions = {
@@ -56,8 +72,9 @@ type RuntimeOptions = {
   schedule?: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
   cancel?: (handle: ReturnType<typeof setTimeout>) => void;
   onConfig?: (config: TimerConfig, origin: 'teacher' | 'room') => void;
+  onTick?: () => void;
   onAlarm?: (id: string) => void;
-  onPrepareSound?: () => void;
+  onPrepareSound?: (previewTick: boolean) => void;
   isConfigurationBusy?: () => boolean;
 };
 
@@ -81,7 +98,7 @@ export class TimerRuntime {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.snapshot;
   get = (id: string) => this.states.get(id);
-  prepareSound() { this.options.onPrepareSound?.(); }
+  prepareSound(previewTick = false) { this.options.onPrepareSound?.(previewTick); }
   isConfigurationBusy() { return this.options.isConfigurationBusy?.() ?? false; }
   private publish() {
     this.snapshot = [...this.states.values()];
@@ -100,19 +117,22 @@ export class TimerRuntime {
       const current = this.states.get(config.id);
       if (!current || current.durationSeconds !== config.durationSeconds) {
         this.states.set(config.id, this.ready(config)); changed = true;
-      } else if (current.soundEnabled !== config.soundEnabled) {
-        this.states.set(config.id, { ...current, soundEnabled: config.soundEnabled, revision: ++this.nextRevision }); changed = true;
+      } else if (current.soundEnabled !== config.soundEnabled || current.tickEnabled !== config.tickEnabled) {
+        this.states.set(config.id, { ...current, ...config, revision: ++this.nextRevision }); changed = true;
       }
     }
     if (changed) this.publish();
   }
   apply(id: string, action: TimerAction, revision?: number, origin: 'teacher' | 'room' = 'teacher'): boolean {
     if (!validTimerAction(action)) return false;
-    if ((action.type === 'duration' || action.type === 'sound') && this.isConfigurationBusy()) return false;
+    if (changesTimerConfig(action) && this.isConfigurationBusy()) return false;
     this.checkDeadlines();
     const state = this.states.get(id);
     if (!state || revision !== undefined && revision !== state.revision) return false;
-    if (action.type === 'start' || action.type === 'sound' && action.enabled) this.prepareSound();
+    if (action.type === 'start' || (action.type === 'sound' || action.type === 'tick') && action.enabled) {
+      // A stopped timer has no upcoming second to acknowledge the switch.
+      this.prepareSound(action.type === 'tick' && !state.tickEnabled && state.status !== 'running' && origin === 'teacher');
+    }
     let next = state;
     if (action.type === 'start' && state.status !== 'running') {
       const remainingMs = state.status === 'finished' ? state.durationSeconds * 1000 : state.remainingMs;
@@ -122,13 +142,14 @@ export class TimerRuntime {
     } else if (action.type === 'reset') next = this.ready(state, state.revision);
     else if (action.type === 'duration') next = this.ready({ ...state, durationSeconds: action.seconds }, state.revision);
     else if (action.type === 'sound') next = { ...state, soundEnabled: action.enabled };
+    else if (action.type === 'tick') next = { ...state, tickEnabled: action.enabled };
     else return true;
     next = { ...next, revision: ++this.nextRevision };
     this.states.set(id, next);
     this.publish();
-    if ((action.type === 'duration' || action.type === 'sound')
-      && (state.durationSeconds !== next.durationSeconds || state.soundEnabled !== next.soundEnabled)) this.options.onConfig?.({
-      id, durationSeconds: next.durationSeconds, soundEnabled: next.soundEnabled,
+    if (changesTimerConfig(action)
+      && (state.durationSeconds !== next.durationSeconds || state.soundEnabled !== next.soundEnabled || state.tickEnabled !== next.tickEnabled)) this.options.onConfig?.({
+      id, durationSeconds: next.durationSeconds, soundEnabled: next.soundEnabled, tickEnabled: next.tickEnabled,
     }, origin);
     return true;
   }
@@ -147,8 +168,28 @@ export class TimerRuntime {
   private arm() {
     if (this.alarm !== null) this.cancel(this.alarm);
     this.alarm = null;
-    const deadlines = [...this.states.values()].flatMap(state => state.deadline === null ? [] : [state.deadline]);
-    if (deadlines.length) this.alarm = this.schedule(this.checkDeadlines, Math.max(1, Math.min(...deadlines) - this.now()));
+    // Use the host deadline for both sounds. Skip late ticks after wake and
+    // combine simultaneous ticks without publishing or writing a new state.
+    const now = this.now();
+    let finish = Infinity, tick = Infinity;
+    for (const state of this.states.values()) {
+      if (state.deadline === null) continue;
+      finish = Math.min(finish, state.deadline);
+      if (state.tickEnabled && this.options.onTick && state.deadline - now > 1000) {
+        const seconds = Math.ceil((state.deadline - now) / 1000) - 1;
+        tick = Math.min(tick, state.deadline - seconds * 1000);
+      }
+    }
+    if (finish === Infinity) return;
+    if (tick >= finish) {
+      this.alarm = this.schedule(this.checkDeadlines, Math.max(1, finish - now));
+      return;
+    }
+    this.alarm = this.schedule(() => {
+      const current = this.now();
+      if (current >= tick && current < tick + 150 && current < finish) this.options.onTick?.();
+      this.checkDeadlines();
+    }, tick - now);
   }
   dispose() {
     if (this.alarm !== null) this.cancel(this.alarm);

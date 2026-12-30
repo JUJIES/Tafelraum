@@ -4,26 +4,28 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 
 | Package | Recorded version | Package licence | Use |
 | --- | --- | --- | --- |
-| [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, dependencies |
-| [@fluentui/svg-icons](https://github.com/microsoft/fluentui-system-icons) | 1.1.339 | MIT | App, dependencies |
-| [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.11.1 | Apache-2.0 OR MIT | App, dependencies |
-| [lucide-react](https://github.com/lucide-icons/lucide) | 1.37.0 | ISC | App, dependencies |
-| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.3.289 | Apache-2.0 | App, dependencies |
+| [@cortex-js/compute-engine](https://github.com/cortex-js/compute-engine) | 0.27.0 | MIT | App, dependencies, offline scientific calculator |
+| [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, dependencies, [Tafelraum fork R27](docs/ENGINE_LAB.md) |
+| [@fluentui/svg-icons](https://github.com/microsoft/fluentui-system-icons) | 1.1.348 | MIT | App, dependencies |
+| [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.13.0 | Apache-2.0 OR MIT | App, dependencies |
+| [lucide-react](https://github.com/lucide-icons/lucide) | 1.96.0 | ISC | App, dependencies |
+| `marked` | 16.4.2 | MIT | App, dependencies |
+| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0 | App, dependencies |
 | `polygon-clipping` | 0.15.7 | MIT | App, dependencies |
 | `qrcode` | 1.5.4 | MIT | App, dependencies |
-| [react](https://github.com/react/react) | 19.2.8 | MIT | App, dependencies |
-| [react-dom](https://github.com/react/react) | 19.2.8 | MIT | App, dependencies |
+| [react](https://github.com/react/react) | 19.3.1 | MIT | App, dependencies |
+| [react-dom](https://github.com/react/react) | 19.3.1 | MIT | App, dependencies |
 | `rrweb` | 2.2.0 | MIT | App, dependencies |
-| [@tauri-apps/cli](https://github.com/tauri-apps/tauri) | 2.11.4 | Apache-2.0 OR MIT | App, devDependencies |
+| [@tauri-apps/cli](https://github.com/tauri-apps/tauri) | 2.13.1 | Apache-2.0 OR MIT | App, devDependencies |
 | [@types/qrcode](https://github.com/DefinitelyTyped/DefinitelyTyped) | 1.5.6 | MIT | App, devDependencies |
-| [@types/react](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.18 | MIT | App, devDependencies |
-| [@types/react-dom](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.5 | MIT | App, devDependencies |
+| [@types/react](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.3.4 | MIT | App, devDependencies |
+| [@types/react-dom](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.3.0 | MIT | App, devDependencies |
 | [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react) | 6.1.1 | MIT | App, devDependencies |
 | [jsqr](https://github.com/cozmo/jsQR) | 1.4.0 | Apache-2.0 | App, devDependencies, offline QR reading in lesson chat |
-| [playwright](https://github.com/microsoft/playwright) | 1.64.1 | Apache-2.0 | App, devDependencies |
+| [playwright](https://github.com/microsoft/playwright) | 1.66.1 | Apache-2.0 | App, devDependencies |
 | [pngjs](https://github.com/lukeapage/pngjs) | 5.0.0 | MIT | App, devDependencies, PNG decoding in lesson chat |
 | [typescript](https://github.com/microsoft/TypeScript) | 7.0.2 | Apache-2.0 | App, devDependencies |
-| [vite](https://github.com/vitejs/vite) | 8.2.4 | MIT | App, devDependencies |
+| [vite](https://github.com/vitejs/vite) | 8.2.6 | MIT | App, devDependencies |
 
 ## Notices and source material
 
@@ -31,11 +33,12 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | --- | --- | --- |
 | Lesson chat QR tools | The desktop staging step includes the original package notices in `qrcode/license`, `dijkstrajs/LICENSE.md`, `pngjs/LICENSE` and `jsqr/LICENSE` under the chat runtime’s `node_modules`. | Includes the transitive dependency `dijkstrajs` 1.0.3 (MIT). |
 | Fluent icons | [Original MIT notice](prototypes/surface-shell-a-b/src/icons/NOTICE.md) | Preserve the notice when distributing the icon geometry. |
+| Calculator | [MIT notices](prototypes/surface-shell-a-b/public/licenses/calculator/) | Compute Engine, complex-esm and decimal.js. |
 | rrweb | [Original MIT text](prototypes/surface-shell-a-b/public/licenses/rrweb-2.2.0-MIT.txt) | The recorded version is 2.2.0. |
 | DocRes adapter | [Included licence](prototypes/surface-shell-a-b/document-image/LICENSE.DocRes), [upstream project](https://github.com/ZZZHANG-jx/DocRes) | The public source does not include the private Python runtime or model weights. |
 | Project icons and demo illustrations | [Asset provenance](ASSET_PROVENANCE.md) | Includes the public preview illustrations and the original transport demo. |
 | Web fonts | [Web licence inventory](prototypes/surface-shell-a-b/public/licenses/) | Retain font-specific terms. Liberation Sans 1.05 includes GPL v2 and an exception. Its original source and patch are identified in the source evidence. |
-| PDF.js and WASM | [Notice manifest](prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json) | Seven original licence texts are checked as part of the build. |
+| PDF.js and WASM | [Notice manifest](prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json) | Nine original licence texts are checked as part of the build. |
 | Worksheet references | [Reference provenance](docs/agent-references/PROVENANCE.md) | Some engine illustrations are CC BY-SA; the Lucide icons retain their ISC notices. |
 
 ## Verify an inventory

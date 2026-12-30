@@ -1,4 +1,4 @@
-import {useChatTransfer, TransferButtons} from './chat-material-transfer';
+import {useChatTransfer, AttachmentPlacement} from './chat-material-transfer';
 import {useEffect, useRef, useState} from 'react';
 import {ChatDictation} from './ChatDictation';
 import {useChatInput} from './useChatInput';
@@ -12,7 +12,7 @@ export function ChatSteeringHistory({entries = [], attachments = [], uploads, co
   const transfer = useChatTransfer();
   const uploadAt = (index: number) => {
     const item = uploads?.find(upload => upload.index === index);
-    return item && (item.status === 'ready' || item.status === 'confirmed') ? transfer(item) : undefined;
+    return item && (item.status === 'ready' || item.status === 'confirmed') ? transfer({...item, title: attachments[index]}) : undefined;
   };
   const accepted = entries.filter(entry => entry.status === 'accepted');
   const fold = complete || accepted.length > 1 || attachments.length > 0
@@ -30,7 +30,7 @@ export function ChatSteeringHistory({entries = [], attachments = [], uploads, co
         {attachments.map((name, i) => {
           const drag = uploadAt(i);
           return <li key={i} {...drag?.props}><Paperclip size={12} aria-hidden="true"/> <bdi>{name}</bdi>
-            {drag && <TransferButtons offer={drag.offer} name={name}/>}
+            {drag && <AttachmentPlacement offer={drag.offer} name={name}/>}
           </li>;
         })}
       </ul>}

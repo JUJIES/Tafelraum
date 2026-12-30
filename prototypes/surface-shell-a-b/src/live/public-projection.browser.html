@@ -194,9 +194,17 @@ async function run() {
     elements = [moving];
     const pending = projector.project(api);
     moving.x = 500;
+    moving.version++;
+    moving.locked = true;
     const captured = await pending;
     assert(captured.elements[0].x < 0, 'async export mixed in a newer native mutation');
+    const target = captured.roomObjects.find(object => object.sourceId === moving.id);
+    assert(target?.x === 0 && target.version === moving.version - 1 && !target.locked,
+      'Room edit target changed while the corresponding image was exporting');
     const next = await projector.project(api);
+    const updated = next.roomObjects.find(object => object.sourceId === moving.id);
+    assert(updated?.x === 500 && updated.version === moving.version && updated.locked,
+      'Room edit target missed the subsequent native mutation');
     assert(next.elements[0].x > 400, 'subsequent native mutation not picked up');
   });
   await check('large vector scenes with covers do not trigger raster work', async () => {

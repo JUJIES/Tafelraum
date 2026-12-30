@@ -55,7 +55,7 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
     (platform === 'win32' && ['manual', 'public'].includes(release.channel));
   const permissions = windows
     ? defaultCapability.permissions.filter(permission => ![
-      'allow-room-display-inventory', 'allow-room-display-transition',
+      'allow-restore-pan-cursor', 'allow-room-display-inventory', 'allow-room-display-transition',
     ].includes(permission))
     : defaultCapability.permissions;
   assertExactEntries(capability.permissions, permissions,

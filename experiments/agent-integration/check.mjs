@@ -19,13 +19,25 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   async function capture(target, name, checkWorkspace = true) {
-    if (checkWorkspace) await target.waitForFunction(() => {
-      const workspace = document.querySelector('.workspace').getBoundingClientRect();
-      const rail = document.querySelector('.lesson-chat-panel').getBoundingClientRect();
-      const history = document.querySelector('.canvas-history-actions').getBoundingClientRect();
-      return Math.abs(workspace.right - rail.left) < 1
-        && history.left >= workspace.left - 1 && history.right <= workspace.right + 1;
-    });
+    if (checkWorkspace) {
+      // The toolbar scrolls when the chat leaves less room than the action group needs.
+      await target.waitForFunction(() => {
+        const workspace = document.querySelector('.workspace').getBoundingClientRect();
+        const rail = document.querySelector('.lesson-chat-panel').getBoundingClientRect();
+        const toolbar = document.querySelector('.toolbar').getBoundingClientRect();
+        return Math.abs(workspace.right - rail.left) < 1
+          && toolbar.left >= workspace.left - 1 && toolbar.right <= workspace.right + 1;
+      });
+      const actions = target.locator('.canvas-history-actions button:visible');
+      await actions.first().waitFor();
+      const clipped = await actions.evaluateAll(buttons => buttons.filter(button => {
+        button.scrollIntoView({inline: 'center', block: 'nearest', behavior: 'instant'});
+        const viewport = button.closest('.toolbar-items').getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        return rect.left < viewport.left - 1 || rect.right > viewport.right + 1;
+      }).map(button => button.getAttribute('aria-label')));
+      assert.deepEqual(clipped, [], 'Each canvas action must fit the scrollable toolbar');
+    }
     await target.waitForFunction(() => !document.getAnimations().some(animation => animation instanceof CSSTransition));
     await target.screenshot({path: new URL(name, output).pathname, animations: 'disabled'});
   }
@@ -85,19 +97,24 @@ try {
   await transcript.getByRole('textbox', {name:/Transkript mit/}).fill('0:30\nEine synthetische Szene.');
   await transcript.screenshot({path:new URL('transcript-' + engine.name() + '.png', output).pathname});
   await transcript.getByRole('button', {name:'Anhängen'}).click();
-  await panel.getByRole('button', {name:'YouTube-AbC123_xYz0.txt', exact:true}).click();
+  async function previewDraftFile(name) {
+    const attachments = panel.locator('.chat-draft-files');
+    await attachments.locator('summary').click();
+    await attachments.getByRole('list', {name: 'Anhänge'}).getByRole('button').filter({hasText: name}).click();
+  }
+  await previewDraftFile('YouTube-AbC123_xYz0.txt');
   await panel.getByText('YouTube: https://www.youtube.com/watch?v=AbC123_xYz0').waitFor();
   await panel.getByRole('button', {name:'Dateivorschau schließen'}).click();
   await panel.getByRole('button', {name:'Anhang YouTube-AbC123_xYz0.txt entfernen'}).click();
   await prompt.fill('Erstelle ein Arbeitsblatt und platziere es auf dem Canvas.');
   const attachment = {name: 'Konzept.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetische Kontextdatei')};
   await panel.locator('input[type=file]').setInputFiles(attachment);
-  await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
+  await previewDraftFile('Konzept.txt');
   await panel.getByText('Synthetische Kontextdatei').waitFor();
   await panel.getByRole('button', {name: 'Dateivorschau schließen'}).click();
   await panel.getByRole('button', {name: 'Anhang Konzept.txt entfernen'}).click();
   await panel.locator('input[type=file]').setInputFiles(attachment);
-  await panel.getByRole('checkbox', {name: 'Zur Stunde speichern'}).check();
+  await panel.locator('.chat-draft-files summary').filter({hasText: attachment.name}).waitFor();
   assert.match(await submit(), /Lehrer-Canvas sichtbar.*Lösung liegt im Materialarchiv/);
   const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
   const lesson = (await context.json()).id;
@@ -129,11 +146,12 @@ try {
   await toggle.click();
   await page.waitForFunction(id => document.querySelector('.lesson-chat-row[aria-current="true"]')?.dataset.conversationId === id, conversationId);
   await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei in der Stunde zeigen', exact: true}).waitFor();
+  // Saving lesson context is a separate approved action in check-chat-lifecycle.
+  await panel.locator('.lesson-chat-steering-history summary').filter({hasText: '1 Anhang'}).click();
+  await panel.getByRole('list', {name: 'Anhänge'}).getByText(attachment.name, {exact: true}).waitFor();
   await panel.getByRole('button', {name: 'Gespräch verwalten'}).click();
-  await panel.getByRole('button', {name: 'Gespeicherte Kontextdateien'}).click();
-  await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
-  await panel.getByText('Synthetische Kontextdatei').waitFor();
-  await panel.getByRole('button', {name: 'Dateivorschau schließen'}).click();
+  assert.equal(await panel.getByRole('button', {name: 'Gespeicherte Kontextdateien'}).count(), 0);
+  await panel.getByRole('button', {name: 'Gespräch verwalten'}).click();
   const openedRoom = page.waitForEvent('popup');
   await page.getByRole('button', {name: 'Raumansicht starten', exact: true}).click();
   const room = await openedRoom;

@@ -1,7 +1,8 @@
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { Copy, Trash2 } from "lucide-react";
+import {getImageCover,recallImageCover} from "./image-cover";
+import { Copy, Trash2, Eye } from "lucide-react";
 import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { t } from "../i18n";
 import { resolveContextMenuSelection } from "./canvas-context-menu-selection";
@@ -21,7 +22,7 @@ export function useCanvasElementContextMenu(
   clearImageFocus: () => void,
   onToolChange: (tool: CanvasTool) => void,
   setCanvasActionError: (message: string) => void,
-  deleteSelection: () => void,
+  removeCovers: (ids:string[])=>void,
 ) {
   const [elementContextMenu, setElementContextMenu] = useState<CanvasElementContextMenu | null>(null);
   const closeElementContextMenu = useCallback(() => setElementContextMenu(null), []);
@@ -117,21 +118,32 @@ export function useCanvasElementContextMenu(
     closeElementContextMenu();
     if (menuTargetsAreCurrent()) action();
   };
-  const contextMenu = elementContextMenu && (
+  const scene=elementContextMenu&&api?api.getSceneElements():[]
+  const covers=new Set<string>()
+  for(const el of scene){
+    if(!elementContextMenu?.targetIds.has(el.id))continue
+    if(el.customData?.freeFrame)continue
+    if(el.customData?.role==='image-cover')covers.add(el.customData.imageId)
+    else if(recallImageCover(el)||getImageCover(scene,el.id))covers.add(el.id)
+  }
+  const contextMenu = api && elementContextMenu && (
     <div
       className="archive-context-menu canvas-element-context-menu"
       role="menu"
       aria-label={elementContextMenu.targetIds.size === 1 ? t("Aktionen für Element") : t("Aktionen für {0} Elemente", elementContextMenu.targetIds.size)}
-      style={{ left: elementContextMenu.x, top: elementContextMenu.y }}
+      style={covers.size?{left:Math.max(0,Math.min(elementContextMenu.x,window.innerWidth-242)),top:Math.max(0,Math.min(elementContextMenu.y,window.innerHeight-174)),width:234}:{left:elementContextMenu.x,top:elementContextMenu.y}}
     >
       <button type="button" role="menuitem" onClick={() => runMenuAction(copySelectedCanvasElements)}>
         <Copy aria-hidden="true" strokeWidth={1.8}/>
         <span>{t("Kopieren")}</span>
         <kbd>{navigator.userAgent.includes("Mac") ? "⌘C" : t("Strg+C")}</kbd>
       </button>
-      <button className="is-destructive" type="button" role="menuitem" onClick={() => runMenuAction(deleteSelection)}>
+      {covers.size>0&&<button type="button" role="menuitem" onClick={()=>runMenuAction(()=>removeCovers([...covers]))}>
+        <Eye aria-hidden="true"/><span>{covers.size===1?t("Abdeckung entfernen"):t("Abdeckungen entfernen")}</span>
+      </button>}
+      <button className="is-destructive" type="button" role="menuitem" onClick={() => runMenuAction(api.deleteSelectedElements)}>
         <Trash2 aria-hidden="true" strokeWidth={1.8}/>
-        <span>{t("Löschen")}</span>
+        <span>{covers.size?t("Auswahl löschen"):t("Löschen")}</span>
         <kbd>{navigator.userAgent.includes("Mac") ? "⌫" : t("Entf")}</kbd>
       </button>
     </div>

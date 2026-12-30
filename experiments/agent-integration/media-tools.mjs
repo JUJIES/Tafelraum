@@ -3,28 +3,29 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
-import {voices, spokenLine, speechIssue, dialogueLimit} from './media-approval.mjs';
+import {MediaDeclined, liveVoices, voices, spokenLine, speechIssue, dialogueLimit, imageSizes, visibleText} from './media-approval.mjs';
 
-const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 const voice = {type: 'string', enum: voices};
 const direction = {type: 'string', maxLength: 500};
 const tool = (name, description, properties, required = Object.keys(properties)) => ({
   name, description, inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
+const speechResult = 'Code Mode success is JSON text. Parse once with JSON.parse(result) for files[i].path. On error read the message, never rerun a paid call to recover paths.';
 export const mediaTools = [
-  tool('generate_image', 'Generate or edit a PNG through native ChatGPT. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
-    prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: sizes},
+  tool('generate_image', 'Generate or edit a PNG in a separate ChatGPT request. Use the imagegen skill for guidance. No CLI or API fallback. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
+    prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: imageSizes},
     references: {type: 'array', maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
   tool('synthesize_speech', [
-    'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
+    'Prefer GPT-Live-1.2 for new material: German flitz/nuri/juni, UK halo/vesper, US gleam/meridian, Australian pearl/ripple, Irish willow/stone, Indian English aabha. Other voices are legacy Realtime for continuity. Never mix families in one batch. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
     'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
-    'For dialogue options and listening examples see docs/agent-examples/dialogue/GUIDE.md, including “Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
-    'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Use profiles keyed by voice for stable roles. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
-    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Choose freely by context. No fixed sequence, pace or number of revisions.',
+    'For dialogue options and listening examples see docs/agent-examples/dialogue/GUIDE.md, including “Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, Live takes use the previous scripted line as silent context. Legacy dialogues retain per-voice sessions and partner audio.',
+    'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Keep each voice and its profile (accent, age, baseline delivery) constant across revisions. Use profiles keyed by voice. For one independent pickup repeat the original profile in direction. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
+    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Check facts and flagged takes, hear transitions if available. Use edit_speech for local pacing and replacement. Before recording revisions preserve unrelated facts and question targets, check dependent answers, clarify conflicts. After recording check the final audio against transcript and key.',
     'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
     'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
+    speechResult,
   ].join(' '), {
     voice, direction, dialogue: {type: 'boolean'},
     profiles: {type: 'object', additionalProperties: false, properties: Object.fromEntries(voices.map(name => [name, direction]))},
@@ -38,29 +39,25 @@ export const mediaTools = [
   }, ['voice', 'segments']),
   tool('retake_dialogue_line', [
     'Paid alternative for one original dialogue WAV from this turn with automatic speech approval (image-only does not qualify). Useful for unclear words or acting.',
-    'Pass its returned path and a revised turn direction. Keeps text, voice, scene and profile. A fresh session hears the preceding partner take if present.',
+    'Pass its returned path and a revised turn direction. Keep voice, scene and profile. Optional text replaces this line. Recheck dependent cues and worksheet answers.',
     'Compare in context for voice drift. Keep the original if better. Local pitch-preserving tempo editing is another option for rushed phrases.',
-  ].join(' '), {path: {type: 'string'}, direction}),
+    speechResult,
+  ].join(' '), {path: {type: 'string'}, direction, text: {type:'string', maxLength:500}}, ['path','direction']),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
-
-function validText(value, limit) {
-  return typeof value === 'string' && value.trim() && value.length <= limit && value.isWellFormed()
-    && !/[\p{Cc}\p{Cf}]/u.test(value.replaceAll('\n', ''));
-}
 
 function validate(name, args) {
   function invalid(reason) {
     throw Error('Formatfehler. ' + reason + ' Nichts gesendet.');
   }
   if (name === 'generate_image' && args) {
-    if (!sizes.includes(args.size)) invalid('Bildgröße muss ' + sizes.join(', ') + ' sein.');
-    if (!validText(args.prompt, 1800)) invalid('Bildbeschreibung benötigt 1–1800 sichtbare Zeichen.');
+    if (!imageSizes.includes(args.size)) invalid('Bildgröße muss ' + imageSizes.join(', ') + ' sein.');
+    if (!visibleText(args.prompt, 1800)) invalid('Bildbeschreibung benötigt 1–1800 sichtbare Zeichen.');
     if (!Object.keys(args).every(key => ['prompt', 'size', 'background', 'references'].includes(key))) invalid('Prüfe die erlaubten Bildfelder.');
     if (args.references !== undefined) {
       if (!Array.isArray(args.references)) invalid('references erwartet eine Liste.');
       if (args.references.length > 4) invalid(args.references.length + ' Bildvorlagen, maximal 4.');
-      const index = args.references.findIndex(path => !validText(path, 512) || path.includes('\n'));
+      const index = args.references.findIndex(path => !visibleText(path, 512) || path.includes('\n'));
       if (index >= 0) invalid('Bildvorlage ' + (index + 1) + ' benötigt einen einzeiligen Pfad mit 1–512 Zeichen.');
     }
     if (![undefined, 'auto', 'transparent'].includes(args.background)) invalid('Prüfe background, erlaubt sind auto oder transparent.');
@@ -85,6 +82,7 @@ function counts(usage) {
   const select = (data, keys) => Object.fromEntries(keys.filter(key => Number.isSafeInteger(data?.[key]) && data[key] >= 0)
     .map(key => [key, data[key]]));
   const result = select(usage, ['input_tokens', 'output_tokens', 'total_tokens']);
+  if (Number.isFinite(usage?.seconds) && usage.seconds >= 0) result.seconds = usage.seconds;
   for (const key of ['input_token_details', 'output_token_details', 'input_tokens_details', 'output_tokens_details']) {
     if (usage?.[key]) result[key] = select(usage[key], ['audio_tokens', 'text_tokens', 'image_tokens', 'cached_tokens']);
   }
@@ -119,11 +117,13 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
   const originals = new Map();
   async function retake(args, signal) {
     const source = originals.get(args?.path);
-    if (!source || !validText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction'].includes(key))) {
+    if (!source || !visibleText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction', 'text'].includes(key))) {
       throw Error('Wähle die Originaldatei aus diesem Dialog und eine neue Sprechregie.');
     }
     const {batch, index, previous} = source;
-    const {text, voice} = spokenLine(batch, index);
+    const {voice, text: originalText} = spokenLine(batch, index);
+    const {text = originalText} = args;
+    if (!visibleText(text, 500)) throw Error('Ungültiger Ersatztext.');
     const profile = batch.profiles?.[voice];
     const request = Object.freeze({kind: 'speech', dialogue: true, voice,
       ...(batch.direction && {direction: batch.direction}),
@@ -136,6 +136,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       stagingRoot: staging, maxBytes, timeout: 10000, signal}, async file => {
       const bytes = await readFile(file);
       if (sha256(bytes) !== previous.sha256) throw Error('Die vorherige Dialogaufnahme wurde verändert.');
+      if (liveVoices.includes(voice)) return {text: partner.text};
       return {text: partner.text, voice: partner.voice, pcm: bytes.subarray(44)};
     });
     return {request, cue};
@@ -196,7 +197,14 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
     try {
       grant = await media.approve({chatgpt, dialogueCue: alternative?.cue, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
-        .catch(() => { throw Error('Medienanfrage nicht freigegeben oder Medien-API nicht verfügbar. Nichts gesendet.'); });
+        .catch(error => {
+          if (error instanceof MediaDeclined) {
+            throw Error('Die Lehrkraft hat die Medienanfrage abgelehnt. Nichts gesendet. Nicht erneut versuchen.'
+              + (image ? '' : ' Aufnahme unverändert lassen. Keine Ersatzstimme oder Wortmontage.'));
+          }
+          // Keep broker details and credentials private.
+          throw Error('Medienanfrage nicht freigegeben. Bestätigung fehlend, abgelaufen oder technisch nicht verfügbar. Nichts gesendet.');
+        });
       if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
         throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
       }
@@ -211,11 +219,13 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
           ...(!reservation && !image && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
             ...(index === 0 && {reservedUsd: grant.maximumUsd})}),
           title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count};
-        await recordEffect({...effect, status: 'pending'});
-        const start = performance.now();
+        let pending = false;
         let confirmed = false;
         let sending = false;
         try {
+          await recordEffect({...effect, status: 'pending'});
+          pending = true;
+          const start = performance.now();
           await verify();
           sending = true;
           if (!reservation) automation?.markMediaSent(units[index]);
@@ -244,9 +254,11 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
           await verify();
           previews.set(id, file);
           files.push(file);
-        } catch {
+        } catch (error) {
+          // A later receipt failure must still describe the usable files from this batch.
+          if (!pending && !files.length) throw error;
           uncertain = !confirmed && (reservation?.started(index) ?? sending);
-          if (!confirmed) await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
+          if (pending && !confirmed) await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
           const completed = files.length + Number(confirmed);
           const available = files.map((file, i) => (i + 1) + '=' + file.path);
           if (available.length) await verify();
@@ -257,9 +269,12 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       }
       if (request.dialogue && !alternative) {
         for (const [index, file] of files.entries()) {
-          const partner = index > 0 && spokenLine(request, index - 1).voice !== spokenLine(request, index).voice;
+          // Live uses the preceding text even for a continued speech by one
+          // speaker. Legacy Realtime only uses a different speaker's audio.
+          const hasCue = index > 0 && (liveVoices.includes(request.voice)
+            || spokenLine(request, index - 1).voice !== spokenLine(request, index).voice);
           originals.set(file.path, {batch: request, index, sha256: file.sha256,
-            previous: partner ? {path: files[index - 1].path, sha256: files[index - 1].sha256} : undefined});
+            previous: hasCue ? {path: files[index - 1].path, sha256: files[index - 1].sha256} : undefined});
         }
       }
       return {files};

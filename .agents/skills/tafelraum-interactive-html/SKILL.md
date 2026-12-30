@@ -1,6 +1,6 @@
 ---
 name: tafelraum-interactive-html
-description: Create, revise, validate, or integrate local Tafelraum interactive HTML packages, including printable worksheets, local explanations, tutorials, quizzes, games, and simulations, under one subject-neutral technical contract. Use for local Tafelraum HTML material work in a checkout or bundled agent kit; do not decide subject content or pedagogy unless the user asks.
+description: Build, revise, validate or integrate local Tafelraum HTML packages for printable worksheets, explanations, tutorials, quizzes, games and simulations.
 ---
 
 # Local Tafelraum HTML
@@ -21,6 +21,13 @@ and [HTML contract](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN
 define the product requirements. Consult the sections needed for the package's
 capabilities. For QR codes, use a local PNG in the package and check the rendered result
 with `read_qr_code` when available. See [media tools](../../../docs/agent-examples/MEDIEN.md).
+For new games, quizzes and simulations, use the [digital examples](../../../docs/agent-references/README.md#digitale-aktivitäten)
+as your design starting point. Adapt layout, color, typography and visual hierarchy
+to the task. Choose whether a visual preview would help. For a preview, use
+`search_kit` with `previewPaths` alone, e.g. `["docs/agent-references/digital-pairs"]`
+for matching. In the same directory, `digital-order` shows sequencing and
+`digital-coach` shows quiz feedback.
+
 The [local film guide](../../../docs/agent-video/README.md) covers
 timed explanations and revisions. The [HTML design guide](../../../docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md),
 [starter examples](../../../docs/agent-examples/README.md) and
@@ -47,21 +54,13 @@ contract first. Keep layout, language and interaction specific to the task.
   columns move. New or repurposed fields need distinct keys so an old answer
   cannot silently become the answer to a different question. A possible loss
   prompts the teacher. Actual answers are absent from the source package.
-- **Room.** Ordinary fields use the form bridge. Every scripted package must expose
-  `window.tafelraumLive.getState()` and `applyState(value)`, round-trip bounded
-  semantic JSON including phase, feedback and scores, and signal semantic changes
-  via `tafelraum:statechange`. Keep focus and scrolling local. Test real actions
-  teacher → Room and Room → teacher before handoff. Source
-  validation cannot prove that every action signals a change.
-- **Playback.** Follow D-295 and D-296 in 04. For synchronised playback declare
-  `playback.protocol = room-v1` and bounded `initialState`. Use the same original
-  HTML on both views, `window.tafelraumPlayback.getStatus()`, `execute(command)`
-  and the shared Mirror contract. Persist semantic paused position through
-  `tafelraumLive`. Running playback is transient. Only Room is audible when
-  connected, otherwise the teacher.
-- **Compatibility.** D-124 in 04 describes historical Remote Canvas. Local Room
-  sync does not require `live.state = v1`. Keep private data and secret answers
-  out of package bytes. A manifest cannot grant host capabilities.
+- **Room.** Ordinary fields use the form bridge. Scripted interactions need
+  bounded semantic state via `tafelraumLive.getState()`, `applyState(value)`
+  and `tafelraum:statechange`. Check actual actions in both directions before
+  handoff. Keep focus and scrolling local, secrets and private answers out of
+  package bytes. Local Room does not require Remote Canvas opt-in.
+- **Synchronised playback.** Use the [HTML contract](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md)
+  (D-295 and D-296) for room-v1, pause recovery and audio ownership.
 
 ## Print and screen
 
@@ -80,21 +79,54 @@ the blank printout. Separate solutions inherit mode, orientation, task reference
 and corresponding layout. Preserve legacy instances and styles until deliberate
 migration on a compatible app. The sample CSS is optional.
 
+## Native HTML first
+
+Use ordinary HTML, accessible controls and SVG for diagrams. Keep A4 page
+markers for worksheets. The app handles board zoom and scrolling. Leave
+out display flags, scaling wrappers, inverse transforms and height tracking
+for native content. Never disable scrolling to improve sharpness.
+
+Only a real bitmap canvas needs the [redraw contract](display-density.md#canvas).
+Keep its logical size, input targets and state independent of resolution.
+For examples see the [activity](../../../docs/agent-examples/starter-interactive/index.html)
+and [SVG worksheet](../../../docs/agent-examples/starter-chart/index.html).
+Check [worksheet zoom](display-density.md#worksheet-zoom-acceptance) for
+both roles. Check scrolling, interaction and state in teacher and Room.
+Report untested targets. Preserve existing working packages when revising.
+
+## Optional checks in the lesson assistant
+
+Choose a likely learner action or a risky layout for the intended display.
+For a first impression, a fresh agent could predict the first action from
+a screenshot before seeing the intended solution.
+When available, `browser` can replay a wrong answer, correction and reset
+with `expect` checks, or compare the same state across `viewports`.
+Review scrolling in context. For worksheets try synthetic `testAnswers`
+that need realistic writing space. Reuse existing images with `view_proof`
+and `additional` or `crop`. Check that the task is actually doable with the
+available controls. Use a custom check if the tools leave a question open.
+
 ## Validate and hand off
 
-Run the technical package check for the current version. A printable worksheet
-and its separate solution require the print gate.
+The current package must pass the technical check. Both a printable worksheet
+and its separate solution require the print gate. A confirmed result applies
+only to the same bytes, checker version and mode. For standalone checks:
 
 ```sh
 node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
 ```
 
-Digital tools or explicitly digital-only worksheets use the base package check.
+Omit `--require-print` for digital-only materials. For a canvas, also use
+`--require-density` and check its actual redraw in the package browser.
 Review the affected digital states and rendered print pages of both roles for
 new or print-relevant changes. Scope visual and interaction checks to the
 concrete material. The [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
 defines formal print acceptance. Report an open check as open. Authorised
 archiving and placement may proceed after technical preflight and quality review.
+
+For CSS-only edits to an archived shared-page worksheet with a separate
+stylesheet, [archive style revisions](../tafelraum-unterricht-organisieren/SKILL.md#nur-die-gestaltung-eines-arbeitsblatts-korrigieren)
+in `archive_request` preserve placements and support rollback. Check the revised print layout.
 
 Archive or place only as requested, using the confirmed target and verified
 package. The integrated host starts any necessary work phase for those writes.

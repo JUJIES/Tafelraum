@@ -32,6 +32,18 @@ async function setup(t) {
   return {author,run,root,workspace,saved,context,signal:controller.signal,controller};
 }
 
+test('enlarged grid cells never sample pixels from the adjacent image',async t=>{
+  const {run,workspace}=await setup(t);
+  const stripes=png(120,60,{raw(bytes){
+    const stride=1+120*3;
+    for(let y=0;y<60;y++) bytes.fill(255,y*stride+1+60*3,(y+1)*stride);
+  }});
+  await writeFile(join(workspace,'grid.png'),stripes);
+  const {files}=await run({action:'edit',paths:['grid.png'],columns:2,width:120});
+  assert.deepEqual(files.map(file=>file.luminanceStdDev),[0,0]);
+  assert.ok((await run({action:'compare',paths:files.map(file=>file.path)})).changed===120*120);
+});
+
 test('split, clear connected paper only, trim, rotate and recombine without changing source',async t=>{
   const {run,workspace,author}=await setup(t);
   const {files}=await run({attachment:'img',action:'edit',columns:2,clearBorder:0,trim:true,rotate:90,printWidthMm:25.4});

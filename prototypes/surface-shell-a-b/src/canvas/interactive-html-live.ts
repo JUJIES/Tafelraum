@@ -1,3 +1,4 @@
+import { lessonInteractivePackageUrl } from "../lesson-materials";
 import {appMirrorDescriptor} from "./embedded-app-mirror";
 import {canMirrorEmbeddedApp} from "../embedded-apps";
 import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive-html-pages";
@@ -10,8 +11,8 @@ import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from "./interactive-html-focus";
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
-type FrameDescriptor = { lessonId:string; materialId:string; entry:string; sourceUrl:string; title:string };
-type FrameEntry = FrameDescriptor & { instance: symbol; iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
+type FrameDescriptor = { lessonId:string; materialId:string; sourceUrl:string; title:string };
+type FrameEntry = FrameDescriptor & { playbackFailed?:boolean; instance: symbol; iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
 export type InteractiveHtmlPrintCapability = {
   entry:string;
   page:'A4';
@@ -41,6 +42,7 @@ const playbackModeListeners=new Set<()=>void>();
 const playbackRestores=new Map<string,{id:string;state:JsonValue}>();
 const playbackHandoffs=new Map<string,{source:Window;done:(state:unknown,error:boolean)=>void}>();
 export function subscribeHtmlPlaybackMode(listener:()=>void){playbackModeListeners.add(listener);return()=>{playbackModeListeners.delete(listener);};}
+export function isHtmlPlayback(id:string){return playbackFrames.has(id);}
 export function htmlPlaybackRestoring(id:string){return playbackRestores.has(id);}
 export function teacherHtmlPlaybackUrl(id:string,source:string){
   return playbackFrames.has(id)&&!playbackRoomActive?`${source}?tafelraum-playback=local`:source;
@@ -84,8 +86,17 @@ export function interactiveHtmlFrameLoaded(id:string){
 }
 const playbackListeners=new Set<(id:string,command:PlaybackCommand,state?:JsonValue)=>void>();
 export function subscribeHtmlPlayback(listener:(id:string,command:PlaybackCommand,state?:JsonValue)=>void){playbackListeners.add(listener);return()=>{playbackListeners.delete(listener);};}
+export function htmlPlaybackFailed(id:string){return playbackRoomActive&&frames.get(id)?.playbackFailed;}
 export function reportHtmlPlayback(id:string,status:PlaybackStatus|null){
-  frames.get(id)?.iframe.contentWindow?.postMessage({type:'tafelraum:playback-status',connected:Boolean(status),status},'*');
+  const entry=frames.get(id);
+  if(!entry)return;
+  // Only surface the failure locally. Package-provided text may include private data.
+  const failed=Boolean(status?.error);
+  if(Boolean(entry.playbackFailed)!==failed){
+    entry.playbackFailed=failed;
+    playbackModeListeners.forEach(listener=>listener());
+  }
+  entry.iframe.contentWindow?.postMessage({type:'tafelraum:playback-status',connected:Boolean(status),status},'*');
 }
 const packageDescriptors = new Map<string,Promise<PackageDescriptor>>();
 const printCapabilities = new Map<string,InteractiveHtmlPrintCapability>();
@@ -100,15 +111,11 @@ const printCapabilityListeners = new Set<(elementId:string) => void>();
 const scrollListeners = new Set<(elementId:string,offset:{x:number;y:number}) => void>();
 const scrollOffsets = new Map<string,{x:number;y:number}>();
 
-function packageDescriptorUrl(entry:FrameDescriptor) {
-  return entry.sourceUrl.slice(0, entry.sourceUrl.length - entry.entry.length).replace(/\/$/,"");
-}
-
 function loadPackageDescriptor(entry:FrameDescriptor) {
-  const key = `${entry.lessonId}:${entry.materialId}`;
+  const key = lessonInteractivePackageUrl(entry.lessonId, entry.materialId);
   let promise = packageDescriptors.get(key);
   if (!promise) {
-    promise = fetch(packageDescriptorUrl(entry)).then(async response => {
+    promise = fetch(key).then(async response => {
       if (!response.ok) throw new Error("HTML-Paket konnte nicht gelesen werden.");
       return await response.json() as PackageDescriptor;
     });
@@ -155,7 +162,10 @@ if (typeof window !== "undefined") {
         try{const state=event.data.state===undefined?undefined:cloneState(event.data.state);
           if(state!==undefined){
             commitFrameState(found[0],found[1],state);
-            found[1].iframe.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state},'*');
+            // A legacy player already owns the snapshot it just reported. Applying it
+            // back pauses native video and can send a second, unintended Pause to Room.
+            if(event.data.fromPlayer!==true)
+              found[1].iframe.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state},'*');
           }
           playbackListeners.forEach(listener=>listener(found[0],event.data.command,state));
         }catch{/* Oversized or invalid state cannot accompany playback. */}

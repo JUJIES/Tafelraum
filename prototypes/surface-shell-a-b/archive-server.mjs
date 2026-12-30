@@ -1,5 +1,5 @@
 import {youtubeLink} from "./youtube-link.mjs";
-import { createStudentNotesMiddleware } from './student-notes-server.mjs';
+import { createLessonNotesMiddleware } from './lesson-notes-server.mjs';
 import {createVideoLabSentenceGateway,createDirectSentenceGateway,sentenceCheckBridgeScript} from './interactive-html-sentence-check.mjs';
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
@@ -29,7 +29,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { installInteractiveHtmlStateBridge } from "./interactive-html-state-bridge.mjs";
+import { installInteractiveHtmlDensityBridge, installInteractiveHtmlStateBridge } from "./interactive-html-state-bridge.mjs";
 import {playbackSharedScript,playbackSilentScript,playbackOutputScript} from './interactive-html-playback.mjs';
 import {
   interactiveMaterialFolderName,
@@ -40,8 +40,8 @@ import {
   resolveInteractiveMaterialFile,
 } from "./interactive-material.mjs";
 
-import { isLocalAgentRequest, teachingCatalog } from "./teaching-agent-protocol.mjs";
-import { catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
+import { isLocalAgentRequest, normalizeScheduledFor, teachingCatalog, validMaterialDisplayName, validMaterialPaths, matchesMaterialInventory } from "./teaching-agent-protocol.mjs";
+import { mergeCatalogEntries, catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
 
@@ -49,6 +49,7 @@ const archiveFormat = "tafelraum-unterrichtsarchiv";
 const maxRequestBytes = 128 * 1024 * 1024;
 const maxMaterialRequestBytes = 4 * 1024 * 1024 * 1024;
 const boardHistoryIntervalMs = 5 * 60 * 1000;
+const maxBoardEncodingDigests = 8;
 
 class ArchiveHttpError extends Error {
   constructor(status, code, message) {
@@ -59,10 +60,14 @@ class ArchiveHttpError extends Error {
 }
 
 function jsonResponse(response, status, value) {
+  sendJsonText(response, status, JSON.stringify(value));
+}
+
+function sendJsonText(response, status, text) {
   response.statusCode = status;
   response.setHeader("Content-Type", "application/json; charset=utf-8");
   response.setHeader("Cache-Control", "no-store");
-  response.end(`${JSON.stringify(value)}\n`);
+  response.end(`${text}\n`);
 }
 
 function parseByteRange(rangeHeader, size) {
@@ -103,9 +108,9 @@ export function mediaByteResponse(bytes, rangeHeader) {
     body: bytes.subarray(start, end + 1)};
 }
 
-async function streamMaterialFile(request, response, filePath) {
-  const size = (await stat(filePath)).size;
-  const range = parseByteRange(request.headers.range, size);
+export async function streamMaterialFile(request, response, filePath, size) {
+  size ??= (await stat(filePath)).size;
+  const range = request.method === "HEAD" ? null : parseByteRange(request.headers.range, size);
   response.setHeader("Accept-Ranges", "bytes");
   if (range && !range.valid) {
     response.statusCode = 416;
@@ -117,6 +122,7 @@ async function streamMaterialFile(request, response, filePath) {
   response.statusCode = range ? 206 : 200;
   if (range) response.setHeader("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
   response.setHeader("Content-Length", String(range ? range.end - range.start + 1 : size));
+  if (request.method === "HEAD") return response.end();
   const stream = createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined);
   response.once("close", () => stream.destroy());
   stream.once("error", () => response.destroy());
@@ -132,21 +138,7 @@ function extensionForMimeType(mimeType) {
   return ".bin";
 }
 
-function mergeById(existing, incoming) {
-  const merged = new Map(existing.map((item) => [item.id, item]));
-  for (const item of incoming) merged.set(item.id, item);
-  return [...merged.values()];
-}
-
-function mergeOrderMap(existing, incoming) {
-  const result = { ...existing };
-  for (const [parentId, incomingIds] of Object.entries(incoming)) {
-    result[parentId] = [...new Set([...incomingIds, ...(existing[parentId] ?? [])])];
-  }
-  return result;
-}
-
-function mergeCatalog(existing, incoming, trashChanges) {
+function mergeCatalog(existing, incoming, trashChanges, catalogChanges) {
   // Legacy clients send complete lists. The app identifies only deliberate trash edits.
   let trash = incoming.trash;
   if (trashChanges !== undefined) {
@@ -157,14 +149,9 @@ function mergeCatalog(existing, incoming, trashChanges) {
   }
   return {
     version: 1,
-    subjects: mergeById(existing.subjects, incoming.subjects),
-    series: mergeById(existing.series, incoming.series),
-    lessons: mergeById(existing.lessons, incoming.lessons),
+    ...mergeCatalogEntries(existing, incoming, catalogChanges),
     hiddenLessonIds: trashChanges === undefined ? [...new Set(incoming.hiddenLessonIds)] : existing.hiddenLessonIds,
     trash,
-    subjectOrderByClassId: mergeOrderMap(existing.subjectOrderByClassId, incoming.subjectOrderByClassId),
-    seriesOrderBySubjectId: mergeOrderMap(existing.seriesOrderBySubjectId, incoming.seriesOrderBySubjectId),
-    lessonOrderBySeriesId: mergeOrderMap(existing.lessonOrderBySeriesId, incoming.lessonOrderBySeriesId),
   };
 }
 
@@ -172,12 +159,58 @@ async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, "utf8"));
 }
 
+function revisionTag(hash) {
+  return `"sha256-${hash.digest("hex")}"`;
+}
+
+function contentRevision(contents) {
+  return revisionTag(createHash("sha256").update(contents));
+}
+
+const viewportPath = board => path.join(path.dirname(board), "viewport.json");
+
+function validViewport(value) {
+  return Number.isFinite(value?.scrollX) && Number.isFinite(value?.scrollY)
+    && Number.isFinite(value?.zoom?.value) && value.zoom.value > 0;
+}
+
 async function readBoard(filePath) {
   const contents = await readFile(filePath);
-  return {
-    snapshot: JSON.parse(contents.toString("utf8")),
-    revision: `"sha256-${createHash("sha256").update(contents).digest("hex")}"`,
-  };
+  const revision = contentRevision(contents);
+  const snapshot = JSON.parse(contents.toString("utf8"));
+  // Older archives and history copies are self-contained. A stale or
+  // damaged view preference must never block access to the actual scene.
+  const view = await readJson(viewportPath(filePath)).catch(error => {
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+  });
+  if (view?.revision === revision && validViewport(view.viewport)) snapshot.viewport = view.viewport;
+  return { snapshot, revision };
+}
+
+async function confirmBoardView(board, request, body, response) {
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || Object.keys(body).some(key => key !== "viewport")
+      || ("viewport" in body && !validViewport(body.viewport))) {
+    throw new ArchiveHttpError(400, "invalid_viewport", "Ungültiger Tafelausschnitt.");
+  }
+  if (!(await exists(board))) {
+    throw new ArchiveHttpError(409, "board_revision_conflict", "Der geladene Canvasstand existiert nicht mehr.");
+  }
+  const revision = contentRevision(await readFile(board));
+  requireCurrentBoardRevision(request, revision);
+  // An unchanged departure only verifies its base. Leave a newer view
+  // from another window alone. A pan replaces just three numbers.
+  if (body.viewport) {
+    const { scrollX, scrollY, zoom } = body.viewport;
+    const viewport = { scrollX, scrollY, zoom: { value: zoom.value } };
+    await writeAtomicJson(viewportPath(board), { revision, viewport });
+    const saved = await readJson(viewportPath(board));
+    if (saved.revision !== revision || JSON.stringify(saved.viewport) !== JSON.stringify(viewport)
+        || contentRevision(await readFile(board)) !== revision) {
+      throw new ArchiveHttpError(409, "board_revision_conflict", "Tafelausschnitt konnte nicht bestätigt werden.");
+    }
+  }
+  return jsonResponse(response, 200, { saved: true, revision });
 }
 
 function requireCurrentBoardRevision(request, currentRevision) {
@@ -233,19 +266,43 @@ async function preserveCurrent(filePath, historyRoot, prefix, minimumIntervalMs 
   await mkdir(historyRoot, { recursive: true });
   if (minimumIntervalMs > 0) {
     const entries = await readdir(historyRoot, { withFileTypes: true });
-    const newest = await Promise.all(entries
-      .filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
-      .map(async (entry) => stat(path.join(historyRoot, entry.name))));
-    if (newest.some((entry) => Date.now() - entry.mtimeMs < minimumIntervalMs)) return;
+    // Newer timestamps sort first. Names are only a search hint, since a
+    // restore or manual copy can give any entry a more recent modification.
+    const names = entries.filter(entry => entry.isFile() && entry.name.startsWith(prefix))
+      .map(entry => entry.name).sort().reverse();
+    const batchSize = 16;
+    for (let i = 0; i < names.length; i += batchSize) {
+      const batch = await Promise.all(names.slice(i, i + batchSize).map(name => stat(path.join(historyRoot, name))));
+      if (batch.some(entry => Date.now() - entry.mtimeMs < minimumIntervalMs)) return;
+    }
   }
   await copyFile(filePath, path.join(historyRoot, `${prefix}-${timestamp()}-${randomUUID()}.json`), constants.COPYFILE_EXCL);
 }
 
+// A failed write rejects its caller, but cannot poison the next queued operation.
+function createWriteQueue() {
+  let tail = Promise.resolve();
+  return operation => {
+    const result = tail.then(operation);
+    tail = result.then(() => undefined, () => undefined);
+    return result;
+  };
+}
+
+function jsonBytes(value) {
+  return Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+}
+
 async function writeAtomicJson(filePath, value, options = {}) {
-  const nextContents = `${JSON.stringify(value, null, 2)}\n`;
-  if (await exists(filePath)) {
-    const currentContents = await readFile(filePath, "utf8");
-    if (currentContents === nextContents && !options.preserveIdentical) return false;
+  return writeAtomicJsonBytes(filePath, jsonBytes(value), options);
+}
+
+async function writeAtomicJsonBytes(filePath, nextContents, options) {
+  const currentContents = await exists(filePath) ? await readFile(filePath) : null;
+  const identical = currentContents?.equals(nextContents) ?? false;
+  options.checkCurrent?.(currentContents, identical);
+  if (currentContents) {
+    if (identical && !options.preserveIdentical) return false;
     if (options.historyRoot) {
       await preserveCurrent(
         filePath,
@@ -254,11 +311,27 @@ async function writeAtomicJson(filePath, value, options = {}) {
         options.minimumHistoryIntervalMs ?? 0,
       );
     }
-    if (currentContents === nextContents) return false;
+    if (identical) return false;
   }
   await mkdir(path.dirname(filePath), { recursive: true });
-  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(temporaryPath, nextContents, { encoding: "utf8", flag: "wx" });
+  const temporaryPath = `${filePath}.tmp-${randomUUID()}`;
+  const temporary = await open(temporaryPath, "wx");
+  try {
+    try {
+      await temporary.writeFile(nextContents);
+    } finally {
+      await temporary.close();
+    }
+    await replaceJsonFile(temporaryPath, filePath);
+    return true;
+  } catch (error) {
+    // Drop only the file this write created, including partial data after ENOSPC.
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function replaceJsonFile(temporaryPath, filePath) {
   // Windows readers/scanners can briefly deny replacement of an existing file.
   // Keep the same atomic rename inside the existing write queue: never unlink
   // the canonical file or repeat the revision/history part of the transaction.
@@ -266,16 +339,15 @@ async function writeAtomicJson(filePath, value, options = {}) {
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(temporaryPath, filePath);
-      break;
+      return;
     } catch (error) {
       if (!["EPERM", "EACCES", "EBUSY"].includes(error?.code) || attempt >= retryDelays.length) throw error;
       await delay(retryDelays[attempt]);
     }
   }
-  return true;
 }
 
-async function readRequestJson(request) {
+async function readRequestBytes(request) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
@@ -283,7 +355,11 @@ async function readRequestJson(request) {
     if (size > maxRequestBytes) throw new Error("Archivdatensatz ist zu groß.");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks, size);
+}
+
+async function readRequestJson(request) {
+  return JSON.parse((await readRequestBytes(request)).toString("utf8"));
 }
 
 function lessonRoot(archiveRoot, catalog, lessonId) {
@@ -388,9 +464,6 @@ function lessonMaterialBasis(archiveRoot, catalog, lessonId) {
 const materialNamesFileName = ".material-names.json";
 
 const materialOrderFileName = ".material-order.json";
-const validMaterialPaths = paths => Array.isArray(paths) && paths.length <= 10000
-  && paths.every(item => typeof item === "string" && item.length > 0 && item.length <= 4096)
-  && new Set(paths).size === paths.length;
 class ArchiveChangedDuringRead extends Error {}
 
 // Listings also reach the agent. Darwin O_NOFOLLOW_ANY (sys/fcntl.h)
@@ -408,12 +481,12 @@ async function checkedMetadata(file, directory, use) {
     const verify = async () => {
       const current = await handle.stat({bigint: true});
       if (current.dev !== before.dev || current.ino !== before.ino || current.nlink !== before.nlink ||
-          current.ctimeNs !== before.ctimeNs || current.size !== before.size) {
+          current.ctimeNs !== before.ctimeNs || current.mtimeNs !== before.mtimeNs || current.size !== before.size) {
         throw new ArchiveChangedDuringRead("Archivbestand wurde während des Lesens geändert.");
       }
     };
     await verify();
-    const result = await use(handle);
+    const result = await use(handle, before);
     await verify();
     return result;
   } finally { await handle.close(); }
@@ -443,11 +516,6 @@ async function readMaterialOrder(archiveRoot, materialRoot) {
     throw new Error("Materialreihenfolge im Archiv ist ungültig.");
   }
   return document.paths;
-}
-
-function validMaterialDisplayName(value) {
-  return typeof value === "string" && value.trim().length > 0 && value.trim().length <= 160
-    && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
 async function readMaterialNames(archiveRoot, materialRoot) {
@@ -610,10 +678,11 @@ async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, rem
     ...material,
     ...(Object.hasOwn(names, material.path) ? { displayName: names[material.path] } : {}),
   })).sort((left, right) => (order.get(left.path) ?? Infinity) - (order.get(right.path) ?? Infinity));
-  if (!matchContent) return listed;
+  if (!matchContent && !removals.length) return listed;
   const removed = new Set(removals.map(record => record.archiveMaterialPath));
   const basis = basisPath.split(path.sep).join("/");
-  return matchContent(materialRoot, listed.filter(item => !removed.has(path.posix.join(basis, item.path))));
+  const visible = listed.filter(item => !removed.has(path.posix.join(basis, item.path)));
+  return matchContent ? matchContent(materialRoot, visible) : visible;
 }
 
 // Canonical removal records also prevent stale board/outbox saves resurrecting sources.
@@ -656,31 +725,37 @@ async function reactivateMaterial(archiveRoot, archiveMaterialPath) {
 }
 
 // A fresh file/package at a removed path is an explicit additive reimport.
-async function reactivateRestoredSources(archiveRoot) {
+async function reactivateRestoredSources(archiveRoot, {persist = true} = {}) {
   const removals = await readMaterialRemovals(archiveRoot);
   const retained = [];
   for (const record of removals) {
     if (record.archiveMaterialPath.includes("/@links/")
       || !(await exists(resolveArchiveRelativePath(archiveRoot, record.archiveMaterialPath)))) retained.push(record);
   }
-  if (retained.length !== removals.length) await writeMaterialRemovals(archiveRoot, retained);
+  if (persist && retained.length !== removals.length) await writeMaterialRemovals(archiveRoot, retained);
   return retained;
 }
 
-const interactiveMaterialCsp = [
-  "default-src 'none'",
-  "base-uri 'none'",
-  "connect-src 'none'",
-  "font-src 'self' data:",
-  "form-action 'none'",
-  "frame-ancestors 'self'",
-  "frame-src 'none'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "object-src 'none'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-].join("; ");
+// A sandboxed document has an opaque origin. WebKit needs the explicit
+// package URL for relative resources. Both sources come from the serving
+// host, never from the material. Practice has an additional embedding window.
+function interactiveMaterialCsp(assetSource, practiceHost) {
+  const sources = practiceHost ? assetSource : assetSource ? `'self' ${assetSource}` : "'self'";
+  return [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "connect-src 'none'",
+    `font-src ${sources} data:`,
+    "form-action 'none'",
+    practiceHost ? `frame-ancestors 'self' ${practiceHost}` : "frame-ancestors 'self'",
+    "frame-src 'none'",
+    `img-src ${sources} data: blob:`,
+    `media-src ${sources} blob:`,
+    "object-src 'none'",
+    `script-src ${sources} 'unsafe-inline'`,
+    `style-src ${sources} 'unsafe-inline'`,
+  ].join("; ");
+}
 
 const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   if(window.__tafelraumBridge)return;
@@ -712,56 +787,100 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     return current===document.documentElement?path.reverse():null;
   };
   const contentOwnsPointer=target=>target instanceof Element&&Boolean(target.closest(interactiveSelector));
+  const scrollRoot=()=>document.querySelector("body > div[data-tafelraum-surface]")||document.scrollingElement;
+  // At high zoom a native WebKit scroll layer can rasterize even sibling
+  // text. Keep DOM scroll positions and the previous gutter, and use the same
+  // scroll chain as Room. Normal zoom restores the browser's own controls.
+  const managed=new Set();
+  const fractions=new WeakMap();
+  const setScrollMode=enabled=>{
+    if(!enabled){
+      for(const node of managed){
+        fractions.delete(node);
+        node.removeAttribute("data-tafelraum-scroll");
+        node.style.removeProperty("--tafelraum-gutter-padding");
+      }
+      managed.clear();
+      return;
+    }
+    const root=scrollRoot();
+    const candidates=[root,...document.querySelectorAll("textarea")];
+    const plan=[];
+    for(const node of candidates){
+      if(!node||managed.has(node))continue;
+      const style=getComputedStyle(node);
+      if(!/^(auto|scroll|overlay|visible)$/.test(style.overflowY))continue;
+      const gutter=node===document.scrollingElement?innerWidth-node.clientWidth:
+        node.offsetWidth-node.clientWidth-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
+      if(gutter>1&&style.boxSizing!=="border-box"&&node!==document.scrollingElement)continue;
+      plan.push([node,gutter>1?parseFloat(style.paddingRight)+gutter:0]);
+    }
+    for(const [node,padding] of plan){
+      managed.add(node);
+      node.setAttribute("data-tafelraum-scroll",padding?"gutter":"plain");
+      if(padding)node.style.setProperty("--tafelraum-gutter-padding",padding+"px");
+    }
+  };
+  const scrollableAxis=(node,root,axis)=>{
+    if(node===root||managed.has(node))return true;
+    const style=getComputedStyle(node);
+    return /^(auto|scroll|overlay)$/.test(axis==="x"?style.overflowX:style.overflowY);
+  };
   const canScrollToward=(target,deltaX,deltaY)=>{
     const vertical=Math.abs(deltaY)>=Math.abs(deltaX);
     const delta=vertical?deltaY:deltaX;
-    if(delta===0)return false;
-    const root=document.scrollingElement;
+    if(delta===0)return null;
+    const root=scrollRoot();
     for(let node=target instanceof Element?target:null;node;node=node.parentElement){
-      const style=getComputedStyle(node);
-      const overflow=vertical?style.overflowY:style.overflowX;
       const viewport=vertical?node.clientHeight:node.clientWidth;
       const extent=vertical?node.scrollHeight:node.scrollWidth;
       const position=vertical?node.scrollTop:node.scrollLeft;
-      const scrollable=(node===root||/^(auto|scroll|overlay)$/.test(overflow))&&extent>viewport+1;
-      if(scrollable&&(delta<0?position>0.5:position<extent-viewport-0.5))return true;
+      if(extent>viewport+1&&scrollableAxis(node,root,vertical?"y":"x")
+        &&(delta<0?position>0.5:position<extent-viewport-0.5))return node;
     }
-    return false;
+    return null;
   };
-  const roomPan=(x,y,deltaX,deltaY)=>{
-    const target=document.elementFromPoint(x,y);
-    const root=document.scrollingElement;
+  const scrollMaterial=(target,deltaX,deltaY)=>{
+    const root=scrollRoot();
     let changed=false;
     for(const axis of ["x","y"]){
       let remainder=axis==="x"?deltaX:deltaY;
-      for(let node=target instanceof Element?target:null;node&&Math.abs(remainder)>.1;node=node.parentElement){
-        const style=getComputedStyle(node);
-        const overflow=axis==="x"?style.overflowX:style.overflowY;
-        if(node!==root&&!/^(auto|scroll|overlay)$/.test(overflow))continue;
+      if(!remainder)continue;
+      for(let node=target instanceof Element?target:null;node;node=node.parentElement){
+        if(!scrollableAxis(node,root,axis))continue;
         const extent=axis==="x"?node.scrollWidth:node.scrollHeight;
         const viewport=axis==="x"?node.clientWidth:node.clientHeight;
         if(extent<=viewport+1)continue;
         const before=axis==="x"?node.scrollLeft:node.scrollTop;
+        // Preserve precise wheel deltas on WebKit builds that round scrollTop.
+        const offsets=fractions.get(node)||{};
+        const previous=offsets[axis];
+        if(previous?.position===before)remainder+=previous.error;
         const after=Math.max(0,Math.min(extent-viewport,before+remainder));
         if(axis==="x")node.scrollLeft=after;else node.scrollTop=after;
-        if(after!==before){
+        const position=axis==="x"?node.scrollLeft:node.scrollTop;
+        offsets[axis]={position,error:Math.abs(after-position)<1?after-position:0};
+        fractions.set(node,offsets);
+        if(position!==before){
           changed=true;
-          if(node!==root&&roomInnerScroll.size<64){
+          if(roomInputEnabled&&node!==root&&roomInnerScroll.size<64){
             const path=roomScrollPath(node);
             if(path)roomInnerScroll.set(path.join("."),{path,x:node.scrollLeft,y:node.scrollTop});
           }
         }
         remainder-=after-before;
+        if(!roomInputEnabled||Math.abs(remainder)<=.1)break;
       }
     }
     postRootScroll();
-    if(changed){
+    if(changed&&roomInputEnabled){
       window.parent.postMessage({type:"tafelraum:interactive-room-user-scroll"},"*");
       window.parent.postMessage({type:"tafelraum:interactive-room-scroll-state",entries:[...roomInnerScroll.values()]},"*");
     }
   };
+  const roomPan=(x,y,dx,dy)=>scrollMaterial(document.elementFromPoint(x,y),dx,dy);
   const postRootScroll=()=>{
-    const root=document.scrollingElement;
+    const root=scrollRoot();
     const x=Math.max(0,root?.scrollLeft||0),y=Math.max(0,root?.scrollTop||0);
     if(x===lastRootScroll.x&&y===lastRootScroll.y)return;
     lastRootScroll={x,y};
@@ -800,7 +919,7 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     ||event.target instanceof Element&&getComputedStyle(event.target).cursor==="pointer";
   const postPan=(phase,point=lastPoint)=>window.parent.postMessage({
     type:movingMaterial?"tafelraum:interactive-material-move":"tafelraum:interactive-pan",phase,pointerId:panPointerId,
-    clientX:point.clientX,clientY:point.clientY,...(movingMaterial?{screenX:point.screenX,screenY:point.screenY}:{})
+    clientX:point.clientX,clientY:point.clientY,screenX:point.screenX,screenY:point.screenY
   },"*");
   const finishPan=(phase,event)=>{
     if(panPointerId===null||event&&event.pointerId!==panPointerId)return;
@@ -811,6 +930,10 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   };
   window.addEventListener("message",event=>{
     if(event.source!==window.parent)return;
+    if(event.data?.type==="tafelraum:interactive-scroll-mode"){
+      setScrollMode(event.data.enlarged===true);
+      return;
+    }
     if(event.data?.type==="tafelraum:interactive-room-input"){
       roomInputEnabled=true;backgroundPanEnabled=false;materialMoveEnabled=false;finishPan("cancel");
       document.documentElement.dataset.tafelraumRoomInput="true";
@@ -819,7 +942,7 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
     if(event.data?.type==="tafelraum:interactive-room-scroll"){
       const x=event.data.scrollX,y=event.data.scrollY;
       if([x,y].every(value=>typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1000000)){
-        const root=document.scrollingElement;if(root){root.scrollLeft=x;root.scrollTop=y;}
+        const root=scrollRoot();if(root){root.scrollLeft=x;root.scrollTop=y;}
       }
       return;
     }
@@ -903,18 +1026,34 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   window.addEventListener("pointerup",event=>{if(roomDrag?.id===event.pointerId)roomDrag=null;},{capture:true});
   window.addEventListener("pointercancel",event=>{if(roomDrag?.id===event.pointerId)roomDrag=null;},{capture:true});
   window.addEventListener("touchstart",event=>{
-    if(!roomInputEnabled||event.touches.length!==1||contentOwnsPointer(event.target))return;
+    roomTouch=null;
+    if(event.defaultPrevented||event.touches.length!==1||(!roomInputEnabled&&!managed.size))return;
+    if(contentOwnsPointer(event.target)&&!managed.has(event.target))return;
     const touch=event.touches[0];roomTouch={id:touch.identifier,x:touch.clientX,y:touch.clientY};
   },{capture:true,passive:true});
   window.addEventListener("touchmove",event=>{
-    if(!roomInputEnabled||!roomTouch||event.touches.length!==1)return;
+    if(!roomTouch||event.touches.length!==1)return;
     const touch=event.touches[0];if(touch.identifier!==roomTouch.id)return;
     const deltaX=roomTouch.x-touch.clientX,deltaY=roomTouch.y-touch.clientY;
     roomTouch={id:touch.identifier,x:touch.clientX,y:touch.clientY};
-    event.preventDefault();roomPan(touch.clientX,touch.clientY,deltaX,deltaY);
+    const owner=roomInputEnabled?event.target:canScrollToward(event.target,deltaX,deltaY);
+    if(!roomInputEnabled&&!managed.has(owner))return;
+    event.preventDefault();scrollMaterial(owner,deltaX,deltaY);
   },{capture:true,passive:false});
   window.addEventListener("touchend",()=>{roomTouch=null;},{capture:true});
   window.addEventListener("touchcancel",()=>{roomTouch=null;},{capture:true});
+  // Hidden native bars also remove WebKit's default page key handling.
+  window.addEventListener("keydown",event=>{
+    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+    if(event.target!==document.body&&event.target!==document.documentElement)return;
+    const root=scrollRoot();
+    if(!managed.has(root)||event.target.isContentEditable)return;
+    const page=root.clientHeight*.9;
+    const dy={ArrowDown:40,ArrowUp:-40,PageDown:page,PageUp:-page," ":page,Home:-root.scrollHeight,End:root.scrollHeight}[event.key];
+    if(typeof dy!=="number"||!canScrollToward(root,0,dy))return;
+    event.preventDefault();
+    scrollMaterial(root,0,dy);
+  });
   window.addEventListener("scroll",postRootScroll,{capture:true,passive:true});
   window.addEventListener("wheel",event=>{
     if(roomInputEnabled&&!event.ctrlKey&&!event.metaKey){
@@ -928,16 +1067,25 @@ const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
       window.parent.postMessage({type:"tafelraum:interactive-zoom",clientX:event.clientX,clientY:event.clientY,deltaMode:event.deltaMode,deltaX:event.deltaX,deltaY:event.deltaY},"*");
       return;
     }
-    if(canScrollToward(event.target,event.deltaX,event.deltaY))return;
+    const owner=canScrollToward(event.target,event.deltaX,event.deltaY);
+    if(owner){
+      if(managed.has(owner)){
+        event.preventDefault();
+        const factor=event.deltaMode===1?16:event.deltaMode===2?window.innerHeight:1;
+        scrollMaterial(owner,event.deltaX*factor,event.deltaY*factor);
+      }
+      return;
+    }
     event.preventDefault();
     window.parent.postMessage({type:"tafelraum:interactive-wheel-pan",clientX:event.clientX,clientY:event.clientY,deltaMode:event.deltaMode,deltaX:event.deltaX,deltaY:event.deltaY,shiftKey:event.shiftKey},"*");
   },{capture:true,passive:false});
   postRootScroll();
 })()</script>`;
 
-// Use browser scrollbars: WebKit chrome stays inside the clipped iframe;
-// standardized colors/width provide the fallback without a second scroll engine.
+// Native bars by default. Keep the same text width when the Mac host takes over.
 const interactiveMaterialScrollbarStyle = `<style data-tafelraum-scrollbars>@media screen {
+  [data-tafelraum-scroll] { overflow:hidden !important; }
+  [data-tafelraum-scroll="gutter"] { padding-right:var(--tafelraum-gutter-padding) !important; }
   @layer tafelraum-material-base { :root { color-scheme: light; } }
   @supports not selector(::-webkit-scrollbar) {
     :root, * { scrollbar-color: #92999f Canvas; scrollbar-width: thin; }
@@ -948,14 +1096,32 @@ const interactiveMaterialScrollbarStyle = `<style data-tafelraum-scrollbars>@med
   ::-webkit-scrollbar-thumb:hover { background-color: #737d85; }
 }</style>`;
 
-function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackLocal = false, sentenceCheck = false) {
+// Full viewport and isolated detail share one density signal. Keep scrolling
+// inside the logical viewport so the transformed backing size cannot leak out.
+export const interactiveDensityStyle = `
+    body:has(> [data-tafelraum-surface]) { margin: 0; width: 100vw; height: 100dvh; overflow: clip; }
+    body > [data-tafelraum-surface] {
+      box-sizing: border-box; width: var(--tafelraum-width, 100vw);
+      height: var(--tafelraum-height, 100dvh); overflow: auto;
+    }
+    :root[data-tafelraum-density="2"] body > [data-tafelraum-surface],
+    :root[data-tafelraum-density="2"] [data-tafelraum-paint] {
+      zoom: 2; transform-origin: 0 0; transform: scale(.5);
+    }
+    :root[data-tafelraum-density="2"] [data-tafelraum-surface] [data-tafelraum-paint] {
+      zoom: 1; transform: none;
+    }`;
+
+function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackLocal = false, sentenceCheck = false, density = false) {
   // Apply scrollbar chrome before the first paint; package colors remain its own.
   // Packages may omit an explicit head; insert before body content in that case.
   const insertionPoint = html.search(/<\/head\s*>|<body\b/i);
   const doctypeEnd = html.match(/^\s*<!doctype[^>]*>/i)?.[0].length ?? 0;
   const styleOffset = insertionPoint >= 0 ? insertionPoint : doctypeEnd;
   html = `${html.slice(0, styleOffset)}${interactiveMaterialScrollbarStyle}${html.slice(styleOffset)}`;
-  const bridge = interactiveMaterialBridge
+  const display = density ? `<style media="screen">
+${interactiveDensityStyle}</style><script data-tafelraum-bridge>(${installInteractiveHtmlDensityBridge.toString()})()</script>` : "";
+  const bridge = interactiveMaterialBridge + display
     + `<script data-tafelraum-bridge>(${installInteractiveHtmlStateBridge.toString()})()</script>`
     + (playbackOutput || playbackLocal ? playbackOutputScript(playbackLocal) : '')
     + (sentenceCheck ? sentenceCheckBridgeScript() : '');
@@ -963,6 +1129,28 @@ function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackL
   return bodyEnd >= 0
     ? `${html.slice(0, bodyEnd)}${bridge}${html.slice(bodyEnd)}`
     : `${html}${bridge}`;
+}
+
+// Use the same state and playback bridges for archived HTML and the frozen
+// exercise copy. The caller owns resource access and frame policy.
+export function renderInteractiveMaterialHtml(response, html, interactive, resourcePath, requestUrl) {
+  const params = requestUrl.searchParams;
+  if (params.get("chat-preview") === "workspace") return Buffer.from(html, "utf8");
+  const playback = resourcePath === interactive.entry ? interactive.playback : null;
+  const mode = params.get("tafelraum-playback");
+  const output = Boolean(playback && mode === "output");
+  const local = Boolean(playback && mode === "local");
+  if (output || local) {
+    response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=*");
+  }
+  const passive = !playback && mode === "passive";
+  if ((playback && !output && !local) || passive) {
+    const at = html.search(/<script\b|<\/head\s*>|<body\b/i);
+    const offset = at < 0 ? (html.match(/^\s*<!doctype[^>]*>/i)?.[0].length ?? 0) : at;
+    html = html.slice(0, offset) + (passive ? playbackSilentScript() : playbackSharedScript()) + html.slice(offset);
+  }
+  return Buffer.from(injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck),
+    resourcePath === interactive.entry && interactive.displayDensity === "v1"), "utf8");
 }
 
 function escapeHtml(value) {
@@ -974,19 +1162,16 @@ function interactiveMaterialErrorResponse(response, status, detail = "Das intera
   response.statusCode = status;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.setHeader("Cache-Control", "no-store");
-  response.setHeader("Content-Security-Policy", interactiveMaterialCsp);
+  response.setHeader("Content-Security-Policy", interactiveMaterialCsp());
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.end(html);
 }
 
-function setInteractiveMaterialHeaders(response, mimeType, assetSource) {
+export function setInteractiveMaterialHeaders(response, mimeType, assetSource, practiceHost) {
   response.setHeader("Content-Type", mimeType);
   response.setHeader("Cache-Control", "no-store");
-  const csp = assetSource
-    ? interactiveMaterialCsp.replace(/(font|img|media|script|style)-src 'self'/g, `$1-src 'self' ${assetSource}`)
-    : interactiveMaterialCsp;
-  response.setHeader("Content-Security-Policy", csp);
+  response.setHeader("Content-Security-Policy", interactiveMaterialCsp(assetSource, practiceHost));
   response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=()");
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
@@ -1027,6 +1212,16 @@ function webLinkTitle(value) {
     // Keep the encoded path segment when it cannot be decoded safely.
   }
   return leaf ? `${host} · ${leaf.slice(0, 64)}` : host;
+}
+
+// Only disclose sizing hints to the chat UI. The URL stays with the private result.
+export function linkPlacementHint(value) {
+  try {
+    const link = normalizedMaterialLink(value);
+    return link.provider === "youtube" ? {provider: "youtube"} : {linkLabelLength: [...webLinkTitle(link.url).trim()].length};
+  } catch {
+    return {};
+  }
 }
 
 async function readLessonMaterialLinkDocument(archiveRoot, materialRoot) {
@@ -1159,7 +1354,8 @@ async function sha256Stream(stream) {
   return hash.digest("hex");
 }
 
-async function saveLessonMaterialStream(materialRoot, requestedName, request) {
+async function saveLessonMaterialStream(archiveRoot, basis, requestedName, request, queueMaterialWrite) {
+  const materialRoot = basis.root;
   const contentLength = Number(request.headers["content-length"]);
   if (Number.isFinite(contentLength) && contentLength > maxMaterialRequestBytes) {
     throw new ArchiveHttpError(413, "material_too_large", "Materialdatei ist zu groß.");
@@ -1185,30 +1381,46 @@ async function saveLessonMaterialStream(materialRoot, requestedName, request) {
     await pipeline(request, checksumStream, createWriteStream(temporaryPath, { flags: "wx" }));
     if (size === 0) throw new Error("Materialdatei ist leer.");
     const checksum = hash.digest("hex");
-    let fileName = requestedName;
-    for (let copyNumber = 1; ; copyNumber += 1) {
-      const filePath = path.join(materialRoot, fileName);
-      if (await exists(filePath)) {
-        const metadata = await stat(filePath);
-        if (metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
-          await unlink(temporaryPath);
-          return { created: false, fileName };
-        }
-        fileName = copyFileName(requestedName, copyNumber);
-        continue;
-      }
-      try {
-        await link(temporaryPath, filePath);
-        await unlink(temporaryPath);
-        return { created: true, fileName };
-      } catch (error) {
-        if (error?.code !== "EEXIST") throw error;
-        fileName = copyFileName(requestedName, copyNumber);
-      }
-    }
+    // Only the complete upload needs the shared material queue. A slow sender
+    // must not stall unrelated lessons while writing its hidden temporary file.
+    return await queueMaterialWrite(async () => {
+      const saved = await publishMaterialFile(materialRoot, requestedName, temporaryPath, size, checksum);
+      const archiveMaterialPath = path.posix.join(basis.archivePath, saved.fileName);
+      await reactivateMaterial(archiveRoot, archiveMaterialPath);
+      const materials = await listLessonMaterials(archiveRoot, materialRoot);
+      const material = materials.find(candidate => candidate.path === saved.fileName);
+      if (!material) throw new Error("Gespeichertes Material konnte nicht gelesen werden.");
+      return { material, created: saved.created, archiveMaterialPath };
+    });
   } catch (error) {
     await unlink(temporaryPath).catch(() => undefined);
     throw error;
+  }
+}
+
+async function publishMaterialFile(materialRoot, requestedName, temporaryPath, size, checksum) {
+  let fileName = requestedName;
+  for (let copyNumber = 1; ; copyNumber += 1) {
+    const filePath = path.join(materialRoot, fileName);
+    if (await exists(filePath)) {
+      const metadata = await lstat(filePath);
+      if (metadata.isFile() && metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
+        // A case-insensitive lookup may have matched a differently spelled inventory key.
+        const storedName = path.basename(await realpath(filePath));
+        await unlink(temporaryPath);
+        return { created: false, fileName: storedName };
+      }
+      fileName = copyFileName(requestedName, copyNumber);
+      continue;
+    }
+    try {
+      await link(temporaryPath, filePath);
+      await unlink(temporaryPath);
+      return { created: true, fileName };
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      fileName = copyFileName(requestedName, copyNumber);
+    }
   }
 }
 
@@ -1227,15 +1439,20 @@ function withoutUpdatedAt(value) {
   return rest;
 }
 
-async function writeMaterializedEntity(filePath, nextDocument, changedAt, historyOptions) {
+async function materializedEntityMatches(filePath, nextDocument) {
   try {
     const current = await readJson(filePath);
-    if (typeof current?.updatedAt === "string"
-      && isDeepStrictEqual(withoutUpdatedAt(current), withoutUpdatedAt(nextDocument))) return false;
+    return typeof current?.updatedAt === "string"
+      && isDeepStrictEqual(withoutUpdatedAt(current), withoutUpdatedAt(nextDocument));
   } catch (error) {
     // Repair missing or malformed projections, but propagate filesystem failures.
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    return false;
   }
+}
+
+async function writeMaterializedEntity(filePath, nextDocument, changedAt, historyOptions) {
+  if (await materializedEntityMatches(filePath, nextDocument)) return false;
   return writeAtomicJson(filePath, { ...nextDocument, updatedAt: changedAt }, historyOptions);
 }
 
@@ -1267,35 +1484,98 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
       historyPrefix: "series",
     });
   }
-  for (const lesson of catalog.lessons) {
-    const root = catalogLessonRoot(archiveRoot, lesson);
-    await mkdir(path.join(root, "material"), { recursive: true });
-    const lessonPath = path.join(root, "lesson.json");
-    await writeMaterializedEntity(lessonPath, {
-      schemaVersion: 1,
-      ...lesson,
-    }, archiveDocument.updatedAt, {
-      historyRoot: path.join(root, ".history"),
-      historyPrefix: "lesson",
-    });
+  // Startup reconciles the entire catalog. Overlap independent filesystem
+  // checks, but keep repairs and history writes in catalog order. Settle the
+  // whole batch before the catalog queue can advance, even on an I/O error.
+  const batchSize = 8;
+  for (let i = 0; i < catalog.lessons.length; i += batchSize) {
+    const checks = await Promise.allSettled(catalog.lessons.slice(i, i + batchSize).map(async lesson => {
+      const root = catalogLessonRoot(archiveRoot, lesson);
+      await mkdir(path.join(root, "material"), { recursive: true });
+      const file = path.join(root, "lesson.json");
+      const document = { schemaVersion: 1, ...lesson };
+      if (await materializedEntityMatches(file, document)) return null;
+      return { root, file, document };
+    }));
+    for (const check of checks) {
+      if (check.status === "rejected") throw check.reason;
+      if (!check.value) continue;
+      const { root, file, document } = check.value;
+      await writeAtomicJson(file, { ...document, updatedAt: archiveDocument.updatedAt }, {
+        historyRoot: path.join(root, ".history"),
+        historyPrefix: "lesson",
+      });
+    }
   }
 }
 
-async function readArchive(archiveRoot) {
-  const archivePath = path.join(archiveRoot, "archive.json");
+// Conditional agent reads still verify all bytes. One small scratch buffer
+// avoids allocating a full catalog for every poll. Positional reads keep the
+// handle at byte zero in case a change requires parsing the document.
+async function catalogRevision(handle, size) {
+  const hash = createHash("sha256");
+  const block = Buffer.allocUnsafe(Math.min(256 * 1024, size));
+  for (let offset = 0; offset < size;) {
+    const {bytesRead} = await handle.read(block, 0, Math.min(block.length, size - offset), offset);
+    if (!bytesRead) throw new ArchiveChangedDuringRead("Archivbestand wurde während des Lesens geändert.");
+    hash.update(block.subarray(0, bytesRead));
+    offset += bytesRead;
+  }
+  return revisionTag(hash);
+}
+
+async function readCatalogFile(archiveRoot, {previous, expectedRevision} = {}) {
+  // A warm lookup still opens the canonical file and checks the handle before
+  // and after use. Replacement changes its identity, in-place edits its times.
+  const read = async () => checkedMetadata(path.join(await realpath(archiveRoot), "archive.json"), false,
+    async (handle, stat) => {
+      const version = [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs, stat.size].join("/");
+      if (previous?.version === version) return previous;
+      if (expectedRevision && await catalogRevision(handle, Number(stat.size)) === expectedRevision) {
+        return {version, unchanged: true};
+      }
+      return {version, text: await handle.readFile("utf8")};
+    });
   // An atomic catalog replacement can overlap a board load. Discard the
   // interrupted read and reopen once with all path and handle checks intact.
-  let document;
   try {
-    document = await readMaterialJson(archiveRoot, archivePath);
+    return await read();
   } catch (error) {
     if (!(error instanceof ArchiveChangedDuringRead)) throw error;
-    document = await readMaterialJson(archiveRoot, archivePath);
+    return read();
   }
+}
+
+function parseArchive(text) {
+  const document = JSON.parse(text);
   if (document.format !== archiveFormat || document.schemaVersion !== 1) {
     throw new Error("Unbekanntes Unterrichtsarchivformat.");
   }
   return document;
+}
+
+async function readArchive(archiveRoot) {
+  return parseArchive((await readCatalogFile(archiveRoot)).text);
+}
+
+function createCanvasLookup(archiveRoot) {
+  let index;
+  return async lessonId => {
+    const current = await readCatalogFile(archiveRoot, {previous: index});
+    if (current === index) return current.lessons.get(lessonId);
+    // Keep only routing IDs. Never retain titles, material assignments or
+    // resolved paths. Preserve the first match for older duplicate entries.
+    const entries = parseArchive(current.text).catalog?.lessons;
+    if (!Array.isArray(entries)) throw new Error("Ungültige Katalogstruktur.");
+    const lessons = new Map();
+    for (const {id, subjectId, seriesId} of entries) {
+      if (!isSafeSegment(id) || lessons.has(id)) continue;
+      lessons.set(id, {id, subjectId: typeof subjectId === "string" ? subjectId : undefined,
+        seriesId: typeof seriesId === "string" ? seriesId : undefined});
+    }
+    index = {version: current.version, lessons};
+    return lessons.get(lessonId);
+  };
 }
 
 function checkCatalogHierarchy(current, catalog) {
@@ -1307,7 +1587,7 @@ function checkCatalogHierarchy(current, catalog) {
   }
 }
 
-async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges, restoredDeletes, onSourcesRemoved) {
+async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges, catalogChanges}, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   if (!validCatalogShape(incomingCatalog)) {
@@ -1336,7 +1616,10 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
       .map(item => `${item.kind}:${item.id}`));
     trashChanges = trashChanges.filter(key => !replayed.has(key));
   }
-  const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges);
+  if (catalogChanges !== undefined && (!Array.isArray(catalogChanges) || !catalogChanges.every(key => typeof key === "string"))) {
+    throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogänderungen.");
+  }
+  const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges, catalogChanges);
   checkCatalogHierarchy(current, merged);
   if (trashChanges?.length && !teachingCatalog({ ...current, catalog: merged }).lessons.length
       && teachingCatalog(current).lessons.length) {
@@ -1345,8 +1628,8 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
   }
   const catalog = ensureLessonMaterialBases(merged, current.catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
-  await adoptCatalogCanvases(catalog);
   if (isDeepStrictEqual(current.catalog, catalog)) {
+    await adoptCatalogCanvases(catalog, current.catalog);
     await materializeCatalog(archiveRoot, current);
     return current;
   }
@@ -1355,10 +1638,10 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
     updatedAt: new Date().toISOString(),
     catalog,
   };
-  await writeAtomicJson(archivePath, updated, {
+  await adoptCatalogCanvases(catalog, current.catalog, () => writeAtomicJson(archivePath, updated, {
     historyRoot: path.join(archiveRoot, "_history", "archive"),
     historyPrefix: "archive",
-  });
+  }));
   if (onSourcesRemoved) {
     const visible = new Set(teachingCatalog(updated).lessons.map(lesson => lesson.id));
     const removed = teachingCatalog(current).lessons.map(lesson => lesson.id).filter(id => !visible.has(id));
@@ -1414,18 +1697,6 @@ function resolveUniqueArchiveItem(items, selector, kind) {
   if (matches.length === 0) throw new Error(`${kind} „${selector}“ wurde im Archiv nicht gefunden.`);
   if (matches.length > 1) throw new Error(`${kind} „${selector}“ ist nicht eindeutig; bitte die stabile ID verwenden.`);
   return matches[0];
-}
-
-function normalizeScheduledFor(value) {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error("Unterrichtsdatum muss YYYY-MM-DD sein oder fehlen.");
-  }
-  const date = new Date(`${value}T12:00:00Z`);
-  if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value) {
-    throw new Error("Unterrichtsdatum ist ungültig.");
-  }
-  return value;
 }
 
 function normalizeSourceReferences(value) {
@@ -1555,9 +1826,10 @@ async function saveAssets(lessonDirectory, files) {
   for (const file of files) {
     const fileId = safeSegment(file.id);
     const { mimeType, bytes } = assetPayloadToBuffer(file);
-    const fileName = `${fileId}${extensionForMimeType(mimeType)}`;
     const existing = assetsById.get(fileId);
-    const filePath = path.join(assetsRoot, existing?.fileName ?? fileName);
+    // A retry must keep the registered filename, including alternate extensions such as .jpeg.
+    const fileName = existing?.fileName ?? `${fileId}${extensionForMimeType(mimeType)}`;
+    const filePath = path.join(assetsRoot, fileName);
     const previous = await exists(filePath) ? await readFile(filePath) : null;
     // Old writers could leave an unregistered prefix at the final path. Keep it in history
     // before repairing; a registered file (including a case-insensitive alias) is immutable.
@@ -1610,23 +1882,94 @@ async function saveAssets(lessonDirectory, files) {
   }
 }
 
-async function loadAssets(lessonDirectory, fileIds) {
-  const manifestPath = path.join(lessonDirectory, "assets", "manifest.json");
-  if (!(await exists(manifestPath))) return [];
-  const manifest = await readJson(manifestPath);
-  const requested = new Set(fileIds);
-  const result = [];
-  for (const asset of manifest.assets) {
-    if (!requested.has(asset.fileId)) continue;
-    const bytes = await readFile(path.join(lessonDirectory, "assets", asset.fileName));
-    const { fileId, fileName: _fileName, updatedAt: _updatedAt, ...metadata } = asset;
-    result.push({
-      ...metadata,
-      id: fileId,
-      dataURL: `data:${asset.mimeType};base64,${bytes.toString("base64")}`,
-    });
+// Speculation must never adopt staging, acknowledge a board or queue writes.
+// Read through a bounded handle even when a file is being replaced.
+async function preparationBytes(file, limit, minimum = 1) {
+  const info = await lstat(file);
+  if (!info.isFile() || info.size < minimum || info.size > limit) return;
+  const handle = await open(file, "r");
+  try {
+    const bytes = Buffer.alloc(info.size);
+    if ((await handle.read(bytes, 0, bytes.length, 0)).bytesRead === bytes.length) return bytes;
+  } finally { await handle.close(); }
+}
+
+function rasterPixels(bytes, mime) {
+  if (mime === "image/png" && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+    && bytes.toString("ascii", 12, 16) === "IHDR" && !bytes.includes("acTL")) {
+    return bytes.readUInt32BE(16) * bytes.readUInt32BE(20);
   }
-  return result;
+  if (mime !== "image/jpeg" || bytes.readUInt16BE(0) !== 0xffd8) return;
+  // Accept ordinary baseline and progressive JPEGs with explicit dimensions.
+  for (let i = 2; i + 9 < bytes.length && bytes[i] === 255;) {
+    const marker = bytes[i + 1];
+    if (marker === 0xc0 || marker === 0xc2) return bytes.readUInt16BE(i + 5) * bytes.readUInt16BE(i + 7);
+    if (marker !== 0xdb && marker !== 0xfe && (marker < 0xe0 || marker > 0xef)) return;
+    const length = bytes.readUInt16BE(i + 2);
+    if (length < 2) return;
+    i += 2 + length;
+  }
+}
+
+async function prepareCanvasImages(archiveRoot, lesson, response) {
+  const root = catalogLessonRoot(archiveRoot, lesson);
+  if (!await archiveDirectoryAvailable(archiveRoot, path.join(root, "board"))) return [];
+  const scene = await preparationBytes(path.join(root, "board", "scene.json"), 2 * 1024 * 1024);
+  if (!scene || response.destroyed) return [];
+  const board = pruneRemovedMaterials(JSON.parse(scene), await readMaterialRemovals(archiveRoot), lesson.id);
+  const ids = new Set();
+  for (const element of board.elements) {
+    if (element.type === "image" && !element.isDeleted && element.fileId
+        && element.customData?.role !== "rich-text-rendition-v1") ids.add(element.fileId);
+    if (ids.size === 12) break;
+  }
+  if (!ids.size || response.destroyed) return [];
+  const folder = path.join(root, "assets");
+  if (!await archiveDirectoryAvailable(root, folder)) return [];
+  const manifest = await preparationBytes(path.join(folder, "manifest.json"), 1024 * 1024);
+  if (!manifest) return [];
+  const files = [];
+  let remaining = 12 * 1024 * 1024 - 512;
+  let pixels = 10_000_000;
+  for (const {fileId, fileName, mimeType} of JSON.parse(manifest).assets) {
+    if (response.destroyed || !ids.size || pixels <= 0) break;
+    if (!ids.delete(fileId) || !isSafeSegment(fileName) || !["image/png","image/jpeg"].includes(mimeType)) continue;
+    const bytes = await preparationBytes(path.join(folder, fileName), remaining, 48 * 1024);
+    if (!bytes) continue;
+    remaining -= bytes.length;
+    const area = rasterPixels(bytes, mimeType);
+    if (!area || area > pixels) continue;
+    pixels -= area;
+    files.push({id: fileId, version: mimeType + contentRevision(bytes), dataURL: `data:${mimeType};base64,${bytes.toString("base64")}`});
+  }
+  return files;
+}
+
+async function sendCanvasAssets(response, lessonDirectory, fileIds, prepared) {
+  const versions = prepared && new Map(prepared.map(item => [item.id, item.version]));
+  const root = path.join(lessonDirectory, "assets");
+  const manifestPath = path.join(root, "manifest.json");
+  const manifest = (await exists(manifestPath)) ? await readJson(manifestPath) : { assets: [] };
+  const requested = new Set(fileIds);
+  const assets = manifest.assets.filter(asset => requested.has(asset.fileId));
+  const parts = [];
+  // Finish all reads before sending a success status. Bound concurrent
+  // reads and preserve manifest order even if the last file finishes first.
+  for (let i = 0; i < assets.length; i += 4) {
+    const batch = await Promise.all(assets.slice(i, i + 4).map(async asset => {
+      const { fileId, fileName, updatedAt, dataURL, ...metadata } = asset;
+      const bytes = await readFile(path.join(root, fileName));
+      if (versions?.has(fileId) && versions.get(fileId) === asset.mimeType + contentRevision(bytes)) {
+        return JSON.stringify({ ...metadata, id: fileId });
+      }
+      // JSON-escape every manifest value. Only our own base64 alphabet is
+      // safe to append inside the final string without another escaping pass.
+      const header = JSON.stringify({ ...metadata, id: fileId, dataURL: `data:${asset.mimeType};base64,` });
+      return header.slice(0, -2) + bytes.toString("base64") + '"}';
+    }));
+    parts.push(...batch);
+  }
+  sendJsonText(response, 200, '{"files":[' + parts.join(",") + ']}');
 }
 
 // Copy missing entries from a split legacy copy. Keep the current manifest authoritative
@@ -1749,8 +2092,7 @@ async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId)
 }
 
 // Before the catalog knows a new lesson, confirmed copy data lives under _unassigned.
-async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
-  if (root === staged || !(await exists(staged))) return;
+async function adoptLessonCanvas(archiveRoot, root, staged, lesson, move = rename) {
   const stagedMaterial = path.join(staged, preparedMaterialCopy);
   if (await exists(stagedMaterial)) {
     const basis = resolveLessonMaterialBasis(lesson);
@@ -1765,7 +2107,7 @@ async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
     if ((await readdir(root)).includes("material")) {
       throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde enthält bereits einen Materialordner.");
     }
-    await rename(stagedMaterial, target);
+    await move(stagedMaterial, target);
   }
   for (const resource of ["board", "assets"]) {
     const source = path.join(staged, resource);
@@ -1775,7 +2117,7 @@ async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
     const assetsWereReset = resource === "assets" && await exists(path.join(history, "assets-reset"));
     await mkdir(root, { recursive: true });
     if (!(await exists(target)) && !assetsWereReset) {
-      await rename(source, target);
+      await move(source, target);
       continue;
     }
     // A previous copy may already have been edited or explicitly reset at its final location.
@@ -1783,16 +2125,19 @@ async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
       await mergeStagedAssets(source, target, history);
     }
     await mkdir(history, { recursive: true });
-    await rename(source, path.join(history, `pre-catalog-${resource}-${randomUUID()}`));
+    await move(source, path.join(history, `pre-catalog-${resource}-${randomUUID()}`));
   }
+}
+
+async function removeEmptyStaging(staged) {
   // Failed copy attempts may also have an independent history to retain here.
   try { await rmdir(staged); } catch (error) {
-    if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+    if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
   }
 }
 
 async function handleCanvasAssets(root, method, body, response) {
-  if (method === "POST") return jsonResponse(response, 200, { files: await loadAssets(root, body.fileIds ?? []) });
+  if (method === "POST") return sendCanvasAssets(response, root, body.fileIds ?? [], body.prepared);
   if (method === "PUT") {
     await saveAssets(root, body.files ?? []);
     return jsonResponse(response, 200, { saved: true });
@@ -1810,27 +2155,68 @@ async function handleCanvasAssets(root, method, body, response) {
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
 }
 
-async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response) {
+// Only a previously confirmed, unfiltered wire encoding can stand for
+// these exact file bytes. Re-read the file and enforce the usual precondition.
+async function matchingBoardBytes(boardPath, request, knownRevision) {
+  if (!knownRevision || knownRevision !== request.headers["if-match"] || !(await exists(boardPath))) return null;
+  const current = await readFile(boardPath);
+  const revision = contentRevision(current);
+  if (revision !== knownRevision) return null;
+  requireCurrentBoardRevision(request, revision);
+  return current;
+}
+
+async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard) {
   const method = request.method;
   const boardPath = path.join(root, "board", "scene.json");
+  if (method === "POST") return confirmBoardView(boardPath, request, body, response);
   if (method === "GET") {
+    response.setHeader("X-Tafelraum-Archive-Session", validatedBoard.session);
     if (!(await exists(boardPath))) return jsonResponse(response, 404, { error: "Kein archivierter Canvasstand." });
     const board = await readBoard(boardPath);
+    validatedBoard.revision = board.revision;
     response.setHeader("ETag", board.revision);
     return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
   }
   if (method === "PUT") {
-    if (await exists(boardPath)) requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
-    else requireNewBoardRevision(request);
-    const snapshot = pruneRemovedMaterials(body, await readMaterialRemovals(archiveRoot), lessonId);
+    const input = JSON.parse(body.toString("utf8"));
+    const snapshot = pruneRemovedMaterials(input, await readMaterialRemovals(archiveRoot), lessonId);
     const recovery = request.headers["x-tafelraum-recovery"] === "1";
-    await writeAtomicJson(boardPath, snapshot, {
-      historyRoot: path.join(root, ".history", "board"),
-      historyPrefix: "scene",
-      minimumHistoryIntervalMs: recovery ? 0 : boardHistoryIntervalMs,
-      preserveIdentical: recovery,
-    });
-    const { revision } = await readBoard(boardPath);
+    const digest = snapshot === input ? contentRevision(body) : null;
+    const knownRevision = validatedBoard.encodings.get(digest);
+    // Recovery must preserve history even for identical bytes.
+    let bytes = recovery ? null : await matchingBoardBytes(boardPath, request, knownRevision);
+    if (!bytes) {
+      bytes = jsonBytes(snapshot);
+      await writeAtomicJsonBytes(boardPath, bytes, {
+        checkCurrent(current, identical) {
+          if (!current) return requireNewBoardRevision(request);
+          // Always re-read and hash current bytes. Unfamiliar older files must
+          // still parse before replacement, even if the request supplies their ETag.
+          const revision = contentRevision(current);
+          if (!identical && validatedBoard.revision !== revision) JSON.parse(current.toString("utf8"));
+          requireCurrentBoardRevision(request, revision);
+        },
+        historyRoot: path.join(root, ".history", "board"),
+        historyPrefix: "scene",
+        minimumHistoryIntervalMs: recovery ? 0 : boardHistoryIntervalMs,
+        preserveIdentical: recovery,
+      });
+    }
+    // Confirm the exact serialized scene without rebuilding its point arrays.
+    const committed = await readFile(boardPath);
+    if (!committed.equals(bytes)) {
+      throw new ArchiveHttpError(409, "board_revision_conflict", "Canvasstand wurde nicht gespeichert: Im Archiv liegt bereits ein neuerer Stand.");
+    }
+    // A full PUT carries its own viewport, even for an identical scene.
+    await rm(viewportPath(boardPath), { force: true });
+    const revision = contentRevision(committed);
+    if (digest) {
+      const { encodings } = validatedBoard;
+      encodings.set(digest, revision);
+      if (encodings.size > maxBoardEncodingDigests) encodings.delete(encodings.keys().next().value);
+    }
+    validatedBoard.revision = revision;
     response.setHeader("ETag", revision);
     return jsonResponse(response, 200, { saved: true, revision });
   }
@@ -1838,6 +2224,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     if (!(await exists(boardPath))) return jsonResponse(response, 200, { archived: false });
     requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
     const archived = await archiveCurrentPath(boardPath, path.join(root, ".history", "board"), "scene-reset");
+    await rm(viewportPath(boardPath), { force: true });
     return jsonResponse(response, 200, { archived });
   }
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
@@ -1845,7 +2232,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
 
 export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway,onSourcesRemoved} = {}) {
   const matchContent = createContentMatcher();
-  const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
+  const lessonNotes = createLessonNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
   const direct=directSentenceGateway??createDirectSentenceGateway();
   const assessSentence=(capability,data,signal,context)=>{
@@ -1855,19 +2242,13 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   };
   // Session-local retry protection, one last restored deletion per archive item.
   const restoredDeletes = new Map();
-  let catalogWriteQueue = Promise.resolve();
-  function queueCatalogWrite(write) {
-    const result = catalogWriteQueue.then(write);
-    catalogWriteQueue = result.then(() => undefined, () => undefined);
-    return result;
-  }
-  let materialWriteQueue = Promise.resolve();
-  function queueMaterialWrite(write) {
-    const result = materialWriteQueue.then(write, write);
-    materialWriteQueue = result.then(() => undefined, () => undefined);
-    return result;
-  }
+  const queueCatalogWrite = createWriteQueue();
+  const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
+  const lookupCanvas = createCanvasLookup(archiveRoot);
+  let agentCatalogRevision;
+  // Digests only. Never reuse a snapshot, material decision or permission to write.
+  const validatedBoard = { revision: null, encodings: new Map(), session: randomUUID() };
 
   function queueLessonCanvas(lessonId, operation) {
     const previous = lessonCanvasQueues.get(lessonId) ?? Promise.resolve();
@@ -1880,20 +2261,312 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     return result;
   }
 
-  async function resolveCanvasRoot(catalog, lessonId) {
-    const root = lessonRoot(archiveRoot, catalog, lessonId);
+  async function resolveCanvasRoot(lessonId, catalog) {
     const staged = path.join(archiveRoot, "_unassigned", "stunden", safeSegment(lessonId));
-    await adoptLessonCanvas(archiveRoot, root, staged, catalog.lessons.find(lesson => lesson.id === lessonId));
+    // Staged copies need the full assignment from the transaction or a fresh
+    // document so that adoption can enforce the material-basis contract.
+    const hasStaging = await exists(staged);
+    if (hasStaging && !catalog) catalog = (await readArchive(archiveRoot)).catalog;
+    const lesson = catalog ? catalog.lessons.find(item => item.id === lessonId) : await lookupCanvas(lessonId);
+    if (!lesson) return staged;
+    const root = catalogLessonRoot(archiveRoot, lesson);
+    if (hasStaging) {
+      await adoptLessonCanvas(archiveRoot, root, staged, lesson);
+      await removeEmptyStaging(staged);
+    }
     return root;
   }
 
-  async function adoptCatalogCanvases(catalog) {
+  async function adoptCatalogCanvases(catalog, current, publish) {
     const staging = path.join(archiveRoot, "_unassigned", "stunden");
-    if (!(await exists(staging))) return;
-    const staged = new Set(await readdir(staging));
-    for (const { id } of catalog.lessons) {
-      if (staged.has(id)) await queueLessonCanvas(id, () => resolveCanvasRoot(catalog, id));
+    const staged = new Set(await exists(staging) ? await readdir(staging) : []);
+    const registered = new Set(current.lessons.map(lesson => lesson.id));
+    const copies = [];
+    for (const lesson of catalog.lessons) {
+      if (!registered.has(lesson.id)) copies.push(lesson);
+      else if (staged.has(lesson.id)) await queueLessonCanvas(lesson.id, () => resolveCanvasRoot(lesson.id, catalog));
     }
+    // Hold each new lesson until the catalog points at its final location. Otherwise
+    // a board request can recreate an empty _unassigned copy between two moves.
+    async function adopt(index) {
+      const lesson = copies[index];
+      if (!lesson) return publish?.();
+      return queueLessonCanvas(lesson.id, async () => {
+        const moves = [];
+        const move = async (source, target) => {
+          await rename(source, target);
+          moves.push({ source, target });
+        };
+        try {
+          await adoptLessonCanvas(archiveRoot, catalogLessonRoot(archiveRoot, lesson),
+            path.join(staging, lesson.id), lesson, move);
+          await adopt(index + 1);
+        } catch (error) {
+          // Restore only this attempt's moves. Leave pre-existing targets intact.
+          for (const { source, target } of moves.reverse()) await rename(target, source);
+          throw error;
+        }
+      });
+    }
+    await adopt(0);
+    for (const lesson of copies) await removeEmptyStaging(path.join(staging, lesson.id));
+  }
+
+  function queueMaterialEdit(lessonId, body, edit) {
+    return queueMaterialWrite(async () => {
+      const archive = await readArchive(archiveRoot);
+      const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
+      if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
+      return edit({ archive, basis, lessonId, body });
+    });
+  }
+
+  async function saveMaterialOrder({ basis, body }) {
+    const removals = await reactivateRestoredSources(archiveRoot);
+    const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
+      record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path)));
+    const current = materials.map(material => material.path);
+    if (JSON.stringify(current) !== JSON.stringify(body.previousPaths)) {
+      throw new ArchiveHttpError(409, "material-order-conflict", "Materialliste wurde inzwischen geändert. Bitte neu laden und erneut sortieren.");
+    }
+    if (!matchesMaterialInventory(body.paths, current)) {
+      throw new ArchiveHttpError(400, "invalid-material-order", "Die Reihenfolge muss alle vorhandenen Materialien genau einmal enthalten.");
+    }
+    if (JSON.stringify(current) !== JSON.stringify(body.paths)) {
+      await writeAtomicJson(path.join(basis.root, materialOrderFileName), {schemaVersion: 1, paths: body.paths}, {
+        historyRoot: path.join(basis.root, ".history", "material-order"), historyPrefix: "order",
+      });
+    }
+    const byPath = new Map(materials.map(material => [material.path, material]));
+    return {materials: body.paths.map(item => byPath.get(item))};
+  }
+
+  async function renameMaterial({ basis, body }) {
+    const material = (await listLessonMaterials(archiveRoot, basis.root)).find(item => item.path === body.path);
+    const removals = await readMaterialRemovals(archiveRoot);
+    if (!material || removals.some(item => item.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))) {
+      throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
+    }
+    if ((material.displayName ?? material.name) !== body.previousDisplayName) {
+      throw new ArchiveHttpError(409, "material-name-conflict", "Der Materialname wurde inzwischen geändert. Bitte abbrechen und Material neu laden.");
+    }
+    if (body.displayName.trim() === (material.displayName ?? material.name)) return { material };
+    const document = await readMaterialNames(archiveRoot, basis.root);
+    const names = { ...document.names };
+    const displayName = body.displayName.trim();
+    if (displayName === material.name) delete names[material.path];
+    else names[material.path] = displayName;
+    await writeAtomicJson(path.join(basis.root, materialNamesFileName), { schemaVersion: 1, names }, {
+      historyRoot: path.join(basis.root, ".history", "material-names"), historyPrefix: "names",
+    });
+    const { displayName: _previousName, ...source } = material;
+    return { material: { ...source, ...(displayName !== material.name ? { displayName } : {}) } };
+  }
+
+  async function removeMaterial({ archive, basis, lessonId, body }) {
+    const materials = await listLessonMaterials(archiveRoot, basis.root);
+    const material = materials.find(item => item.path === body.path);
+    if (!material) throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
+    const archiveMaterialPath = path.posix.join(basis.archivePath, material.path);
+    if (body.expectedMaterial !== undefined) {
+      // sameContentAs describes other entries in a listing, not the selected material.
+      const {sameContentAs, ...expected} = body.expectedMaterial ?? {};
+      if (basis.archivePath !== body.expectedBasis || !isDeepStrictEqual(material, expected)) {
+        throw new ArchiveHttpError(409, "material-changed", "Das Material wurde geändert. Bitte erneut prüfen.");
+      }
+    }
+    const previous = await readMaterialRemovals(archiveRoot);
+    const record = {archiveMaterialPath, lessonId,
+      lessonIds: archive.catalog.lessons.filter(lesson =>
+        lessonMaterialBasis(archiveRoot, archive.catalog, lesson.id)?.archivePath === basis.archivePath).map(lesson => lesson.id),
+      fileName: materials.filter(item => item.name === material.name).length === 1 ? material.name : "",
+    };
+    const elementIdsByLesson = {};
+    for (const lesson of archive.catalog.lessons) {
+      const boardPath = path.join(lessonRoot(archiveRoot, archive.catalog, lesson.id), "board", "scene.json");
+      if (!(await exists(boardPath))) continue;
+      const board = (await readBoard(boardPath)).snapshot;
+      const next = pruneRemovedMaterials(board, [record], lesson.id);
+      const kept = new Set(next.elements?.map(element => element.id));
+      elementIdsByLesson[lesson.id] = (board.elements ?? []).filter(element => !kept.has(element.id)).map(element => element.id);
+    }
+    record.elementIdsByLesson = elementIdsByLesson;
+    const removals = [...previous.filter(item => item.archiveMaterialPath !== archiveMaterialPath), record];
+    // Commit the guard first: interrupted cleanup remains recoverable and cannot resurrect a board.
+    await writeMaterialRemovals(archiveRoot, removals, archiveMaterialPath);
+    onSourcesRemoved?.(record.lessonIds, material.path);
+    try {
+      if (material.kind === "link") {
+        const document = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
+        await writeAtomicJson(path.join(basis.root, lessonMaterialLinksFileName), {
+          ...document, links: document.links.filter(link => `@links/${link.id}` !== material.path),
+        }, {historyRoot: path.join(basis.root, "_history", "links")});
+      } else {
+        const source = resolveArchiveRelativePath(basis.root, material.path);
+        const resolved = await realpath(source);
+        const resolvedRoot = await realpath(basis.root);
+        if (!resolved.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("Materialpfad liegt außerhalb des Archivs.");
+        const history = path.join(basis.root, ".history", "removed-materials", randomUUID());
+        await mkdir(history, {recursive: true});
+        await rename(source, path.join(history, path.basename(source)));
+      }
+    } catch (error) {
+      await writeMaterialRemovals(archiveRoot, previous);
+      throw error;
+    }
+    // Report only the revision transition caused by this removal in the active lesson.
+    let boardChange;
+    // Other lessons can share source provenance. Clean their persisted boards too.
+    for (const lesson of archive.catalog.lessons) {
+      const root = lessonRoot(archiveRoot, archive.catalog, lesson.id);
+      const boardPath = path.join(root, "board", "scene.json");
+      await queueLessonCanvas(lesson.id, async () => {
+        if (!(await exists(boardPath))) return;
+        const board = await readBoard(boardPath);
+        const next = pruneRemovedMaterials(board.snapshot, removals, lesson.id);
+        if (next === board.snapshot) return;
+        await writeAtomicJson(boardPath, next, {
+          historyRoot: path.join(root, ".history", "board"), historyPrefix: "material-removal",
+        });
+        if (lesson.id === lessonId) boardChange = { previous: board.revision, revision: (await readBoard(boardPath)).revision };
+      });
+    }
+    return {removed: true, removals, boardChange};
+  }
+
+  async function prepareMaterialCopy(id, request) {
+    const discard = request.method === "DELETE";
+    const target = discard ? null : await readRequestJson(request);
+    const targetId = discard ? id : target?.id;
+    if (!isSafeSegment(id) || !isSafeSegment(targetId) || (!discard && (id === targetId
+        || !isSafeSegment(target.subjectId) || !isSafeSegment(target.seriesId)))) {
+      throw new ArchiveHttpError(400, "invalid-copy", "Ungültige Stunden-ID für die Materialkopie.");
+    }
+    const prepare = () => queueMaterialWrite(async () => {
+      const archive = await readArchive(archiveRoot);
+      if (!discard) {
+        const prepared = await stageLessonMaterialCopy(archiveRoot, archive, id, targetId);
+        return { ...prepared, targetArchivePath: lessonMaterialArchivePath(target) };
+      }
+      if (archive.catalog.lessons.some(lesson => lesson.id === targetId)) {
+        throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
+      }
+      const staged = lessonRoot(archiveRoot, archive.catalog, targetId);
+      const material = path.join(staged, preparedMaterialCopy);
+      if (await archiveDirectoryAvailable(archiveRoot, material)) {
+        await rm(material, { recursive: true, force: true });
+      }
+      return { discarded: true };
+    });
+    return queueCatalogWrite(prepare);
+  }
+
+  async function serveMaterialFile(basis, request, requestUrl, response) {
+    const relativePath = requestUrl.searchParams.get("path");
+    const requestedFilePath = basis ? resolveMaterialFile(basis.root, relativePath) : null;
+    const mimeType = requestedFilePath ? materialMimeType(requestedFilePath) : null;
+    let filePath = null;
+    if (basis && requestedFilePath && mimeType
+        && await archiveDirectoryAvailable(archiveRoot, path.dirname(requestedFilePath))
+        && await exists(requestedFilePath) && (await lstat(requestedFilePath)).isFile()) {
+      const realMaterialRoot = await realpath(basis.root);
+      const realFilePath = await realpath(requestedFilePath);
+      if (realFilePath.startsWith(`${realMaterialRoot}${path.sep}`)) filePath = realFilePath;
+    }
+    if (!filePath || !mimeType) {
+      jsonResponse(response, 404, { error: "Material wurde im Unterrichtsarchiv nicht gefunden." });
+      return;
+    }
+    response.setHeader("Content-Type", mimeType);
+    response.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(path.basename(filePath))}`);
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    await streamMaterialFile(request, response, filePath);
+  }
+
+  async function addMaterialLink(basis, request, response) {
+    if (basis.scope !== "lesson") {
+      jsonResponse(response, 409, { error: "Neue Links benötigen eine stundenbezogene Materialbasis." });
+      return;
+    }
+    const body = await readRequestJson(request);
+    const resultPromise = queueMaterialWrite(async () => {
+      const result = await saveLessonMaterialLink(archiveRoot, basis.root, body.url);
+      await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.material.path));
+      return result;
+    });
+    try {
+      const result = await resultPromise;
+      jsonResponse(response, result.created ? 201 : 200, {
+        ...result,
+        archiveMaterialPath: path.posix.join(basis.archivePath, result.material.path),
+      });
+    } catch (error) {
+      jsonResponse(response, 422, {
+        error: error instanceof Error ? error.message : "Link konnte nicht gespeichert werden.",
+      });
+    }
+  }
+
+  async function handleMaterialInventory(lessonId, resource, request, requestUrl, response) {
+    const method = request.method;
+    if (resource === "copy" && ["POST", "DELETE"].includes(method)) {
+      return jsonResponse(response, 200, await prepareMaterialCopy(lessonId, request));
+    }
+    if (resource === "order" && method === "PUT") {
+      const body = await readRequestJson(request);
+      if (!validMaterialPaths(body?.paths) || !validMaterialPaths(body?.previousPaths)) {
+        throw new ArchiveHttpError(400, "invalid-material-order", "Materialreihenfolge ist ungültig.");
+      }
+      return jsonResponse(response, 200, await queueMaterialEdit(lessonId, body, saveMaterialOrder));
+    }
+    if (!resource && method === "PATCH") {
+      const body = await readRequestJson(request);
+      if (!validMaterialDisplayName(body?.displayName) || typeof body?.previousDisplayName !== "string") {
+        throw new ArchiveHttpError(400, "invalid-material-name", "Bitte einen Namen mit 1 bis 160 Zeichen ohne Zeilenumbrüche eingeben.");
+      }
+      return jsonResponse(response, 200, await queueMaterialEdit(lessonId, body, renameMaterial));
+    }
+    if (!resource && method === "DELETE") {
+      const body = await readRequestJson(request);
+      return jsonResponse(response, 200, await queueMaterialEdit(lessonId, body, removeMaterial));
+    }
+
+    const archive = await readArchive(archiveRoot);
+    const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
+    if (resource === "file" && method === "GET") return serveMaterialFile(basis, request, requestUrl, response);
+    if (!basis) return jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
+    if (!resource && method === "GET") {
+      // Apply normal reimport visibility without persisting restoration during a search.
+      const readOnly = requestUrl.searchParams.get("readOnly") === "1";
+      const removals = readOnly ? await reactivateRestoredSources(archiveRoot, {persist: false})
+        : await queueMaterialWrite(() => reactivateRestoredSources(archiveRoot));
+      return jsonResponse(response, 200, {
+        lessonId,
+        basis: {
+          archiveSeriesId: basis.archiveSeriesId,
+          archivePath: basis.archivePath,
+          label: basis.label,
+          scope: basis.scope,
+        },
+        materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent: readOnly ? undefined : matchContent, removals}),
+      });
+    }
+    if (resource === "file" && method === "PUT") {
+      const name = requestUrl.searchParams.get("name");
+      if (name !== null && isDocxFileName(name)) {
+        throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
+      }
+      if (basis.scope !== "lesson") {
+        jsonResponse(response, 409, { error: "Neue Dateien benötigen eine stundenbezogene Materialbasis." });
+        return;
+      }
+      const requestedName = safeMaterialFileName(name);
+      const saved = await saveLessonMaterialStream(archiveRoot, basis, requestedName, request, queueMaterialWrite);
+      return jsonResponse(response, saved.created ? 201 : 200, saved);
+    }
+    if (resource === "links" && method === "POST") return addMaterialLink(basis, request, response);
+    return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
   }
 
   return async function archiveMiddleware(request, response, next) {
@@ -1904,7 +2577,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     }
     try {
       let privateHandled = true;
-      await studentNotes(request, response, () => { privateHandled = false; });
+      await lessonNotes(request, response, () => { privateHandled = false; });
       if (privateHandled) return;
       if (request.method === "GET" && requestUrl.pathname === "/api/archive/status") {
         await stat(path.join(archiveRoot, "archive.json"));
@@ -1912,8 +2585,22 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return;
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "GET") {
-        jsonResponse(response, 200, await readArchive(archiveRoot));
-        return;
+        const agent = isLocalAgentRequest(request.headers);
+        // Only a previously parsed catalog can answer a conditional local request.
+        const expected = agent && request.headers["if-none-match"] === agentCatalogRevision
+          ? agentCatalogRevision : undefined;
+        const result = await readCatalogFile(archiveRoot, {expectedRevision: expected});
+        if (result.unchanged) {
+          response.writeHead(304, { ETag: expected, "Cache-Control": "no-store" });
+          return response.end();
+        }
+        const archive = parseArchive(result.text);
+        const revision = agent ? contentRevision(result.text) : undefined;
+        if (revision) {
+          agentCatalogRevision = revision;
+          response.setHeader("ETag", revision);
+        }
+        return jsonResponse(response, 200, archive);
       }
       const classRoute = requestUrl.pathname.match(/^\/api\/archive\/classes(?:\/([a-z0-9._-]+))?$/i);
       if (classRoute && ((!classRoute[1] && request.method === "POST")
@@ -1925,7 +2612,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges, restoredDeletes, onSourcesRemoved);
+        const save = () => saveArchive(archiveRoot, body, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved);
         jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }
@@ -1942,206 +2629,6 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         jsonResponse(response, 200, {removals});
         return;
       }
-      const materialCopyMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/copy$/.exec(requestUrl.pathname);
-      if (materialCopyMatch && ["POST", "DELETE"].includes(request.method)) {
-        const id = decodeURIComponent(materialCopyMatch[1]);
-        const discard = request.method === "DELETE";
-        const target = discard ? null : await readRequestJson(request);
-        const targetId = discard ? id : target?.id;
-        if (!isSafeSegment(id) || !isSafeSegment(targetId) || (!discard && (id === targetId
-            || !isSafeSegment(target.subjectId) || !isSafeSegment(target.seriesId)))) {
-          throw new ArchiveHttpError(400, "invalid-copy", "Ungültige Stunden-ID für die Materialkopie.");
-        }
-        const prepare = () => queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          if (!discard) {
-            const prepared = await stageLessonMaterialCopy(archiveRoot, archive, id, targetId);
-            return { ...prepared, targetArchivePath: lessonMaterialArchivePath(target) };
-          }
-          if (archive.catalog.lessons.some(lesson => lesson.id === targetId)) {
-            throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
-          }
-          const staged = lessonRoot(archiveRoot, archive.catalog, targetId);
-          const material = path.join(staged, preparedMaterialCopy);
-          if (await archiveDirectoryAvailable(archiveRoot, material)) {
-            await rm(material, { recursive: true, force: true });
-          }
-          return { discarded: true };
-        });
-        jsonResponse(response, 200, await queueCatalogWrite(prepare));
-        return;
-      }
-
-      const materialOrderMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/order$/.exec(requestUrl.pathname);
-      if (materialOrderMatch && request.method === "PUT") {
-        const lessonId = decodeURIComponent(materialOrderMatch[1]);
-        const body = await readRequestJson(request);
-        if (!validMaterialPaths(body?.paths) || !validMaterialPaths(body?.previousPaths)) {
-          throw new ArchiveHttpError(400, "invalid-material-order", "Materialreihenfolge ist ungültig.");
-        }
-        const result = await queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-          if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const removals = await reactivateRestoredSources(archiveRoot);
-          const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
-            record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path)));
-          const current = materials.map(material => material.path);
-          if (JSON.stringify(current) !== JSON.stringify(body.previousPaths)) {
-            throw new ArchiveHttpError(409, "material-order-conflict", "Materialliste wurde inzwischen geändert. Bitte neu laden und erneut sortieren.");
-          }
-          if (body.paths.length !== current.length || body.paths.some(item => !current.includes(item))) {
-            throw new ArchiveHttpError(400, "invalid-material-order", "Die Reihenfolge muss alle vorhandenen Materialien genau einmal enthalten.");
-          }
-          if (JSON.stringify(current) !== JSON.stringify(body.paths)) {
-            await writeAtomicJson(path.join(basis.root, materialOrderFileName), {schemaVersion: 1, paths: body.paths}, {
-              historyRoot: path.join(basis.root, ".history", "material-order"), historyPrefix: "order",
-            });
-          }
-          const byPath = new Map(materials.map(material => [material.path, material]));
-          return {materials: body.paths.map(item => byPath.get(item))};
-        });
-        jsonResponse(response, 200, result);
-        return;
-      }
-
-      const materialListMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials$/.exec(requestUrl.pathname);
-      if (materialListMatch && request.method === "GET") {
-        const lessonId = decodeURIComponent(materialListMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        if (!basis) {
-          jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
-          return;
-        }
-        const removals = await queueMaterialWrite(() => reactivateRestoredSources(archiveRoot));
-        jsonResponse(response, 200, {
-          lessonId,
-          basis: {
-            archiveSeriesId: basis.archiveSeriesId,
-            archivePath: basis.archivePath,
-            label: basis.label,
-            scope: basis.scope,
-          },
-          materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent, removals}),
-        });
-        return;
-      }
-
-      if (materialListMatch && request.method === "PATCH") {
-        const lessonId = decodeURIComponent(materialListMatch[1]);
-        const body = await readRequestJson(request);
-        if (!validMaterialDisplayName(body?.displayName) || typeof body?.previousDisplayName !== "string") {
-          throw new ArchiveHttpError(400, "invalid-material-name", "Bitte einen Namen mit 1 bis 160 Zeichen ohne Zeilenumbrüche eingeben.");
-        }
-        const result = await queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-          if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const material = (await listLessonMaterials(archiveRoot, basis.root)).find(item => item.path === body.path);
-          const removals = await readMaterialRemovals(archiveRoot);
-          if (!material || removals.some(item => item.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))) {
-            throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
-          }
-          if ((material.displayName ?? material.name) !== body.previousDisplayName) {
-            throw new ArchiveHttpError(409, "material-name-conflict", "Der Materialname wurde inzwischen geändert. Bitte abbrechen und Material neu laden.");
-          }
-          if (body.displayName.trim() === (material.displayName ?? material.name)) return { material };
-          const document = await readMaterialNames(archiveRoot, basis.root);
-          const names = { ...document.names };
-          const displayName = body.displayName.trim();
-          if (displayName === material.name) delete names[material.path];
-          else names[material.path] = displayName;
-          await writeAtomicJson(path.join(basis.root, materialNamesFileName), { schemaVersion: 1, names }, {
-            historyRoot: path.join(basis.root, ".history", "material-names"), historyPrefix: "names",
-          });
-          const { displayName: _previousName, ...source } = material;
-          return { material: { ...source, ...(displayName !== material.name ? { displayName } : {}) } };
-        });
-        jsonResponse(response, 200, result);
-        return;
-      }
-
-      if (materialListMatch && request.method === "DELETE") {
-        const lessonId = decodeURIComponent(materialListMatch[1]);
-        const body = await readRequestJson(request);
-        const result = await queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-          if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const materials = await listLessonMaterials(archiveRoot, basis.root);
-          const material = materials.find(item => item.path === body.path);
-          if (!material) throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
-          const archiveMaterialPath = path.posix.join(basis.archivePath, material.path);
-          if (body.expectedMaterial !== undefined) {
-            // sameContentAs describes other entries in a listing, not the selected material.
-            const {sameContentAs, ...expected} = body.expectedMaterial ?? {};
-            if (basis.archivePath !== body.expectedBasis || !isDeepStrictEqual(material, expected)) {
-              throw new ArchiveHttpError(409, "material-changed", "Das Material wurde geändert. Bitte erneut prüfen.");
-            }
-          }
-          const previous = await readMaterialRemovals(archiveRoot);
-          const record = {archiveMaterialPath, lessonId,
-            lessonIds: archive.catalog.lessons.filter(lesson =>
-              lessonMaterialBasis(archiveRoot, archive.catalog, lesson.id)?.archivePath === basis.archivePath).map(lesson => lesson.id),
-            fileName: materials.filter(item => item.name === material.name).length === 1 ? material.name : "",
-          };
-          const elementIdsByLesson = {};
-          for (const lesson of archive.catalog.lessons) {
-            const boardPath = path.join(lessonRoot(archiveRoot, archive.catalog, lesson.id), "board", "scene.json");
-            if (!(await exists(boardPath))) continue;
-            const board = (await readBoard(boardPath)).snapshot;
-            const next = pruneRemovedMaterials(board, [record], lesson.id);
-            const kept = new Set(next.elements?.map(element => element.id));
-            elementIdsByLesson[lesson.id] = (board.elements ?? []).filter(element => !kept.has(element.id)).map(element => element.id);
-          }
-          record.elementIdsByLesson = elementIdsByLesson;
-          const removals = [...previous.filter(item => item.archiveMaterialPath !== archiveMaterialPath), record];
-          // Commit the guard first: interrupted cleanup remains recoverable and cannot resurrect a board.
-          await writeMaterialRemovals(archiveRoot, removals, archiveMaterialPath);
-          onSourcesRemoved?.(record.lessonIds, material.path);
-          try {
-            if (material.kind === "link") {
-              const document = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
-              await writeAtomicJson(path.join(basis.root, lessonMaterialLinksFileName), {
-                ...document, links: document.links.filter(link => `@links/${link.id}` !== material.path),
-              }, {historyRoot: path.join(basis.root, "_history", "links")});
-            } else {
-              const source = resolveArchiveRelativePath(basis.root, material.path);
-              const resolved = await realpath(source);
-              const resolvedRoot = await realpath(basis.root);
-              if (!resolved.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("Materialpfad liegt außerhalb des Archivs.");
-              const history = path.join(basis.root, ".history", "removed-materials", randomUUID());
-              await mkdir(history, {recursive: true});
-              await rename(source, path.join(history, path.basename(source)));
-            }
-          } catch (error) {
-            await writeMaterialRemovals(archiveRoot, previous);
-            throw error;
-          }
-          // Report only the revision transition caused by this removal in the active lesson.
-          let boardChange;
-          // Other lessons can share source provenance. Clean their persisted boards too.
-          for (const lesson of archive.catalog.lessons) {
-            const root = lessonRoot(archiveRoot, archive.catalog, lesson.id);
-            const boardPath = path.join(root, "board", "scene.json");
-            await queueLessonCanvas(lesson.id, async () => {
-              if (!(await exists(boardPath))) return;
-              const board = await readBoard(boardPath);
-              const next = pruneRemovedMaterials(board.snapshot, removals, lesson.id);
-              if (next === board.snapshot) return;
-              await writeAtomicJson(boardPath, next, {
-                historyRoot: path.join(root, ".history", "board"), historyPrefix: "material-removal",
-              });
-              if (lesson.id === lessonId) boardChange = { previous: board.revision, revision: (await readBoard(boardPath)).revision };
-            });
-          }
-          return {removed: true, removals, boardChange};
-        });
-        jsonResponse(response, 200, result);
-        return;
-      }
-
       const styleMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/worksheet-style\/([^/]+)\/([^/]+)$/.exec(requestUrl.pathname);
       if (styleMatch && ['GET','PUT'].includes(request.method)) {
         if(!isLocalAgentRequest(request.headers))
@@ -2152,37 +2639,9 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return jsonResponse(response,200,result);
       }
 
-      const materialFileMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/file$/.exec(requestUrl.pathname);
-      if (materialFileMatch && request.method === "PUT") {
-        const lessonId = decodeURIComponent(materialFileMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        if (!basis) {
-          jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
-          return;
-        }
-        const name = requestUrl.searchParams.get("name");
-        if (name !== null && isDocxFileName(name)) {
-          throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
-        }
-        if (basis.scope !== "lesson") {
-          jsonResponse(response, 409, { error: "Neue Dateien benötigen eine stundenbezogene Materialbasis." });
-          return;
-        }
-        const requestedName = safeMaterialFileName(name);
-        const saved = await queueMaterialWrite(async () => {
-          const result = await saveLessonMaterialStream(basis.root, requestedName, request);
-          await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.fileName));
-          return result;
-        });
-        const materials = await listLessonMaterials(archiveRoot, basis.root);
-        const material = materials.find((candidate) => candidate.path === saved.fileName);
-        if (!material) throw new Error("Gespeichertes Material konnte nicht gelesen werden.");
-        jsonResponse(response, saved.created ? 201 : 200, {
-          material,
-          created: saved.created,
-          archiveMaterialPath: path.posix.join(basis.archivePath, material.path),
-        });
+      const inventory = /^\/api\/archive\/lessons\/([^/]+)\/materials(?:\/(order|copy|links|file))?$/.exec(requestUrl.pathname);
+      if (inventory) {
+        await handleMaterialInventory(decodeURIComponent(inventory[1]), inventory[2], request, requestUrl, response);
         return;
       }
 
@@ -2256,23 +2715,8 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
             await streamMaterialFile(request, response, filePath);
             return;
           }
-          const playback = !chatPreview && resourcePath === interactive.entry ? interactive.playback : null;
-          const output = Boolean(playback && requestUrl.searchParams.get('tafelraum-playback') === 'output');
-          const local = Boolean(playback && requestUrl.searchParams.get('tafelraum-playback') === 'local');
-          // Only an actual declared player, never ordinary HTML or passive previews.
-          if(output||local)response.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=*');
-          let html;
-          if(mimeType.startsWith('text/html')){
-            html=await readFile(filePath,'utf8');
-            const passive=!playback&&requestUrl.searchParams.get('tafelraum-playback')==='passive';
-            if(!chatPreview && (playback&&!output&&!local||passive)){
-              const at=html.search(/<script\b|<\/head\s*>|<body\b/i);
-              const offset=at<0?(html.match(/^\s*<!doctype[^>]*>/i)?.[0].length??0):at;
-              html=html.slice(0,offset)+(passive?playbackSilentScript():playbackSharedScript())+html.slice(offset);
-            }
-          }
           const bytes = mimeType.startsWith("text/html")
-            ? Buffer.from(chatPreview ? html : injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck)), "utf8")
+            ? renderInteractiveMaterialHtml(response, await readFile(filePath, "utf8"), interactive, resourcePath, requestUrl)
             : await readFile(filePath);
           response.statusCode = 200;
           response.setHeader("Content-Length", String(bytes.length));
@@ -2283,76 +2727,28 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return;
       }
 
-      const materialLinkMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/links$/.exec(requestUrl.pathname);
-      if (materialLinkMatch && request.method === "POST") {
-        const lessonId = decodeURIComponent(materialLinkMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        if (!basis) {
-          jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
-          return;
-        }
-        if (basis.scope !== "lesson") {
-          jsonResponse(response, 409, { error: "Neue Links benötigen eine stundenbezogene Materialbasis." });
-          return;
-        }
-        const body = await readRequestJson(request);
-        const resultPromise = queueMaterialWrite(async () => {
-          const result = await saveLessonMaterialLink(archiveRoot, basis.root, body.url);
-          await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.material.path));
-          return result;
-        });
-        try {
-          const result = await resultPromise;
-          jsonResponse(response, result.created ? 201 : 200, {
-            ...result,
-            archiveMaterialPath: path.posix.join(basis.archivePath, result.material.path),
-          });
-        } catch (error) {
-          jsonResponse(response, 422, {
-            error: error instanceof Error ? error.message : "Link konnte nicht gespeichert werden.",
-          });
-        }
-        return;
-      }
-      if (materialFileMatch && request.method === "GET") {
-        const lessonId = decodeURIComponent(materialFileMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        const relativePath = requestUrl.searchParams.get("path");
-        const requestedFilePath = basis ? resolveMaterialFile(basis.root, relativePath) : null;
-        const mimeType = requestedFilePath ? materialMimeType(requestedFilePath) : null;
-        let filePath = null;
-        if (basis && requestedFilePath && mimeType
-            && await archiveDirectoryAvailable(archiveRoot, path.dirname(requestedFilePath))
-            && await exists(requestedFilePath) && (await lstat(requestedFilePath)).isFile()) {
-          const realMaterialRoot = await realpath(basis.root);
-          const realFilePath = await realpath(requestedFilePath);
-          if (realFilePath.startsWith(`${realMaterialRoot}${path.sep}`)) filePath = realFilePath;
-        }
-        if (!filePath || !mimeType) {
-          jsonResponse(response, 404, { error: "Material wurde im Unterrichtsarchiv nicht gefunden." });
-          return;
-        }
-        response.setHeader("Content-Type", mimeType);
-        response.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(path.basename(filePath))}`);
-        response.setHeader("Cache-Control", "no-store");
-        response.setHeader("X-Content-Type-Options", "nosniff");
-        await streamMaterialFile(request, response, filePath);
-        return;
-      }
-
       const canvasMatch = /^\/api\/archive\/lessons\/([^/]+)\/(board|assets)$/.exec(requestUrl.pathname);
       if (canvasMatch) {
         const lessonId = decodeURIComponent(canvasMatch[1]);
         const resource = canvasMatch[2];
         const method = request.method;
-        const body = method === "PUT" || method === "POST" ? await readRequestJson(request) : null;
+        const readBody = resource === "board" && method === "PUT" ? readRequestBytes : readRequestJson;
+        const body = method === "PUT" || method === "POST" ? await readBody(request) : null;
+        if (resource === "assets" && method === "POST" && body?.prepareImages === true) {
+          let files = [];
+          try {
+            const lesson = await lookupCanvas(lessonId);
+            if (lesson && !(await exists(path.join(archiveRoot, "_unassigned", "stunden", lessonId)))) {
+              files = await prepareCanvasImages(archiveRoot, lesson, response);
+            }
+          } catch { /* Missing, changing or unsupported neighbor. Normal opening reports errors. */ }
+          if (!response.destroyed) jsonResponse(response, 200, {files});
+          return;
+        }
         return await queueLessonCanvas(lessonId, async () => {
-          const archive = await readArchive(archiveRoot);
-          const root = await resolveCanvasRoot(archive.catalog, lessonId);
+          const root = await resolveCanvasRoot(lessonId);
           if (resource === "assets") return handleCanvasAssets(root, method, body, response);
-          return handleCanvasBoard(archiveRoot, lessonId, root, request, body, response);
+          return handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard);
         });
       }
 

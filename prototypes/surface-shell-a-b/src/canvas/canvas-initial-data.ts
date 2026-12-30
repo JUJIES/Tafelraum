@@ -1,19 +1,23 @@
+import { matchOpeningImages } from "./neighbor-images";
+import { markOpeningImages } from "./opening-images";
+import {markOpeningStroke} from "./opening-ink";
 import { convertToExcalidrawElements, FONT_FAMILY } from "@excalidraw/excalidraw";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, DataURL, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-removal.mjs";
 import transportImage from "../assets/demo/transport-set.png";
+import { fileCanvasRevision } from "../archive-file-persistence";
 import { t } from "../i18n/translate";
 import type { LessonSeed } from "../lesson-catalog";
 import { loadMaterialRemovals } from "../lesson-materials";
-import { loadCanvasFiles, loadCanvasSnapshot, type ResolveCanvasRecovery } from "./canvas-persistence";
+import { beginSnapshotRead, loadCanvasFiles, loadCanvasSnapshot, type ResolveCanvasRecovery } from "./canvas-persistence";
 import type { CanvasTheme } from "./canvas-port";
 import { applyThemeInk, foregroundColor } from "./canvas-scene-theme";
 import { isMaterialClip, readClipFrames, restoreAreaClip, type PresentationClip } from "./clip-frames";
 import { prepareCanvasAnnotationGroups, restoreCanvasAnnotationsAfterEraser } from "./image-annotation-groups";
 import { normalizeInteractiveHtmlFrameGeometry } from "./interactive-html-frame-geometry";
 import { readStoredInteractiveHtmlStates, type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
-import { richTextImageSourceId } from "./rich-text-scene";
+import { cachedRichTextScene, richTextImageSourceId } from "./rich-text-scene";
 import { referencedImageFileIds } from "./scan-enhancement";
 
 const transportFileId = "tafelraum-transport-set" as FileId;
@@ -96,6 +100,28 @@ function createSeedElements(theme: CanvasTheme, seed: LessonSeed) {
   return prepareCanvasAnnotationGroups(elements).elements;
 }
 
+// Start the two archive requests together after the source save and target
+// checks. Only the matching mounted editor may consume this pair, once.
+export function beginSceneRead(lessonId: string) {
+  const revision = fileCanvasRevision(lessonId);
+  let pending: {board: ReturnType<typeof beginSnapshotRead>; removals: Promise<MaterialRemoval[]>} | undefined = {
+    board: beginSnapshotRead(lessonId),
+    removals: loadMaterialRemovals(),
+  };
+  // An abandoned mount must not produce an unhandled rejection. The original
+  // promise still rejects before board adoption when the editor takes it.
+  void pending.removals.catch(() => {});
+  return {
+    take(target: string) {
+      const current = pending;
+      pending = undefined;
+      return target === lessonId && fileCanvasRevision(target) === revision ? current : undefined;
+    },
+  };
+}
+
+export type OpeningScene = ReturnType<typeof beginSceneRead>;
+
 export async function buildInitialData(
   theme: CanvasTheme,
   canvasBackgroundColor: string,
@@ -104,15 +130,17 @@ export async function buildInitialData(
   receiveRemovals: (removals: MaterialRemoval[]) => void,
   receiveStoredState: (clips: PresentationClip[], interactiveHtmlStates: StoredInteractiveHtmlStates) => void,
   resolveRecovery?: ResolveCanvasRecovery,
+  opening?: OpeningScene,
 ): Promise<ExcalidrawInitialDataState> {
-  const removals = await loadMaterialRemovals();
-  receiveRemovals(removals);
-  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery);
+  const prepared = opening?.take(lessonId);
+  const removalRead = prepared?.removals ?? loadMaterialRemovals();
+  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals), prepared?.board);
+  const removals = await removalRead;
   const snapshot = loadedSnapshot ? pruneRemovedMaterials(loadedSnapshot, removals, lessonId) : null;
   const snapshotElements = snapshot?.elements
     ? normalizeInteractiveHtmlFrameGeometry(restoreCanvasAnnotationsAfterEraser(snapshot.elements).elements)
     : null;
-  const elements = (snapshotElements ? applyThemeInk(snapshotElements, theme) : createSeedElements(theme, seed))
+  const elements = (snapshotElements ? applyThemeInk(snapshotElements, theme, canvasBackgroundColor) : createSeedElements(theme, seed))
     .filter(element => !richTextImageSourceId(element));
   receiveStoredState(
     readClipFrames(snapshot?.clips).map(clip => isMaterialClip(clip) ? clip : restoreAreaClip(clip,elements)),
@@ -125,12 +153,24 @@ export async function buildInitialData(
     element.type === "image" && !element.isDeleted && element.fileId === transportFileId
   ));
   const [storedFiles, transportFile] = await Promise.all([
-    loadCanvasFiles(lessonId, referencedFileIds),
+    loadCanvasFiles(lessonId, referencedFileIds, (files, caching) => {
+      const openingFiles = Object.values(files);
+      matchOpeningImages(lessonId, openingFiles);
+      markOpeningImages(openingFiles, caching && import.meta.env?.PROD);
+    }),
     needsTransportFile ? loadTransportFile() : Promise.resolve(null),
   ]);
 
+  const preparedElements = prepareCanvasAnnotationGroups(elements).elements;
+  for (const element of preparedElements) {
+    if (element.type === "freedraw" && !element.isDeleted) markOpeningStroke(element.points);
+  }
+  const warm = snapshotElements && cachedRichTextScene(preparedElements, snapshotElements, document.fonts);
+  const files = warm?.files.length || transportFile ? { ...storedFiles } : storedFiles;
+  if (transportFile) files[transportFileId] = transportFile;
+  if (warm) for (const file of warm.files) files[file.id] = file;
   return {
-    elements: prepareCanvasAnnotationGroups(elements).elements,
+    elements: warm?.elements ?? preparedElements,
     appState: {
       ...snapshot?.viewport,
       activeTool: {
@@ -142,7 +182,7 @@ export async function buildInitialData(
       currentItemFontSize: defaultTextSize,
       viewBackgroundColor: canvasBackgroundColor,
     },
-    files: transportFile ? { ...storedFiles, [transportFileId]: transportFile } : storedFiles,
+    files,
     scrollToContent: !snapshot,
   };
 }

@@ -1,6 +1,6 @@
 # UI Brief – Klassen und Kurse
 
-**D-302 (29.10.2026):** Zusätzliche Aktion `Schüler:innen bearbeiten` für den im Picker gewählten Kurs; kleiner zeilenweiser Editor gemäß [Brief30](30_STUDENT_NOTES_UI_BRIEF.md). Die interne Personen-ID bleibt bei Umbenennung erhalten. Freie letzte Zeile ergänzt Namen; geleerte bestehende Zeilen werden bei Übernahme archiviert. Kein neues Verwaltungsziel.
+Das Kursmenü verwaltet ausschließlich Klassen und Kurse.
 
 - Ziel: Lehrkraft legt für Unterricht oder Seminar eigene Klassen/Kurse an und wechselt zwischen ihnen.
 - Designfrage: Bleibt die Navigation mit vielen Einträgen ruhig, wenn nur der aktive Name mit Chevron sichtbar ist?

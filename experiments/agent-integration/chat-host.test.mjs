@@ -6,7 +6,8 @@ import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, w
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
+import {testPhases} from './test-support/phases.mjs';
+import {createPoll} from './test-support/poll.mjs';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -58,14 +59,7 @@ function modelReply(response, item) {
   response.end();
 }
 
-async function until(get) {
-  for (let count = 0; count < 150; count++) {
-    const value = await get();
-    if (value) return value;
-    await delay(50);
-  }
-  assert.fail('Expected host state did not arrive');
-}
+const until = createPoll({attempts: 150, intervalMs: 50});
 
 test('bundled model/list reports Astra effort and distinct input and service capabilities', {skip: !nativeMac}, async () => {
   const models = await listNativeModels(await realpath(runtime));
@@ -108,7 +102,14 @@ test('the offline starter exercises native tool dispatch for a worksheet and its
   assert.deepEqual(revisions, [false, true]);
 });
 
-test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_000}, async t => {
+function userTexts(request) {
+  return request.input.filter(item => item.role === 'user')
+    .flatMap(item => item.content.filter(part => part.type === 'input_text').map(part => part.text))
+    // Codex also sends interruption and workspace records in the user role.
+    .filter(text => !/^<(turn_aborted|environment_context)>\n[\s\S]+\n<\/\1>$/.test(text));
+}
+
+test('Codex forwards the selected model and injects fallback input without inventing a reply', {skip: !nativeMac, timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-model-')));
   const home = join(root, 'home');
   const kit = join(root, 'kit');
@@ -134,7 +135,8 @@ test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_00
     navigation: true, personal: true, checkAccess: () => true,
     chatgpt: {model}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
   });
-  const result = await agent.turn({conversationId: randomUUID(), effort: 'medium', text: 'Synthetische Modellwahl prüfen.', context: {},
+  const result = await agent.turn({conversationId: randomUUID(), effort: 'medium', text: 'Welcher Auftrag ist offen?',
+    context: {recall: [{question: 'Färbe die Karte blau.'}, {question: 'Weiter.'}]},
     author: {evidence() {}, close() {}}, progress() {}});
   assert.equal(result.text, 'Synthetische Modellantwort.');
   assert.equal(result.model, model);
@@ -144,6 +146,9 @@ test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_00
   assert.equal(requests[0].store, false);
   assert.equal(requests[0].stream, true);
   assert.equal(requests[0].reasoning.effort, 'medium');
+  assert.deepEqual(userTexts(requests[0]).slice(-3),
+    ['Färbe die Karte blau.', 'Weiter.', 'Welcher Auftrag ist offen?']);
+  assert.ok(!requests[0].input.some(item => item.role === 'assistant'));
 });
 
 test('native fixture retries retain confirmed results, revocation blocks the next turn', {skip: !nativeMac, timeout: 45_000}, async t => {
@@ -159,7 +164,7 @@ test('native fixture retries retain confirmed results, revocation blocks the nex
   let effects = 0;
   let reportAttempt;
   let dropToolStream;
-  const tool = id => ({type: 'function_call', call_id: id, name: 'inspect_canvas', arguments: '{"lesson":"synthetic"}'});
+  const tool = id => ({type: 'function_call', call_id: id, namespace: 'materials', name: 'inspect_canvas', arguments: '{"lesson":"synthetic"}'});
   const answer = {id: 'answer', type: 'message', role: 'assistant', content: [{type: 'output_text', text: 'Recovered'}]};
   const fixture = createServer(async (req, res) => {
     const body = await readJson(req, 2 * 1024 * 1024);
@@ -203,7 +208,7 @@ test('native fixture retries retain confirmed results, revocation blocks the nex
       author: {call() {
         effects++;
         dropToolStream?.();
-        return [{type: 'inputText', text: 'synthetic product effect confirmed'}];
+        return [{type: 'inputText', text: JSON.stringify({state: {objects: []}})}];
       }, evidence() {}, close() {}}});
   }
   assert.equal((await turn()).text, 'Recovered');
@@ -261,11 +266,13 @@ test('native model requests follow the host connection and current source rights
     if (url.pathname.startsWith('/api/archive')) return archiveMiddleware(req, res, () => res.writeHead(404).end());
     if (!['/model/responses', '/other-model/responses'].includes(url.pathname)) return chat.handle(req, res, url);
     const body = await readJson(req, 2 * 1024 * 1024);
-    const user = body.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
-    const prompt = user.content.find(item => item.text?.includes('Auftrag:')).text.split('\nAuftrag: ').at(-1);
-    const toolResults = body.input.slice(body.input.lastIndexOf(user) + 1).filter(item => item.type === 'function_call_output');
+    const user = body.input.findLast(item => item.role === 'user');
+    const prompt = user.content[0].text;
+    const toolResults = body.input.slice(body.input.lastIndexOf(user) + 1).filter(item =>
+      item.type === 'function_call_output' || item.type === 'custom_tool_call_output');
     const toolResult = toolResults.length > 0;
-    const call = (name, args) => ({type: 'function_call', call_id: randomUUID(), name, arguments: JSON.stringify(args)});
+    const call = (name, args) => ({type: 'function_call', namespace: ['exec_command', 'read_material'].includes(name) ? undefined
+      : ['browser', 'inspect_canvas', 'view_canvas'].includes(name) ? 'materials' : 'sources', call_id: randomUUID(), name, arguments: JSON.stringify(args)});
     const shell = script => call('exec_command', {cmd: "node -e '" + script + "'", login: false, yield_time_ms: 5000});
     requests.push({prompt, body: JSON.stringify(body)});
     if (prompt.startsWith('stream until ') || (prompt === 'search collection then trash' && toolResult)) {
@@ -279,7 +286,7 @@ test('native model requests follow the host connection and current source rights
     if (!toolResult && prompt.startsWith('read foreign')) {
       item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'foreign.pdf'})};
     } else if (!toolResult && prompt === 'confirm link') {
-      item = call('archive_request', {action: 'link', optionsJson: JSON.stringify({lesson: a.id, link: 'https://example.org'})});
+      item = call('archive_request', {action: 'link', options: {lesson: a.id, link: 'https://example.org'}});
     } else if (!toolResult && prompt === 'search collection then trash') {
       item = call('search_lesson_chats', {scope: 'collection', query: 'SYNTHETIC_OTHER_CHAT'});
     } else if (!toolResult && prompt === 'browser structured actions') {
@@ -288,11 +295,16 @@ test('native model requests follow the host connection and current source rights
     } else if (!toolResult && prompt === 'inspect before restart') {
       item = call('inspect_canvas', {lesson: a.id});
     } else if (!toolResult && ['private canvas pixels', 'external canvas pixels'].includes(prompt)) {
-      item = call('view_canvas', {lesson: a.id, elementId: prompt === 'private canvas pixels' ? 'fixture-material' : 'external'});
+      const args = {lesson: a.id, elementId: prompt === 'private canvas pixels' ? 'fixture-material' : 'external'};
+      item = {type: 'custom_tool_call', namespace: 'functions', name: 'exec', call_id: id,
+        input: `const result = await tools.materials__view_canvas(${JSON.stringify(args)});
+          const {revision, images} = result.structuredContent;
+          text(revision);
+          image(images[0]);`};
     } else if (!toolResult && prompt === 'fresh after restart') {
       item = call('search_lesson_chats', {scope: 'conversation', query: 'SYNTHETIC_RECALL_AFTER_RESTART'});
     } else if (!toolResult && prompt.startsWith('search old chat')) {
-      item = {type: 'function_call', call_id: id, name: 'search_lesson_chats',
+      item = {type: 'function_call', call_id: id, namespace: 'sources', name: 'search_lesson_chats',
         arguments: JSON.stringify({scope: 'lesson', query: 'Alter vertraulicher Verlauf'})};
     } else if (prompt === 'export and read own material' && toolResults.length < 2) {
       item = !toolResult ? call('export_material', {lesson: a.id, path: removedPath})
@@ -315,7 +327,7 @@ test('native model requests follow the host connection and current source rights
   });
   let conversationId;
   const turn = (text, data = {}) => post('turn', {conversationId, clientTurnId: randomUUID(), lessonId: active?.id, text, ...data});
-  const approval = async () => until(async () => {
+  const approval = async () => until('approval request', async () => {
     const {running} = await get(a.id, conversationId);
     return running?.pending && {conversationId: running.conversationId, turnId: running.id, requestId: running.pending.id, value: true};
   });
@@ -327,7 +339,8 @@ test('native model requests follow the host connection and current source rights
     await writeFile(join(archive, archivePath, retainedPath), retainedMarker);
     await writeFile(join(archive, archivePath, 'foreign.pdf'), sourceMarker);
     const files = await openLessonFiles(archive);
-    await writeLegacyHistory(archive, {question: oldChatMarker, answer: 'Alter vertraulicher Verlauf'});
+    await writeLegacyHistory(archive, {question: oldChatMarker, answer: 'Alter vertraulicher Verlauf',
+      references: [{kind: 'material', lessonId: a.id, path: retainedPath, title: 'Alte Quelle'}]});
     const file = attachment({name: 'Synthetische Anlage.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
     await files.saveContext(a.id, file);
     const staged = [];
@@ -393,12 +406,18 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('warm start', boardTurn)).status, 200);
     assert.equal((await turn('warm start', boardTurn)).status, 200);
     assert.equal((await turn('changed request', boardTurn)).status, 409);
+    const unused = attachment({name: 'Unseen.txt', type: 'text/plain', data: Buffer.from('unused context').toString('base64')});
+    await files.saveContext(a.id, unused);
     const oldStage = staged.at(-1);
+    assert.equal((await post('context-remove', {lessonId: a.id, id: unused.id})).status, 200);
     await writeFile(join(oldStage, 'private-proof.txt'), oldChatMarker);
     assert.equal((await turn('legitimate follow-up')).status, 200);
     assert.equal(staged.at(-1), oldStage);
     assert.ok(!requests.some(item => item.body.includes(oldChatMarker)));
     assert.match(requests.find(item => item.prompt === 'legitimate follow-up').body, /warm start/);
+    const cacheKey = prompt => JSON.parse(requests.find(item => item.prompt === prompt).body).prompt_cache_key;
+    assert.ok(cacheKey('warm start'));
+    assert.equal(cacheKey('warm start'), cacheKey('legitimate follow-up'));
 
     assert.equal((await turn('read foreign without archive')).status, 200);
     assert.ok(requests.some(item => item.prompt === 'read foreign without archive' && item.body.includes('ohne Rückfrage')));
@@ -424,7 +443,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('new generation')).status, 200);
     assert.notEqual(staged.at(-1), oldStage);
     assert.ok(!requests.find(item => item.prompt === 'new generation').body.includes(sourceMarker));
-    await until(async () => stat(oldStage).then(() => false, error => error.code === 'ENOENT'));
+    await until('old staging cleanup', async () => stat(oldStage).then(() => false, error => error.code === 'ENOENT'));
 
     let releaseTool;
     holdTool = new Promise(resolve => { releaseTool = resolve; });
@@ -443,15 +462,16 @@ test('native model requests follow the host connection and current source rights
 
     await setArchive(false);
     const streaming = turn('stream until revoked', {saved: [file.id], contextLessonId: a.id});
-    await Promise.race([until(() => heldResponse), streaming.then(async response => {
+    await Promise.race([until('stream before context removal', () => heldResponse), streaming.then(async response => {
       assert.fail('Streaming ended early: ' + response.status + ' ' + await response.clone().text());
     })]);
     assert.equal((await post('context-remove', {lessonId: a.id, id: file.id})).status, 200);
     assert.equal((await streaming).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after context removal', () => heldResponse.destroyed);
     assert.ok(requests.find(item => item.prompt === 'stream until revoked').body.includes(attachmentMarker));
     assert.equal((await turn('after removal')).status, 200);
     assert.ok(!requests.find(item => item.prompt === 'after removal').body.includes(attachmentMarker));
+    assert.notEqual(cacheKey('stream until revoked'), cacheKey('after removal'));
 
     trash.length = 0;
     await persistCatalog();
@@ -474,10 +494,10 @@ test('native model requests follow the host connection and current source rights
     assert.match(requests.find(item => item.prompt === 'collection continues in B').body, /collection starts in A/);
     heldResponse = undefined;
     const revokedCollection = turn('stream until collection revoked');
-    await until(() => heldResponse);
+    await until('stream before collection revocation', () => heldResponse);
     assert.equal((await post('collection', {granted: false}, fixture.connectionId)).status, 200);
     assert.equal((await revokedCollection).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after collection revocation', () => heldResponse.destroyed);
     assert.equal((await get(a.id, conversationId)).collection, false);
     assert.equal((await turn('collection no longer present')).status, 200);
     assert.notEqual(staged.at(-1), collectionStage);
@@ -485,10 +505,10 @@ test('native model requests follow the host connection and current source rights
     active = a;
     heldResponse = undefined;
     const replaced = turn('stream until reconnect');
-    await until(() => heldResponse);
+    await until('stream before reconnect', () => heldResponse);
     await chat.startFixture(origin + '/model');
     assert.equal((await replaced).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after reconnect', () => heldResponse.destroyed);
     assert.equal((await turn('after reconnect')).status, 200);
     const reconnected = requests.find(item => item.prompt === 'after reconnect').body;
     assert.ok(!reconnected.includes('stream until reconnect'));
@@ -500,12 +520,12 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('SYNTHETIC_OTHER_CHAT', {conversationId: foreignId})).status, 200);
     heldResponse = undefined;
     const searchBeforeTrash = turn('search collection then trash');
-    await until(() => heldResponse);
+    await until('stream before source removal', () => heldResponse);
     assert.ok(requests.some(item => item.prompt === 'search collection then trash' && item.body.includes('SYNTHETIC_OTHER_CHAT')));
     const otherSource = await get('', foreignId);
     assert.equal((await post('conversation', {op: 'trash', conversationId: foreignId, revision: otherSource.revision})).status, 200);
     assert.equal((await searchBeforeTrash).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after source removal', () => heldResponse.destroyed);
     const trashed = await get('', foreignId);
     assert.equal((await post('conversation', {op: 'restore', conversationId: foreignId, revision: trashed.revision})).status, 200);
     assert.equal((await post('collection', {granted: false}, reconnectedId)).status, 200);
@@ -529,7 +549,7 @@ test('native model requests follow the host connection and current source rights
     assert.ok(afterRemoval[1].body.includes('scratch empty'));
     assert.ok(!afterRemoval.some(item => item.body.includes(exportedMarker)));
     assert.notEqual(staged.at(-1), exportStage);
-    await until(async () => stat(exportScratch).then(() => false, error => error.code === 'ENOENT'));
+    await until('export cleanup', async () => stat(exportScratch).then(() => false, error => error.code === 'ENOENT'));
     assert.equal((await turn('read retained material')).status, 200);
     assert.ok(requests.some(item => item.prompt === 'read retained material' && item.body.includes(retainedMarker)));
 
@@ -551,6 +571,18 @@ test('native model requests follow the host connection and current source rights
     assert.ok(!requests.find(item => item.prompt === 'after immediate reimport').body.includes(retainedMarker));
     assert.notEqual(staged.at(-1), previousStage);
 
+    // A verified replacement cannot vouch for a legacy reference at the same path.
+    const legacyId = offline.conversationId;
+    assert.equal((await turn('read retained material', {conversationId: legacyId})).status, 200);
+    const mixed = await get(a.id, legacyId);
+    const beforeMixed = requests.length;
+    for (const recall of [[0, 1], [1, 0]]) {
+      const response = await turn('mixed recall', {conversationId: legacyId, revision: mixed.revision,
+        legacyRecallConfirmed: true, recall});
+      assert.equal(response.status, 409, JSON.stringify(recall));
+    }
+    assert.equal(requests.length, beforeMixed);
+
     const options = {previewOrigin: origin, archive, home, workspace, binary: await realpath(runtime),
       lessons, navigation: true, authoring: true, personal: true, captureCanvas};
     active = undefined;
@@ -568,6 +600,21 @@ test('native model requests follow the host connection and current source rights
     assert.equal(diagnostic.continuation, 'warm');
     assert.equal(diagnostic.events.find(row => row.kind === 'native-thread').threadId, beforeRestart.id);
     assert.doesNotMatch(JSON.stringify(diagnostic), /extra stored exchange/);
+    const stageBeforeStop = staged.at(-1);
+    for (const prompt of ['stream until map change', 'stream until continue']) {
+      const turnId = randomUUID();
+      heldResponse = undefined;
+      const response = turn(prompt, {clientTurnId: turnId});
+      await until('user interruption before follow-up', () => heldResponse);
+      assert.equal((await post('interrupt', {conversationId, turnId})).status, 200);
+      const stopped = await (await response).json();
+      assert.equal(stopped.interrupted, true);
+      assert.equal(stopped.canSuggest, undefined);
+      assert.equal(staged.at(-1), stageBeforeStop);
+      assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    }
+    assert.deepEqual(userTexts(JSON.parse(requests.at(-1).body)).slice(-2),
+      ['stream until map change', 'stream until continue']);
     await chat.close();
     chat = await createLessonChatHost(options);
     const rec = await get('', conversationId);
@@ -592,11 +639,15 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('fresh after restart')).status, 200);
     const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
     assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    assert.deepEqual(userTexts(JSON.parse(coldRequest.body)).slice(-3),
+      ['stream until map change', 'stream until continue', 'fresh after restart']);
     const nativeSkills = [
       'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
       'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
     ];
     const originalRequest = requests.find(item => item.prompt === 'SYNTHETIC_RECALL_AFTER_RESTART');
+    assert.equal(cacheKey(originalRequest.prompt), cacheKey(coldRequest.prompt));
+    assert.notEqual(cacheKey(originalRequest.prompt), cacheKey('SYNTHETIC_OTHER_CHAT'));
     for (const packet of [originalRequest, coldRequest]) {
       const modelInput = JSON.parse(packet.body).input;
       const catalog = modelInput.find(item => {
@@ -604,12 +655,15 @@ test('native model requests follow the host connection and current source rights
         return nativeSkills.every(skill => value.includes(skill + '/SKILL.md'));
       });
       assert.ok(catalog, 'Codex should supply its native skill catalogue for ' + packet.prompt);
-      for (const skill of nativeSkills) assert.ok(JSON.stringify(catalog).includes(skill));
-      const contextual = modelInput.flatMap(item => item.content ?? []).find(part => part.text?.startsWith('Tafelraum-Kontext: '));
+      const inputText = JSON.stringify(modelInput);
+      for (const skill of nativeSkills) assert.equal(inputText.split(skill + '/SKILL.md').length, 2);
+      assert.doesNotMatch(inputText, /Agent Kit \(nativ lesbar\)|# Unterricht und Materialien entwickeln|# Tafelraum-Canvas vorbereiten|# Local Tafelraum HTML|# Unterricht organisieren/);
+      const contextual = modelInput.find(item => item.type === 'function_call_output' && item.output?.includes('"active":'));
       assert.ok(contextual);
-      assert.equal(Object.hasOwn(JSON.parse(contextual.text.split('\nAuftrag:')[0].slice('Tafelraum-Kontext: '.length)), 'skills'), false);
+      assert.equal(Object.hasOwn(JSON.parse(contextual.output), 'skills'), false);
+      assert.equal(modelInput.findLast(item => item.role === 'user').content[0].text, packet.prompt);
     }
-    assert.match(coldRequest.body, /Auftrag: SYNTHETIC_RECALL_AFTER_RESTART/);
+    assert.match(coldRequest.body, /SYNTHETIC_RECALL_AFTER_RESTART/);
     const toolReply = JSON.parse(requests.filter(item => item.prompt === 'fresh after restart').at(-1).body);
     assert.match(JSON.stringify(toolReply.input.filter(item => item.type === 'function_call_output').at(-1)),
       /question.*SYNTHETIC_RECALL_AFTER_RESTART/);
@@ -636,7 +690,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('warm after restart')).status, 200);
     assert.equal(staged.at(-1), coldStage);
     const warmRequest = JSON.parse(requests.find(item => item.prompt === 'warm after restart').body);
-    const currentInput = warmRequest.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
+    const currentInput = warmRequest.input.findLast(item => item.role === 'user');
     assert.doesNotMatch(JSON.stringify(currentInput), /SYNTHETIC_RECALL_AFTER_RESTART/);
     active = b;
     assert.equal((await turn('new lesson without new source access')).status, 200);
@@ -655,7 +709,8 @@ test('native model requests follow the host connection and current source rights
     const fallback = JSON.parse(requests.find(item => item.prompt === 'different account fallback').body);
     assert.ok(fallback.input.some(item => item.role === 'user'
       && item.content.some(part => part.text === 'checkpoint before account change')));
-    assert.ok(!fallback.input.some(item => item.type === 'function_call_output'));
+    assert.deepEqual(fallback.input.filter(item => item.type === 'function_call_output')
+      .map(item => [item.namespace, item.name, item.call_id]), [['agent', 'active', undefined]]);
 
     assert.equal((await turn('recall expired')).status, 200);
     assert.notEqual(staged.at(-1), coldStage);
@@ -691,9 +746,16 @@ test('native model requests follow the host connection and current source rights
     assert.match(requests.find(item => item.prompt === 'resume after canvas work').body, /SYNTHETIC_OLD_CANVAS_REVISION/);
     assert.equal((await turn('private canvas pixels')).status, 200);
     const imageRequest = JSON.parse(requests.filter(item => item.prompt === 'private canvas pixels').at(-1).body);
-    const outputs = imageRequest.input.filter(item => item.type === 'function_call_output').at(-1)?.output;
+    const outputs = imageRequest.input.findLast(item => item.type === 'custom_tool_call_output')?.output;
+    const advertised = imageRequest.input.filter(item => item.type === 'additional_tools').flatMap(item => item.tools);
+    const names = advertised.flatMap(tool => tool.tools?.map(member => tool.name + '.' + member.name) ?? [tool.name]);
+    assert.ok(names.includes('functions.exec'), JSON.stringify(names));
+    assert.ok(!names.includes('materials.view_canvas'), JSON.stringify(names));
     assert.ok(Array.isArray(outputs) && outputs.some(item => item.type === 'input_image'),
-      JSON.stringify(outputs).slice(0, 300));
+      JSON.stringify(outputs)?.slice(0, 300));
+    const captions = outputs.filter(item => item.type === 'input_text').map(item => item.text).join('\n');
+    assert.match(captions, /snapshot:1/);
+    assert.doesNotMatch(captions, /base64/);
     assert.equal((await checkpoint(conversationId)).id, canvasThread.id);
     await writeFile(join(htmlRoot, 'index.html'), '<p>Zweite Fassung</p>');
     assert.equal((await turn('warm after pixels')).status, 200);
@@ -749,7 +811,155 @@ test('native model requests follow the host connection and current source rights
   }
 });
 
-test('Native account replacement drains the old connection and isolates archive access without read prompts', {timeout: 30_000}, async t => {
+test('lesson context revalidates the catalog across reads, edits and logins', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-catalog-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const path = join(archive, 'archive.json');
+  const catalog = hidden => JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series], lessons: [a], hiddenLessonIds: [hidden]},
+  });
+  await writeFile(path, catalog(b.id));
+  const middleware = createArchiveMiddleware(archive);
+  const responses = [];
+  let host, hideOnSecondRead = false, mismatched = false;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    if (!url.pathname.startsWith('/api/archive')) return host.handle(req, res, url);
+    if (url.pathname === '/api/archive') {
+      res.once('finish', () => responses.push(res.statusCode));
+      if (mismatched) return res.writeHead(304, {ETag: '"different"'}).end();
+      // Same file size, changed visibility after reading the private file list.
+      if (hideOnSecondRead && responses.length === 1) await writeFile(path, catalog(a.id));
+    }
+    return middleware(req, res, () => res.writeHead(404).end());
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const files = await openLessonFiles(archive, workspace);
+  const file = attachment({name: 'Quelle.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
+  await files.saveContext(a.id, file);
+  host = await createLessonChatHost({previewOrigin: origin, archive, workspace, lessons: {kit: {appUrl: origin}}});
+  await host.startFixture('synthetic');
+  const poll = async expected => {
+    responses.length = 0;
+    const result = await fetch(origin + prefix + 'state?lesson=' + a.id + '&version=-1',
+      {headers: {'X-Tafelraum-Agent': '1'}});
+    assert.equal(result.status, 200);
+    const state = await result.json();
+    assert.deepEqual(responses, expected);
+    return state.context?.map(item => item.id);
+  };
+  assert.deepEqual(await poll([200, 304]), [file.id]);
+  assert.deepEqual(await poll([304, 304]), [file.id]);
+  hideOnSecondRead = true;
+  assert.equal(await poll([304, 200]), undefined);
+  hideOnSecondRead = false;
+  assert.equal(await poll([304]), undefined);
+  await writeFile(path, catalog(b.id));
+  assert.deepEqual(await poll([200, 304]), [file.id]);
+  mismatched = true;
+  assert.equal(await poll([304]), undefined);
+  mismatched = false;
+  await host.startFixture('another-login');
+  assert.deepEqual(await poll([200, 304]), [file.id]);
+  await writeFile(path, 'incomplete');
+  assert.equal(await poll([500]), undefined);
+});
+
+test('removing lesson context invalidates pending file reads and state snapshots', {timeout: 15000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-context-poll-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const listed = Promise.withResolvers();
+  const read = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let host, catalogs = 0, resolutions = 0, invalidate = false;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname === '/api/archive/status') return res.end(JSON.stringify({available: true, archiveRoot: archive}));
+    if (url.pathname === '/api/archive') {
+      if (invalidate) host.sourcesRemoved([a.id]);
+      if (++catalogs === 2) {
+        listed.resolve();
+        await resume.promise;
+      }
+      return res.end(JSON.stringify({classes: [archiveClass], catalog: {subjects: [subject], series: [series], lessons: [a], trash: []}}));
+    }
+    return host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    resume.resolve();
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const files = await openLessonFiles(archive, workspace);
+  const file = attachment({name: 'Quelle.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
+  await files.saveContext(a.id, file);
+  host = await createLessonChatHost({previewOrigin: origin, archive, workspace, lessons: {
+    kit: {appUrl: origin},
+    async archiveCommand(action) {
+      assert.equal(action, 'resolve');
+      if (++resolutions === 2) {
+        read.resolve();
+        await resume.promise;
+      }
+      return {lesson: a};
+    },
+  }});
+  await host.startFixture('synthetic');
+  const poll = (version = -1) => fetch(origin + prefix + 'state?lesson=' + a.id + '&version=' + version,
+    {headers: {'X-Tafelraum-Agent': '1'}}).then(response => response.json());
+  const post = action => fetch(origin + prefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json'},
+    body: JSON.stringify({lessonId: a.id, id: file.id}),
+  });
+  // Hold both final visibility checks after reading the file and its metadata.
+  const snapshot = poll();
+  const download = post('context-read');
+  await Promise.all([listed.promise, read.promise]);
+  assert.equal((await post('context-remove')).status, 200);
+  resume.resolve();
+  const state = await snapshot;
+  const response = await download;
+  assert.deepEqual({download: response.status, context: state.context.map(item => item.id)}, {download: 409, context: []});
+  assert.equal((await response.text()).includes(file.data), false);
+  const before = catalogs;
+  assert.equal((await poll(state.chatVersion)).context, undefined);
+  assert.equal(catalogs, before, 'an unchanged idle poll needs no further lesson catalogue reads');
+
+  // Revocations need not advance chatVersion. An unstable retry must not
+  // tell the client to keep a partial projection for the current version.
+  invalidate = true;
+  const unstable = await fetch(origin + prefix + 'state?lesson=' + a.id, {headers: {'X-Tafelraum-Agent': '1'}});
+  assert.equal(unstable.status, 409);
+  invalidate = false;
+  assert.deepEqual((await poll()).context, []);
+});
+
+test('Native account replacement drains the old connection and isolates archive access without read prompts', async t => {
+  const phase = testPhases(t);
+  const replaceAccount = await phase('verify access, revocation and logout for account A', 30_000,
+    () => exerciseFirstAccount(t));
+  await phase('reject stale access, restart and verify accounts B and C', 30_000, replaceAccount);
+});
+
+// Keep the first account's server, archive and outstanding request IDs alive
+// across the account switch. Cleanup belongs to the parent test.
+async function exerciseFirstAccount(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-accounts-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -789,13 +999,13 @@ test('Native account replacement drains the old connection and isolates archive 
     peer.user = user;
     peer.events.emit('rpc:account/login/completed', {loginId: 'attempt', success});
   }
-  const waitForPhase = phase => until(async () => {
+  const waitForPhase = phase => until('requested account phase', async () => {
     const value = await state();
     return value.status.phase === phase ? value : undefined;
   });
   let conversationId;
   const turn = (connectionId, text, data) => post('turn', {conversationId, clientTurnId: randomUUID(), lessonId: a.id, text, ...data}, connectionId);
-  const nextQuestion = async () => until(async () => {
+  const nextQuestion = async () => until('native question', async () => {
     const {running} = await state();
     if (!running?.pending) return;
     assert.equal(running.pending.kind, 'questions');
@@ -838,7 +1048,9 @@ test('Native account replacement drains the old connection and isolates archive 
     async openAccount() {
       const rpc = peer = {
         events: new EventEmitter(),
-        async request(method) {
+        async request(method, params) {
+          if (method === 'account/login/start' && params.type === 'chatgptDeviceCode') return {
+            type: params.type, verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-1234', loginId: 'attempt'};
           if (method === 'account/read') return rpc.user ? {account: {type: 'chatgpt', email: rpc.user === 'Account A' ? 'a@example.test' : 'b@example.test'},
             userId: rpc.user, workspaceRouting: {chatgptAccountId: 'fixture'}} : {account: null};
           if (method === 'account/login/start') return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'attempt'};
@@ -865,7 +1077,8 @@ test('Native account replacement drains the old connection and isolates archive 
           agent.stopped = true;
           await closingGate;
         },
-        async turn({text, context, attachments, liveTurn, author}) {
+        async turn({text, teamwork, context, attachments, liveTurn, author}) {
+          if (text === 'SYNTHETIC_TURN_OF_A') assert.equal(teamwork, true);
           const {recall, ...rest} = context;
           if (text === 'context awaiting revocation' || text === 'context awaiting mode change') {
             assert.equal(context.workMode, 'prepare');
@@ -891,7 +1104,7 @@ test('Native account replacement drains the old connection and isolates archive 
             await recordEffect({id: randomUUID(), kind: 'place', lessonId: a.id, status: 'pending'});
           }
           // Keep the synthetic turn open for account and work-mode changes, independently of read access.
-          if (text.startsWith('context awaiting') || text === 'search B') {
+          if (text.startsWith('context awaiting') || text === 'search B' || text === 'search before shutdown') {
             await liveTurn.ask({kind: 'questions', questions: [{id: 'topic', question: 'Welches Thema?'}]});
           }
           const query = text === 'search after restart' ? 'SYNTHETIC_TURN_OF_A' : '';
@@ -926,7 +1139,15 @@ test('Native account replacement drains the old connection and isolates archive 
   host = await createLessonChatHost(hostOptions);
 
   conversationId = (await state()).conversationId;
-  await signIn('Account A');
+  assert.equal((await post('login', {type: 'apiKey'})).status, 400);
+  assert.equal((await post('login', {type: 'chatgptDeviceCode', accountId: 'foreign'})).status, 400);
+  assert.deepEqual(await (await post('login', {type: 'chatgptDeviceCode'})).json(), {});
+  const deviceStatus = (await state()).status;
+  assert.equal(deviceStatus.device.userCode, 'TEST-1234');
+  assert.doesNotMatch(await (await fetch(origin + prefix + 'session')).text(), /TEST-1234/);
+  assert.equal((await post('login-cancel', {attemptId: 'stale'})).status, 409);
+  peer.user = 'Account A';
+  peer.events.emit('rpc:account/login/completed', {loginId: 'attempt', success: true});
   const first = await waitForPhase('connected');
   assert.equal(first.status.model, 'gpt-6.3-astra');
   assert.equal(first.status.searchAvailable, true);
@@ -951,8 +1172,18 @@ test('Native account replacement drains the old connection and isolates archive 
   const selectedMode = await state();
   assert.equal(selectedMode.workMode, 'prepare');
   assert.equal(selectedMode.collection, false);
+  // A malformed grant must not hide a valid mode or grant collection access.
+  const [consent] = (await readdir(workspace)).filter(name => name.startsWith('collection-'));
+  const consentFile = join(workspace, consent);
+  const originalConsent = await readFile(consentFile);
+  await writeFile(consentFile, '{');
+  const denied = await state();
+  assert.equal(denied.collection, false);
+  assert.equal(denied.workMode, 'prepare');
+  assert.equal(denied.workModeError, undefined);
+  await writeFile(consentFile, originalConsent);
   assert.equal(first.status.email, 'a@example.test');
-  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra'};
+  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra', teamwork:true};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
     turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)]);
   for (const response of sameTurn) {
@@ -972,7 +1203,7 @@ test('Native account replacement drains the old connection and isolates archive 
   const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID()}, first.connectionId);
   assert.equal(mediaApproval.status, 200);
   const pendingSearchApproval = post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId);
-  const finishSearchApproval = await until(() => releaseSearch);
+  const finishSearchApproval = await until('search approval', () => releaseSearch);
   try {
     assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
   } finally { finishSearchApproval(true); }
@@ -1002,6 +1233,8 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal(previewBody.data, png);
   assert.equal(await oldAgent.checkAccess(), false);
   assert.equal(agents.length, 2);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, teamwork:false})).status, 409);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, teamwork:'yes'})).status, 400);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 200);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, model: 'gpt-6.1-terra'})).status, 409);
   assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.3-astra'})).status, 409);
@@ -1015,6 +1248,10 @@ test('Native account replacement drains the old connection and isolates archive 
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleQuestion.turnId);
   assert.deepEqual(pending.effects.map(effect => effect.status), ['confirmed', 'pending']);
+  assert.equal((await post('turn', null, first.connectionId)).status, 400);
+  const conflict = await turn(first.connectionId, 'changed question', {clientTurnId: staleQuestion.turnId});
+  assert.equal(conflict.status, 409);
+  assert.match((await conflict.json()).error, /anderen Inhalt/);
   const duplicate = await turn(first.connectionId, 'context awaiting revocation', {clientTurnId: staleQuestion.turnId});
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).status, 'running');
@@ -1031,7 +1268,7 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await post('login')).status, 409);
   assert.equal((await active).status, 409);
   assert.doesNotMatch(JSON.stringify(results.get('context awaiting revocation') ?? []), new RegExp(attachmentMarker));
-  await until(() => revoked.includes('Account A'));
+  await until('old account revocation', () => revoked.includes('Account A'));
   assert.equal((await state()).status.phase, 'disconnecting');
   assert.equal((await post('login')).status, 409);
   releaseClose();
@@ -1068,131 +1305,149 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.doesNotMatch(JSON.stringify(results.get('collection lookup A')), new RegExp(oldChatMarker));
   assert.equal((await post('logout', {}, repeated.connectionId)).status, 200);
 
-  await signIn('Account B', false);
-  const recoveringB = await waitForPhase('error');
-  assert.equal(recoveringB.connectionId, undefined);
-  assert.equal(recoveringB.status.email, undefined);
-  await signIn('Account B');
-  const second = await waitForPhase('connected');
-  assert.equal(second.status.email, 'b@example.test');
-  assert.notEqual(second.connectionId, repeated.connectionId);
-  assert.equal(second.status.model, 'gpt-6.2-sol');
-  assert.equal(second.status.searchAvailable, true);
-  assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
-  assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
-  assert.equal((await post('model', {model: 'gpt-6.1-terra'}, second.connectionId)).status, 400);
-  assert.equal(second.collection, false);
-  assert.equal(second.workMode, 'confirm');
-  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 409);
-  assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
-  assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
-  assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
-  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection']) {
-    assert.equal((await post(action, staleQuestion, first.connectionId)).status, 409, action);
-  }
-  assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
-  const searchB = turn(second.connectionId, 'search B');
-  const pendingSearch = await nextQuestion();
-  assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft')).status, 409);
-  assert.equal((await state()).workMode, 'draft');
-  assert.equal((await post('answer', pendingSearch, second.connectionId)).status, 200);
-  assert.equal((await searchB).status, 200);
-  assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
-  assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
+  return async function replaceAccount() {
+    await signIn('Account B', false);
+    const recoveringB = await waitForPhase('error');
+    assert.equal(recoveringB.connectionId, undefined);
+    assert.equal(recoveringB.status.email, undefined);
+    await signIn('Account B');
+    const second = await waitForPhase('connected');
+    assert.equal(second.status.email, 'b@example.test');
+    assert.notEqual(second.connectionId, repeated.connectionId);
+    assert.equal(second.status.model, 'gpt-6.2-sol');
+    assert.equal(second.status.searchAvailable, true);
+    assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
+    assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
+    assert.equal((await post('model', {model: 'gpt-6.1-terra'}, second.connectionId)).status, 400);
+    assert.equal(second.collection, false);
+    assert.equal(second.workMode, 'confirm');
+    assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 409);
+    assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
+    assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
+    assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
+    for (const action of [
+      'turn', 'answer', 'interrupt', 'steer', 'logout', 'context-read', 'context-remove', 'reference',
+      'collection', 'work-mode', 'automation', 'media-preview', 'model', 'suggest', 'website-access',
+      'artifact-open', 'artifact-preview', 'artifact-adopt',
+    ]) {
+      const rejected = await post(action, staleQuestion, first.connectionId);
+      assert.equal(rejected.status, 409, action);
+      assert.equal((await rejected.json()).error, 'Die ChatGPT-Verbindung wurde geändert.', action);
+    }
+    for (const action of ['unknown', 'constructor', 'toString', '__proto__']) {
+      assert.equal((await post(action, {}, second.connectionId)).status, 404, action);
+    }
+    assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
+    const searchB = turn(second.connectionId, 'search B');
+    const pendingSearch = await nextQuestion();
+    assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft')).status, 409);
+    assert.equal((await state()).workMode, 'draft');
+    assert.equal((await post('answer', pendingSearch, second.connectionId)).status, 200);
+    assert.equal((await searchB).status, 200);
+    assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
+    assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
 
-  assert.match(JSON.stringify(results.get('search B')), /ausgeschlossen/);
-  const local = await state();
-  const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
-  assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 200);
+    assert.match(JSON.stringify(results.get('search B')), /ausgeschlossen/);
+    const local = await state();
+    const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
+    assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 200);
 
-  const legacySelection = {recall: [0], revision: (await state()).revision};
-  assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
-  const informed = {...legacySelection, legacyRecallConfirmed: true};
-  assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);
-  assert.equal((await turn(second.connectionId, 'legacy with consent', {...informed,
-    browserApps: [{name: 'Words', directUrl: 'https://school.invalid/teacher', secret: 'ignored'}]})).status, 200);
+    const legacySelection = {recall: [0], revision: (await state()).revision};
+    assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
+    const informed = {...legacySelection, legacyRecallConfirmed: true};
+    assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);
+    assert.equal((await turn(second.connectionId, 'legacy with consent', {...informed,
+      browserApps: [{name: 'Words', directUrl: 'https://school.invalid/teacher', secret: 'ignored'}]})).status, 200);
 
-  const contextB = turn(second.connectionId, 'context without consent');
-  assert.equal((await contextB).status, 200);
-  assert.match(JSON.stringify(results.get('context without consent')), /ohne Rückfrage/);
-  assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
-  assert.equal((await post('collection', {granted: true}, second.connectionId)).status, 200);
-  assert.equal((await turn(second.connectionId, 'collection lookup B')).status, 200);
-  assert.match(JSON.stringify(results.get('collection lookup B')), /context without consent/);
-  assert.doesNotMatch(JSON.stringify(results.get('collection lookup B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|legacy with consent'));
-  assert.equal((await turn(second.connectionId, 'context with archive')).status, 200);
-  assert.match(JSON.stringify(results.get('context with archive')), new RegExp(attachmentMarker));
-  assert.equal((await post('collection', {granted: false}, second.connectionId)).status, 200);
-  assert.equal((await turn(second.connectionId, 'context after revocation')).status, 200);
-  assert.match(JSON.stringify(results.get('context after revocation')), /ohne Rückfrage/);
-  assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
-  await host.close();
-  assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
+    const contextB = turn(second.connectionId, 'context without consent');
+    assert.equal((await contextB).status, 200);
+    assert.match(JSON.stringify(results.get('context without consent')), /ohne Rückfrage/);
+    assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
+    assert.equal((await post('collection', {granted: true}, second.connectionId)).status, 200);
+    assert.equal((await turn(second.connectionId, 'collection lookup B')).status, 200);
+    assert.match(JSON.stringify(results.get('collection lookup B')), /context without consent/);
+    assert.doesNotMatch(JSON.stringify(results.get('collection lookup B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|legacy with consent'));
+    assert.equal((await turn(second.connectionId, 'context with archive')).status, 200);
+    assert.match(JSON.stringify(results.get('context with archive')), new RegExp(attachmentMarker));
+    assert.equal((await post('collection', {granted: false}, second.connectionId)).status, 200);
+    assert.equal((await turn(second.connectionId, 'context after revocation')).status, 200);
+    assert.match(JSON.stringify(results.get('context after revocation')), /ohne Rückfrage/);
+    assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
+    const pendingLookup = turn(second.connectionId, 'search before shutdown');
+    const atExit = await nextQuestion();
+    await host.close();
+    assert.equal((await pendingLookup).status, 409);
+    assert.ok(agents.at(-1).stopped);
+    assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
 
-  host = await createLessonChatHost(hostOptions);
-  const restarted = await state();
-  assert.equal(restarted.status.phase, 'disconnected');
-  const persisted = restarted.messages.find(message => message.turnId === staleQuestion.turnId);
-  assert.equal(persisted.status, 'interrupted');
-  assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
-  await signIn('Account B');
-  const reopened = await waitForPhase('connected');
-  assert.equal(reopened.workMode, 'draft');
-  assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
-  const afterRestart = turn(reopened.connectionId, 'search after restart');
-  assert.equal((await afterRestart).status, 200);
-  assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
+    host = await createLessonChatHost(hostOptions);
+    const restarted = await state();
+    assert.equal(restarted.messages.find(message => message.turnId === atExit.turnId).status, 'interrupted');
+    assert.equal(restarted.status.phase, 'disconnected');
+    const persisted = restarted.messages.find(message => message.turnId === staleQuestion.turnId);
+    assert.equal(persisted.status, 'interrupted');
+    assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
+    await signIn('Account B');
+    const reopened = await waitForPhase('connected');
+    assert.equal(reopened.workMode, 'draft');
+    assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
+    const afterRestart = turn(reopened.connectionId, 'search after restart');
+    assert.equal((await afterRestart).status, 200);
+    assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
 
-  // Personal startup opens local history before loading the signed kit at login.
-  await host.close();
-  let revoke;
-  const proof = 'sk-' + randomUUID();
-  const searchApproval = {
-    onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
-    async confirm(_id, hash, _signal, protocol) {
-      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, protocol === 'search-v1' ? 'research-v3' : 'automation-v2', connected.connectionId])).digest('hex'));
-      return protocol === 'media-v1' ? proof : true;
-    },
+    // Personal startup opens local history before loading the signed kit at login.
+    await host.close();
+    let revoke;
+    const proof = 'sk-' + randomUUID();
+    const searchApproval = {
+      onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
+      async confirm(_id, hash, _signal, protocol) {
+        assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, protocol === 'search-v1' ? 'research-v3' : 'automation-v2', connected.connectionId])).digest('hex'));
+        return protocol === 'media-v1' ? proof : true;
+      },
+    };
+    host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
+      prepareRuntime: async () => ({lessons})});
+    assert.equal((await state()).automation, undefined);
+    await signIn('Account B');
+    const connected = await waitForPhase('connected');
+    const enable = {enabled: true, kind: 'media', action: randomUUID()};
+    assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
+    assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
+    assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
+    assert.equal((await post('automation', {kind: 'image', enabled: true, action: randomUUID()}, connected.connectionId)).status, 200);
+    assert.deepEqual((await state()).automation.media, {enabled: true, imageOnly: true, needsDecision: false});
+    assert.equal((await post('automation', {kind: 'media', enabled: false}, connected.connectionId)).status, 200);
+    assert.equal((await state()).automation.media.enabled, false);
+    assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
+    assert.equal((await state()).automation.media.imageOnly, undefined);
+    assert.equal((await state()).automation.media.enabled, true);
+    assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft')).status, 200);
+    assert.equal((await state()).automation.media.enabled, true);
+    assert.ok(!JSON.stringify(await state()).includes(proof));
+    revoke();
+    assert.equal((await state()).automation.media.enabled, false);
+    assert.equal((await post('automation', {enabled: true, kind: 'search', action: randomUUID()}, connected.connectionId)).status, 200);
+    assert.equal((await state()).automation.search.enabled, true);
+    assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
+    assert.equal(revoke, undefined);
+    await signIn('Account C');
+    const other = await waitForPhase('connected');
+    assert.equal(other.automation.search.enabled, false);
+    assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
+    assert.equal((await post('collection', {granted: true}, other.connectionId)).status, 200);
+    const modes = (await readdir(workspace)).filter(name => name.startsWith('work-mode-'));
+    for (const name of modes) {
+      const path = join(workspace, name);
+      if (JSON.parse(await readFile(path, 'utf8')).mode === 'draft') await writeFile(path, '{');
+    }
+    const locked = await state();
+    assert.equal(locked.workMode, undefined);
+    assert.equal(locked.workModeError, true);
+    assert.equal(locked.collection, true);
+    assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
   };
-  host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
-    prepareRuntime: async () => ({lessons})});
-  assert.equal((await state()).automation, undefined);
-  await signIn('Account B');
-  const connected = await waitForPhase('connected');
-  const enable = {enabled: true, kind: 'media', action: randomUUID()};
-  assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
-  assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
-  assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
-  assert.equal((await post('automation', {kind: 'image', enabled: true, action: randomUUID()}, connected.connectionId)).status, 200);
-  assert.deepEqual((await state()).automation.media, {enabled: true, imageOnly: true, needsDecision: false});
-  assert.equal((await post('automation', {kind: 'media', enabled: false}, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.media.enabled, false);
-  assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.media.imageOnly, undefined);
-  assert.equal((await state()).automation.media.enabled, true);
-  assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft')).status, 200);
-  assert.equal((await state()).automation.media.enabled, true);
-  assert.ok(!JSON.stringify(await state()).includes(proof));
-  revoke();
-  assert.equal((await state()).automation.media.enabled, false);
-  assert.equal((await post('automation', {enabled: true, kind: 'search', action: randomUUID()}, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.search.enabled, true);
-  assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
-  assert.equal(revoke, undefined);
-  await signIn('Account C');
-  const other = await waitForPhase('connected');
-  assert.equal(other.automation.search.enabled, false);
-  assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
-  const modes = (await readdir(workspace)).filter(name => name.startsWith('work-mode-'));
-  for (const name of modes) {
-    const path = join(workspace, name);
-    if (JSON.parse(await readFile(path, 'utf8')).mode === 'draft') await writeFile(path, '{');
-  }
-  const locked = await state();
-  assert.equal(locked.workMode, undefined);
-  assert.equal(locked.workModeError, true);
-  assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
-});
+}
 
 test('authorized material revisions remain available across recall, collection search and renaming', {timeout: 45_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
@@ -1291,7 +1546,8 @@ test('authorized material revisions remain available across recall, collection s
           }
           if (text.startsWith('List title: ')) {
             const query = text.slice('List title: '.length);
-            assert.equal(context.recall, undefined);
+            assert.deepEqual(context.recall, query === 'standalone'
+              ? [{question: 'Save standalone title'}, {question: 'Save private title from archive'}] : undefined);
             const listed = await call('reopen_material_result', {query});
             assert.equal(listed.length, 1);
             assert.match(listed[0].title.toLowerCase(), new RegExp(query));
@@ -1308,12 +1564,12 @@ test('authorized material revisions remain available across recall, collection s
             args = {lesson: a.id, path: retainedPath};
           } else if (text === listing) {
             name = 'archive_request';
-            args = {action: 'materials', optionsJson: JSON.stringify({lesson: a.id})};
+            args = {action: 'materials', options: {lesson: a.id}};
           } else if (text === renameFirst || text === renameSecond) {
             name = 'archive_request';
-            args = {action: 'rename', optionsJson: JSON.stringify({lesson: a.id, path: retainedPath,
+            args = {action: 'rename', options: {lesson: a.id, path: retainedPath,
               name: text === renameFirst ? 'Neue Anzeige' : 'Zweite Anzeige',
-              'previous-name': text === renameFirst ? retainedPath : 'Neue Anzeige'})};
+              'previous-name': text === renameFirst ? retainedPath : 'Neue Anzeige'}};
           }
           results.set(text, (await author.call(name, args, liveTurn.signal, () => {}))[0].text);
           return {text: 'Synthetische Antwort'};
@@ -1383,7 +1639,7 @@ test('authorized material revisions remain available across recall, collection s
   const approveRename = async text => {
     const turnId = randomUUID();
     const response = send(renameId, text, {lessonId: a.id, clientTurnId: turnId});
-    const pending = await until(async () => (await state(renameId)).running?.pending);
+    const pending = await until('rename approval', async () => (await state(renameId)).running?.pending);
     assert.equal(pending.kind, 'approval');
     assert.equal((await post('answer', {conversationId: renameId, turnId, requestId: pending.id, value: true})).status, 200);
     return response;
@@ -1410,7 +1666,7 @@ test('authorized material revisions remain available across recall, collection s
   assert.equal(renamed.effects[0].status, 'confirmed');
 });
 
-test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 45_000}, async t => {
+async function privateHostFixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-turn-restart-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -1457,8 +1713,27 @@ test('host process loss keeps acknowledged private results and confirmed effects
           async context() { return {...lesson, ready: true}; },
           withWorkspace(_path, {recordEffect}) { record = recordEffect; return this; }},
         async openAgent({workspace: scratch}) {
-          return {workspace: scratch, async close() {}, async turn({text, author, liveTurn}) {
+          return {workspace: scratch, async close() {}, async turn({text, author, liveTurn, context}) {
             const call = async (name, args) => JSON.parse((await author.call(name, args, liveTurn.signal, () => {}))[0].text);
+            if (text === 'Remember text') return {text: 'Datei gelesen'};
+            if (text.startsWith('Earlier text ')) {
+              const id = text.split(' ').at(-1);
+              const read = () => author.call('lesson_context', {action: 'read', id}, liveTurn.signal, () => {});
+              if (text.includes('denied')) {
+                assert.equal(context.previousTextAttachments, undefined);
+                await assert.rejects(read());
+              } else {
+                const [file] = context.previousTextAttachments;
+                assert.equal(file.id, id);
+                assert.equal(file.name, 'Aufgaben.txt');
+                assert.doesNotMatch(JSON.stringify(context), /SYNTHETIC_ANSWER|snapshotId/);
+                assert.deepEqual(await call('lesson_context', {action: 'list'}), [file]);
+                assert.deepEqual(await call('reopen_material_result', {}), []);
+                assert.match((await read())[0].text, /SYNTHETIC_ANSWER/);
+                await assert.rejects(call('lesson_context', {action: 'save', id}));
+              }
+              return {text: 'Quelle geprüft'};
+            }
             if (text.startsWith('Revision ')) {
               const id = text.slice('Revision '.length);
               const revision = {kind: 'file', title: 'Revision', path: 'image.png', revisionOf: id};
@@ -1561,13 +1836,58 @@ test('host process loss keeps acknowledged private results and confirmed effects
     return {child, get, post, send: body => post('turn', body)};
   }
 
+  return {launch, archive, workspace, png};
+}
+
+test('earlier chat text is readable after restart only in its original thread and account', {timeout: 30_000}, async t => {
+  const {launch} = await privateHostFixture(t);
+  const original = await launch();
+  const textChat = (await (await original.post('conversation', {op: 'create'})).json()).conversationId;
+  const textFile = attachment({name: 'Aufgaben.txt', data: Buffer.from('SYNTHETIC_ANSWER').toString('base64')});
+  const sendText = async (session, conversationId, text, attachments = []) => {
+    const response = await session.send({conversationId, clientTurnId: randomUUID(), text, attachments});
+    assert.equal(response.status, 200, await response.text());
+  };
+  await sendText(original, textChat, 'Remember text', [textFile]);
+  assert.doesNotMatch(JSON.stringify((await original.get(textChat)).messages), /textSources|snapshotId|SYNTHETIC_ANSWER/);
+  const closed = once(original.child, 'close');
+  original.child.kill('SIGKILL');
+  await closed;
+  const resumed = await launch();
+  await sendText(resumed, textChat, 'Earlier text read ' + textFile.id);
+  const other = await (await resumed.post('conversation', {op: 'create'})).json();
+  await sendText(resumed, other.conversationId, 'Earlier text denied ' + textFile.id);
+  const differentRecipient = await launch('unrelated-synthetic-account');
+  await sendText(differentRecipient, textChat, 'Earlier text denied ' + textFile.id);
+});
+
+test('host process loss keeps acknowledged private results and confirmed effects', async t => {
+  // All steps use the same restarted host, conversation history and archive.
+  const phase = testPhases(t);
+  const session = await phase('recover the interrupted turn, retry and reopen scoped offers', 45_000,
+    () => recoverPrivateTurn(t));
+  await phase('page through 26 private offers, reject a damaged copy and revise the selected one', 45_000,
+    () => checkOfferContinuity(session));
+  await phase('reject access from another account after restart', 15_000, async () => {
+    const {launch, body, id, conversationId} = session;
+    const differentRecipient = await launch('unrelated-synthetic-account');
+    const different = await differentRecipient.send({...body, clientTurnId: randomUUID(), text: 'Unavailable ' + id});
+    assert.equal(different.status, 200, await different.text());
+    const denied = await differentRecipient.post('artifact-preview', {conversationId, artifactId: id},
+      (await differentRecipient.get()).connectionId);
+    assert.equal(denied.status, 409);
+  });
+});
+
+async function recoverPrivateTurn(t) {
+  const {launch, archive, workspace, png} = await privateHostFixture(t);
   const original = await launch();
   const {conversationId} = await original.get();
   const clientTurnId = randomUUID();
   const body = {conversationId, clientTurnId, text: 'Synthetische Änderung'};
   const lost = original.send(body);
   const closedRequest = assert.rejects(lost);
-  const id = await until(() => readFile(join(workspace, 'offer-acknowledged'), 'utf8').catch(() => undefined));
+  const id = await until('private offer receipt', () => readFile(join(workspace, 'offer-acknowledged'), 'utf8').catch(() => undefined));
   const [[, persisted]] = await (await openLessonFiles(archive, workspace)).readConversations([conversationId]);
   const [running] = persisted.messages;
   assert.equal(running.status, 'running');
@@ -1617,7 +1937,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
   assert.equal((await originalPreview.json()).data, png);
   const interruptedId = randomUUID();
   const interruption = reopened.send({...body, clientTurnId: interruptedId, text: 'Interrupt after private offer'});
-  const acknowledged = await until(() => readFile(join(workspace, 'interrupt-acknowledged'), 'utf8').catch(() => undefined));
+  const acknowledged = await until('offer receipt before interrupt', () => readFile(join(workspace, 'interrupt-acknowledged'), 'utf8').catch(() => undefined));
   assert.equal((await reopened.post('interrupt', {conversationId, turnId: interruptedId})).status, 200);
   assert.equal((await (await interruption).json()).status, 'interrupted');
   const stopped = (await reopened.get(conversationId)).messages.at(-1);
@@ -1637,7 +1957,10 @@ test('host process loss keeps acknowledged private results and confirmed effects
       text: 'Reopen ordinary offer ' + scoped.id});
     assert.equal(reopen.status, 200, await reopen.text(), label);
   }
+  return {launch, archive, reopened, body, id, conversationId, other, after, png};
+}
 
+async function checkOfferContinuity({archive, reopened, body, other, after, png}) {
   const continuityId = other.conversationId;
   async function continuityTurn(text) {
     const response = await reopened.send({...body, conversationId: continuityId, clientTurnId: randomUUID(), text});
@@ -1655,15 +1978,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
     const response = await reopened.post('artifact-preview', {conversationId: continuityId, artifactId: original.id}, after.connectionId);
     assert.equal((await response.json()).data, png);
   }
-
-  const differentRecipient = await launch('unrelated-synthetic-account');
-  const different = await differentRecipient.send({...body, clientTurnId: randomUUID(), text: 'Unavailable ' + id});
-  assert.equal(different.status, 200, await different.text());
-  const denied = await differentRecipient.post('artifact-preview', {conversationId, artifactId: id},
-    (await differentRecipient.get()).connectionId);
-  assert.equal(denied.status, 409);
-
-});
+}
 
 for (const partial of [false, true]) test(partial
   ? 'partial speech survives normal chat completion and restart without replay'
@@ -1690,7 +2005,7 @@ for (const partial of [false, true]) test(partial
     wire.push(body);
     const id = randomUUID();
     modelReply(res, wire.length === 1
-      ? {type: 'function_call', call_id: id, name: 'synthesize_speech', arguments: JSON.stringify({voice: 'marin', segments})}
+      ? {type: 'function_call', call_id: id, namespace: 'media', name: 'synthesize_speech', arguments: JSON.stringify({voice: 'marin', segments})}
       : {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Probe beendet.'}]});
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -1725,7 +2040,7 @@ for (const partial of [false, true]) test(partial
   const {conversationId, connectionId} = await start();
   const payload = {conversationId, text: 'Erzeuge eine Hörprobe.', clientTurnId: randomUUID()};
   const response = post('turn', payload, connectionId);
-  const running = await until(async () => {
+  const running = await until('speech approval', async () => {
     const {running} = await state();
     return running?.pending && running;
   });
@@ -1753,7 +2068,9 @@ for (const partial of [false, true]) test(partial
   assert.equal(effects[0].batchId, effects[1].batchId);
   assert.equal(effects[0].reservedUsd, 0.22);
   assert.equal(effects[1].reservedUsd, undefined);
-  for (const tool of ['generate_image', 'synthesize_speech']) assert.match(JSON.stringify([wire[0].tools, ...wire[0].input.filter(item => item.type === 'additional_tools')]), new RegExp(tool));
+  const definitions = JSON.stringify(wire[0].input.filter(item => item.type === 'additional_tools'));
+  assert.doesNotMatch(definitions, /(?:generate_image|synthesize_speech)\(args:/);
+  assert.match(JSON.stringify(wire[0].input), /media: Inspect and produce/);
   assert.match(JSON.stringify(wire.at(-1).input), /media-[\da-f-]+\.wav/);
   const preview = {conversationId, id: effects[0].id};
   assert.equal((await post('media-preview', preview, randomUUID())).status, 409);
@@ -1816,9 +2133,15 @@ test('interrupted speech survives host restart, reopens privately and never repl
   let original;
   const standalone = Buffer.concat([waveHeader(24000, 480), Buffer.alloc(480, 7)]);
   const extension = Buffer.concat([waveHeader(24000, 480), Buffer.alloc(480, 8)]);
-  const media = {async approve() {
+  let pendingSpeech;
+  const media = {async approve({signal}) {
     return {maximumUsd: 0.66, async send(index) {
       calls.push(index);
+      if (pendingSpeech) {
+        pendingSpeech.signal = signal;
+        await once(signal, 'abort', {signal: AbortSignal.timeout(5000)});
+        signal.throwIfAborted();
+      }
       const wav = calls.length <= 6 ? Buffer.alloc(524, index + 1) : calls.length === 7 ? standalone : extension;
       return {wav, durationMs: 10, transcriptCheck: 'match'};
     }};
@@ -1903,6 +2226,18 @@ test('interrupted speech survives host restart, reopens privately and never repl
   assert.deepEqual(await read(original), standalone);
   assert.deepEqual(await read(revision.id), Buffer.concat([waveHeader(24000, 960), standalone.subarray(44), extension.subarray(44)]));
   assert.deepEqual(calls, [0, 1, 2, 3, 4, 5, 0, 0]);
+
+  // A native exit during a paid request must not send the remaining segments.
+  pendingSpeech = {};
+  const request = post('turn', {...payload, clientTurnId: randomUUID()}, restarted.connectionId);
+  await until('speech request', () => pendingSpeech.signal);
+  await host.close();
+  assert.equal(pendingSpeech.signal.aborted, true);
+  assert.equal((await request).status, 409);
+  const interrupted = (await start()).messages.at(-1);
+  assert.equal(interrupted.status, 'interrupted');
+  assert.deepEqual(interrupted.effects.map(effect => effect.status), ['uncertain']);
+  assert.deepEqual(calls, [0, 1, 2, 3, 4, 5, 0, 0, 0]);
 });
 
 test('steering binds hints to the running conversation and persists native acceptance once', {timeout: 30_000}, async t => {
@@ -1958,9 +2293,15 @@ test('steering binds hints to the running conversation and persists native accep
     body: JSON.stringify(data),
   });
   const other = await (await post('conversation', {op: 'create'})).json();
+  const previous = (await state()).conversations.map(item => item.id);
+  const ids = [...previous].reverse();
+  const ordered = await post('conversation', {op: 'order', previous, ids});
+  assert.equal(ordered.status, 200);
+  assert.equal((await ordered.json()).conversationId, other.conversationId);
+  assert.deepEqual((await state()).conversations.map(item => item.id), ids);
   const turnId = randomUUID();
   const turn = post('turn', {conversationId, clientTurnId: turnId, text: 'Synthetischer Auftrag'});
-  await until(async () => (await state(conversationId)).running?.steerable);
+  await until('steering availability', async () => (await state(conversationId)).running?.steerable);
   const input = {conversationId, turnId, clientMessageId: randomUUID(), text: 'Aufgabe kürzen'};
   const steer = (change = {}, connection) => post('steer', {...input, ...change}, connection);
   assert.equal((await steer({}, 'wrong-connection')).status, 409);
@@ -1968,10 +2309,12 @@ test('steering binds hints to the running conversation and persists native accep
   assert.equal((await steer({turnId: randomUUID()})).status, 409);
   assert.equal((await steer({text: '   '})).status, 400);
   const pending = steer();
-  await until(() => calls.length === 1);
+  await until('first hint delivery', () => calls.length === 1);
   assert.deepEqual((await state(conversationId)).running.steering, [{id: input.clientMessageId, text: input.text, status: 'pending'}]);
   assert.equal((await state(other.conversationId)).running.steering, undefined);
   const duplicate = steer();
+  assert.equal((await steer({clientMessageId: randomUUID(), text: 'Zweiter Hinweis'})).status, 409);
+  assert.equal((await post('interrupt', {conversationId, turnId: randomUUID()})).status, 409);
   assert.equal((await steer({text: 'Abweichender Text'})).status, 409);
   confirm.resolve();
   for (const result of await Promise.all([pending, duplicate, steer()])) {
@@ -1985,9 +2328,9 @@ test('steering binds hints to the running conversation and persists native accep
   assert.equal(calls.length, 2);
   const late = {clientMessageId: randomUUID(), text: 'Letzter Hinweis'};
   const lateRequest = steer(late);
-  await until(() => calls.length === 3);
+  await until('last hint delivery', () => calls.length === 3);
   finish.resolve();
-  await until(async () => (await state(conversationId)).running?.steerable === false);
+  await until('steering shutdown', async () => (await state(conversationId)).running?.steerable === false);
   assert.equal((await steer({clientMessageId: randomUUID()})).status, 409);
   lateConfirmation.resolve();
   assert.equal((await lateRequest).status, 200);
@@ -2019,7 +2362,7 @@ for (const rejectAudio of [false, true]) test(rejectAudio
       return res.writeHead(400, {'content-type': 'application/json'}).end('{"error":{"code":"private-code","message":"invalid input_audio"}}');
     }
     modelReply(res, requests.length === 1
-      ? {type: 'function_call', call_id: 'sample', name: 'listen_to_audio',
+      ? {type: 'function_call', call_id: 'sample', namespace: 'media', name: 'listen_to_audio',
         arguments: JSON.stringify({path: 'mix.wav', startSeconds: 1, durationSeconds: 0.5})}
       : {id: 'answer', type: 'message', role: 'assistant', content: [{type: 'output_text', text: rejectAudio ? 'Review unavailable' : 'Sample received'}]});
   }).listen(0, '127.0.0.1');
@@ -2049,7 +2392,8 @@ for (const rejectAudio of [false, true]) test(rejectAudio
     assert.equal(author.toolCalls.filter(item => item.name === 'listen_to_audio').length, 1);
   } else assert.equal((await response).text, 'Sample received');
   assert.equal(requests.length, 2);
-  assert.match(JSON.stringify(requests[0]), /listen_to_audio/);
+  // The attachment guide can mention the tool. Its callable schema is deferred.
+  assert.doesNotMatch(JSON.stringify(requests[0].input.filter(item => item.type === 'additional_tools')), /listen_to_audio\(args:/);
   const output = requests[1].input.find(item => item.type === 'function_call_output' && item.call_id === 'sample');
   assert.equal(output.output[0].type, 'input_audio');
   const encoded = JSON.stringify(output).match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)?.[1];
@@ -2084,7 +2428,7 @@ test('native thread receives linked cues and sampled MP4 images with sound', {
     ];
     const next = calls[requests.length - 1];
     modelReply(res, next
-      ? {type:'function_call', call_id:next[0], name:next[0], arguments:JSON.stringify(next[1])}
+      ? {type:'function_call', call_id:next[0], namespace:'media', name:next[0], arguments:JSON.stringify(next[1])}
       : {id:'answer', type:'message', role:'assistant', content:[{type:'output_text',text:'Received'}]});
   }).listen(0, '127.0.0.1');
   t.after(async () => {

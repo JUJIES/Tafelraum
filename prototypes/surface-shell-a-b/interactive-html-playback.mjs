@@ -77,6 +77,34 @@ export function installPlaybackOutput(validCommand, validStatus, local = false) 
     changeFullscreen(true).then(pending.resolve,pending.reject);
   });
   const pause = () => { activeStart=0; try { const result=api()?.execute({type:'pause'}); result?.catch?.(()=>{}); } catch {} };
+  // With <video><source>, WebKit can leave play() pending and paused=false
+  // after the last source failed. Only observe the package's declared player.
+  const sourceFailed=video=>video?.tagName==='VIDEO'&&video.networkState===video.NETWORK_NO_SOURCE
+    &&video.querySelector('source[src]');
+  const startVideo=async (video,execute,current)=>{
+    if(sourceFailed(video))video.load();
+    for(let attempt=0;attempt<2;attempt++){
+      let onError;
+      const failed=new Promise(resolve=>{
+        onError=event=>{
+          if(event.target?.parentNode===video&&sourceFailed(video))resolve(true);
+        };
+        video.addEventListener('error',onError,true);
+      });
+      try {
+        const exhausted=await Promise.race([Promise.resolve(execute()).then(()=>false),failed]);
+        if(!exhausted)return;
+      } finally {video.removeEventListener('error',onError,true);}
+      if(!current()||target()!==video||video.paused)return;
+      if(attempt===1){
+        pause();
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,400));
+      if(!current()||target()!==video||video.paused||!sourceFailed(video))return;
+      video.load();
+    }
+  };
   const revoke = () => {
     const owned=token;token=null;expires=0;activeStart=0;
     cancelFullscreen();
@@ -113,7 +141,11 @@ export function installPlaybackOutput(validCommand, validStatus, local = false) 
         }
         if(start)activeStart=sequence;
         if(message.command.type==='pause')activeStart=0;
-        await api()?.execute(message.command,message.state);
+        const execute=()=>api()?.execute(message.command,message.state);
+        const video=start&&api()?.getFullscreenTarget?.();
+        if(video?.tagName==='VIDEO'&&video.querySelector('source[src]')){
+          await startVideo(video,execute,()=>authorized()&&activeStart===message.sequence&&sequence===message.sequence);
+        }else await execute();
       }
     }
     catch {
@@ -134,7 +166,11 @@ export function installPlaybackOutput(validCommand, validStatus, local = false) 
     if(!token||Date.now()>expires){revoke();send({ready:Boolean(current)});return;}
     try {
       const status=current?.getStatus();
-      if(validStatus(status))send({token,status:{...status,fullscreen:isFullscreen(),...(error?{error}:{})}});
+      if(validStatus(status)){
+        const failed=sourceFailed(current.getFullscreenTarget?.());
+        send({token,status:{...status,fullscreen:isFullscreen(),...(error?{error}:{}),
+          ...(failed&&!activeStart?{playing:false,error:'Video konnte im Raumfenster nicht geladen werden.'}:{})}});
+      }
     } catch {send({token,error:'Der HTML-Player konnte nicht gelesen werden.'});}
   };
   const timer=local?null:setInterval(tick,100);tick();
@@ -188,12 +224,12 @@ export function installSharedPlayback(validStatus,validCommand,silence) {
   let pending=[];
   const changed=()=>window.dispatchEvent(new CustomEvent('tafelraum:mirror-change'));
   let delegatedInteraction=-1;
-  const send=(command,state)=>{
+  const send=(command,state,fromPlayer=false)=>{
     if(!validCommand(command))return;
     if(state!==undefined){try{if(new TextEncoder().encode(JSON.stringify(state)).byteLength>65536)return;}catch{return;}}
-    if(!status){pending.push({command,state,at:Date.now()});pending=pending.slice(-4);return;}
+    if(!status){pending.push({command,state,fromPlayer,at:Date.now()});pending=pending.slice(-4);return;}
     if(['play','pause'].includes(command.type))expected={playing:command.type==='play',title:window.tafelraumPlayback?.getStatus()?.title,until:Date.now()+2500};
-    window.parent.postMessage({type:'tafelraum:playback-command',command,state},'*');
+    window.parent.postMessage({type:'tafelraum:playback-command',command,state,fromPlayer},'*');
   };
   const mirror={isApplying:()=>!packageFollowsStatus&&following&&interaction===followInteraction,getStatus:()=>{packageFollowsStatus=true;return status;},command(command,state){
     delegatedInteraction=interaction;send(command,state);
@@ -208,7 +244,7 @@ export function installSharedPlayback(validStatus,validCommand,silence) {
   const intent=()=>{
     if(packageFollowsStatus||interaction===delegatedInteraction)return;
     const api=window.tafelraumPlayback,current=api?.getStatus();if(!validStatus(current))return;
-    send({type:current.playing?'play':'pause'},window.tafelraumLive?.getState());
+    send({type:current.playing?'play':'pause'},window.tafelraumLive?.getState(),true);
     if(status&&current.volume!==status.volume)send({type:'volume',value:current.volume});
   };
   const follow=()=>{
@@ -234,7 +270,7 @@ export function installSharedPlayback(validStatus,validCommand,silence) {
     if(event.source!==window.parent||event.data?.type!=='tafelraum:playback-status')return;
     status=event.data.connected===true&&validStatus(event.data.status)?event.data.status:null;
     lastSeen=Date.now();
-    if(status&&pending.length){const queued=pending;pending=[];for(const entry of queued)if(Date.now()-entry.at<2500)send(entry.command,entry.state);}
+    if(status&&pending.length){const queued=pending;pending=[];for(const entry of queued)if(Date.now()-entry.at<2500)send(entry.command,entry.state,entry.fromPlayer);}
     follow();changed();
   });
   const timer=setInterval(()=>{

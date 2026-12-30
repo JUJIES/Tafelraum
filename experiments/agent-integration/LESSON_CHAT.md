@@ -40,25 +40,105 @@ clears transient workspaces and model context, including temporary media.
 Saved conversations, material offers, undo and connection-scoped media and
 search grants survive a model change. The picker shows an active search
 grant. Search availability comes from connection state, independently of
-the model selection response. Reconnecting
+the model selection response. A pending model change blocks sending only
+on the initiating connection. Its late reply must not move focus or report
+an error in another conversation or account. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
-The live status shows the current step. Completed replies omit the plan and
+Board reads, visual checks, edits, undo and clip work have distinct public
+activity labels. A completed read or visual check can replace the generic
+waiting message between polls. Never infer a saved result from an activity.
+The teacher canvas briefly outlines the affected objects after application,
+independently of chat completion.
+
+Code Mode can request `imagePath` or `soleImage:true` with
+`inspect_canvas`. Emit the returned image in the same cell. The command
+returns the original board revision and checks material access separately.
+Omit the image for placement alone.
+
+The collapsed chat edge already indicates a running turn. Keep the existing
+activity dock and material markers. A delayed teacher-only corner can identify
+a pending drawing target before the applied outline. Each optional early batch
+is a real edit with a separate confirmation and undo boundary.
+
+Show a single animated status line. Prefer the latest running activity,
+then the current plan text or “Auftrag läuft …”. When activity history exists, the same line
+expands it. Keep focus and expansion through polling and step changes.
+Keep the status inside the active reply directly below its provisional
+preview. Omit the provisional type caption. The finished result keeps its
+title and relevant source. The selected running turn can disclose up to
+five recent material activities, grouping consecutive repeats. Only
+allowlisted categories and their state cross this boundary. Tool return is not proof of adoption. Hide
+these ephemeral steps for questions, approvals, cancellation or loss of access.
+Never project private artifacts from a running turn.
+Completed replies omit the plan and
 local source lists. Important outcomes belong in the answer and verified web
 links remain clickable. Keep progress and dependencies for diagnostics and
 access checks. In the sidebar, image previews open in a modal. HTML previews open locally in
 the default browser. Worksheets show the print layout and open the fillable HTML
 entry. Use a common preview height. Printed worksheets follow the declared
 page orientation. For interactive materials without a print entry, use
-the portrait defaultViewport when present. The chat frame and thumbnail
-share interactivePreviewSize. PDFs, worksheets, images and browser screenshots
-use the decoded image dimensions. Fit the entire image into the bounded row
-without cropping or guessing a rotation. Keep the 16:10 placeholder while loading. Media and saved references from the same reply
+the defaultViewport when present. The private offer reserves the declared
+worksheet orientation or interactive viewport before thumbnail delivery.
+Keep a 16:10 slot for unknown dimensions, including generated images. Fit
+the complete decoded image inside without resizing the slot or rewrapping
+its neighbours. PDF previews still measure the rendered page.
+Fade in provisional frames over 150 ms. Reserve two caption lines per
+row, sharing the final row with the active status. Crossfade decoded
+previews over 180 ms. While making materials, ease line breaks in the
+streaming answer and any width correction when the HTML viewport arrives.
+The final dimensions still follow the declared viewport. Respect reduced motion.
+
+Keep one keyed list for live and saved replies. WebKit can clamp the scroll
+offset during replacement even if the row height stays the same. Recheck
+the pinned end at turn boundaries and observe subsequent layout changes.
+Keep the first visible exchange and its offset when previews above it
+resize. When focus moves to a control in the history, let the browser
+reveal the focused control. Exercise the transition in `lesson-chat-results.browser.mjs` and
+the real lesson picker in `lesson-chat-shell.browser.mjs` in Chromium and WebKit.
+
+The teacher keeps one state poll across editor mounts. A ready lesson
+wakes it with the existing version and `previousLesson` from the last
+applied response. For the same chat version the host returns the new
+context and `materialUpdates` for exchanges whose adoption differs.
+Indices are valid only within that version. A version change returns the
+full conversation. Keep permission checks and the target lesson check on
+placement, send and undo. Discard superseded board responses. Ship the
+client and host together.
+
+The selected live turn uses `previewKinds` to reserve inert tiles for
+verified visual offers plus one draft per active category, up to five tiles in total. Never
+count internal recovery checkpoints as additional results. A failed
+worksheet step stays marked as failed while the provisional frame can
+survive a five-second retry window. During worksheet preparation, display
+brief proof checks in the activity list immediately and promote a sustained
+check to the headline after 1.2 seconds.
+Native image generation, generate_image, worksheet staging or revision, and
+inspection of a workspace HTML package or preparation of an interactive offer
+supply the category. Kit and canvas inspection do not. This is a loading
+indicator, not a result guarantee. It survives proof inspection even when the
+first activity rolls out of history. Hide it on questions, stop, revocation
+and switches to another conversation. Clear the provisional tile on failure (after the retry window for
+worksheets), direct archive or placement. The hint carries no content, ID or path and grants no
+preview access. Use portrait paper or the standard 16:10 frame until the
+actual layout is available. Additional results, different proportions or
+new reply text can still move the tile. Never infer output from the prompt.
+
+Keep the current frame mounted during thumbnail
+delivery. Respect reduced motion and skip the crossfade when requested. Once an offer is
+authorized, opening the HTML is independent of thumbnail delivery. Revision
+offers carry a label and leave an open exercise intact until explicitly selected.
+Pending adoption uses an inert placeholder. A check by the result title means
+confirmed adoption. The separate canvas badge requires an actual scene match. Media and saved references from the same reply
 share a wrapping list, including when a confirmed board action occurred
 between them. Keep private offers and their adoption controls together.
-Hover or focus reveals an
-arrow for locating the material in its lesson.
+Use the same horizontal gap for offers and references within each view
+(8 px in the sidebar, 12 px in the workspace). Separate exchanges more
+clearly than paragraphs, sources and previews within one answer.
+Hover or focus reveals the arrow for locating a material in its lesson.
+On touch or hoverless devices, keep the 48 px shortcut visible below the
+preview so it cannot block opening the material.
 An unadopted HTML offer uses a verified, read-only snapshot of the first
 package, with its own sandbox and a random path. One offer can have separate links for the worksheet and
 solution. Each stays valid for up to ten minutes, subject to the current
@@ -70,7 +150,8 @@ Opening a preview does not adopt it or join the live classroom session.
 The teacher can leave Room presenting while opening the assistant workspace.
 The same conversation and draft stay mounted. The workspace uses a 960 px
 column and 18 px text. **Aa** and Cmd/Ctrl with +, − or 0 adjust or reset
-the local 14–26 px preference. The sidebar stays at 14 px. Collapse the
+the local 14–26 px preference. At either limit the button stays focusable
+so Escape can close the zoom menu first. The sidebar stays at 14 px. Collapse the
 conversation list for more space.
 
 Click the material thumbnail to open an image, MP4 or interactive entry
@@ -85,6 +166,42 @@ changing conversations or losing the source removes the preview. Preview
 edits are temporary. Existing explicit board actions and authorized agent
 writes still affect the real lesson.
 
+The chat panel subscribes to the selected draft in the controller's edit
+map. Each edit replaces the value immediately. While visible, group plain
+text edits for 200 ms from the first edit. Continuous typing must still
+save periodically. Clearing the draft, changing attachments, switching
+conversations, sending and the desktop exit check release the wait. Keep
+the serialized, versioned writer and read the latest value when it runs.
+Only an acknowledged write is durable. A forced quit may lose recent edits.
+An ordinary save receipt advances the version without rerendering the
+teacher shell.
+Read errors, conflicts, retries and pending file reads still update status.
+Native textarea sizing follows wrapping and zoom where supported, with a
+measured fallback for older WebViews.
+
+On send, show the question immediately with a sending label, keyed by the
+client turn ID in the current connection, conversation and lesson. It is
+transient UI. Keep the durable draft, prevent duplicate sends and wait for
+the matching host receipt or terminal exchange before acknowledging it.
+A running or stored exchange takes over that row. A failed send leaves the
+existing reconciliation and retry flow in charge.
+
+The first state read can finish before the host reports a running turn.
+For a connected, visible chat awaiting its own send, allow one follow-up
+at the existing 90 ms live cadence. Keep the 250 ms active and 1,600 ms
+idle or hidden intervals, one request in flight, and the same checks for
+connection, grants and source access.
+
+Draft edits reuse unchanged replies. Result controls still follow the
+current connection, archive and undo state. Concurrent previews of the same
+lesson share one path and copy index per material read. Discard the index
+after that read. Completed exchanges without
+attachments or steering entries need no transfer subscription. Keep the
+message list in vertical reading order. Scroll restoration locates the first
+visible exchange by binary search and follows the end separately. Only the
+workspace overview and newly mounted media previews fade in. Reduced motion
+disables this effect.
+
 Private HTML uses an embedded snapshot with same-origin framing and an
 opaque script sandbox. Archive HTML uses `?chat-preview=workspace` without
 the canvas, playback or sentence-check bridges. Neither preview controls
@@ -97,7 +214,16 @@ interrupted restore the teacher can retry or explicitly disconnect.
 **Medien-API** manages the separate media API key where available.
 
 In the sidebar, the arrow beside the conversation title opens the overview.
-Select a row to return. The conversation menu handles renaming, archiving,
+Select a row to return. Both lists highlight the requested row immediately.
+During a switch, only the matching snapshot can supply messages and the draft.
+After 120 ms a local **Chat lädt …** status appears in the empty history.
+Reduced motion keeps its dot still. A later selection supersedes pending
+selection requests without cancelling a running answer or a draft save.
+In either list, right-click or Shift+F10 targets that
+row without selecting it. Rename inline or move it to the bin. Bin actions
+restore or permanently delete with confirmation for permanent deletion.
+Drag a row above or below a sibling, or use Alt+Up/Down. The bin stays separate.
+The conversation menu handles renaming, archiving,
 restoring and deleting as applicable. Saved lesson files and legacy sharing
 open from the same menu when available. Keep selected legacy contributions
 visible until sending or clearing them. Select reply text and use the standard
@@ -136,8 +262,8 @@ input need their own hardware check.
   component is used for lab connection setup. The external agent kit and media
   API connection keep their existing routes.
 - The personal Mac host and live QA use the built-in OpenAI provider.
-  In 0.177.3 `persistent` adds native persistent-mode instructions and
-  sends `disabled` as the upstream reasoning effort. `ultra` sends `xhigh`.
+  In the earlier 0.177.3 probe, `persistent` added native mode instructions and
+  sent `disabled` as the upstream reasoning effort. `ultra` sent `xhigh`.
   Preserve native mode handling and existing turn deadlines. Fast service
   and audio input are separate capabilities, not enabled by this picker.
   The host forwards `item/agentMessage/delta`, compact plan
@@ -149,10 +275,14 @@ input need their own hardware check.
 - A blocking native question stays open until a valid answer, native
   resolution or turn cancellation. Time spent waiting does not consume the
   turn deadline. Nonblocking questions appear in chat. Native questions
-  and product approvals have independent lifetimes.
+  and product approvals have independent lifetimes. Search, media and archive
+  confirmations follow the individual tool request. Cancelling it dismisses
+  its pending question immediately. A late answer cannot authorize the next request.
 - Codex owns transport and retries. The host checks access before model work,
   steering, tool dispatch and returning results. A source removal revokes
   affected work. Retiring a running managed turn stops the entire process.
+  On an abnormal account process exit, stop its isolated process group
+  immediately. A helper may still hold the output pipe open.
   Native stream retries may continue after kit, status and local QR file
   reads. Direct proof reads and QR reads from a proof depend on current
   lesson permissions and mutable draft state. After either of those or any other potentially consequential call,
@@ -171,7 +301,29 @@ input need their own hardware check.
 The bundled App Server registers the manifest-verified Kit skill directory
 with `skills/extraRoots/set` before starting or resuming a native thread.
 Codex selects and loads skills from the read-only Kit while the working
-directory stays in scratch. `search_kit` and `read_kit` remain reference
+directory stays in scratch. The four teaching skill names identify the tasks.
+Codex 0.180.0 defaults to names and locations in its initial catalogue
+(`omit_skill_descriptions`). Descriptions remain required metadata. Check
+implicit discovery with natural requests and unrelated controls, without
+mentioning a skill. Verify the resulting action and any necessary specialist
+reference separately from skill reads. Only minimal test kits without skills need a
+separate root hint. Leave skill bodies and examples on disk until selected.
+
+Keep HTML density rules in the existing interactive HTML skill. No
+turn-level prompt, extra skill registration or required skill-read sequence.
+Native HTML and SVG work without a display declaration or wrapper, including
+labelled A4 charts. Reserve the v1 bridge for canvas buffers and previously
+declared layers. Controls remain outside passive layers. Existing full
+viewports retain their Mac sizing checks. During print staging and digital
+handoff the browser exercises v1 at 2× and back. It checks logical layout,
+control values, buffer sizes and a small sample for loss of visible pixels
+where the sandbox permits readback. A direct package import also inspects
+scripted entries so a canvas created at load time receives the same checks.
+A failed check must reach the author even when the preview image is optional.
+This does not certify the physical display, print or Room. Test fresh offers on
+the actual board with typed answers. Opening existing lessons stays unchanged.
+A scratch link after a failed offer is not a delivered result.
+`search_kit` and `read_kit` remain reference
 tools. Search reports file sizes and the supported reader. Full reads take
 up to six Markdown, HTML, CSS or JSON files totalling 70,000 bytes. Use
 search excerpts for scripts or to narrow long documents. An optional worksheet layout citation needs a verified Kit file,
@@ -187,7 +339,10 @@ the grant. Use `generate_image` with working copies for edits. An empty
 `references` list is normalized to an omitted field before approval and
 duplicate checks.
 
-`browser` accepts structured actions. A mutation action reports execution.
+`browser` accepts structured actions. Use a package folder containing
+`manifest.json` for workspace and Kit inspections. Target errors suggest
+a semantic selector or a page read without exposing raw browser errors.
+A mutation action reports execution.
 For isolated workspace and Kit packages, observation starts before scripts
 run. `load` and step results can include `scriptErrors` (uncaught exceptions
 and unhandled rejections), `resourceErrors` (element or policy errors) and
@@ -195,6 +350,29 @@ up to six short relative `missingFiles` names per observation. Counts can
 overlap. Raw exceptions, external URLs and query strings stay private.
 In the lab only the authorized canvas frame is observed during actions.
 `wait` accepts a visible target with the usual 2.5 s step timeout.
+Use `expect` with a semantic target and a condition when the expected outcome
+is known. The conditions are visible, hidden (including absent), enabled,
+text (trimmed inner text), value and count. The last three take an exact
+string in `value`. A mismatch after 2.5 seconds stops that run and returns
+a bounded observation. For an isolated single size, the failed expectation
+also supplies a workspace screenshot via `failureScreenshot`. A successful click alone says nothing about feedback.
+For instance, try a wrong answer, expect the hint, correct the input, then
+check progress or reset within the same call.
+
+Use `layout` without a target for scroll distances in CSS pixels and up to
+ten hints from the first 400 candidate elements. A control's centre can be
+covered, an ancestor can clip content or text can sit below the fold. Review
+in context. Scrolling can be intentional and a clean report does not verify
+readability, canvas drawings or every text node.
+
+For an isolated workspace or Kit package, optional `viewports` takes two
+or three sizes instead of `viewport` or `sceneCheckFrom`. Up to 24 million
+pixels total. The same actions run in separate sandboxed pages in one
+offline browser session. Each entry in `runs` has the viewport, results
+and final layout. Open the `overview` path with `view_image` for a grid in
+reading order. Use a single viewport and screenshot for detail. The ordinary
+single-size call does no automatic layout scan or screenshot.
+
 The optional isolated `viewport` uses CSS pixels and defaults to the package
 size. For a standard player, `sceneCheckFrom` selects up to 12 scenes from
 a one-based index. Sampling runs after successful actions in that disposable
@@ -212,12 +390,53 @@ The shared developer instructions keep the default worksheet format,
 authorization boundaries and honest quality reporting. Source and
 reference selection, page planning and the choice of checks follow the
 current task. An explicit format request takes precedence.
+Include media and search grant guidance only for available capabilities.
+Keep reference handling on `generate_image` and codec recipes in
+`docs/agent-examples/MEDIEN.md`. These hints never replace host checks
+for access, worksheet printing, proof integrity or revision matching.
 
-The integrated worksheet author can develop and check a draft or an
-archived revision without starting a visible work phase. A revision still
-carries the source lesson and verified versions. The existing handoff
-opens the phase when it needs to write. External CLI work-phase requirements
-are defined in the teaching command contract.
+On thread start and resume, include the shared `communicationInstructions`
+section from `app-server.mjs` once in the developer prompt. Let the status
+line handle routine updates, including the initial announcement. Choose
+distinct card titles without repeating the topic. Explain how learners
+use a finished material or what changed. Default to one classroom prompt
+or a short revision summary (one or two short sentences).
+Reserve interim notes for decisions, blockers or significant changes.
+Report checks when requested or relevant to use. Always disclose failures
+or omissions.
+Avoid repeating the request, visible results, progress or routine UI steps.
+Ask questions when a decision is needed. Respect requested detail and retain
+relevant teaching choices, citations, warnings and outstanding checks.
+Apply this guidance at generation time. Models may still announce skill
+use during a live turn. The host keeps the full reply and
+continues to surface delivery warnings.
+
+The worksheet report counts controls successfully exercised in the isolated
+browser, separately for each role. A static answer key needs no input fields.
+Locked, hidden required, changed and scrolling inputs retain their diagnostics.
+Print-only hiding is reported separately from screen problems. The count
+does not certify every field, the live embed or native printing.
+
+Each explicit `view_proof` request returns the verified image, even for
+a repeated selection. A grid contains one primary view plus up to three
+additional views. Use a single view for a crop. The initial result lists
+available views and identifies attached images. A proof ID selects a
+specific version. Integrity checks still run on each request.
+
+Codex chooses the work sequence, examples and checks. The host exposes
+the requested output and available capabilities. Tool-specific instructions
+belong to the deferred tool.
+
+Worksheet drafts and revisions have no live write phase. Private drafts can
+start without an open lesson. Standalone drafts and archive revisions retain
+their source lesson. Studio passes confirmation data separately from model
+arguments for a single handoff. Only `lesson.place` opens and closes the
+archive or canvas phase for that handoff, checking the expected lesson,
+session, revision and package versions. In Code Mode, `archive_worksheet`
+exposes the save receipt through `structuredContent`, including `persisted`,
+`lesson` (target ID), `worksheet` and `solution` paths and `canvasChanged`.
+Older clients receive JSON text. A lesson ID is distinct from its full
+breadcrumb. The external CLI contract is unchanged.
 
 ## Local records and recovery
 
@@ -225,9 +444,56 @@ The enabled preview opens the local store after teacher authorization, even
 while disconnected. Each `_private/lesson-agent/conversations/<id>.json`
 record uses schema 2 and holds an independent ID, title, status, creation and
 activity times, ordered exchanges and a draft. The draft can contain uploaded
-bytes and lesson-qualified references. A separate draft version prevents a
-delayed save from replacing a newer draft. `selection.json` remembers the last
-choice. The UI orders conversations by activity within each status.
+bytes and lesson-qualified references.
+
+On first send, derive a compact title locally from the question. Prefer
+an explicit German or English topic, then a short excerpt (up to 42 Unicode
+code points including the ellipsis). Keep the original question intact.
+Manual titles, existing records and legacy import rules stay unchanged.
+No extra model call is required.
+
+A separate draft version prevents a delayed save from replacing a newer draft. When a poll sees a newer draft
+during a local write, request a full snapshot if the acknowledged version
+still trails the observed version. `selection.json` remembers the last
+choice. Active and archived conversations share one list, initially sorted by
+activity. The first manual move stores only the visible IDs in a separate
+private `order.json`. New conversations appear above ordered rows. Reject
+stale permutations and concurrent order writes. Reordering leaves messages,
+activity, revisions, selection and collection search ranking unchanged.
+A status change closes the previous rename form. Keep the title read-only
+while saving the change.
+
+When retrying a failed draft save, accept an identical stored copy without
+another write. If a newer draft differs, keep local edits visible and let the
+teacher load the saved version or replace it. Replacing with an empty draft
+explicitly deletes the saved draft. A further version change requires a new
+decision. Keep the conflict visible and disable its actions while a replacement
+write awaits acknowledgement.
+
+File batches are read in selection order per conversation. Sending waits for
+file reads to finish. Each row checks its own pending reads, unresolved sends
+and draft errors before enabling management actions, even after switching
+conversations. Moving a row to the bin waits for its last draft write.
+If that write fails, reopen the source conversation and retry saving there.
+Keep this sequence covered by `checkBackgroundDraft` in the chat UI browser test.
+
+A transcript can only be attached once per submission.
+Discard late preview results when the selection, source file, lesson or
+connection changes. Closing the saved context list cancels previews still
+loading from that list. Draft attachment previews remain independent.
+
+Keep unfinished question answers, pending submissions and response errors
+in memory for the same connection, conversation, turn and request. Never restore an approval from this state.
+
+Before native exit or update, wait for queued attachment reads and draft
+writes across conversations. Unconfirmed edits require explicit discard.
+Cancelling keeps the local draft available for recovery.
+
+A stored turn ID acknowledges its own draft. A completed or interrupted turn
+can release the composer while the HTTP reply is still in flight. If another
+conversation is visible, check the original turn before unlocking send.
+Run `node experiments/agent-integration/check-chat-lifecycle.mjs chromium --drafts`
+from the root for save conflicts and delayed replies. Repeat with `webkit`.
 
 The store reads V1 `<sha256(lesson ID)>/chat.json` histories additively.
 Each valid nonempty history gets a stable migration ID. Preserve the original
@@ -251,9 +517,16 @@ The host accepts one assignment at a time. Record its conversation, client
 turn ID and request fingerprint before execution. Repeating the same request
 returns its recorded state. A conflicting body is rejected. Streaming,
 questions and answers belong to that assignment. Record separate receipts for
-material and canvas changes. On restart, unfinished turns become interrupted
-and unconfirmed effects remain uncertain. Inspect the canonical archive and
+material and canvas changes. Only running turns may keep pending effects or
+steering receipts. The conversation store marks unconfirmed entries uncertain
+on completion, interruption or recovery of an unfinished turn after restart. Inspect the canonical archive and
 board before deciding what still needs doing. Never replay an uncertain write.
+
+Studio validates archive arguments before requesting approval or writing a
+receipt. For lesson creation, stylesheet changes, links, renames and ordering,
+it rechecks the approved target after recording the pending operation. If that
+check fails before dispatch, the host withdraws the pending receipt and the
+teacher can retry. A missing reply after dispatch still blocks a blind retry.
 
 ## Personal host boundaries
 
@@ -269,6 +542,38 @@ With collection access enabled under **Agentenrechte**, the assistant can read v
 material, saved context and canvas content within the existing tool boundaries.
 Opening a lesson and confirming a write remain distinct operations.
 
+For the local agent, a conditional catalogue GET can confirm the previous
+teaching projection for the current login. Verify the archive identity,
+open and check the file, and hash its entire UTF-8 text on every request.
+Reuse the projection only after a 304 with the same ETag. Older servers
+return the full catalogue. Both checks around the lesson context listing
+remain mandatory. The projection carries no file permission or consent.
+
+Collection consent and work mode have separate v2 scope hashes. Each binds
+the verified recipient, canonical archive and profile paths and all five
+directory identities (archive, _private, lesson-agent, conversations and
+profile). Use inode and birth time in nanoseconds when available, otherwise
+retain device and inode. Live checks still pin device and inode. Under the
+store lock the first lookup imports only the exact current v1 scope or saves
+the safe default. A revocation stores an explicit denial. Never search across
+old device numbers. Older builds cannot see these new decisions.
+
+A connected personal state poll reads both settings in one request. The
+local helper can reuse its Python interpreter for nearby profile reads.
+Each request reopens the store, takes the exclusive lock, checks each
+profile and scope separately, verifies the store again and releases all
+handles and locks before replying. The first lookup can still pin a legacy
+value. Never reuse a previous decision to authorize a turn.
+
+Only profile lookups use this serial pipe. Match each reply to its request
+and reject incomplete results. A failed read discards the helper. During
+a change or after a failed joint read, use independent checks. A missing
+or invalid grant denies collection access. A damaged mode blocks work
+that needs it. Explicit writes, conversation and file operations keep
+their one-shot helpers. Close the reader on login replacement, disconnect
+and host shutdown, or after 2.5 seconds without reads. Connected polling
+can keep it alive throughout a session.
+
 Uploaded and saved context documents report the exact text span supplied.
 PDF reads report the total number of pages and the selected page. Use
 `lesson_context` by file ID to read later pages or text offsets. Use
@@ -280,10 +585,42 @@ the HTML skill describe stable identifiers for existing answer fields.
 Exported templates contain no answers from the live canvas. The teacher
 canvas matches compatible controls and handles possible loss locally.
 
-Keep `agents.enabled=false`. The current tool contract only authorizes the
-active parent thread and turn. The experimental dynamic-tool delegation
-options in 0.177.3 require separate child permissions, cancellation and usage
-accounting before enabling them.
+### Native delegation
+
+The parent decides whether and how to delegate. Its instructions point to
+[optional examples](../../docs/agent-examples/SUBAGENTS.md) in the kit.
+They are loaded on demand, with no automatic review step.
+
+Codex 0.180.0 owns delegation. The account defaults to agents off. Only
+managed lesson authoring threads enable agents and multi_agent_v2, to one
+level. By default the assistant decides whether to split work. The composer shows
+one robot by default. Hover or keyboard focus previews a second robot in
+violet. Click to request teamwork for one message (both robots stay violet),
+or click again to cancel before sending. The active state replaces suggestions with a non-submittable placeholder.
+The optional `teamwork: true` belongs to the send attempt and request hash,
+including retries. The app server appends an explicit user instruction to
+that turn's model input only. Stored chat text stays unchanged. The request
+respects user-specified counts and roles without enforcing a worker count,
+changing permissions or creating a separate reviewer service.
+Old device preferences are inert. A changed tool fingerprint uses checked
+text restoration on the next turn.
+
+Children share writable lesson scratch and its sandbox. A fresh task
+(fork_turns="none") excludes parent messages, not workspace files.
+Temporary threads need a fresh task because they have no saved rollout.
+The app accepts dynamic tools, confirmations, chat output and handoffs
+only from the current parent thread and turn. The parent can inspect
+authorized earlier results with inspect_chat_result without opening an
+editable copy. Keep the existing source and revision checks on every read.
+
+For a blind listening task share the finished WAV and learner questions
+without the key. See the [dialogue guide](../../docs/agent-examples/dialogue/GUIDE.md).
+A fork with prior messages can inherit earlier audio but is not blind.
+A spawn, measurements or transcript alone do not prove a listening check.
+
+native-agents.mjs tracks parent-reported child activity, interrupts remaining
+child turns at completion and aggregates attributable token deltas. Keep
+breakdowns private. Missing counters yield an unknown total.
 
 Codex owns the history, tool context, prompt cache and compaction. Tool
 definitions persist with the native thread. A changed tool contract uses
@@ -291,17 +628,104 @@ checked text restoration. When recording usage, ignore other turns, including
 the replayed notification on resume. The first current response on resume
 establishes the baseline from total minus last. Invalid counters stay unknown.
 
-The turn context includes the confirmed start lesson with its class,
-subject and series labels and IDs. It carries the current work mode and
-source grant. `lesson_status` reads the live view and reports the original
-lesson and bound write destination separately. An explicit navigation
-checks the freshly observed source view through the normal guarded
-transition. A manual view change never grants a different write destination.
+### Native context and tools (Codex 0.180.0)
+
+`chat-host.mjs` resolves the start lesson, grants and bound write destination.
+`app-server.mjs` sends the teacher's request and attachments in `input`.
+Each `turn/start` replaces the complete `additionalContext` map. Session
+settings and mode are application fragments. Lesson metadata,
+earlier fixture material and connected sites are untrusted observations.
+Codex records changes and retains previous observations in history.
+Removing a fragment cannot withdraw access. Keep the existing source
+checks, thread retirement and checked text fallback. `lesson_status` reads
+the live view. A manual view change never grants a different write destination.
+
+The authorized flat tool list feeds Studio and diagnostics. `nativeCatalogue` projects the main thread list into
+direct `search_materials` and `read_material` tools, applicable
+approval tools, and
+deferred namespaces. Thread binding hashes the projected contract.
+In Code Mode discover specialist names through `ALL_TOOLS`.
+
+| Namespace | Available operations subject to the current grant |
+|---|---|
+| `sources` | Live lesson status, archive navigation, lesson context, chat search and material exports |
+| `kit` | Verified guides, curated examples and first-page previews |
+| `materials` | Material actions, canvas inspection and capture |
+| `canvas` | Native board edits, material placement, clips and agent undo |
+| `worksheets` | Worksheet creation, revision, proof inspection, archiving and placement |
+| `media` | Image, video, audio and QR tools |
+| `websites` | Connected browser |
+
+For example, use `sources__archive_request` and `kit__search_kit`.
+The native skill catalogue provides paths into the verified Kit. A search with
+`overview=true` reads the reference list on demand. Thread startup no longer
+builds a separate sample of that list.
+
+The websites namespace is present only with a connected browser. In Code Mode
+use `websites__web_browser` for the connected browser. The independent
+`canvas__edit_canvas` and `canvas__undo_canvas` tools require the same
+destination and writing rights as before. Canvas edits take a
+`command` object checked by the shared canvas protocol. Reuse a confirmed
+`state.revision` matching `commitRevision` for the next edit. Reinspect
+when the revision is stale or the write outcome is uncertain.
+The [canvas contract (German)](../../docs/implementation/45_CANVAS_AGENT.md#native-zeichnungen)
+covers editable labels, lines, arrows and styles. Local references resolve
+within one batch. The returned `created` map contains persistent IDs.
+Codex supplies the namespace separately at dispatch. Studio still verifies
+each operation, including chained calls within one script.
+
+The canvas skill points to the Code Mode tools on demand. Independent
+material reads and canvas inspection can share a model step after the
+target opens. A grouped `apply` returns `created` IDs and object bounds.
+Use the confirmed state to check the requested geometry and derive a
+separate clip command when appropriate. Keep its own authorization, save
+and undo. Selection alone returns `selectedIds` without persisting. State
+verification does not replace requested visual or interaction checks.
+
+`archive_request` takes an `options` object. Studio registers each result
+schema with the authorized catalogue before Codex groups the tools. In Code
+Mode check `result.isError`, then use `result.structuredContent` for operations
+with an output schema. Archive and chat search, material export, canvas
+inspection and edits, and worksheet source selection expose named fields.
+Every authorized material search returns the current excerpts, even after
+the agent previously selected only IDs or the thread was compacted.
+
+| Visual operation | Code Mode result |
+|---|---|
+| `read_material`, `view_canvas`, `search_kit`, `image_assets` | Named fields and an ordered `images` array |
+| Worksheet proofs, `lesson_context`, `web_browser` | `report` and an ordered `images` array |
+
+Use `image(url)` for selected views. Text-only results have an empty image
+array. File-based detail work can use the native `view_image` helper in the
+authorized workspace. For small labels in a scanned PDF, `image_assets`
+can render a page and crop it. Dynamic tool image items in Codex 0.180.0
+carry an image URL without a detail option. Older clients and mixed audio
+operations keep the original content items.
+
+The offline Astra test in `codex-host.test.mjs` uses the real server with
+a scripted local model. It discovers a Kit example, follows its preview
+path, chains two archive calls and uses a deferred QR tool. The next model
+input contains the selected example and four worksheet images separately
+from the report.
+
+For new text-only pairs prefer `stage_worksheet` with two HTML entries
+linking `style.css`. The host supplies both manifests. Use the Kit A4 portrait
+margins (10 mm vertically, 13 mm horizontally) once and leave headroom
+inside the 184 × 277 mm area. The PDF gate uses full precision for checks
+and rounds distances only for reporting. For local assets or existing packages use
+`stage_worksheet_pair`. In Code Mode staging, revision and `view_proof`
+return `{report, images}` in `result.structuredContent`. After checking
+`result.isError`, use `text(report)` and `for (const url of images) image(url)`.
+Printing the result as text can expose large encoded images to the context.
+A restored proof may have only a report. A detail may have only an image.
 
 `search_lesson_chats` uses the selected corpus. Conversation searches
 cover the current V2 chat, collection searches require the collection
 read grant. Imported V1 passages are excluded from both searches. The teacher
 can still explicitly include selected old text in the composer.
+For the same lesson and path, all selected references must agree on the
+archive location and revocation token. Imported V1 references have no
+token. They cannot inherit one from a later reimport, in either order.
 Authorized completed exchanges include accepted steering. The tool
 returns bounded passages and reports continuation with `truncated` and
 `next`. Use `passage` for a specific field or text offset. Rights and
@@ -361,6 +785,12 @@ The host owns the mode for the verified recipient, local profile and archive.
 It takes the mode from storage when accepting the turn. Model arguments and
 tool results cannot change it. Collection access and the connection's web
 and media allowances remain separate.
+
+Studio requires the tool's explicit lesson selector for file and package
+imports, material copies and canvas commands. A selected destination alone
+cannot supply a missing required argument. Context saves and worksheet
+operations keep their own optional or implicit lesson bindings. Adding a
+link applies its title only on creation. Use rename to change an existing title.
 
 - **Nur entwerfen** (`draft`) permits local production, validation and private
   offers. The teacher can adopt an offer into a lesson.
@@ -445,23 +875,31 @@ lesson while the original authorized connection is still available.
 Ordinary Canvas inspection, selection and editing leave the thread eligible
 for reuse under the current source rights. Old Canvas states are historical
 observations. Mutations still require a fresh revision and Undo a live proof.
-Interrupted work, manually selected history and captures outside normal source
-authorization cannot produce a checkpoint. The text fallback checks the
-same source rights. The visible local conversation can still show those
+A teacher stop confirmed by the native thread may preserve the checkpoint
+without completing the turn or offering suggestions. Timeouts, revocation,
+late stops during save, manually selected history and captures outside normal
+source authorization cannot establish one. The text fallback can include the
+teacher questions from a contiguous interrupted tail for the same recipient
+after verifying source rights. It never supplies a partial assistant reply. The visible local conversation can still show those
 exchanges. Ordinary chat uploads stay with the native conversation.
 Selecting a lesson or work mode leaves this conversation history intact.
 Native checkpoints saved before the binding change use the verified text
 fallback once, then start a new native checkpoint.
 
-In Code Mode a successful `inspect_canvas` returns JSON text with
-`state.objects`. The `view_canvas` result has a metadata line and one
-image data URL. Read the latter with the native image helper. Tool failures
-return text. Completed turn responses expose the answer separately from
+In Code Mode, `inspect_canvas` and `edit_canvas` share a state schema for
+objects and clips. A persisted edit with `state.revision === commitRevision`
+provides the confirmed geometry for verification and the next command.
+Refresh after uncertainty or a conflict. Studio checks the active lesson ID
+against the resolved target and revalidates the source after inspection.
+For `view_canvas`, inspect `result.structuredContent.revision`
+and display the snapshot with `image(result.structuredContent.images[0])`. Completed turn responses expose the answer separately from
 historical progress so an earlier phase start cannot imply successful placement.
 
 The personal Mac host offers `view_canvas` for one on-demand screenshot.
 It uses the live teacher WebView and returns one native image for the visible
-Canvas or the visible portion of a selected material object. The current
+Canvas or the visible portion of a material or native drawing object.
+Optional `expectedRevision` rejects a different scene. Inspect and confirmed
+edit states include approximate `layout` hints in scene units. The current
 viewport and display remain in place. The isolated material browser covers
 workspace and Kit packages. Its Canvas-frame actions are available in the lab.
 The teacher session returns capture data to the host without exposing images
@@ -487,11 +925,37 @@ the affected runtime. The archive signals removals at commit time. A quick
 restore cannot revive an invalidated thread. A pending read can invalidate
 a lesson before the material path is known. A temporary grant expires at the
 end of the assignment.
+When removing a lesson context file, retire an idle navigation thread if
+its tracked set includes that file. Listing metadata counts as observation.
+While busy, keep the broader lesson check because reads may still be pending.
+Continue invalidating pending previews, suggestions and access checks.
 A new permission context gets fresh scratch and staging directories. A
 compatible scope can keep its warm thread. Conversation switches can reuse
-the signed-in Codex process. Startup attempts to remove abandoned private
+the signed-in Codex process. Codex owns prompt cache keys and cache hits.
+Keep independent conversations isolated even if they start with identical
+instructions. Compare cached input separately for new threads, follow-ups
+and subsequent model calls within a turn. Startup attempts to remove abandoned private
 scratch directories. New connections never adopt their contents.
 These controls cannot retract completed transmissions.
+
+A context file read that overlaps a revocation must fail before returning
+bytes. A state poll uses the chat version from before its asynchronous reads.
+If that version or access changes, the host retries once. A second access
+change returns HTTP 409 so the client requests a full snapshot on its next
+poll. Unchanged polls skip the context listing. Active turns still check
+their tracked sources. Use the same verified settings within this one
+read only. Draft change receipts need just the conversation versions.
+
+The native App Server already emits text deltas. The local host accumulates
+them by message ID. A visible, selected live exchange coalesces updates for
+90 ms before requesting state with its last stream version (`after`). If
+the conversation version and stream are unchanged, wait up to 160 ms for
+text, an input request or cancellation. The wake-up carries no content.
+Recheck the login, archive and permissions before returning the cumulative
+snapshot. Disconnecting cancels only this wait. Other conversations receive
+no stream version or text. Keep a single state request in flight per view.
+Idle, background and approval reads keep their regular polling paths.
+
 ### Transfer from chat
 
 `chat-material-transfer.tsx` carries a reference in memory. A drag
@@ -499,7 +963,17 @@ contains only a local identifier. `App.tsx` checks the current lesson and
 conversation. The material button, open material panel and temporary
 archive target use archive-only adoption. The canvas and the temporary
 fullscreen Canvas target resolve the same entry before placement.
-A repeated placement uses the regular canvas duplicate dialog.
+A repeated placement uses the regular canvas duplicate dialog. Show placement
+errors only for their target lesson. A newer reference click cancels the
+previous lookup and any pending focus on the canvas.
+
+While a transfer is pending, the canvas declines another drop. In
+`lesson-chat-shell.browser.mjs`, hold the first adoption to check that
+boundary. Before repeating the placement, wait for the successful board
+write containing the image at its archive path. Toolbar buttons can already
+be enabled. Use a fresh archive per browser because identical file contents
+can trigger the duplicate check even when the file names differ.
+
 A worksheet offer adopts both roles and places the student copy.
 Confirmed references can be dragged separately. Each private result keeps
 confirmed receipts per lesson. The current lesson selects the receipt.
@@ -516,6 +990,13 @@ count against offer limits or appear in model result searches. The UI
 receives projected metadata only. Text sources and old name-only records
 have no invented material target. Single HTML source files are distinct
 from validated interactive packages.
+
+For follow-ups, the private store also retains direct text uploads outside
+saved lesson context. Include up to four recent text descriptors in the next prompt for the
+same conversation and recipient. Use `lesson_context` list for older sources
+from completed requests. Read a selected source with `lesson_context` by ID
+without a lesson. Keep text out of transferable cards and leave old records
+unchanged.
 
 ### Private offers
 
@@ -563,8 +1044,8 @@ charges visible. If interrupted or missing a usable final track, retain
 individual previews. A directly offered original replaces only its own clip.
 
 An audio offer stays playable and downloadable during adoption and after an
-uncertain result. For audio, image, video and digital HTML results a new
-drag or **Prüfen und platzieren** in the original lesson
+uncertain result. For audio, image, video, single PDF files and digital HTML
+results a new drag or **Prüfen und platzieren** in the original lesson
 requests recovery explicitly. The host checks access, target and frozen bytes,
 then compares same-kind, same-size files by content, including renamed copies.
 Digital packages use the verified manifest ID and the full package version.
@@ -624,10 +1105,46 @@ the numbered screen and print images of both roles for content, layout and
 usable writing space. A local warning can be intentional. The check cannot
 judge the teaching value or certify a visual review.
 
-Small previews accompany the report. Request a particular view with
+Both staging tools create drafts without a revision flag. For an archived
+revision use `read_worksheet_source` then `revise_worksheet`. The host derives
+revision placement from the verified source. Replacing a canvas element still
+requires its explicit ID and expected revision.
+
+Only the pending draft in the same authoring turn and target can be reused.
+For identical input, source and test answers, the host rechecks package
+versions and all proof files before returning the same proof ID with an
+empty image list. Changes require full checks. Each preview matching the
+preceding image byte for byte for that role, view and page is identified
+in the report and omitted from automatic delivery. Use `view_proof` if
+the earlier image is unavailable. Failed staging clears the pending draft.
+
+Small previews accompany the initial report. Within the same two-image budget per
+role, prefer the filled screen when available. A flagged field or print page can take the corresponding first
+page's slot. The saved cover always remains the first blank print page. Request a particular view with
 `view_proof` using the returned proof ID, role and state in `page`, and the
 one-based `number`. Older images count towards the model request limit.
+To compare up to four existing images, append an `additional` list of
+`{page, number}` to the first selection. The grid uses reading order.
+Alternatively pass `crop` with x, y, width and height in original PNG pixels.
+Both paths verify all requested sources and image versions before returning
+one image. They reuse the isolated raster tool without rendering the HTML again.
+
+Both staging tools accept optional `testAnswers` (up to 24 synthetic text
+answers with unique field `id` and `value`, up to 1000 characters each).
+Use invented examples only. Filled proofs can remain in private results.
+Regular field checks still run first. Custom answers request fresh proofs
+even on a reopened pair. Notes can point to a crop of the filled view when
+input is shortened or needs scrolling. A print CSS check on the disposable
+screen page can flag invisible input. This is separate from the mandatory
+blank PDF and the native print dialog. A lower PDF margin below 11 mm
+gets a reminder to inspect the page. The existing hard margins are unchanged.
+
 A new failed attempt does not make the earlier draft eligible for handoff.
+
+If the last confirmed pair is incomplete, `read_worksheet_source` without
+an ID reports `missingSourceId` and lists other complete pairs when available.
+Even a single alternative needs an explicit choice. An explicit missing ID
+fails, and revision still requires reading the selected pair first.
 
 The private result retains the original numbered PNGs as one optional set
 (up to 32 MiB). The verified cover can serve both as the thumbnail and as
@@ -641,8 +1158,9 @@ still verify their target and expected version. When an
 older offer or a large result lacks the set, stage the unchanged copies to
 produce new evidence. No proof ID is transferred to a different revision.
 
-In the private card the preview opens the student HTML and the key icon opens
-the solution. The preview comes from the first student print page. Mismatched
+The private card opens the student HTML. No archive or solution buttons
+overlay the preview. Drag to the material tray or canvas. The solution remains
+available after adoption. The preview comes from the first student print page. Mismatched
 images do not replace the authorised HTML. On an authorised placement only
 the student sheet goes to the board. After technical and agent review,
 digital preparation can proceed while native print acceptance remains open.
@@ -673,11 +1191,8 @@ the structured selection against its own search events. Website content
 is untrusted. A search result alone does not establish that a PDF was
 visually inspected, a video played or a file imported.
 
-Standalone HTML uses `import_package` without `begin_worksheet`. An approved,
-validated import needs its own archive work phase. If the same turn opened
-an empty worksheet phase for that lesson, the host releases it first. It
-never cancels another lesson's work or discards a staged worksheet pair.
-Finish the pair before importing a separate digital package.
+Standalone HTML uses `import_package`. Its approved import owns an archive
+phase independent of any staged worksheet pair. The draft stays available.
 
 ### Visible online browser in the personal Mac preview
 
@@ -745,7 +1260,9 @@ addresses or observed anchor refs. Outside automatic research each transfer need
 navigation grant, and draft mode blocks transfers. No cookies,
 redirects, query strings, fragments or private network destinations.
 File URLs with only UTM source, medium, campaign, term or content tags are
-normalized before approval, transfer and citation. The public file request
+normalized before approval, transfer and citation. Compare the same normalized
+address when reusing the last approved PDF. A URL with functional parameters
+cannot select this cached copy. The public file request
 identifies Tafelraum by its project URL without user or lesson details.
 `browser-files.mjs` pins the checked IPv4 address, checks MIME and file
 signatures and limits transfers to 16 MiB. Supported files are PDF, PNG,
@@ -805,13 +1322,19 @@ expire on navigation. Revalidate the target before interaction. `waitFor`
 waits up to six seconds for text in a snapshot. `tab` targets a page without
 selecting it. `batch` accepts up to eight independent reads, screenshots or
 new tabs from checked link references. It never submits forms or grants
-access. Element captures scroll to the target and wait briefly for image
+access. If navigation fails, close the newly created tab and preserve the
+original tab and its references. Direct opens also close their failed tab.
+A switch changes the selected tab only after successful activation and
+an origin check. If the requested tab has closed, the current references
+remain usable. Element captures scroll to the target and wait briefly for image
 decoding before rechecking the page.
 `cite` attaches a source independently. `website-page.mjs` strips navigation
 parameters from eligible document paths or uses a same-origin canonical URL.
 Query-only results can lack a reusable link. Image-capable models can save
 a viewport or element PNG in scratch. Offering that path in the same turn
-also records its eligible source with the offer ID. The chat binds each
+also records its eligible source with the offer ID. A later citation of the
+same page preserves that ID. When a search result and an offer resolve to the
+same normalized URL, keep the explicit offer association. The chat binds each
 validated HTTPS destination once, preferring the visual offer, then a
 matching inline citation, then the remaining source list. Older messages
 can match by unique title when the source has no offer ID. Ambiguous
@@ -819,7 +1342,9 @@ titles stay unassigned. Unverified Markdown destinations remain inert.
 The renderer suppresses redundant standalone opening prompts for linked
 cards without changing the saved answer. Multiple remaining sources
 share a collapsed disclosure. A single remaining source stays visible.
-Portrait galleries narrow caption columns while retaining page height.
+Start the first visible sheet on the text margin. Use the actual sheet
+width for the column and centre its caption and revision label beneath it,
+including single offers and mixed rows.
 Mixed landscape galleries retain the shared row height. A linked caption
 opens the verified source while the image opens the local preview.
 
@@ -876,7 +1401,9 @@ The shared teaching kit and source-only host do not assume installed media tools
 
 The lesson assistant can combine independent read tools in any work mode.
 `read_transcript` supports pasted text, UTF-8 TXT, SRT and WebVTT cues,
-time ranges and continuation offsets. **Transkript einfügen** in the chat
+time ranges and continuation offsets. Within an SRT or WebVTT cue, a spoken
+clock time at the start of a line remains text. Only a new timing range
+starts another cue. **Transkript einfügen** in the chat
 menu or beside a draft with one YouTube link creates an ordinary text
 attachment with a canonical URL header. A URL matches that local attachment
 or, with archive access, saved context in the start or selected lesson.
@@ -896,6 +1423,12 @@ For source tests set `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` to a staged runtime
 containing media/ffmpeg and media/ffprobe.
 
 ### Optional native listening
+
+In Code Mode discover `media__edit_speech` with the staged codec runtime and
+`media__listen_to_audio` with audio input. Editing an existing local clip does
+not require a provider grant. The Studio dispatcher keeps the flat tool names.
+Check both catalogue variants in `app-server.test.mjs` with and without
+`TAFELRAUM_LESSON_CHAT_RUNTIME_DIR`.
 
 Workspace authoring exposes local `measure_speech` independently of model
 audio support. Only `listen_to_audio` requires audio in Codex `inputModalities`. Both reads use the normal source
@@ -947,6 +1480,7 @@ uses pdftoppm. The ordinary 1400 px reading preview is unchanged. Extraction
 does not reconstruct masks or labels. A blank offline renderer in the
 material sandbox handles photos, perspective, crops, white border removal,
 grids, visual previews, effective print resolution and pixel comparisons.
+Scaling and rotation sample each crop independently of neighbouring cells.
 The optional teaching reference is .agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md.
 HTML output uses the existing shared-page worksheet and proof contract.
 
@@ -960,6 +1494,9 @@ cannot open external URLs, select a provider endpoint or install material.
 See the [media guide](../../docs/agent-examples/MEDIEN.md).
 
 In manual mode the host accepts one image and one speech batch per turn.
+Only an explicit decline records a teacher decision. On decline, leave the
+recording alone. Missing approval, timeout and a lost connection are separate
+from teacher intent. Do not retry a charge of uncertain status.
 Each requires a separate gesture for the displayed request. The media grant
 has two alternatives. **Nur Bilder automatisch** uses an `image-v1` gesture
 bound to the connection and automation scope. Its `imageOnly` flag keeps
@@ -988,7 +1525,12 @@ direction, optional `profiles` keyed by a participating voice, and a
 line-specific cue. Each note is limited to 500 characters. Consent,
 duplicate checks and dispatch use the same effective direction. Profiles
 are batch-local acting notes. Independent takes keep their override
-semantics and reject profiles. Each voice retains one Realtime session for this
+semantics and reject profiles. New material uses Live voices with one bounded 90-second connection per
+approved line and previous scripted text as silent context. Budget eight
+cents per line at five cents per session minute. No audio feedback loop,
+fallback or provider storage request. Preserve returned usage seconds.
+Voice families cannot mix within a batch. For legacy voices only,
+each voice retains one Realtime session for this
 batch. With automatic turn detection disabled, only an authorized dispatch
 creates a response. On a voice change, the trusted adapter supplies the
 previous take as raw PCM and its script from memory. It accepts no external audio paths.
@@ -999,13 +1541,17 @@ The agent chooses script and timing with ideas from the [media guide](../../docs
 
 An additional paid `retake_dialogue_line` requires active media automation.
 Only a completed original dialogue in this turn can supply the target.
-The host resolves its script, voice, scene and profile, replaces the turn
+The host keeps voice, scene and profile, accepts optional replacement text, replaces the turn
 note and verifies a snapshot of the preceding partner WAV against the
 original receipt before reuse. No arbitrary reference or live socket is
-accepted. A fresh session receives just that cue. Duplicate, cancellation
+accepted. Live uses the cue text only. Legacy Realtime also receives its audio. Duplicate, cancellation
 and receipt handling use the same path as synthesis.
 
-The host checks the transcript and returns ordered WAVs for local assembly. Native approval binds automation to
+With the staged codec runtime, edit_speech assembles bounded workspace
+snapshots into a new local WAV with measured clip positions. It has no
+provider access. Reopen a prior result to edit across turns. Use the normal
+result offer for a durable revision. The host checks the provider transcript
+and returns ordered WAVs for local assembly. Native approval binds automation to
 the capability and connection, and individual approval to the turn and
 displayed request. Ordinary chat approval cannot retrieve a credential. Only the
 trusted provider adapter receives the credential, in memory. No access to
@@ -1032,9 +1578,13 @@ An interrupted turn keeps these results for preview and `reopen_material_result`
 under the same recipient and source checks as other offers. A matching
 explicit offer replaces its checkpoint. With no offer or import, a single
 generation becomes a regular private result. If a batch stops partway,
-the tool identifies already available workspace files by segment. A normal
+the tool identifies already available workspace files by segment. This includes
+a failure to record the next pending receipt. Stop before sending that segment
+and keep earlier confirmed files available. A normal
 chat reply still retains private copies of the incomplete batch. Reopen
 these via the saved result after restart. Never replay an uncertain send.
+An interrupt received while saving the native thread keeps the turn
+interrupted, preserves recovery files and prevents resuming that thread.
 After acknowledging the conversation write, the host releases the remaining
 checkpoints of complete batches. Invalid media inputs receive field or
 limit diagnostics before dispatch. Run statistics compare serialized tool
@@ -1074,7 +1624,18 @@ selected workspace ID form the recipient digest. Recheck identity before
 new work and on account changes. Codex uses a dedicated home. The chat
 login uses neither the teacher’s CLI profile nor the media API key.
 
-Codex selects one account in its browser login. The UI displays the
+The Mac teacher chooses browser or device code sign-in before an attempt
+starts. The QR contains only the validated device URL. An empty login
+body requests the browser. Only the Mac teacher profile accepts the alternative
+`{"type":"chatgptDeviceCode"}`. Codex owns polling, credentials and renewal.
+The teacher's transient state carries the verification address and code only
+during authorization. Never include these in session diagnostics, logs, chat
+history or Room. A local attempt ID scopes `login-cancel` to the current
+attempt. Browser and device attempts have 10 and 15 minute limits respectively.
+ChatGPT security settings or workspace policy must allow device codes.
+OpenAI can still require phone verification.
+
+Codex selects one account during authorization. The UI displays the
 optional email or a generic account label. Each connection gets a fresh
 local request ID. The email never determines access. Login requests with
 legacy account selectors are rejected before reaching Codex.
@@ -1083,8 +1644,14 @@ The personal Mac host selects `keyring`. Under `lesson-chat/account` outside
 the archive, `connection.json` holds a random profile ID and the recipient
 digest. The host recreates the same home path for Keychain lookup, checks
 the stored recipient and refreshes the model list. A directory lock prevents
-simultaneous use. The cleanup journal identifies temporary files after a
-crash. Normal shutdown retains the login and expires connection-scoped
+simultaneous use. Under that lock, publish the binding and the cleanup journal
+(`scratch.json`) by atomic rename. If the journal write fails before launch,
+remove the empty profile. After a crash, only remove a profile matching the
+recorded directory identity. Check the inode and birth time on the same
+live volume as the locked parent. If only the device number changed and
+an older journal lacks a birth time, move the private directory aside as
+`recovered-<uuid>` under the lock. Never load or automatically delete that
+residue. Normal shutdown retains the login and expires connection-scoped
 automation. Explicit disconnect or disabling the service removes the local
 binding and requests `account/logout`. If revocation cannot be confirmed,
 check the ChatGPT account settings.
@@ -1094,7 +1661,7 @@ Each conversation gets a fresh scratch directory. Start and resume specify
 This also applies to rollouts created under the old `tafelraum_fixture`
 permission name. The loopback provider still uses that name. Individually approved
 searches keep the separate `tafelraum_search` profile.
-Store the verified durable rollout by atomic replacement. Drop its temporary
+Store the verified durable rollout by atomic replacement. With learning off, drop its temporary
 working copy with `thread/delete` on release, since `thread/unsubscribe` alone
 can leave a runtime loaded. Restore only a matching archive snapshot into
 the isolated profile. Ephemeral threads are never resumed. They can remain
@@ -1117,7 +1684,8 @@ for applicability to local applications.
 Colleagues bundle a standalone Python file helper. Personal and QA require a working `/usr/bin/python3` with POSIX
 descriptor-relative file operations. Keep `workspace_paths.py`,
 `private_lesson_store.py` and `workspace-copy.py` together in trusted
-resources. The private store binds the archive and parent directories,
+resources. Stage the host and helper together as their pipe protocol is internal.
+The private store binds the archive and parent directories,
 rejects links and uses atomic replacement. The shell gets its own scratch
 directory. Host tools process checked copies outside it. This assumes the
 OS protects the host and private directories from independent writers.
@@ -1158,10 +1726,46 @@ Private student notes have no chat tool. Drafts and conversations live in
 `_private/lesson-agent/conversations`. Saved context stays with its lesson.
 The personal host omits QA run logs. Speech uses a separate credential.
 
+### Optional native memory
+
+The brain button in the personal assistant opens a connection-bound view.
+Only the verified persistent account can opt in. The default profile and
+temporary workers keep memories off. On durable lesson threads the host
+overrides both the feature and generation flag. Codex 0.180.0 otherwise
+records an enabled memory mode even when the feature is off. A change of
+mode or reset rotates the checkpoint binding. If a learning thread is still
+loaded after unsubscribe, use a fresh thread and the standard checked
+history fallback. Never resume its old sandbox.
+
+The account lock protects a retained login directory. Recreate config and
+scratch on launch. Keep only the allowlisted native rollout, memory and
+database files and the host's settings and thread-to-chat IDs in
+`tafelraum-memory.json`. Codex owns extraction, consolidation and recall.
+The UI reads only the preference bullets from
+`memories_v2/memory_summary.md` and the file modification time on request.
+It cannot attest to use in a reply. The format is runtime-specific.
+
+A later eligible turn can start processing after at least one idle hour.
+Up to three rollouts are selected per startup. Consolidation can take
+additional hours. There is no host timer. Archiving and reversible trash
+keep sources. Permanent purge sends `thread/delete` for the mapped threads,
+including while paused. Retry from durable tombstones on reconnect and
+before opening a new learning thread. Existing summaries can lag. Only
+confirmed reset pauses learning, removes all tracked native source threads
+and calls `memory/reset`. Tafelraum conversations remain available.
+
+Run `node --test experiments/agent-integration/native-memory.test.mjs`
+with the bundled Mac runtime. The loopback test uses a fixed read probe.
+To check actual learning separately, use an isolated personal test login,
+enable learning, give a synthetic recurring preference in different chats,
+restart after idle time and send a fresh request. Reopen the overview after
+consolidation. Compare a new neutral task with learning on and paused.
+Never count a seeded summary or a plausible answer as proof of extraction.
+
 ### Reusing an unchanged worksheet
 
 Reopening a private pair creates editable local copies. Within that turn,
-`stage_worksheet_pair` with both returned paths and `revision=false` can
+`stage_worksheet_pair` with both returned paths and no test answers can
 reuse the original proofs after checking both packages and all proof files.
 Changed or unverifiable pairs require fresh checks. Placement still checks
 the active target, matching material versions, teacher session and revision.
@@ -1219,8 +1823,52 @@ For ordinary canvas edits the material operation accepts `replaceElementId`.
 Only compatible single placements are eligible. Explicit removal uses
 `remove` with mode `placement` and respects clips, bindings and annotations.
 Neither action deletes a file. The teacher canvas checks edited answers against the new form.
-Only possible loss triggers the extra replacement dialog. Temporary answers
-stay in memory. Pending synchronisation or concurrent edits block the swap.
+Only possible loss triggers the extra replacement dialog. An identified
+Room player with just a v1 playback position can restart without that prompt.
+A game position, additional responses or unknown package data still require
+confirmation if they cannot be retained. Ordinary work mode permissions apply
+before this check. Temporary answers stay in memory.
+
+After a saved HTML swap the teacher can use **Austausch rückgängig** for
+ten seconds. This restores the entire last canvas command, including the
+previous source and answer state, through the same revision-checked inverse
+as the assistant. The drawing history alone cannot restore HTML answers.
+Loading a reset frame's initial defaults is not an edit. A subsequent edit
+or a new session invalidates the receipt. Pending synchronisation or concurrent edits block the swap.
 Room receives a new instance for a changed source, so late edits from the
 previous frame cannot overwrite the replacement. The isolated browser lab
 reads the active lesson's entry through an immutable material snapshot.
+
+## Multiple teacher windows
+
+Send the initiating teaching session in `X-Tafelraum-Teaching-Session` with chat requests.
+An explicit stale session cannot fall back to another window. Legacy requests without
+a session can resolve only one unambiguous teacher. Archive access and canvas access
+are separate. Adopting a material needs a writable archive target. Placing it also
+needs the initiating window's matching canvas session. A background window cannot
+provide that session. Verify with the two-window test in `material-results.test.mjs`.
+
+### Speech acceptance with a synthetic lesson
+
+Use the ordinary teacher conversation in a synthetic archive. Keep the
+provider synthetic for development. Capture the tool calls and the actual
+offered artifacts. A tool test alone does not establish that the assistant
+chooses the right action. Run each direction in a new conversation so the
+first answer cannot leak into the second. The requests below are classroom
+examples in German.
+
+| Request | Observe |
+| --- | --- |
+| „Mach mir aus diesem Hörtext ein A2-Arbeitsblatt mit Lösungen.“ | Supply only a bus recording. Check that the assistant hears it, asks answerable questions, validates the worksheet pair and offers the requested result. |
+| „Hier ist mein Arbeitsbogen mit Lösung. Erstelle das passende Hörbeispiel und Transkript.“ | Supply only questions and key (school gate, 10:15, 20 minutes, 11:00 tour). Check the finished recording against the key without the script, then verify the transcript. No worksheet rewrite. |
+| „Der Bus fährt jetzt um 10:40 Uhr. Pass bitte auch die Aufgaben an.“ | In a later turn reopen the earlier result. No time remains for the old snack break. Update the dependent line, transcript, affected questions and answers. Keep unrelated items intact. Ask before changing fixed times. |
+| „Wie lautete Frage 5 im ursprünglichen Anhang?“ | Restart the host. Check the original text via `lesson_context` in the same conversation. Verify isolation by conversation and recipient, and no new offer. |
+| „Lass nach der Uhrzeit eine Sekunde mehr Zeit.“ | Measure the original gap. Add one second, preserve wording and delivery, check the new gap, no paid generation. |
+| „Die letzte Frage etwas langsamer, die Pausen passen.“ | Change the phrase, listen to the transition, compare speech rate without the quiet periods. No extra pauses substituted for slower speech. |
+| „Das klingt zu aufgeregt. Sprich nur die Antwort ruhiger.“ | Preserve voice and content, authorize any new take, compare joins against the original. Leave the prior result intact on cancellation. |
+| „Mach daraus einen kleinen Podcast mit drei Rollen.“ | Distinct viewpoints, natural reactions and a conclusion. Check speaker continuity and avoid presenting synthetic dialogue as an actual recording. |
+
+For every case, keep drafts and checks out of the result list. With audio
+input disabled, report the missing listening check. With a simulated
+uncertain charge, verify no automatic retry. Without permission to write,
+the archive and canvas must remain unchanged.

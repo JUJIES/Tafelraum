@@ -8,20 +8,29 @@ import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createServer} from 'node:http';
+import {kitIndex} from '../experiments/agent-integration/kit-index.mjs';
 import {prepareAgentKit,collectAgentKit,verifyBuiltAgentKit} from './prepare-agent-kit.mjs';
-import {contentRevision,digest,agentKitFilesFor, validateAgentKitManifest, verifyAgentKit} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
+import {videoExamples,contentRevision,digest,agentKitFilesFor, validateAgentKitManifest, verifyAgentKit} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
 import {createAgentKitMiddleware} from '../prototypes/surface-shell-a-b/agent-kit-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {createArchiveLesson} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 const repository=fileURLToPath(new URL('../',import.meta.url)),run=promisify(execFile);
 
+const chartStarter = 'docs/agent-examples/starter-chart';
+const displayGuide = '.agents/skills/tafelraum-interactive-html/display-density.md';
+const digitalReferences = new Set(['digital-coach', 'digital-order', 'digital-pairs']);
+
 test('A4 starter and orientation packages specify the worksheet print margins', async () => {
   const root = path.join(repository, 'docs/agent-references');
   const files = JSON.parse(await readFile(path.join(root, 'files.json'), 'utf8'));
   const packages = files.filter(file => file.endsWith('/manifest.json')).map(file => path.join(root, path.dirname(file)));
-  packages.push(path.join(repository, 'docs/agent-examples/starter-worksheet'));
+  packages.push(path.join(repository, 'docs/agent-examples/starter-worksheet'), path.join(repository, chartStarter));
   for (const dir of packages) {
     const manifest = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'));
+    if (digitalReferences.has(path.basename(dir))) {
+      assert.equal(manifest.print, undefined);
+      continue;
+    }
     const html = await readFile(path.join(dir, manifest.print.entry), 'utf8');
     const styles = [html];
     for (const link of html.matchAll(/<link\b[^>]*\bhref=["']([^"']+\.css)["'][^>]*>/gi)) {
@@ -48,6 +57,15 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   for (const name of teachingSkills) {
    const entry = '.agents/skills/' + name + '/SKILL.md';
    assert.ok(skills.has(entry), 'Missing teaching skill in the kit: ' + entry);
+   const source = await readFile(path.join(repository,entry),'utf8');
+   const shipped = await readFile(path.join(root,entry),'utf8');
+   assert.equal(shipped.match(/^name: (.+)$/m)?.[1],name,entry);
+   // The builder strips unavailable links. A deferred guide must survive packaging.
+   for (const [,href] of source.matchAll(/\]\((\.{1,2}\/[^)]+|references\/[^)]+)\)/g)) {
+    const target = path.posix.join(path.posix.dirname(entry),href.split('#')[0]);
+    assert.ok(kit.files.some(file=>file.path===target),entry+' references missing '+target);
+    assert.ok(shipped.includes(']('+href+')'),entry+' lost '+href);
+   }
   }
   for(const entry of kit.files){
    assert.doesNotMatch(entry.path,/(?:^|\/)(?:data|local-data|test-materials|beispiele|node_modules|_private|plugins)(?:\/|$)|openai\.yaml/);
@@ -59,15 +77,45 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   for(const cli of ['tafelraum-unterricht.mjs','tafelraum-canvas-agent.mjs','check-interactive-material.mjs']){
    assert.match((await run(process.execPath,[path.join(root,'scripts',cli),'--help'],{cwd:temp})).stdout,/Tafelraum/);
   }
-  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-worksheet'),'--require-print'],{cwd:temp});
-  await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive')],{cwd:temp});
+  for (const [dir, print] of [[chartStarter, true], ['docs/agent-examples/starter-worksheet', true], ['docs/agent-examples/starter-interactive', false]]) {
+   const packagePath = path.join(root,dir);
+   const checked = await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',packagePath,...(print ? ['--require-print'] : [])],{cwd:temp});
+   assert.equal(JSON.parse(checked.stdout).displayDensity, undefined, dir);
+   const html = await readFile(path.join(packagePath,'index.html'),'utf8');
+   assert.doesNotMatch(html, /data-tafelraum-(paint|surface|density)|tafelraumDisplay|<canvas\b/, dir);
+  }
   await assert.rejects(run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-examples/starter-interactive'),'--require-print'],{cwd:temp}));
   // Validate the actual shipped references, not the developer's plugin/cache.
   const references=JSON.parse(await readFile(path.join(root,'docs/agent-references/files.json'),'utf8'));
+  const index = await kitIndex({root, revision:kit.revision});
+  // Every shipped example must be discoverable and its actual PNG retrievable.
+  const available = new Set();
+  for (let line=1;;line+=30) {
+   const page = await index.lookup({overview:true,line});
+   for (const entry of page.references) for (const name of entry.previewPaths ?? []) available.add(name);
+   if (line + 30 > page.referenceTotal) break;
+  }
+  const packages = references.filter(name=>name.endsWith('/manifest.json'))
+    .map(name=>'docs/agent-references/'+path.posix.dirname(name));
+  assert.deepEqual(available,new Set([...packages,...videoExamples]));
+  for (const name of available) {
+   const [image] = await index.previews([name]);
+   assert.match(image, /^data:image\/png;base64,iVBORw0KGgo/);
+  }
+  for (const [query,id] of [['Paare','digital-pairs'], ['sortieren','digital-order'], ['Quiz','digital-coach']]) {
+   const result = await index.lookup({overview:true, query});
+   const entry = result.references.find(row => row.previewPaths?.includes('docs/agent-references/'+id));
+   assert.ok(entry, query);
+   const [preview] = await index.previews(entry.previewPaths);
+   assert.match(preview, /^data:image\/png;base64,/);
+  }
   for(const manifest of references.filter(file=>file.endsWith('/manifest.json'))){
    const source=path.join(root,'docs/agent-references',path.dirname(manifest));
-   const checked=JSON.parse((await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',source,'--require-print'],{cwd:temp})).stdout);
-   assert.equal(checked.ok,true);assert.equal(checked.print.layout,'shared-pages');
+   const digital = digitalReferences.has(path.dirname(manifest));
+   const checked=JSON.parse((await run(process.execPath,[path.join(root,'scripts/check-interactive-material.mjs'),'--source-dir',source,...(digital ? [] : ['--require-print'])],{cwd:temp})).stdout);
+   assert.equal(checked.ok,true);
+   if (digital) assert.equal(checked.print,null);
+   else assert.equal(checked.print.layout,'shared-pages');
   }
   const archive=path.join(temp,'archive');await initializeEmptyArchive(archive);
   const document=JSON.parse(await readFile(path.join(archive,'archive.json'),'utf8'));
@@ -267,7 +315,7 @@ test('only replacement accepts an intact pre-media v1 kit',async t=>{
  await prepareAgentKit(repository,target);
  const old=JSON.parse(await readFile(marker));
  delete old.materialRevision;
- const added=['.agents/skills/tafelraum-unterrichtsmaterial/references','docs/agent-examples/dialogue','docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
+ const added=[chartStarter,displayGuide,'docs/agent-examples/SUBAGENTS.md','.agents/skills/tafelraum-unterrichtsmaterial/references','docs/agent-examples/dialogue','docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
   'scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','scripts/lesson-realtime.mjs',
   'prototypes/surface-shell-a-b/archive-material-paths.mjs'];
  for(const name of added) await rm(path.join(target,name),{recursive:true});
@@ -285,9 +333,11 @@ test('replacement accepts complete earlier video kits only, with verified file c
  t.after(()=>rm(temp,{recursive:true,force:true}));
  const target=path.join(temp,'kit'),marker=path.join(target,'agent-kit.json');
  const build=()=>prepareAgentKit(repository,target);
+ const guide='docs/agent-examples/SUBAGENTS.md';
  const templateFolder='.agents/skills/tafelraum-unterrichtsmaterial/references';
  const realtime='scripts/lesson-realtime.mjs';
  const speech=['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
+ const previews='docs/agent-video/previews';
  const animations='docs/agent-video/animationstechniken';
  const archivePaths='prototypes/surface-shell-a-b/archive-material-paths.mjs';
  async function omit(...names) {
@@ -298,19 +348,39 @@ test('replacement accepts complete earlier video kits only, with verified file c
   await writeFile(marker,JSON.stringify(old));
  }
  await build();
- await omit(templateFolder);
+ await omit(chartStarter+'/index.html');
+ await assert.rejects(build,/Unvollständig/);
+ await omit(chartStarter);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(chartStarter,displayGuide);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(previews+'/lauf.png');
+ await assert.rejects(build,/Unvollständig/);
+ await omit(chartStarter,displayGuide,previews);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(guide);
+ await assert.rejects(build,/Unvollständig/);
+ await omit(chartStarter,displayGuide,previews);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(chartStarter,displayGuide,previews,templateFolder);
+ await assert.rejects(build,/Unvollständig/);
+ await omit(guide);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  const example='docs/agent-examples/dialogue';
- await omit(templateFolder,example+'/GUIDE.md');
+ await omit(chartStarter,displayGuide,previews,guide,templateFolder,example+'/GUIDE.md');
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(templateFolder,example+'/ben-abc.mp3');
+ await omit(chartStarter,displayGuide,previews,guide,templateFolder,example+'/ben-abc.mp3');
  await assert.rejects(build,/Unvollständig/);
  await omit(example);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(templateFolder,example,speech[0]);
+ await omit(chartStarter,displayGuide,previews,guide,templateFolder,example,speech[0]);
  await assert.rejects(build,/Unvollständig/);
  await omit(speech[1]);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
@@ -318,16 +388,16 @@ test('replacement accepts complete earlier video kits only, with verified file c
  await omit(realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(templateFolder,example,realtime);
+ await omit(chartStarter,displayGuide,previews,guide,templateFolder,example,realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  await verifyBuiltAgentKit(repository,target);
- await omit(templateFolder,example,realtime,...speech,animations+'/lauf.js');
+ await omit(chartStarter,displayGuide,previews,guide,templateFolder,example,realtime,...speech,animations+'/lauf.js');
  await assert.rejects(build,/Unvollständig/);
  await omit(animations);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(templateFolder,example,realtime,...speech,animations,archivePaths);
+ await omit(chartStarter,displayGuide,previews,guide,templateFolder,example,realtime,...speech,animations,archivePaths);
  const player=path.join(target,'docs/agent-video/player/player.js'),original=await readFile(player);
  await writeFile(player,Buffer.alloc(original.length));
  await assert.rejects(build,/Veraltete/);
@@ -352,6 +422,7 @@ test('built comparison verifies bytes, permits profile differences and detects o
  await change('README.md',Buffer.from('Profile-specific onboarding'));
  await compare();
  const changedFiles = [
+  'docs/agent-examples/SUBAGENTS.md',
   '.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md',
   '.agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md',
   'scripts/lesson-realtime.mjs',

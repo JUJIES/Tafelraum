@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { HostPointer, Viewport } from '../../../../shared/live-canvas/protocol';
 import type { HostPointerChannel } from './host-pointer-channel';
-import { laserStyles, trailLifetime, visibleTrail, type TrailPoint } from './laser-trail';
+import { laserStyles, maxTrailPoints, trailDrift, trailStrength, visibleTrail, type TrailPoint } from './laser-trail';
 import './laser.css';
 
 /** One bounded ephemeral renderer for Room and preview. Never engine elements. */
@@ -15,12 +15,23 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
     const node = canvas.current!, ctx = node.getContext('2d')!;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0, expiry: ReturnType<typeof setTimeout>, points: TrailPoint[] = [];
-    let lastSample: TrailPoint | null = null;
+    let lastSample: TrailPoint | null = null, driftAnchor: TrailPoint | null = null;
     let target: HostPointer | null = null, current: {x:number;y:number} | null = null;
-    let from = {x:0,y:0}, started = 0, stroke = 0, pulse = -Infinity;
+    let from = {x:0,y:0}, started = 0, stroke = 0, sequence = 0, pulse = -Infinity;
     const clear = () => {
       cancelAnimationFrame(frame); frame = 0; clearTimeout(expiry);
-      points = []; lastSample = null; target = null; current = null; node.hidden = true;
+      points = []; lastSample = driftAnchor = null; target = null; current = null; node.hidden = true;
+    };
+    const sample = (position: {x: number; y: number}, pointer: HostPointer, at: number, zoom: number) => {
+      if (lastSample?.stroke === stroke &&
+          Math.hypot(position.x - lastSample.x, position.y - lastSample.y) * zoom <= 1.5) return;
+      const point: TrailPoint = {x: position.x, y: position.y, at, sequence: sequence++, stroke,
+        pressed: pointer.pressed, style: pointer.style ?? 'comet'};
+      point.drift = trailDrift(point, driftAnchor, zoom);
+      if (point.drift || driftAnchor?.stroke !== stroke) driftAnchor = point;
+      lastSample = point;
+      points.push(point);
+      if (points.length > maxTrailPoints) points.shift();
     };
     const draw = (now: number) => {
       frame = 0;
@@ -35,42 +46,86 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
       if (bounds) { const p=screen(bounds);ctx.beginPath();ctx.rect(p.x,p.y,bounds.width*state.zoom.value,bounds.height*state.zoom.value);ctx.clip(); }
       let moving = false;
       if (target) {
-        const t = local || reduced.matches ? 1 : Math.min(1,(now-started)/34);
+        const t = local || reduced.matches ? 1 : Math.min(1,Math.max(0,(now-started)/34));
         current = {x:from.x+(target.x-from.x)*t,y:from.y+(target.y-from.y)*t}; moving = t < 1;
         // Keep the sampling anchor after expiry so a resting head lets RAF sleep.
-        const previous = lastSample;
-        if (!reduced.matches && (!previous || previous.stroke !== stroke || Math.hypot(current.x-previous.x,current.y-previous.y)*state.zoom.value > 1.5)) {
-          lastSample = {...current,at:now,stroke,pressed:target.pressed,style:target.style ?? 'comet'};
-          points.push(lastSample);
-        }
+        if (!reduced.matches) sample(current, target, now, state.zoom.value);
       }
       points = reduced.matches ? [] : visibleTrail(points,now);
-      // Each stroke is filled once: overlapping translucent line caps would bead at joins.
       const groups: TrailPoint[][]=[];
       for(const point of points){const previous=groups.at(-1);if(previous?.[0].stroke===point.stroke)previous.push(point);else groups.push([point]);}
       for(const group of groups){
         if(group.length<2)continue;
         const style=group[0].style, color=laserStyles.find(item=>item.id===style)!.color;
-        const centers=group.map(screen), head=centers.at(-1)!, tail=centers[0];
-        const lastAge=Math.max(0,1-(now-group.at(-1)!.at)/trailLifetime(group.at(-1)!));
-        const gradient=ctx.createLinearGradient(tail.x,tail.y,head.x+.01,head.y);
-        gradient.addColorStop(0,style==='ribbon'?'#40bbdc22':color+'18');gradient.addColorStop(1,color);
-        const outline=(spread:number)=>{
-          const upper: {x:number;y:number}[]=[],lower: {x:number;y:number}[]=[];
-          centers.forEach((p,i)=>{
-            const before=centers[Math.max(0,i-1)],after=centers[Math.min(centers.length-1,i+1)];
-            const dx=after.x-before.x,dy=after.y-before.y,len=Math.hypot(dx,dy)||1;
-            const age=Math.max(0,1-(now-group[i].at)/trailLifetime(group[i]));
-            const width=(style==='ribbon'?2.5:1.65)*age*spread+.15;
-            upper.push({x:p.x-dy/len*width,y:p.y+dx/len*width});lower.push({x:p.x+dy/len*width,y:p.y-dx/len*width});
-          });
-          const edge=[...upper,...lower.reverse()];ctx.beginPath();ctx.moveTo(edge[0].x,edge[0].y);
-          for(let i=1;i<edge.length;i++){const p=edge[i],next=edge[(i+1)%edge.length];ctx.quadraticCurveTo(p.x,p.y,(p.x+next.x)/2,(p.y+next.y)/2);}
-          ctx.closePath();ctx.fill();
+        // Smooth only the trail interior. The tip follows the actual pointer.
+        const samples = group.map(screen);
+        const centers = samples.map((p, i) => {
+          const prev = samples[i - 1], next = samples[i + 1];
+          if (!prev || !next) return p;
+          // Limit rounding on sparse input so a fast reversal stays at the tip.
+          const dx = (prev.x + next.x)/2 - p.x, dy = (prev.y + next.y)/2 - p.y;
+          const weight = 3 / Math.max(6, Math.hypot(dx, dy));
+          return {x: p.x + dx * weight, y: p.y + dy * weight};
+        });
+        const edges = centers.map((p, i) => {
+          const before = centers[i - 1] ?? p, after = centers[i + 1] ?? p;
+          const dx = after.x - before.x, dy = after.y - before.y;
+          const strength = trailStrength(group[i], now);
+          const scale = (style === 'ribbon' ? 2.65 : 1.8) * strength / (Math.hypot(dx, dy) || 1);
+          return {x: -dy * scale, y: dx * scale, strength};
+        });
+        // Both sides use the same normals. One fill per layer avoids bright
+        // seams, including when a pressed stroke doubles back over itself.
+        const fill = (spread: number, ink: string, alpha: number, core = false) => {
+          ctx.beginPath();
+          ctx.moveTo(centers[0].x, centers[0].y);
+          for (const side of [1, -1]) {
+            const start = side === 1 ? 0 : centers.length - 1;
+            const end = side === 1 ? centers.length - 1 : 0;
+            // The highlight narrows faster than the body as it leaves the tip.
+            const width = (i: number) => spread * side * (core ? edges[i].strength : 1);
+            let factor = width(start);
+            let x = centers[start].x + edges[start].x * factor;
+            let y = centers[start].y + edges[start].y * factor;
+            for (let i = start; i !== end;) {
+              i += side;
+              factor = width(i);
+              const nextX = centers[i].x + edges[i].x * factor;
+              const nextY = centers[i].y + edges[i].y * factor;
+              ctx.quadraticCurveTo(x, y, (x + nextX)/2, (y + nextY)/2);
+              x = nextX;
+              y = nextY;
+            }
+            ctx.quadraticCurveTo(x, y, centers[end].x, centers[end].y);
+          }
+          ctx.closePath();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = ink;
+          ctx.fill();
         };
-        ctx.fillStyle=gradient;ctx.globalAlpha=lastAge*.16;outline(3.5);ctx.globalAlpha=lastAge*.95;outline(1);
-        if(style==='spark')group.forEach((point,i)=>{if(i%4)return;const p=centers[i],age=Math.max(0,1-(now-point.at)/trailLifetime(point)),life=1-age,angle=i*2.39996;
-          ctx.globalAlpha=age*age*.8;ctx.fillStyle=color;ctx.beginPath();ctx.arc(p.x+Math.cos(angle)*life*18,p.y+Math.sin(angle)*life*18,1.2*age+.2,0,Math.PI*2);ctx.fill();});
+        fill(4.4, color, .055);
+        fill(2.35, color, .14);
+        if (style === 'ribbon') fill(1.35, '#40bbdc', .7);
+        fill(1, color, .91);
+        fill(.38, '#ffffff', .64, true);
+        group.forEach((point, i) => {
+          if (!point.drift) return;
+          const p = samples[i], age = edges[i].strength;
+          const travel = 1 - age;
+          const light = 4 * age * travel;
+          const x = p.x + point.drift.x * travel, y = p.y + point.drift.y * travel;
+          const radius = (style === 'spark' ? 1.35 : 1.05) * Math.sqrt(light);
+          ctx.globalAlpha = light * .16;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 2.5, 0, Math.PI*2);
+          ctx.fill();
+          ctx.globalAlpha = light * .82;
+          ctx.fillStyle = style === 'spark' ? color : '#a9efff';
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI*2);
+          ctx.fill();
+        });
       }
       if(current && target) {
         const p=screen(current), color=laserStyles.find(style=>style.id===(target!.style??'comet'))!.color;
@@ -84,18 +139,28 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
       ctx.restore();node.hidden=!target && points.length===0;
       if(moving || points.length) frame=requestAnimationFrame(draw);
     };
-    const schedule=()=>{if(!frame) frame=requestAnimationFrame(draw);};
+    const schedule=()=>{if(!frame&&(target||points.length||!node.hidden))frame=requestAnimationFrame(draw);};
     const receive=()=>{
       const message=channel.current;
       if(!enabled || (message && message.generation!==generation)) return clear();
       const next=message?.pointer;
       if(!next || next.tool!=='laser') {target=null;current=null;stroke++;schedule();return;}
+      // A quick out-and-back can arrive entirely between two frames. Keep
+      // the start and turns while still drawing just once per frame.
+      if (local && target?.pressed && !reduced.matches) {
+        const anchor = lastSample;
+        const turn = anchor && (target.x - anchor.x) * (next.x - target.x)
+          + (target.y - anchor.y) * (next.y - target.y) < 0;
+        if (!anchor || anchor.stroke !== stroke || turn || !next.pressed) {
+          sample(target, target, started, api.getAppState().zoom.value);
+        }
+      }
       if(!target || target.style!==next.style || target.pressed!==next.pressed) stroke++;
       if(next.pressed && !target?.pressed) pulse=performance.now();
       from=current??next;target=next;started=performance.now();
       clearTimeout(expiry);expiry=setTimeout(schedule,3005);schedule();
     };
-    const unsub=channel.subscribe(receive), scroll=api.onScrollChange(()=>{current=null;points=[];schedule();}), resize=api.onChange(schedule);
+    const unsub=channel.subscribe(receive), scroll=api.onScrollChange(()=>{current=null;points=[];lastSample=driftAnchor=null;schedule();}), resize=api.onChange(schedule);
     receive();return()=>{unsub();scroll();resize();clear();};
   },[api,channel,generation,enabled,bounds,local]);
   return <canvas ref={canvas} className="live-laser-overlay" hidden aria-hidden="true"/>;

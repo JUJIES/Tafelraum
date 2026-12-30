@@ -1,14 +1,18 @@
+import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
+import type { WheelState } from '../widgets/wheel/runtime.ts';
+import type { JadeScene } from "./public-projection";
 import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
-import {withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
+import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
-import { timerIntersectsViewport, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
-import { isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
+import { isWheelWidget, type WheelRuntime, type WheelWidget } from '../widgets/wheel/runtime.ts';
+import { timerIntersectsViewport, validRoomCalculatorCommand, type RoomCalculatorCommand, validRoomWheelCommand, type RoomWheelCommand, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
+import { changesTimerConfig, isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { isErasableInk } from '../canvas/eraser-policy.ts';
+import { hasActiveCanvasEdit } from '../canvas/canvas-edit-state.ts';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
@@ -24,6 +28,7 @@ import { roomTargetContainsMedia, roomTargetMedia } from './room-media-presentat
 import { isRoomMediaElement, roomMediaFromElement, type RoomMedia, type RoomMediaPlayback } from './room-media.ts';
 import { attachNewAnnotationsToCanvasTargets } from '../canvas/image-annotation-groups.ts';
 import { roomInkElement, validRoomInkCommand, type RoomInkCommand } from './room-ink.ts';
+import { RoomMarkerPreparation, type PreparedMarker } from './room-marker.ts';
 import { RoomActionHistory, validRoomHistoryCommand, type RoomHistoryCommand } from './room-history.ts';
 import { mergeRoomMaterialState, validRoomMaterialStateCommand, type RoomMaterialStateCommand } from './room-material-state.ts';
 import { transformRoomAnnotation, validRoomObjectCommand, type RoomObject, type RoomObjectCommand, type RoomVisibleObject } from './room-object-edit.ts';
@@ -34,8 +39,8 @@ import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playbac
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
 export type RoomPreview = {
-  roomWaiting?: boolean; scene: Scene; assets: {id:string;blob:Blob}[];
-  renderVersion:number; roomTimers?: TimerWidget[]; roomMedia?: RoomMedia | null;
+  roomWaiting?: boolean; scene: Scene & JadeScene; assets: {id:string;blob:Blob}[];
+  renderVersion:number; roomTimers?: TimerWidget[]; roomWheels?: WheelWidget[]; roomCalculators?: CalculatorWidget[]; roomMedia?: RoomMedia | null;
 };
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
@@ -48,14 +53,15 @@ function displayTransition(channel:string, action:DisplayAction,selection?:[stri
   return invoke<boolean|DisplayChoice>('room_display_transition',{channel,action,selection});
 }
 
-export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; error:string|null; screen:{width:number;height:number}|null };
+export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; mediaError?:boolean; error:string|null; screen:{width:number;height:number}|null };
+type RoomSceneCommand = RoomInkCommand|RoomHistoryCommand|RoomObjectCommand|RoomTimerCommand;
 type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'media-status';channel:string;generation:number;revision:number;id:string;sequence:number;status:unknown}
   | {type:'size';channel:string;width:number;height:number}
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
   | {type:'media-error';channel:string;generation:number;id:string;message:string}
-  | {type:'shown'; channel:string; generation:number; revision:number} | RoomInkCommand | RoomHistoryCommand | RoomObjectCommand | RoomMaterialStateCommand | RoomTimerCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
-type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+  | {type:'shown'; channel:string; generation:number; revision:number} | RoomSceneCommand | RoomCalculatorCommand | RoomWheelCommand | RoomMaterialStateCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
+type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[];calculators?:CalculatorWidget[]};
 
 const waitingTarget:RoomTarget={kind:'waiting'};
 const canvasTarget:RoomTarget = {kind:'canvas'};
@@ -105,9 +111,11 @@ export class RoomCanvasHost {
   private fullProjection:{version:number;value:PublicProjection}|null = null;
   private materialProjection:{version:number;id:string;value:PublicProjection}|null = null;
   private sceneTracker = new SceneChangeTracker();
-  private lastFiles = new Map<string,{version?:number;dataURL:string}>();
+  private lastFiles: Map<string,{version?:number;dataURL:string}> | null = null;
   private inspectionTimer:ReturnType<typeof setTimeout>|undefined;
+  private cameraInspection=false;
   private lastInspectionAt:number|null=null;
+  private markerDraft?:ExcalidrawElement;
   private inkPreviewId:string|null=null;
   private inkTimer:ReturnType<typeof setTimeout>|undefined;
   private lastInkAt=0;
@@ -124,12 +132,70 @@ export class RoomCanvasHost {
   private sharedViewport:Viewport|null = null;
   private mediaPlayback = new Map<string,RoomMediaPlayback>();
   private mediaAttempt = 0;
-  private pendingActions:{command:RoomInkCommand|RoomHistoryCommand|RoomObjectCommand|RoomTimerCommand;receivedAt:number}[]=[];
+  private mediaLoading = false;
+  private readonly marker = new RoomMarkerPreparation();
+  private pendingActions:{command:RoomSceneCommand;receivedAt:number;marker?:PreparedMarker}[]=[];
   private actionFlushTimer:ReturnType<typeof setTimeout>|undefined;
   private roomHistory=new RoomActionHistory();
   private roomHistoryState='';
   private roomObjects:RoomObject[]=[];
   private roomObjectsRevision=0;
+  private wheelRuntime:WheelRuntime|null=null;
+  private stopWheels?:()=>void;
+  attachWheels(runtime:WheelRuntime|null) {
+    this.stopWheels?.();
+    this.wheelRuntime=runtime;
+    this.stopWheels=runtime?.subscribe(()=>this.sendWheels());
+    this.sendWheels();
+  }
+  private calculatorRuntime:CalculatorRuntime|null=null;
+  private stopCalculators?:()=>void;
+  attachCalculators(runtime:CalculatorRuntime|null) {
+    this.stopCalculators?.();
+    this.calculatorRuntime=runtime;
+    this.stopCalculators=runtime?.subscribe(()=>this.sendCalculators());
+    this.sendCalculators();
+  }
+  private projectedWidgets<T extends CalculatorState | WheelState>(runtime:{getSnapshot():readonly T[]; get(id:string):T|undefined}|null) {
+    const {target}=this.state;
+    if(!runtime?.getSnapshot().length || target.kind==='waiting')return [];
+    return this.roomObjects.flatMap(({sourceId,id,x,y,width,height,angle,version})=>{
+      if(target.kind==='material' && target.id!==sourceId)return [];
+      const state=runtime.get(sourceId);
+      if(!state || target.kind==='clip'&&!timerIntersectsViewport({x,y,width,height,angle},target.clip))return [];
+      return [{...state,id,x,y,width,height,angle,version}];
+    });
+  }
+  private wheelFrames(){return this.projectedWidgets(this.wheelRuntime)}
+  private calculatorFrames(){return this.projectedWidgets(this.calculatorRuntime)}
+  private sendCalculators() {
+    const calculators=this.calculatorFrames();
+    if(this.state.active&&this.receiverReady)this.channel?.postMessage({type:'calculator-state',channel:this.channelId,
+      generation:this.generation,revision:this.revision,calculators});
+    if(this.preview)this.setPreview({...this.preview,roomCalculators:calculators});
+    if(this.pendingPreview)this.pendingPreview={...this.pendingPreview,value:{...this.pendingPreview.value,roomCalculators:calculators}};
+  }
+  private applyCalculatorCommand(message:RoomCalculatorCommand) {
+    const object=this.roomObjects.find(item=>item.id===message.id);
+    if(!this.state.active || !this.state.ready || message.generation!==this.generation || !object
+      || !this.calculatorFrames().some(item=>item.id===message.id && item.revision===message.revision)
+      || !this.api?.getSceneElements().some(element=>element.id===object.sourceId && isCalculatorWidget(element)))return;
+    void this.calculatorRuntime?.apply(object.sourceId,message.key,message.revision,message.sequence);
+  }
+  private sendWheels() {
+    const wheels=this.wheelFrames();
+    if(this.state.active&&this.receiverReady)this.channel?.postMessage({type:'wheel-state',channel:this.channelId,
+      generation:this.generation,revision:this.revision,wheels});
+    if(this.preview)this.setPreview({...this.preview,roomWheels:wheels});
+    if(this.pendingPreview)this.pendingPreview={...this.pendingPreview,value:{...this.pendingPreview.value,roomWheels:wheels}};
+  }
+  private applyWheelCommand(message:RoomWheelCommand) {
+    const object=this.roomObjects.find(item=>item.id===message.id);
+    if(!this.state.active || !this.state.ready || message.generation!==this.generation || !object
+      || !this.wheelFrames().some(wheel=>wheel.id===message.id)
+      || !this.api?.getSceneElements().some(element=>element.id===object.sourceId && isWheelWidget(element))
+      || !this.wheelRuntime?.apply(object.sourceId,message.action,message.revision))this.sendWheels();
+  }
   private timerRuntime:TimerRuntime|null=null;
   private stopTimers:(()=>void)|null=null;
   private roomTimerGeometry:NonNullable<PublicProjection['roomTimers']>=[];
@@ -157,7 +223,7 @@ export class RoomCanvasHost {
       this.channel?.postMessage({type:'timer-error',channel:this.channelId,generation:this.generation,error:'Der Timer wurde inzwischen geändert.'});
       this.sendTimers();return;
     }
-    if(message.action.type==='duration'||message.action.type==='sound'){
+    if(changesTimerConfig(message.action)){
       const after=this.api?.getSceneElements().find(element=>element.id===object.sourceId);
       if(before&&after&&before.version!==after.version){
         this.roomHistory.recordChanges([{before,after}]);this.sendRoomHistoryState(true);
@@ -180,6 +246,8 @@ export class RoomCanvasHost {
   private update(patch:Partial<RoomState>) {
     const wasActive=this.state.active;
     if(patch.error===null)patch={...patch,error:this.failedClose ? this.state.error : this.displayChoiceError};
+    if(patch.error!==undefined)patch={mediaError:false,...patch};
+    if(patch.mediaId!==undefined&&patch.mediaId!==this.state.mediaId)this.mediaLoading=patch.mediaId!==null;
     this.state={...this.state,...patch};
     if(wasActive!==this.state.active)setAppMirrorRoomActive(this.state.active);
     if(patch.ready===false&&this.state.active)this.channel?.postMessage({
@@ -210,10 +278,13 @@ export class RoomCanvasHost {
 
   attach(api:ExcalidrawImperativeAPI|null,lessonId:string) {
     this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];
+    // A replacement editor can have the same lesson ID but a different scene.
+    // Invalidate pending projections together with the source sample.
+    this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if (lessonId !== this.lessonId) {
       this.htmlPlayback?.clear();
       this.clipHtmlScroll.clear();
-      this.generation++;this.revision=0;this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
+      this.generation++;this.revision=0;
       this.sentAssets.clear();this.missingTarget=false;
       this.neutralRevision=0;
       this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
@@ -221,25 +292,17 @@ export class RoomCanvasHost {
       this.pendingPreview=null;
       this.mediaPlayback.clear();clearRoomVideoStatus();
       this.mediaAttempt=0;
-      this.inkPreviewId=null;this.inkWire=null;clearTimeout(this.inkTimer);this.inkTimer=undefined;
-      this.pendingActions=[];clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;
+      this.markerDraft=undefined;this.inkPreviewId=null;this.inkWire=null;clearTimeout(this.inkTimer);this.inkTimer=undefined;
+      this.clearRoomActions();
       this.roomHistory.clear();this.roomHistoryState='';
       this.roomTimerGeometry=[];this.roomObjects=[];
       this.update({target:waitingTarget,mediaId:null,mediaFullscreenId:null,ready:false,error:null});this.setPreview(null);
-      if(this.state.active&&this.receiverReady) {
-        const revision=++this.revision;
-        this.neutralRevision=revision;
-        this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene:{
-          generation:this.generation,revision,elements:[],assetIds:[],materials:[],
-          viewport:{x:0,y:0,width:1,height:1},background:canvasBackgrounds.light[defaultThemeVariants.light],
-          presentation:{mode:'free',clip:null,revision,reset:revision},
-        },assets:[],objects:[]} satisfies RoomFrame);
-      }
+      if(this.state.active&&this.receiverReady)this.publishWaiting('lesson-switch');
     }
-    clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
-    this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.lastInspectionAt=null;
+    this.cancelInspection();
+    this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles=null;this.lastInspectionAt=null;
     if (api) {
-      this.unsubscribes=[api.onChange(()=>this.changed()),api.onScrollChange(()=>this.camera())];
+      this.unsubscribes=[api.onChange((_, __, ___, hint)=>this.changed(hint === "camera")),api.onScrollChange(()=>this.camera())];
       // The neutral frame clears the preceding lesson immediately. Confirm
       // waiting as the new lesson's output once its canvas is attached.
       if(this.state.target.kind==='waiting'&&this.neutralRevision===this.revision&&!this.pendingPreview)this.schedule(0);
@@ -365,6 +428,7 @@ export class RoomCanvasHost {
         const preview=this.pendingPreview?.revision===message.revision?this.pendingPreview.value:null;
         if(preview&&this.inkWire&&preview.scene.elements.some(element=>element.id===this.inkWire?.id))this.inkWire=null;
         clearTimeout(this.startupTimer);this.startupTimer=undefined;
+        if(preview?.roomMedia?.id===this.state.mediaId)this.mediaLoading=false;
         if(!wasReady||this.state.error)this.update({ready:true,startup:null,error:null});
         if(preview&&this.preview?.scene.revision!==message.revision)this.setPreview(preview);
         this.channel?.postMessage({type:'input-ready',channel:this.channelId,generation:this.generation,revision:message.revision,ready:true});
@@ -379,48 +443,23 @@ export class RoomCanvasHost {
         &&Number.isSafeInteger(message.sequence)&&message.sequence>=(this.mediaPlayback.get(message.id)?.commandSequence??0)
         &&validRoomVideoStatus(message.status)){
         this.mediaPlayback.set(message.id,{playing:message.status.playing,position:message.status.position,volume:message.status.volume,commandSequence:message.sequence,updatedAt:Date.now()});
-        reportRoomVideoStatus(message.id,message.status);
+        reportRoomVideoStatus(message.id,message.status,message.sequence);
       }
       if(message.type==='media-fullscreen-exit'&&message.generation===this.generation
         &&message.id===this.state.mediaFullscreenId)this.setMediaFullscreen(message.id,false);
       if (message.type==='media-error' && message.generation===this.generation
-        && this.state.mediaId===message.id)
-        this.update({ready:false,error:message.message});
-      if (message.type==='ink-commit' && validRoomInkCommand(message)) {
-        if(this.pendingActions.length>=32){
-          this.channel?.postMessage({type:'ink-result',channel:this.channelId,generation:message.generation,
-            id:message.id,accepted:false,error:'Zu viele Striche warten auf die Übernahme.',afterRevision:this.revision});
-          return;
-        }
-        this.pendingActions.push({command:message,receivedAt:Date.now()});
-        this.flushRoomActions();
+        && this.state.mediaId===message.id){
+        pauseRoomVideoStatus(message.id);
+        this.update({ready:false,mediaError:true,error:message.message});
       }
-      if (message.type==='history' && validRoomHistoryCommand(message)) {
-        if(this.pendingActions.length>=32){
-          this.channel?.postMessage({type:'history-error',channel:this.channelId,generation:message.generation,
-            error:'Zu viele Schritte warten. Bitte kurz warten.'});
-          return;
-        }
-        this.pendingActions.push({command:message,receivedAt:Date.now()});
-        this.flushRoomActions();
-      }
-      if(message.type==='object-edit'&&validRoomObjectCommand(message)){
-        if(this.pendingActions.length>=32){
-          this.channel?.postMessage({type:'object-error',channel:this.channelId,generation:message.generation,
-            error:'Zu viele Raumaktionen warten. Bitte kurz warten.'});
-          return;
-        }
-        this.pendingActions.push({command:message,receivedAt:Date.now()});
-        this.flushRoomActions();
-      }
+      if(message.type==='ink-commit'&&validRoomInkCommand(message))this.queueRoomAction(message);
+      if(message.type==='history'&&validRoomHistoryCommand(message))this.queueRoomAction(message);
+      if(message.type==='object-edit'&&validRoomObjectCommand(message))this.queueRoomAction(message);
+      if(message.type==='calculator-action'&&validRoomCalculatorCommand(message))this.applyCalculatorCommand(message);
+      if(message.type==='wheel-action'&&validRoomWheelCommand(message))this.applyWheelCommand(message);
       if(message.type==='timer-action'&&validRoomTimerCommand(message)){
-        if(message.action.type==='duration'||message.action.type==='sound'){
-          if(this.pendingActions.length>=32){
-            this.channel?.postMessage({type:'timer-error',channel:this.channelId,generation:this.generation,error:'Zu viele Raumaktionen warten. Bitte kurz warten.'});
-            return;
-          }
-          this.pendingActions.push({command:message,receivedAt:Date.now()});this.flushRoomActions();
-        }else this.applyTimerCommand(message);
+        if(changesTimerConfig(message.action))this.queueRoomAction(message);
+        else this.applyTimerCommand(message);
       }
       if(message.type==='material-state'&&validRoomMaterialStateCommand(message))void this.applyMaterialEdit(message);
     };
@@ -568,6 +607,7 @@ export class RoomCanvasHost {
         const open=this.nativeClosedChannel!==this.channelId &&
           await displayTransition(this.channelId,'isOpen').catch(()=>true);
         if(open && this.nativeClosedChannel!==this.channelId){
+          this.htmlPlayback?.cancelHandoff();
           this.failedClose=action;
           this.update({error:closeError});
           return;
@@ -585,9 +625,9 @@ export class RoomCanvasHost {
     this.reservation=null;
     this.htmlPlayback?.dispose();this.htmlPlayback=null;
     clearTimeout(this.startupTimer);this.startupTimer=undefined;
-    this.epoch++;clearTimeout(this.timer);this.timer=undefined;clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
-    clearTimeout(this.inkTimer);this.inkTimer=undefined;this.inkPreviewId=null;this.inkWire=null;
-    clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;this.pendingActions=[];
+    this.epoch++;clearTimeout(this.timer);this.timer=undefined;this.cancelInspection();
+    clearTimeout(this.inkTimer);this.inkTimer=undefined;this.markerDraft=undefined;this.inkPreviewId=null;this.inkWire=null;
+    this.clearRoomActions();
     this.roomHistory.clear();this.roomHistoryState='';
     this.stopVideoCommands?.();this.stopVideoCommands=null;
     clearInterval(this.mediaLeaseTimer);this.mediaLeaseTimer=undefined;
@@ -603,39 +643,57 @@ export class RoomCanvasHost {
     this.mediaPlayback.clear();clearRoomVideoStatus();
     this.mediaAttempt=0;
     this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
-    this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.generation++;this.revision=0;
+    this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles=null;this.generation++;this.revision=0;
     this.update({active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,screen:null,error:closeError});this.setPreview(null);
     setHtmlPlaybackRoomActive(false);
   }
 
-  dispose() {this.stop();this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];this.projector.stop();this.attachTimers(null);}
+  dispose() {this.stop();this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];this.projector.stop();this.attachTimers(null);this.attachWheels(null);this.attachCalculators(null);}
   private engineScene(elements:readonly ExcalidrawElement[]){
     return this.api?.getAppState().activeTool?.type==='eraser'?withTemporaryEraserState(elements):elements;
   }
+  private rejectRoomAction(command:RoomSceneCommand,error:string){
+    const reply={channel:this.channelId,generation:command.generation,error};
+    if(command.type==='ink-commit'){
+      this.channel?.postMessage({...reply,type:'ink-result',id:command.id,accepted:false,afterRevision:this.revision});
+    }else{
+      const type=command.type==='object-edit'?'object-error':command.type==='timer-action'?'timer-error':'history-error';
+      this.channel?.postMessage({...reply,type});
+    }
+  }
+  private clearRoomActions(){
+    this.marker.stop();
+    clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;this.pendingActions=[];
+  }
+  private queueRoomAction(command:RoomSceneCommand){
+    if(this.pendingActions.length>=32){
+      this.rejectRoomAction(command,command.type==='ink-commit'?'Zu viele Striche warten auf die Übernahme.'
+        :command.type==='history'?'Zu viele Schritte warten. Bitte kurz warten.':'Zu viele Raumaktionen warten. Bitte kurz warten.');
+      return;
+    }
+    this.pendingActions.push({command,receivedAt:Date.now()});
+    this.flushRoomActions();
+  }
   private flushRoomActions() {
-    if(this.actionFlushTimer!==undefined)return;
+    if(this.actionFlushTimer!==undefined||this.marker.busy)return;
+    // Pointer-up may run before a delayed retry. Check the deadline even
+    // when the teacher is no longer editing, using one cutoff for the batch.
+    const cutoff=Date.now()-5_000;
+    while(this.pendingActions.length&&this.pendingActions[0].receivedAt<cutoff){
+      const {command}=this.pendingActions.shift()!;
+      this.rejectRoomAction(command,command.type==='ink-commit'
+        ?'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut zeichnen.'
+        :'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut versuchen.');
+    }
+    if(!this.pendingActions.length)return;
     const api=this.api;
-    if(api&&this.pendingActions.length){
-      const state=api.getAppState();
-      if(this.inkPreviewId||this.timerRuntime?.isConfigurationBusy()||state.newElement||state.editingTextElement||state.selectedElementsAreBeingDragged||state.isResizing||state.isRotating){
-        const expired=this.pendingActions.filter(entry=>Date.now()-entry.receivedAt>5_000);
-        if(expired.length){
-          this.pendingActions=this.pendingActions.filter(entry=>Date.now()-entry.receivedAt<=5_000);
-          for(const {command} of expired){
-            if(command.type==='ink-commit')this.channel?.postMessage({type:'ink-result',channel:this.channelId,
-              generation:command.generation,id:command.id,accepted:false,
-              error:'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut zeichnen.',afterRevision:this.revision});
-            else this.channel?.postMessage({type:command.type==='object-edit'?'object-error':command.type==='timer-action'?'timer-error':'history-error',channel:this.channelId,generation:command.generation,
-              error:'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut versuchen.'});
-          }
-        }
-        if(!this.pendingActions.length)return;
-        this.actionFlushTimer=setTimeout(()=>{this.actionFlushTimer=undefined;this.flushRoomActions();},32);
-        return;
-      }
+    if(api&&(this.inkPreviewId||this.timerRuntime?.isConfigurationBusy()||hasActiveCanvasEdit(api.getAppState()))){
+      this.actionFlushTimer=setTimeout(()=>{this.actionFlushTimer=undefined;this.flushRoomActions();},32);
+      return;
     }
     while(this.pendingActions.length){
-      const {command}=this.pendingActions.shift()!;
+      const pending=this.pendingActions.shift()!;
+      const {command}=pending;
       if(command.type==='timer-action'){this.applyTimerCommand(command);continue;}
       if(command.type==='history'){
         let error:string|null=null;
@@ -646,7 +704,7 @@ export class RoomCanvasHost {
           if(next){
             api.updateScene({elements:this.engineScene(attachNewAnnotationsToCanvasTargets(next,new Set()).elements),
               captureUpdate:CaptureUpdateAction.NEVER});
-            this.inspectChanged();
+            this.inspectChanged(0);
           }
         }catch(failure){error=failure instanceof Error?failure.message:'Der Schritt konnte nicht zurückgesetzt werden.';}
         if(error)this.channel?.postMessage({type:'history-error',channel:this.channelId,generation:command.generation,error});
@@ -693,7 +751,7 @@ export class RoomCanvasHost {
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.recordChanges(changes.map(({original,updated})=>({before:original,after:updated})));
           this.sendRoomHistoryState(true);
-          this.inspectChanged();
+          this.inspectChanged(0);
         }catch(failure){error=failure instanceof Error?failure.message:'Das Objekt konnte nicht bearbeitet werden.';}
         if(error)this.channel?.postMessage({type:'object-error',channel:this.channelId,generation:command.generation,error});
         continue;
@@ -713,7 +771,17 @@ export class RoomCanvasHost {
           if(command.points.some(([x,y])=>material ? !materialContainsPoint(material,{x,y},1)
             : clip && (x<clip.x-1||y<clip.y-1||x>clip.x+clip.width+1||y>clip.y+clip.height+1)))
             throw new Error('Der Strich liegt außerhalb des gezeigten Bereichs.');
-          const element=roomInkElement(command);
+          // Never accept geometry from the receiver. Re-enter through the same
+          // queue so age, target, teacher edits and bounds are checked again.
+          if(command.kind==='marker' && pending.marker===undefined && this.marker.start(command,result=>{
+            pending.marker=result;
+            this.flushRoomActions();
+          })){
+            this.pendingActions.unshift(pending);
+            return;
+          }
+          if(pending.marker===null)throw new Error('Der Strich konnte nicht übernommen werden.');
+          const element=roomInkElement(command,pending.marker==='fallback'?undefined:pending.marker);
           const scrollOffsets=new Map<string,{x:number;y:number}>();
           if(material?.customData?.materialKind==='interactive-html')
             scrollOffsets.set(material.id,getInteractiveHtmlScroll(material.id));
@@ -724,7 +792,7 @@ export class RoomCanvasHost {
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.record(next.find(candidate=>candidate.id===element.id)!);
           this.sendRoomHistoryState(true);
-          this.inspectChanged();
+          this.inspectChanged(0);
         }
       }catch(failure){error=failure instanceof Error?failure.message:'Der Strich konnte nicht übernommen werden.';}
       this.channel?.postMessage({type:'ink-result',channel:this.channelId,generation:command.generation,
@@ -745,12 +813,15 @@ export class RoomCanvasHost {
 
   /** The editor's live stroke is sent as a bounded public point delta. A full
    * projection at pointer-up remains the authoritative scene. */
-  setInkPreview=(id:string|null)=>{
-    if(this.inkPreviewId===id)return;
+  setInkPreview=(id:string|null,draft?:ExcalidrawElement)=>{
+    // The local mask is never sent. Project only the latest native outline
+    // through the existing public sanitizer. Release reads the committed scene.
+    this.markerDraft=draft;
+    if(this.inkPreviewId===id){if(draft)this.scheduleInk();return;}
     if(!this.state.active){this.inkPreviewId=id;return;}
     const previous=this.inkPreviewId;
     clearTimeout(this.inkTimer);this.inkTimer=undefined;
-    clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
+    this.cancelInspection();
     if(id){this.inkPreviewId=id;this.scheduleInk(0);return;}
     this.flushInk();this.inkPreviewId=null;
     if(previous&&!this.api?.getSceneElements().some(element=>element.id===previous&&!element.isDeleted)
@@ -776,7 +847,7 @@ export class RoomCanvasHost {
   private flushInk(){
     if(!this.api||!this.inkPreviewId||!this.state.active||!this.receiverReady||!this.state.ready
       ||this.state.target.kind==='material'||this.state.target.kind==='waiting')return;
-    const source=this.api.getSceneElements().find(element=>element.id===this.inkPreviewId&&!element.isDeleted);
+    const source=this.markerDraft?.id===this.inkPreviewId?this.markerDraft:this.api.getSceneElements().find(element=>element.id===this.inkPreviewId&&!element.isDeleted);
     if(!source||!('points' in source))return;
     let element:PublicElement;
     try{element=this.projector.projectInk(source);}catch{return;}
@@ -818,14 +889,18 @@ export class RoomCanvasHost {
     if(!this.state.active||!this.api||!validRoomVideoCommand(action))return;
     const element=this.api.getSceneElements().find(e=>e.id===id&&isRoomMediaElement(e));if(!element)return;
     if(action.type==='play')this.startMedia(element);
+    const reload=action.type==='play'&&this.state.mediaId===id&&this.state.mediaError&&element.customData?.materialKind==='video';
+    const advancing=!reload&&!(this.mediaLoading&&this.state.mediaId===id);
     const previous=this.mediaPlayback.get(id)??{playing:false,position:0,updatedAt:Date.now(),volume:1};
     const sequence=(previous.commandSequence??0)+1;
     const position=action.type==='seek'?Math.max(0,Math.min(86400,action.value))
-      :previous.position+(previous.playing?Math.max(0,(Date.now()-previous.updatedAt)/1000):0);
+      :previous.position+(previous.playing&&advancing?Math.max(0,(Date.now()-previous.updatedAt)/1000):0);
     const next={playing:action.type==='play'?true:action.type==='pause'?false:action.type==='seek'?action.playing:previous.playing,
       position,volume:action.type==='volume'?Math.max(0,Math.min(1,action.value)):previous.volume??1,
       updatedAt:Date.now(),commandSequence:sequence};
     this.mediaPlayback.set(id,next);
+    // A replacement player receives the intent in its initial frame. Never command the failed one.
+    if(reload){this.retry();return;}
     if(this.state.mediaId===id)this.channel?.postMessage({type:'media-command',channel:this.channelId,generation:this.generation,id,sequence,action});
   }
   playMedia(id:string,playing:boolean,position:number,volume?:number) {
@@ -849,7 +924,7 @@ export class RoomCanvasHost {
       if(previous?.playing){
         const now=Date.now();
         this.mediaPlayback.set(previousId,{...previous,playing:false,
-          position:previous.position+Math.max(0,(now-previous.updatedAt)/1000),updatedAt:now});
+          position:previous.position+(this.mediaLoading?0:Math.max(0,(now-previous.updatedAt)/1000)),updatedAt:now});
       }
       pauseRoomVideoStatus(previousId);
     }
@@ -861,6 +936,8 @@ export class RoomCanvasHost {
     const playback={playing,position,updatedAt:Date.now(),volume:Math.max(0,Math.min(1,volume??this.mediaPlayback.get(id)?.volume??1))};
     this.mediaPlayback.set(id,playback);
     if(this.state.mediaId!==id)return;
+    // Direct player reports describe actual playback, unlike a pending Play command.
+    if(playing)this.mediaLoading=false;
     this.channel?.postMessage({type:'media-playback',channel:this.channelId,generation:this.generation,id,...playback});
     if(this.preview?.roomMedia?.id===id)this.setPreview({...this.preview,roomMedia:{...this.preview.roomMedia,...playback}});
     if(this.pendingPreview?.value.roomMedia?.id===id)this.pendingPreview={...this.pendingPreview,
@@ -883,6 +960,7 @@ export class RoomCanvasHost {
     if(this.displayChoiceError)return this.chooseDisplay();
     if(this.state.startup==='failed')return this.startAttempt(true);
     if(this.missingTarget)return;
+    this.mediaLoading=this.state.mediaId!==null;
     this.mediaAttempt++;
     this.fullProjection=null;this.materialProjection=null;
     this.update({ready:false,error:null});this.schedule(0);
@@ -925,7 +1003,10 @@ export class RoomCanvasHost {
     const visibleMedia=roomTargetMedia(elements,target,this.state.mediaId);
     // A clip changes the view. Keep the selected output available for Pause/Play
     // even when its video is outside the crop. Opening a specific video selects it.
-    const keepOutput=currentMedia&&(!targetChanged||this.mediaPlayback.get(currentMedia.id)?.playing);
+    const playback=currentMedia&&this.mediaPlayback.get(currentMedia.id);
+    // A queued Play is not yet a running soundtrack. Leave it behind on a clip switch.
+    const running=playback?.playing&&!(this.mediaLoading&&currentMedia?.customData?.materialKind==='video');
+    const keepOutput=currentMedia&&(!targetChanged||running);
     this.selectMedia(target.kind==='waiting'?null:target.kind==='material'&&visibleMedia?visibleMedia.id
       :keepOutput?currentMedia.id:visibleMedia?.id??null);
     this.update({target,mediaFullscreenId:null,ready:targetChanged?false:this.state.ready,error:null});
@@ -934,34 +1015,60 @@ export class RoomCanvasHost {
     }else this.schedule(0);
   }
 
-  private changed() {
+  private cancelInspection() {
+    clearTimeout(this.inspectionTimer);
+    this.inspectionTimer=undefined;
+    this.cameraInspection=false;
+  }
+  private changed(cameraOnly=false) {
     if(!this.state.active||!this.api)return;
     if(this.inkPreviewId){this.scheduleInk();return;}
-    if(this.inspectionTimer!==undefined)return;
-    const elapsed=this.lastInspectionAt===null?33:Math.max(0,33-(Date.now()-this.lastInspectionAt));
-    this.inspectionTimer=setTimeout(()=>{this.inspectionTimer=undefined;this.lastInspectionAt=Date.now();this.inspectChanged();},elapsed);
+    // camera() sends the viewport immediately. Still sample exact points and
+    // file bytes periodically, including after the final pan. An edit always
+    // preempts a deferred check and a camera cannot delay a scheduled edit.
+    const defer=cameraOnly && this.lastFiles!==null && !hasActiveCanvasEdit(this.api.getAppState());
+    if(this.inspectionTimer!==undefined){
+      if(!this.cameraInspection||defer)return;
+      this.cancelInspection();
+    }
+    const interval=defer?200:33;
+    const elapsed=this.lastInspectionAt===null?0:Math.max(0,Date.now()-this.lastInspectionAt);
+    this.cameraInspection=defer;
+    this.inspectionTimer=setTimeout(()=>{
+      this.inspectionTimer=undefined;
+      this.cameraInspection=false;
+      this.lastInspectionAt=Date.now();
+      this.inspectChanged();
+    },Math.max(0,interval-elapsed));
   }
-  private inspectChanged() {
+  private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[]) {
+    const lastFiles=this.lastFiles;
+    const fileEntries=Object.entries(api.getFiles());
+    const filesChanged=lastFiles?.size!==fileEntries.length||fileEntries.some(([id,file])=>{
+      const previous=lastFiles.get(id);
+      return !previous||previous.version!==file.version||previous.dataURL!==file.dataURL;
+    });
+    const sceneChanged=this.sceneTracker.changed(elements,api.getAppState().viewBackgroundColor);
+    if(!sceneChanged&&!filesChanged)return false;
+    this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
+    return true;
+  }
+  // Group ordinary editor changes. For completed Room actions, publish on
+  // the next task so the receiver can replace its temporary local feedback.
+  private inspectChanged(delay?:number) {
     if(!this.state.active||!this.api)return;
     this.sendRoomHistoryState();
-    const elements=this.api.getSceneElements();const files=this.api.getFiles();
+    const elements=this.api.getSceneElements();
     if(this.state.mediaFullscreenId&&!elements.some(element=>element.id===this.state.mediaFullscreenId&&!element.isDeleted))
       this.setMediaFullscreen(this.state.mediaFullscreenId,false);
     const currentTarget=this.state.target;
     if(currentTarget.kind==='material'&&!elements.some(element=>element.id===currentTarget.id&&!element.isDeleted)){
       this.missingTarget=true;this.update({ready:false,error:'Das gezeigte Material wurde entfernt.'});this.setPreview(null);
     }
-    const fileEntries=Object.entries(files);
-    const filesChanged=this.lastFiles.size!==fileEntries.length||fileEntries.some(([id,file])=>{
-      const previous=this.lastFiles.get(id);
-      return !previous||previous.version!==file.version||previous.dataURL!==file.dataURL;
-    });
-    const sceneChanged=this.sceneTracker.changed(elements,this.api.getAppState().viewBackgroundColor);
-    if(!sceneChanged&&!filesChanged)return;
-    this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
+    if(!this.sampleProjectionSource(this.api,elements))return;
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if(this.state.target.kind==='waiting')return;
-    this.schedule();
+    this.schedule(delay);
   }
   private reportMaterialEditError(edit:RoomMaterialStateCommand,error:string) {
     if(edit.channel!==this.channelId||edit.generation!==this.generation)return;
@@ -1041,12 +1148,15 @@ export class RoomCanvasHost {
     if(this.timer!==undefined)return;
     this.timer=setTimeout(()=>{this.timer=undefined;void this.publish();},delay);
   }
-  private publishWaiting(){
+  private publishWaiting(reason:'lesson-switch'|'presentation'='presentation'){
     const revision=++this.revision;
     const scene:Scene={generation:this.generation,revision,elements:[],assetIds:[],materials:[],
-    viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
+    viewport:{x:0,y:0,width:1,height:1},background:reason==='lesson-switch'?canvasBackgrounds.light[defaultThemeVariants.light]:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
-    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
+    // The neutral frame hides the previous lesson before the next API attaches.
+    // Its acknowledgement must never mark the new lesson ready.
+    if(reason==='lesson-switch')this.neutralRevision=revision;
+    else this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
     // The waiting screen can unmount the receiver's viewer before the next frame.
     this.sentAssets.clear();
     this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
@@ -1075,6 +1185,9 @@ export class RoomCanvasHost {
         this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
         return;
       }
+      // A quiet editor may never have emitted a change before Room opens.
+      // Sample before awaiting projection so edits during asset work stay visible.
+      if(!this.lastFiles)this.sampleProjectionSource(api,api.getSceneElements());
       let projection:PublicProjection;
       if(target.kind==='material') {
         if(this.materialProjection?.version===version&&this.materialProjection.id===target.id)projection=this.materialProjection.value;
@@ -1100,17 +1213,24 @@ export class RoomCanvasHost {
       const bounds:Viewport=target.kind==='clip'?target.clip:selected
         ? {x:selected.x,y:selected.y,width:selected.width,height:selected.height}:getPublicViewport(api);
       const revision=++this.revision;
-      const scene:Scene={generation:this.generation,revision,elements:projection.elements as unknown as Scene['elements'],
+      const scene:Scene & JadeScene={jade:projection.jade,jadeReveal:projection.coverTransition?.type==="reveal",
+        generation:this.generation,revision,elements:projection.elements as unknown as Scene['elements'],
         assetIds:projection.assetIds,viewport:bounds,background:projection.background,materials:projection.materials,
         presentation:target.kind==='canvas'?{mode:'free',clip:null,revision,reset:revision}
           :{mode:'clip',clip:{id:target.kind==='clip'?target.clip.id:target.id,x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height},revision,reset:revision}};
       const newAssets=projection.assets.filter(asset=>!this.sentAssets.has(asset.id));
       this.roomObjects=projection.roomObjects??[];this.roomObjectsRevision=revision;
       this.roomTimerGeometry=projection.roomTimers??[];
-      const timers=this.timerFrames();
-      this.pendingPreview={revision,value:{scene,assets:projection.assets,renderVersion:revision,roomMedia:media,roomTimers:timers}};
+      const timers=this.timerFrames(),wheels=this.wheelFrames(),calculators=this.calculatorFrames();
+      // StudentPreview owns blob URLs for the lifetime of this list. A move
+      // can change the scene while reusing every projected asset.
+      const previousAssets=this.preview?.scene.generation===scene.generation ? this.preview.assets : null;
+      const assets=previousAssets && previousAssets.length===projection.assets.length
+        && previousAssets.every(({id,blob},i)=>id===projection.assets[i].id&&blob===projection.assets[i].blob)
+        ? previousAssets : projection.assets;
+      this.pendingPreview={revision,value:{scene,assets,renderVersion:revision,roomMedia:media,roomTimers:timers,roomWheels:wheels,roomCalculators:calculators}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
-        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
+        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers,wheels,calculators} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));
       if(target.kind==='canvas')this.camera();
       for(const {roomLocalId} of projection.materials){

@@ -14,9 +14,11 @@ export const emptyCanvasMaterialUsage: CanvasMaterialUsage = {
   legacyFileNames: [],
 };
 
+const materialKinds = ["audio", "video", "interactive-html", "link", "youtube"];
+
 export function isCanvasMaterialElement(element: CanvasMaterialElement) {
   return !element.isDeleted && (element.type === "image"
-    || ["audio", "video", "interactive-html", "link", "youtube"].includes(String(element.customData?.materialKind)));
+    || materialKinds.includes(String(element.customData?.materialKind)));
 }
 
 export function archiveMaterialElements<T extends CanvasMaterialElement>(elements: readonly T[], archivePath: string, legacyFileName?: string): T[] {
@@ -63,4 +65,22 @@ export function sameCanvasMaterialUsage(previous: CanvasMaterialUsage, next: Can
     && previous.legacyFileNames.length === next.legacyFileNames.length
     && previous.archivePaths.every((path, index) => path === next.archivePaths[index])
     && previous.legacyFileNames.every((fileName, index) => fileName === next.legacyFileNames[index]);
+}
+
+// One reader per canvas. Snapshot scalar inputs because native edits can mutate
+// elements in place. Geometry, selection and camera changes cannot affect usage.
+export function createMaterialUsageReader() {
+  let inputs: { archiveMaterialPath: unknown; sourceFileName: unknown }[] = [];
+  let usage = emptyCanvasMaterialUsage;
+  return (materials: readonly CanvasMaterialElement[]) => {
+    if (materials.length === inputs.length && materials.every(({ customData }, index) =>
+      customData?.archiveMaterialPath === inputs[index].archiveMaterialPath
+      && customData?.sourceFileName === inputs[index].sourceFileName)) return usage;
+    inputs = materials.map(({ customData }) => ({
+      archiveMaterialPath: customData?.archiveMaterialPath,
+      sourceFileName: customData?.sourceFileName,
+    }));
+    usage = canvasMaterialUsageFromElements(materials);
+    return usage;
+  };
 }

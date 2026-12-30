@@ -1,6 +1,8 @@
+import {RenameActions} from './RenameActions';
+import { navigateMenu } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Check, ChevronDown, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ArchiveClassDefinition } from "./lesson-catalog";
 
 type Props = {
@@ -9,14 +11,13 @@ type Props = {
   enabled: boolean;
   onSelect(id: string): void;
   onTrash(id: string): void;
-  trashUnavailableReason?: string;
-  onEditStudents(id: string, anchor: DOMRect): void;
+  getTrashUnavailableReason(): string | undefined;
   onSave(id: string, label: string, previousLabel?: string): Promise<void>;
   onContextMenu(event: MouseEvent<HTMLButtonElement>): void;
   onContextKey(event: KeyboardEvent<HTMLButtonElement>): void;
 };
 
-export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, trashUnavailableReason, onEditStudents, onSave, onContextMenu, onContextKey }: Props) {
+export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, getTrashUnavailableReason, onSave, onContextMenu, onContextKey }: Props) {
   useUiLocale();
   const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<{ id: string; previousLabel?: string } | null>(null);
@@ -26,6 +27,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const trashUnavailableReason = open && !editor ? getTrashUnavailableReason() : undefined;
   const active = classes.find((entry) => entry.id === activeId) ?? classes[0];
 
   function close(restoreFocus = false) {
@@ -58,6 +60,11 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
     if (error && !saving) input.current?.focus();
   }, [error, saving]);
 
+  function cancelEdit() {
+    setEditor(null);
+    setError("");
+  }
+
   function beginRename() {
     setName(active.label);
     setError("");
@@ -69,17 +76,10 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
       // Keep editor keys away from canvas shortcuts.
       if (event.key === "Escape") {
         event.stopPropagation();
-        if (editor && !saving) { setEditor(null); setError(""); }
+        if (editor && !saving) cancelEdit();
         else close(true);
       }
-      if (!editor && open && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-        event.preventDefault();
-        const buttons = Array.from(root.current?.querySelectorAll<HTMLButtonElement>(".class-picker-popover button:not(:disabled)") ?? []);
-        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-          : (current + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
-        buttons[index]?.focus();
-      }
+      if (!editor && open) navigateMenu(event, ".class-picker-popover button:not(:disabled)");
     }} onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
     }}>
@@ -112,21 +112,22 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
             onChange={(event) => { setName(event.target.value); setError(""); }}
             aria-invalid={Boolean(error)} aria-describedby={error ? "class-picker-error" : undefined} />
           {error && <p id="class-picker-error" role="alert">{t(error)}</p>}
-          <div className="class-picker-editor-actions">
-            <button type="button" disabled={saving} onClick={() => { setEditor(null); setError(""); }}>{t("Abbrechen")}</button>
-            <button type="submit" disabled={saving || !name.trim()}>{saving ? t("Speichern…") : editor.previousLabel === undefined ? t("Anlegen") : t("Speichern")}</button>
-          </div>
+          {editor.previousLabel === undefined ? <div className="class-picker-editor-actions">
+            <button type="button" disabled={saving} onClick={cancelEdit}>{t("Abbrechen")}</button>
+            <button type="submit" disabled={saving || !name.trim()}>{saving ? t("Speichern…") : t("Anlegen")}</button>
+          </div> : <div className="class-picker-rename-actions">
+            <RenameActions disabled={!name.trim()} saving={saving} onCancel={cancelEdit}/>
+          </div>}
         </form> : <>
           <div className="class-picker-heading">{t("Klassen & Kurse")}</div>
           <div className="class-picker-list">
-            {classes.map((entry) => <button type="button" className="class-picker-option" key={entry.id}
+            {classes.map((entry) => <button type="button" className="class-picker-option" key={entry.id} data-class-id={entry.id}
               aria-current={entry.id === active.id ? "true" : undefined}
               onClick={() => { onSelect(entry.id); close(true); }}>
               <span>{entry.label}</span><Check size={17} aria-hidden="true" style={{ visibility: entry.id === active.id ? "visible" : "hidden" }} />
             </button>)}
           </div>
           <div className="class-picker-actions">
-            <button type="button" disabled={!enabled} onClick={() => { const anchor = trigger.current?.getBoundingClientRect(); close(); if (anchor) onEditStudents(active.id, anchor); }}><Users size={17} aria-hidden="true"/><span>{t("Schüler:innen bearbeiten")}</span></button>
             <button type="button" disabled={!enabled} onClick={() => {
               setName(""); setError(""); setEditor({ id: `class-${crypto.randomUUID()}` });
             }}><Plus size={18} aria-hidden="true" /><span>{t("Klasse oder Kurs anlegen")}</span></button>

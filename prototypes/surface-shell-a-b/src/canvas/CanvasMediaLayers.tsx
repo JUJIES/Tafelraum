@@ -30,7 +30,7 @@ type CanvasMediaLayersProps = Pick<HtmlFrameProps, "onMoveStart"> & {
   activeYouTubePlayerId: string | null;
   onActivateYouTube: ComponentProps<typeof YouTubeCanvasPlayer>["onActivate"];
   htmlInteractions: Pick<HtmlFrameProps, "onUnlock" | "onAnnotationPointerDown" |
-    "onBackgroundPan" | "onMaterialMove" | "onPanWheel" | "onScrollChange" | "onZoomWheel">;
+    "onBackgroundPan" | "onMaterialMove" | "onCanvasWheel" | "onScrollChange">;
 };
 
 export function CanvasMediaLayers({

@@ -34,6 +34,50 @@ try {
  await key('keyDown','z','KeyY');assert.equal(await selected(),'false','German Z is not the Y shortcut');await key('keyUp','z','KeyY');
  await key('keyDown','y','KeyY');assert.equal(await selected(),'true','English Y works too');await key('keyUp','y','KeyY');
  await page.getByRole('button',{name:'Zeiger',exact:true}).click();assert.equal(await selected(),'true');
+ // The first quarter of a held loop must keep fading as the head crosses
+ // the start. A gradient along the endpoint chord used to flip here.
+ await page.mouse.move(840,500);await page.mouse.down();
+ const coverage=await page.evaluate(async()=>{
+   const canvas=document.querySelector('.live-laser-overlay');
+   const ctx=canvas.getContext('2d'), rect=canvas.getBoundingClientRect();
+   const values=[];
+   for(let i=0;i<=36;i++){
+     const angle=i*Math.PI/16, x=670+170*Math.cos(angle), y=500+150*Math.sin(angle);
+     document.elementFromPoint(x,y).dispatchEvent(new PointerEvent('pointermove',{
+       clientX:x,clientY:y,isPrimary:true,pointerType:'mouse',buttons:1,bubbles:true,
+     }));
+     await new Promise(requestAnimationFrame);
+     if(i<14)continue;
+     const scale=canvas.width/rect.width;
+     const pixels=ctx.getImageData((660-rect.left)*scale,(640-rect.top)*scale,20*scale,20*scale).data;
+     let alpha=0;
+     for(let j=3;j<pixels.length;j+=4)alpha+=pixels[j];
+     values.push(alpha);
+   }
+   return values;
+ });
+ await page.mouse.up();
+ assert.ok(coverage[0]>0,'held trail reaches the sampled area');
+ assert.ok(coverage.every((value,i)=>!i||value<=coverage[i-1]+coverage[0]*.05),
+   'closing a loop must not relight its tail: '+coverage);
+ // Dispatch a reversal synchronously so even a fast browser receives
+ // both legs before the next animation frame. The old loop is far above.
+ await page.mouse.move(840,800);await page.mouse.down();
+ const reversal=await page.evaluate(async()=>{
+   const canvas=document.querySelector('.live-laser-overlay');
+   const rect=canvas.getBoundingClientRect();
+   for(const x of [840,380,850]){
+     document.elementFromPoint(x,800).dispatchEvent(new PointerEvent('pointermove',{
+       clientX:x,clientY:800,isPrimary:true,pointerType:'mouse',buttons:1,bubbles:true,
+     }));
+   }
+   await new Promise(requestAnimationFrame);
+   const scale=canvas.width/rect.width;
+   return canvas.getContext('2d').getImageData((590-rect.left)*scale,(790-rect.top)*scale,20*scale,20*scale)
+     .data.some((v,i)=>i%4===3&&v>0);
+ });
+ await page.mouse.up();
+ assert.ok(reversal,'held reversal between frames must leave a trail');
  const camera=()=>page.evaluate(()=>{const s=window.clipFixture.api.getAppState();return {x:s.scrollX,y:s.scrollY};});
  const oldCamera=await camera(), pinnedGeometry=await geometry();
  await page.keyboard.down('Space');assert.equal(await selected(),'false','Space suspends pinned laser immediately after toolbar click');

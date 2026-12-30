@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wann wird es am schnellsten wärmer?</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #172f40; background: white; font: 18px/1.5 system-ui, sans-serif }
+  main { width: 210mm; min-height: 297mm; padding: 10mm 13mm }
+  header { border-top: 5px solid #08786d; padding-top: 12px }
+  header b { color: #07695e; font-size: 15px; letter-spacing: .08em }
+  h1 { margin: 8px 0; font-size: 30px; line-height: 1.25 }
+  p { margin: 10px 0 }
+  figure { margin: 22px 0 }
+  figcaption { margin-bottom: 10px; font-weight: 650 }
+  svg { display: block; width: 680px; height: 260px; margin: auto; font-size: 16px }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums }
+  th, td { padding: 6px; border-bottom: 1px solid #96afb6; text-align: center }
+  th[scope=row] { text-align: left }
+  label { display: block; margin: 22px 0 8px; font-weight: 650 }
+  textarea, .paper { width: 100%; border: 1px solid #69818b; border-radius: 6px }
+  textarea { display: block; color: inherit; background: white; font: inherit; padding: 10px; resize: vertical }
+  .paper { display: none }
+  @page { size: A4 portrait; margin: 10mm 13mm }
+  @media print {
+    main { width: 184mm; min-height: 0; padding: 0 }
+    textarea { display: none }
+    .paper { display: block; height: 44mm }
+  }
+</style>
+<main data-tafelraum-page>
+  <header>
+    <b>WETTER · MESSWERTE VERGLEICHEN</b>
+    <h1>Wann wird es am schnellsten wärmer?</h1>
+    <p>Eine Klasse misst alle zwei Stunden die Lufttemperatur im Schatten auf dem Schulhof. Die Messreihe beginnt um 8 Uhr.</p>
+  </header>
+  <figure>
+    <figcaption>Lufttemperatur auf dem Schulhof</figcaption>
+    <svg aria-hidden="true" viewBox="0 0 680 260" fill="#172f40">
+      <text x="8" y="18" font-weight="650">Temperatur in °C</text>
+      <defs>
+        <marker id="sample" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
+          <circle cx="5" cy="5" r="5" fill="#08786d"/>
+        </marker>
+      </defs>
+      <path stroke="#a8bdc4" fill="none" d="M56 36H648 M56 80H648 M56 124H648 M56 168H648 M56 212H648"/>
+      <g text-anchor="end">
+        <text x="44" y="42">26</text><text x="44" y="86">22</text><text x="44" y="130">18</text>
+        <text x="44" y="174">14</text><text x="44" y="218">10</text>
+      </g>
+      <g text-anchor="middle">
+        <text x="56" y="244">8 Uhr</text><text x="204" y="244">10 Uhr</text><text x="352" y="244">12 Uhr</text>
+        <text x="500" y="244">14 Uhr</text><text x="648" y="244">16 Uhr</text>
+      </g>
+      <polyline marker-start="url(#sample)" marker-mid="url(#sample)" marker-end="url(#sample)" fill="none" stroke="#08786d" stroke-width="3"
+        points="56,190 204,157 352,91 500,58 648,80"/>
+    </svg>
+    <table aria-label="Messwerte auf dem Schulhof">
+      <thead><tr><th scope="row">Uhrzeit</th><th>8 Uhr</th><th>10 Uhr</th><th>12 Uhr</th><th>14 Uhr</th><th>16 Uhr</th></tr></thead>
+      <tbody><tr><th scope="row">Temperatur in °C</th><td>12</td><td>15</td><td>21</td><td>24</td><td>22</td></tr></tbody>
+    </table>
+  </figure>
+  <label for="interval">1 · Zwischen welchen zwei aufeinanderfolgenden Messungen steigt die Temperatur am stärksten?</label>
+  <textarea id="interval" rows="2" maxlength="160"></textarea>
+  <div class="paper" style="height:22mm" aria-hidden="true"></div>
+  <label for="reason">2 · Um wie viel Grad steigt sie in diesem Zeitraum? Zeige deine Rechnung und vergleiche sie mit dem Anstieg von 12 bis 14 Uhr.</label>
+  <textarea id="reason" rows="6" maxlength="800"></textarea>
+  <div class="paper" aria-hidden="true"></div>
+</main>
+<script>
+  const fields = [...document.querySelectorAll("textarea")];
+  window.tafelraumLive = {
+    getState() { return Object.fromEntries(fields.map(field => [field.id, field.value])); },
+    applyState(state) {
+      for (const field of fields) {
+        const value = state?.[field.id];
+        if (typeof value === "string" && value !== field.value) field.value = value.slice(0, field.maxLength);
+      }
+    }
+  };
+  for (const field of fields) field.addEventListener("input", () =>
+    window.dispatchEvent(new CustomEvent("tafelraum:statechange")));
+</script>
+</html>

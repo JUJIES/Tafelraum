@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import { TimerRuntime, timerConfig } from '../widgets/timer.ts';
+import { TimerRuntime, timerConfigs } from '../widgets/timer.ts';
 
 mock.module('@excalidraw/excalidraw', { namedExports: {
   CaptureUpdateAction: { NEVER: 'never', IMMEDIATELY: 'immediately' },
@@ -71,9 +71,9 @@ async function fixture() {
   const runtime = new TimerRuntime({ onConfig: (config, origin) => {
     origins.push(origin);
     api.updateScene({ elements: elements.map(element => ({ ...element, version: element.version + 1,
-      customData: { ...element.customData, timerDurationSeconds: config.durationSeconds, timerSoundEnabled: config.soundEnabled } })), captureUpdate: 'never' });
+      customData: { ...element.customData, timerDurationSeconds: config.durationSeconds, timerSoundEnabled: config.soundEnabled, timerTickEnabled: config.tickEnabled } })), captureUpdate: 'never' });
   } });
-  const sync = () => runtime.reconcile(elements.flatMap(element => { const config = timerConfig(element); return config ? [config] : []; }));
+  const sync = () => runtime.reconcile(timerConfigs(elements));
   sync(); changes.add(sync);
   const host = new RoomCanvasHost(); host.attach(api as any, 'qa'); host.attachTimers(runtime);
   await host.start();host.setCanvas();
@@ -119,5 +119,38 @@ test('Room configuration waits for teacher ink and uses its own history without 
     f.channel.receive({ type: 'history', generation: f.frame.scene.generation, action: 'undo' });
     assert.equal(f.runtime.get('private-native-timer')!.soundEnabled, false);
     assert.equal(f.runtime.get('private-native-timer')!.status, 'ready');
+  } finally { f.cleanup(); }
+});
+test('Room tick changes wait for ink and undo separately from the end alarm', async () => {
+  const f = await fixture();
+  try {
+    const state = () => f.runtime.get('private-native-timer')!;
+    f.action({ type: 'sound', enabled: true });
+    await until(() => state().soundEnabled);
+    f.host.setInkPreview('teacher-stroke');
+    f.action({ type: 'tick', enabled: true });
+    assert.equal(state().tickEnabled, false);
+    f.host.setInkPreview(null);
+    await until(() => state().tickEnabled);
+    f.channel.receive({ type: 'history', generation: f.frame.scene.generation, action: 'undo' });
+    assert.equal(state().tickEnabled, false);
+    assert.equal(state().soundEnabled, true);
+  } finally { f.cleanup(); }
+});
+test('a delayed queue wakeup rejects expired edits even after the teacher releases the pen', async t => {
+  const f = await fixture();
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    f.host.setInkPreview('teacher-stroke');
+    f.action({ type: 'sound', enabled: true });
+    // The host resumes after a stall with pointer-up ahead of the next flush.
+    t.mock.timers.tick(11_000);
+    f.host.setInkPreview(null);
+    await until(() => f.origins.length > 0 || f.channel.sent.some(message => message.type === 'timer-error'));
+    assert.equal(f.runtime.get('private-native-timer')!.soundEnabled, false);
+    assert.deepEqual(f.captures, []);
+    assert.equal(f.channel.sent.filter(message => message.type === 'timer-error').length, 1);
+    f.action({ type: 'sound', enabled: true });
+    assert.equal(f.runtime.get('private-native-timer')!.soundEnabled, true);
   } finally { f.cleanup(); }
 });

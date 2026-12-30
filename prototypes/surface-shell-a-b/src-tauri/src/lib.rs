@@ -1,7 +1,6 @@
 use std::{
     fs::{self, File},
     io::Write,
-    process::{Child, Command},
     sync::{
         atomic::{AtomicU8, Ordering},
         Mutex,
@@ -11,7 +10,7 @@ use std::{
 #[cfg(not(debug_assertions))]
 use std::{
     io::{BufRead, BufReader},
-    process::Stdio,
+    process::{Command, Stdio},
     time::Duration,
 };
 use tauri::{
@@ -66,13 +65,11 @@ fn install_chat_dictation(app: &tauri::App) -> tauri::Result<()> {
     })
 }
 
-struct ServerProcess(Mutex<Option<RunningServer>>);
+mod server_process;
+use server_process::ServerProcess;
+#[cfg(not(debug_assertions))]
+use server_process::{RunningServer, StartStatus};
 
-struct RunningServer {
-    child: Child,
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
-    approval: Option<std::sync::Arc<teacher_ai::ApprovalPipe>>,
-}
 struct UpdateMenuItem(MenuItem<Wry>);
 
 const UPDATE_IDLE: u8 = 0;
@@ -345,24 +342,16 @@ fn confirm_update(app: AppHandle, update: Update) {
                 }
                 owns_persistence = true;
                 persistence_exit::flush(&install_app).await?;
-                update.install(bytes).map_err(|e| e.to_string())
+                let result = update.install(bytes).map_err(|e| e.to_string());
+                #[cfg(not(debug_assertions))]
+                if cfg!(windows) {
+                    if let Err(error) = result {
+                        return Err(recover_after_install_failure(&install_app, error).await);
+                    }
+                }
+                result
             }.await;
             if let Err(error) = install_result {
-                #[cfg(windows)]
-                let error = if owns_persistence {
-                    let stopped = install_app.try_state::<ServerProcess>()
-                        .and_then(|server| server.0.lock().ok().map(|child| child.is_none()))
-                        .unwrap_or(false);
-                    if stopped {
-                        match start_local_server(&install_app) {
-                            Ok(()) => { log_update(&install_app, "Windows-Update fehlgeschlagen; eigener Dienst wird wieder gestartet."); error }
-                            Err(restart_error) => {
-                                log_update(&install_app, format!("Lokaler Wiederanlauf fehlgeschlagen: {restart_error}"));
-                                format!("{error}\nDie Änderungen wurden gespeichert. Bitte Tafelraum neu starten.")
-                            }
-                        }
-                    } else { error }
-                } else { error };
                 if owns_persistence {
                     persistence_exit::release(&install_app);
                     install_app.state::<PersistenceExit>().busy.store(false, Ordering::SeqCst);
@@ -405,6 +394,23 @@ fn request_desktop_update_check(window: tauri::WebviewWindow, app: AppHandle, av
             confirm_update(app, update);
         }
     }
+}
+
+// WKWebView hides the pointer after a handled keydown. Clear only that
+// transient flag. WebKit still owns the cursor shape and the hide/show stack.
+#[tauri::command]
+fn restore_pan_cursor(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    if window.label() == "main" {
+        let teacher = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if teacher.is_focused().unwrap_or(false) {
+                objc2_app_kit::NSCursor::setHiddenUntilMouseMoves(false);
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
 }
 
 #[tauri::command]
@@ -490,11 +496,23 @@ async fn open_room_canvas(app: AppHandle, channel: String) -> Result<(), String>
         let position = monitor.position().to_logical::<f64>(monitor.scale_factor());
         builder = builder.position(position.x + 48.0, position.y + 48.0);
     }
+    #[cfg(target_os = "macos")]
+    let builder = builder.initialization_script(
+        "if (window === window.top && location.pathname === '/room.html') window.__TAFELRAUM_ROOM_DENSITY__ = 2;",
+    );
     let window = builder
         .build()
         .map_err(|error| format!("Room Canvas konnte nicht geöffnet werden: {error}"))?;
     #[cfg(target_os = "macos")]
-    room_fullscreen::install(&window)?;
+    {
+        // Match the fixed logical viewport in room-surface.ts for the lifetime
+        // of this window. Never change magnification during a pointer gesture.
+        if let Err(error) = window.set_zoom(2.0) {
+            let _ = window.destroy();
+            return Err(format!("Room Canvas Zoom: {error}"));
+        }
+        room_fullscreen::install(&window)?;
+    }
     if target_monitor.is_some() {
         // Placement is established before macOS creates the window's fullscreen Space.
         if let Err(error) = window.set_fullscreen(true) {
@@ -664,7 +682,39 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
 }
 
 #[cfg(not(debug_assertions))]
+async fn recover_after_install_failure(app: &AppHandle, error: String) -> String {
+    // The Windows pre-exit hook only runs after successful extraction.
+    let Some(server) = app.try_state::<ServerProcess>() else { return error; };
+    if !server.0.lock().is_ok_and(|slot| slot.is_none()) { return error; }
+    let handle = app.clone();
+    let recovery = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let pid = launch_local_server(&handle, Some(sender)).map_err(|e| e.to_string())?;
+        let server = handle.state::<ServerProcess>();
+        if !server.wait_for_restart(pid, receiver, Duration::from_secs(30)) {
+            return Err("Lokaler Dienst nicht verfügbar".into());
+        }
+        // Keep the edit guard until the replacement can serve the reload.
+        // Reload renews the process-scoped capabilities of interactive materials.
+        let window = handle.get_webview_window("main").ok_or("Lehreransicht nicht verfügbar")?;
+        window.reload().map_err(|e| e.to_string())
+    }).await;
+    if matches!(recovery, Ok(Ok(()))) {
+        log_update(app, "Windows-Update fehlgeschlagen; eigener Dienst wieder gestartet.");
+        error
+    } else {
+        log_update(app, format!("Lokaler Wiederanlauf fehlgeschlagen: {recovery:?}"));
+        format!("{error}\nDie Änderungen wurden gespeichert. Bitte Tafelraum neu starten.")
+    }
+}
+
+#[cfg(not(debug_assertions))]
 fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    launch_local_server(app, None).map(|_| ())
+}
+
+#[cfg(not(debug_assertions))]
+fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender<bool>>) -> Result<u32, Box<dyn std::error::Error>> {
     let handle = app.clone();
     if let Some(server) = app.try_state::<ServerProcess>() {
         if server.0.lock().map_err(|_| "Lokaler Dienst nicht verfügbar")?.is_some() {
@@ -717,8 +767,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
         .spawn()?;
-    #[cfg(target_os = "macos")]
-    let ai_pid = child.id();
+    let pid = child.id();
     #[cfg(target_os = "macos")]
     let approval = if native_ai {
         child.stdin.take().map(teacher_ai::ApprovalPipe::new).map(std::sync::Arc::new)
@@ -745,21 +794,27 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         let mut line = String::new();
         let ready = reader.read_line(&mut line).is_ok()
             && line.trim() == format!("TAFELRAUM_READY {local_port}");
-        if !ready {
-            #[cfg(target_os = "macos")]
-            if let Some(pipe) = &approval {
-                pipe.disconnect();
-            }
-            show_message(
-                &handle,
-                "Tafelraum konnte nicht starten",
-                "Der lokale Tafelraum-Dienst konnte nicht geöffnet werden. Details stehen im lokalen Protokollordner.",
-                MessageDialogKind::Error,
-            );
+        // A recovery reply belongs only to its waiting updater. Never enqueue
+        // a second navigation after a timeout has released the teacher view.
+        if let Some(sender) = recovery {
+            let _ = sender.send(ready);
             return;
         }
         let window_handle = handle.clone();
         let _ = handle.run_on_main_thread(move || {
+            match window_handle.state::<ServerProcess>().start_status(pid, ready) {
+                StartStatus::Cancelled => return,
+                StartStatus::Failed => {
+                    show_message(
+                        &window_handle,
+                        "Tafelraum konnte nicht starten",
+                        "Der lokale Tafelraum-Dienst konnte nicht geöffnet werden. Details stehen im lokalen Protokollordner.",
+                        MessageDialogKind::Error,
+                    );
+                    return;
+                }
+                StartStatus::Ready => {}
+            }
             if let Some(window) = window_handle.get_webview_window("main") {
                 if let Ok(url) = format!("http://127.0.0.1:{local_port}/").parse() {
                     if window.navigate(url).is_ok() {
@@ -771,6 +826,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 }
             }
         });
+        if !ready { return; }
         #[cfg(target_os = "macos")]
         if let Some(pipe) = approval {
             // Keychain may block the approval worker. Keep reading the same
@@ -779,7 +835,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
             let approval = pipe.clone();
             std::thread::spawn(move || {
                 for (line, generation) in pending {
-                    teacher_ai::answer(&handle, ai_pid, &line, &approval, generation);
+                    teacher_ai::answer(&handle, pid, &line, &approval, generation);
                 }
             });
             loop {
@@ -801,7 +857,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
             pipe.disconnect();
         }
     });
-    Ok(())
+    Ok(pid)
 }
 
 #[cfg(debug_assertions)]
@@ -811,36 +867,8 @@ fn start_local_server(_app: &AppHandle) -> Result<(), Box<dyn std::error::Error>
 
 fn stop_local_server(app: &AppHandle) {
     if let Some(server) = app.try_state::<ServerProcess>() {
-        if let Ok(mut child) = server.0.lock() {
-            if let Some(server) = child.take() {
-                #[cfg(all(target_os = "macos", not(debug_assertions)))]
-                if let Some(approval) = server.approval {
-                    approval.disconnect();
-                }
-                let mut child = server.child;
-                if app.state::<DesktopRelease>().channel == "qa-lesson-chat" {
-                    drop(child.stdin.take());
-                    for _ in 0..80 {
-                        if matches!(child.try_wait(), Ok(Some(_))) { return; }
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                    }
-                }
-                #[cfg(unix)]
-                if app.state::<DesktopRelease>().supports_teacher_chat()
-                {
-                    if std::process::Command::new("/bin/kill")
-                        .args(["-TERM", &child.id().to_string()]).status().is_ok_and(|status| status.success())
-                    {
-                        for _ in 0..80 {
-                            if matches!(child.try_wait(), Ok(Some(_))) { return; }
-                            std::thread::sleep(std::time::Duration::from_millis(100));
-                        }
-                    }
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        let release = app.state::<DesktopRelease>();
+        server.stop(release.channel == "qa-lesson-chat", release.supports_teacher_chat());
     }
 }
 
@@ -869,6 +897,7 @@ pub fn run() {
             desktop_print::print_desktop_webview,
             chat_audio::save_chat_audio,
             canvas_snapshot::capture_teacher_canvas,
+            restore_pan_cursor,
             open_external_web_url,
             room_display_inventory,
             room_display_transition,
@@ -966,6 +995,7 @@ fn request_saved_exit(app: &AppHandle) {
                 app.exit(0);
             }
             Err(error) => {
+                persistence_exit::release(&app);
                 app.state::<PersistenceExit>().busy.store(false, Ordering::SeqCst);
                 show_message(&app, "Nicht gespeichert", error, MessageDialogKind::Error);
             }

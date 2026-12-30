@@ -2,7 +2,7 @@ import {useEffect, useRef, useState, type RefObject} from 'react';
 import {Mic} from 'lucide-react';
 import {t, useUiLocale} from './i18n';
 
-export function ChatDictation({input, disabled}: {input: RefObject<HTMLTextAreaElement | null>; disabled: boolean}) {
+export function ChatDictation({input, disabled, preview}: {preview?: boolean; input: RefObject<HTMLTextAreaElement | null>; disabled: boolean}) {
   useUiLocale();
   const [available, setAvailable] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -27,10 +27,10 @@ export function ChatDictation({input, disabled}: {input: RefObject<HTMLTextAreaE
     };
   }, []);
 
-  if (!available) return null;
+  if (!available && !preview) return null;
   const label = t('Diktieren');
   return <>
-    <button ref={button} className="action-button icon-only chat-dictation" type="button" disabled={disabled}
+    <button ref={button} className="action-button icon-only chat-dictation" type="button" disabled={preview || disabled}
       onMouseDown={event => {
         if (event.button === 0) event.preventDefault();
       }}

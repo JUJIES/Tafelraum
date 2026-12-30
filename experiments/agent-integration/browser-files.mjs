@@ -87,9 +87,10 @@ export function browserFiles(workspace, captures, retrieve = publicFile) {
       if (!file) return;
       return save({...file, source:observed.source}, signal);
     }
-    if (url && pdf?.href !== url) {
+    // Compare the same checked address that was approved and fetched, including UTM removal.
+    const address = url && fileAddress(webURL(url), Boolean(observed));
+    if (url && (!address || pdf?.href !== address)) {
       pdf = undefined;
-      const address = fileAddress(webURL(url), Boolean(observed));
       if (!address) throw Error();
       const target = new URL(address);
       const source = cleanSource(target) ?? observed?.source;

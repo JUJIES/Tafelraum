@@ -10,6 +10,44 @@ For an optional listening reference, see [A change of plans · edits A–E](READ
 Compare a local tempo edit with a fresh take and hear how the teacher’s
 preferred version combines both. Use the example only when helpful.
 
+## Independent listening with native agents
+
+In a child without listen_to_audio, use this complete Code Mode example
+for a short assigned mono PCM WAV. Read blocks even for a 20-second file.
+A single large shell result can be truncated. Never print the bytes.
+
+```js
+const file = "dialog.wav"
+if (!/^[A-Za-z0-9_-]+[.]wav$/.test(file)) throw Error("Use a simple WAV name")
+let data = ""
+for (let i = 0; i < 16; i++) {
+  const part = await tools.exec_command({
+    cmd: `dd if=${file} bs=600000 count=1 skip=${i} 2>/dev/null | base64`,
+    max_output_tokens: 1100000
+  })
+  const block = part.output.trim()
+  if (part.exit_code !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(block)) throw Error("Incomplete WAV")
+  data += block
+  if (block.length < 800000 || block.endsWith("=")) break
+  if (i === 15) throw Error("Use a shorter excerpt")
+}
+if (!data.startsWith("UklGR")) throw Error("Expected WAV")
+audio({type:"audio", mimeType:"audio/wav", data})
+```
+
+For a blind check, a fresh agent (fork_turns="none") can hear the finished
+mix and answer just the learner questions. Give it the relative WAV name,
+level and listening goal. Withhold the script, keys and earlier messages.
+The workspace is shared, so this is instructional separation, not a private
+sandbox. Ask for audible evidence, time positions and uncertainty. Compare
+answers with the key yourself. For delivery or edit feedback where the script
+is useful, a context fork can instead inherit a clip already heard by the
+parent. Recheck changed joins after edits.
+
+Longer recordings may need excerpts around the relevant transitions.
+An omitted or rejected audio item is not evidence that the file was heard.
+
+
 ## Script and scene
 
 Decide what each person knows and wants, what changes and which words
@@ -24,14 +62,34 @@ dense lines aloud in thought groups. For learners, simplify the wording
 or drop incidental detail before asking a voice to fit too much into a turn.
 Keep any required wording and learning targets intact.
 
-## Direct GPT-Realtime-2.1
+## Produce or revise a listening task
 
-Choose independent takes for isolated or replaceable lines. For audible
-reactions, the integrated `synthesize_speech` tool offers `dialogue: true`
-with two to eight turns and at least two voices. Each voice keeps one
-session per batch. At a voice change, the next speaker receives the
-preceding take and its text. Context can add input charges. Start a new
-batch at a scene break if needed. The standalone CLI uses independent takes.
+Keep choices about content, roles and delivery with the author. Give the
+teacher the requested results and a brief note about unresolved issues.
+Keep alternate takes, technical checks and working notes in the workspace.
+
+- **From audio** — reopen the recording and listen before writing questions.
+  Base each solution on what can actually be heard. Record a supporting
+  phrase and time in working notes. A supplied script can differ from the take.
+- **From a worksheet** — read the questions and solution first. Preserve fixed
+  answers and exact discriminators such as *fifteen* versus *fifty*. Draft
+  a natural conversation, then answer the questions from the final audio
+  without consulting the key. Compare with the key. Resolve contradictions
+  before offering the pair. Flag any constraint that needs a teacher decision.
+- **Explanation** — group complete thoughts and keep narration tied to the
+  correct visual scene. Recompute cue times after a change.
+- **Podcast** — plan distinct arguments, responses and a conclusion. Let
+  the roles shape the wording, then send the agreed lines in order.
+  Describe fiction honestly. Check facts before turning claims into exercises.
+
+## Record speech
+
+Use independent takes for isolated or replaceable lines. For a dialogue
+use `synthesize_speech` with `dialogue: true`, two to eight turns and at
+least two voices. GPT-Live-1.2 uses a fresh connection per approved line
+with the preceding script as silent context. Keep roles stable across
+batches. Legacy Realtime keeps a session per voice and sends the previous
+partner audio on voice changes. The standalone CLI remains independent.
 
 For a multi-turn performance, use the layers that help the scene. The
 tool combines them in order. Each note can contain up to 500 characters.
@@ -153,13 +211,35 @@ The same interval is available to the listening tool without `wordCount`.
 - A local FFmpeg `atempo` edit can preserve a performance when a phrase
   rushes. Quiet boundaries help avoid audible joins. A whole-mix tempo
   change suits a scene-wide issue. Slowing cannot restore missing words.
-- `retake_dialogue_line` offers a paid alternative for unclear delivery
-  under active media automation. It takes the original WAV `path` from this
-  turn and a revised `direction` including any turn cue still needed. It
-  retains script, scene, role and voice. A fresh session receives the
-  preceding partner audio and script on a voice change, without the full
-  history. Listening alone never authorizes payment. Never repeat an
-  uncertain charge.
+- Use `edit_speech` when available to assemble a new local WAV. Each
+  entry in `clips` takes a workspace path and optional `startSeconds`,
+  `durationSeconds` (up to 180 per clip), `tempo` or `pauseAfter`.
+  Extra pause adds to existing quiet. For a slower explanation try a small
+  tempo adjustment on the affected phrase. Listen for artifacts. For
+  different emphasis, prefer a new delivery. Keep precise wording.
+- For a later turn reopen the finished recording. Measure quiet boundaries
+  and replace only the requested interval with an approved new take.
+  Example for replacing seconds 8–12 and extending the following gap:
+  `{"clips":[{"path":"old.wav","durationSeconds":8},{"path":"new.wav","pauseAfter":0.4},{"path":"old.wav","startSeconds":12}]}`.
+  Check the returned timeline. Keep the original until the edit passes.
+  For a new performance reuse the role's voice, accent and profile. Adjust
+  the turn cue. Compare the same speaker across the cut, including pace,
+  loudness and register. If the join is conspicuous, keep the original and
+  explain the issue. Respect a declined recording. Never splice isolated
+  words to simulate a new line.
+- In the same turn `retake_dialogue_line` takes an original dialogue WAV
+  `path`, revised `direction` and optional replacement `text`. It keeps
+  scene, voice and profile. It requires active speech automation. If a
+  change affects a short exchange, consider recording that scene together.
+  For a longer piece compare the new line with its neighbours, then expand
+  the affected block only if needed and authorized. Never retry an uncertain
+  charge. Do not claim a listening check if audio input was unavailable.
+- Before recording a revision, reopen the source and separate the requested
+  change from fixed constraints. Recompute consequences such as intervals
+  and totals. Preserve unrelated facts, question targets and order. Revise
+  dependent lines and answers together. If fixed constraints conflict, ask
+  which to relax before spending on speech. Check the final recording against
+  the revised questions, key and transcript. Flag inaccessible source material.
 
 **Comparing revisions.** Keep originals available. For any proposed fix,
 the same words in both versions are a useful comparison. Adjust the clip

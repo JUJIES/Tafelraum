@@ -8,12 +8,12 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
-  const {model, effort, models = []} = chat.status ?? {};
+  const {model, effort, models = []} = chat.practiceModels ?? chat.status ?? {};
   const current = models.find(item => item.slug === model);
   const label = current?.label ?? model;
   const compact = label?.replace(/^gpt-(\d+\.\d+)[ -](astra|sol)$/i, (_, version, name) =>
     name[0].toUpperCase() + name.slice(1).toLowerCase() + ' ' + version);
-  const locked = disabled || chat.busy || chat.switchingModel || !!chat.pending;
+  const locked = !chat.practiceModels && (disabled || chat.busy || chat.switchingModel || !!chat.pending);
   useLayoutEffect(() => {
     if (open) root.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll: true});
   }, [open]);
@@ -30,14 +30,17 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
     };
   }, [open]);
   useEffect(() => { setOpen(false); setError(false); }, [chat.connectionId, model, chat.conversation?.id]);
-  if (!chat.connected || !label) return null;
+  if ((!chat.connected && !chat.practiceModels) || !label) return null;
   async function choose(slug: string, level?: string) {
+    if (chat.practiceModels) return;
+    const currentView = () => chat.isCurrent(chat.conversation?.id, chat.connectionId);
     setError(false);
     try {
       if (model !== slug || (level && effort !== level)) await chat.changeModel(slug, level);
+      if (!currentView()) return;
       setOpen(false);
       trigger.current?.focus();
-    } catch { setError(true); }
+    } catch { if (currentView()) setError(true); }
   }
   if (!current || (models.length < 2 && !current.efforts?.length)) return <span className="chat-model-name" title={label}>{compact}</span>;
   return <div ref={root} className="chat-model-choice" onKeyDown={event => {
@@ -48,13 +51,13 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
       trigger.current?.focus();
     }
   }}>
-    <button ref={trigger} type="button" className="action-button chat-model-trigger" aria-expanded={open}
+    <button ref={trigger} type="button" data-ui="model-trigger" className="action-button chat-model-trigger" aria-expanded={open}
       aria-label={t('Modell auswählen') + ' · ' + label} title={label} disabled={locked}
       onClick={() => { setError(false); setOpen(!open); }}>
       <SlidersHorizontal size={17} aria-hidden="true"/><span>{compact}</span><ChevronDown size={13} aria-hidden="true"/>
     </button>
-    {open && <div className="chat-model-list" role="group" aria-label={t('Modell auswählen')}>
-      {!!current.efforts?.length && <label className="chat-model-effort">
+    {open && <div data-ui="model-list" className="chat-model-list" role="group" aria-label={t('Modell auswählen')}>
+      {!!current.efforts?.length && <label data-ui="model-effort" className="chat-model-effort">
         {t('Denkaufwand')}
         <select value={effort} disabled={locked} onChange={event => void choose(current.slug, event.target.value)}>
           {current.efforts.map(level => <option key={level} value={level}>{level}</option>)}

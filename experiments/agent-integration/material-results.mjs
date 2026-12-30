@@ -3,12 +3,16 @@ import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, open, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {basename, dirname, extname, join} from 'node:path';
 import {preserveWorksheetProofs, describeStoredProofs, viewWorksheetProof} from './worksheet-proofs.mjs';
-import {materialHeaderType} from './lesson-files.mjs';
-import {mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
+import {viewVideo} from './video-context.mjs';
+import {attachmentInput, attachmentMaxBytes, materialHeaderType, verifiedContext} from './lesson-files.mjs';
+import {listenToAudio, mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
 import {workingCopy} from './working-copy.mjs';
 import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
 import {archiveMaterialPath, withMaterialSnapshot, bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
 
+import {serverModule} from './host-layout.mjs';
+
+const {linkPlacementHint} = await import(serverModule('archive-server.mjs'));
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const versionPattern = /^h:[a-f0-9]{64}$/;
 const previewLimit = 16 * 1024 * 1024;
@@ -97,7 +101,7 @@ function safeLink(value) {
 
 // A single frozen file or digital package has one verifiable archive counterpart.
 export function recoverableMaterial(artifact) {
-  return ['audio', 'image', 'video', 'interactive'].includes(artifact.kind) && artifact.files?.length === 1;
+  return isPdf(artifact) || (['audio', 'image', 'video', 'interactive'].includes(artifact.kind) && artifact.files?.length === 1);
 }
 
 // Keep the last receipt readable by older hosts. A pending write must be
@@ -119,6 +123,9 @@ export function projectMaterialResult(artifact, available, inProgress = false, l
   if (!available) return {id, kind, title: 'Materialergebnis', status: 'unavailable'};
   const status = adoption?.status === 'confirmed' ? 'confirmed' : inProgress ? 'pending' : adoption ? 'uncertain' : 'ready';
   return {id, title, kind, status,
+    ...(kind === 'link' && linkPlacementHint(artifact.url)),
+    ...(kind === 'worksheet' && artifact.orientation && {orientation: artifact.orientation}),
+    ...(kind === 'interactive' && artifact.defaultViewport && {defaultViewport: artifact.defaultViewport}),
     ...(isPdf(artifact) && {pdf: true, preview: true}),
     ...(status === 'uncertain' && recoverableMaterial(artifact) && {recoverable: true}),
     ...(artifact.revisionOf && {revisionOf: artifact.revisionOf}),
@@ -179,7 +186,10 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     const {directory, verify} = await folder(conversationId, id, true);
     try {
       const files = [];
+      let verifyZoom = false;
       let hasAudio = false;
+      let defaultViewport;
+      let orientation;
       let kind = request.kind;
       let type;
       for (const source of request.files) {
@@ -192,9 +202,15 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         const file = await copy({sourceRoot: source.root, sourcePath: source.path, destinationRoot: directory,
           packageFolder: source.packageFolder, signal});
         if (source.version && source.version !== file.version) throw Error('Der geprüfte Materialstand wurde geändert.');
+        if (kind === 'worksheet' && !files.length) {
+          const manifest = JSON.parse(await readFile(join(directory, name, 'manifest.json'), {encoding: 'utf8', signal}));
+          if (['portrait', 'landscape'].includes(manifest.print?.orientation)) orientation = manifest.print.orientation;
+        }
         if (file.packageFolder && kind === 'interactive') {
           const folder = join(directory, name);
-          const {files: inventory} = await checkDigitalPackage(getKit(), folder, signal);
+          const {files: inventory, defaultViewport: viewport, verifyZoom: required} = await checkDigitalPackage(getKit(), folder, signal);
+          verifyZoom = !request.revisionOf || required;
+          defaultViewport = viewport;
           hasAudio = await packageHasAudio(folder, inventory, signal);
         }
         if (kind === 'video') hasAudio = await videoHasAudio(join(directory, name), signal);
@@ -203,7 +219,10 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       let preview;
       if (kind === 'interactive') {
         const {results} = await inspectMaterial({workspace: directory, directory: files[0].name,
-          actions: [{type: 'screenshot'}], signal}).catch(() => ({results: []}));
+          actions: [{type: 'screenshot'}], signal, verifyZoom}).catch(error => {
+          if (verifyZoom) throw error;
+          return {results: []};
+        });
         const screenshot = results.find(item => item.type === 'screenshot');
         if (screenshot) preview = await copy({sourceRoot: directory, sourcePath: screenshot.path, destinationRoot: '',
           packageFolder: false, signal});
@@ -232,7 +251,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         : undefined;
       await verify();
       signal.throwIfAborted();
-      const result = {id, title, kind, files, ...(hasAudio && {hasAudio}), ...(proofs && {proofs}), ...(request.revisionOf && {revisionOf: request.revisionOf}), ...(type && {type}), ...(preview && {preview})};
+      const result = {id, title, kind, files, ...(orientation && {orientation}), ...(defaultViewport && {defaultViewport}), ...(hasAudio && {hasAudio}), ...(proofs && {proofs}), ...(request.revisionOf && {revisionOf: request.revisionOf}), ...(type && {type}), ...(preview && {preview})};
       // A file can be edited in the workspace before it is offered. Only collapse
       // previews when the frozen copy matches this turn's generated bytes.
       const match = files.length === 1 && !preview && /^media-([a-f0-9-]{36})\.(png|wav)$/.exec(files[0].name);
@@ -327,6 +346,38 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
 
   return {
     offer,
+    // A chat text source is read-only. Keep its original name as metadata.
+    // Even HTML source never becomes a browser resource or importable offer.
+    async preserveTextSource(conversationId, file, signal) {
+      const {id, name, size, type, data} = verifiedContext(file, file.id);
+      if (type !== 'text/plain') throw Error('Kein Textanhang.');
+      const snapshotId = randomUUID();
+      const {directory, verify} = await folder(conversationId, snapshotId, true);
+      try {
+        await withMaterialStaging('tafelraum-chat-text-', async root => {
+          await writeFile(join(root, 'source.txt'), Buffer.from(data, 'base64'), {flag: 'wx', mode: 0o600, signal});
+          await verify();
+          await copy({sourceRoot: root, sourcePath: 'source.txt', destinationRoot: directory,
+            packageFolder: false, signal, maxBytes: attachmentMaxBytes});
+        });
+        await verify();
+        return {snapshotId, id, name, size, type};
+      } catch (error) {
+        if (await verify().then(() => true, () => false)) await rm(directory, {recursive: true, force: true});
+        throw error;
+      }
+    },
+    async readTextSource(conversationId, source, signal) {
+      const {directory, verify} = await folder(conversationId, source.snapshotId);
+      await verify();
+      return withMaterialSnapshot({sourceRoot: directory, sourcePath: 'source.txt', packageFolder: false,
+        maxBytes: attachmentMaxBytes, timeout: 30_000, signal}, async path => {
+        const data = await readFile(path, {encoding: 'base64', signal});
+        await verify();
+        if (source.type !== 'text/plain') throw Error('Kein Textanhang.');
+        return verifiedContext({...source, data}, source.id);
+      });
+    },
     // Teacher uploads use the same verified snapshot and deletion scope as
     // generated files, but are never listed as agent results or revisions.
     async preserveUpload(conversationId, file, signal) {
@@ -343,12 +394,49 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     async checkWorkingCopy(conversationId, artifact, signal) {
       return verifiedFiles(conversationId, artifact, editableFiles(artifact), signal, '');
     },
+    // Inspect an immutable snapshot. Never reopen in the author's scratch or
+    // register an editable revision just to read an earlier result.
+    async inspect(conversationId, artifact, args, signal, audioInput) {
+      const files = editableFiles(artifact);
+      const page = args.page ?? 1;
+      if (!Number.isSafeInteger(page) || page < 1) throw Error('Ungültige Seite.');
+      if (artifact.kind === 'worksheet' && artifact.proofs) {
+        const roles = args.role ? [args.role] : ['worksheet', 'solution'];
+        const result = [];
+        for (const role of roles) {
+          if (!['worksheet','solution'].includes(role)) throw Error('Unbekannte Materialrolle.');
+          const pages = artifact.proofs.members.find(member => member.role === role)?.actualPages;
+          result.push({type:'inputText',text:JSON.stringify({role, page, pages})},
+            ...await this.readProof(conversationId, artifact, {proofId:artifact.proofs.id, page:role+'-print', number:page}, signal));
+        }
+        return result;
+      }
+      const file = files[args.role === 'solution' ? 1 : 0];
+      if (!file) throw Error('Unbekannte Materialrolle.');
+      if (file.packageFolder) return snapshot(conversationId, artifact, files, signal, async workspace => {
+        const report = await inspectMaterial({workspace, directory:file.name, actions:args.actions ?? [{type:'read'}], signal});
+        return [{type:'inputText',text:JSON.stringify(report)}];
+      });
+      const type = fileType(file.name);
+      if (type.startsWith('audio/') || type.startsWith('video/')) {
+        return snapshot(conversationId, artifact, files, signal, workspace =>
+          withMaterialStaging('tafelraum-review-', staging => {
+            const clip = {path:file.name, startSeconds:args.startSeconds, durationSeconds:args.durationSeconds};
+            if (type.startsWith('video/')) return viewVideo(workspace, staging, clip, signal, audioInput);
+            if (!audioInput) throw Error('Das Modell unterstützt hier keinen Ton.');
+            return listenToAudio(workspace, staging, clip, signal);
+          }));
+      }
+      const preview = await this.preview(conversationId, artifact, signal);
+      return attachmentInput({...preview, id:artifact.id, size:Buffer.byteLength(preview.data,'base64')},
+        {page, offset:args.offset, signal, visual:true});
+    },
     async workingCopy(conversationId, artifact, workspace, signal) {
       const copy = await snapshot(conversationId, artifact, editableFiles(artifact), signal,
         staging => workingCopy({staging, artifact, workspace, signal}));
       if (artifact.kind !== 'worksheet') return copy;
       return {...copy, staged: false,
-        hint: 'Arbeitskopie. Vor der Platzierung beide Pfade mit stage_worksheet_pair prüfen. Unverändertes Original mit revision=false kann vorhandene Belege nutzen.',
+        hint: 'Arbeitskopie. Vor der Platzierung beide Pfade mit stage_worksheet_pair prüfen. Unveränderte Originale können vorhandene Belege nutzen.',
         ...(artifact.proofs ? describeStoredProofs(artifact.proofs) : {proofsAvailable: false})};
     },
     async restoreWorksheetProofs(conversationId, artifact, destination, signal) {
@@ -443,7 +531,6 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       if (artifact.kind === 'link') {
         await beforeWrite();
         await verify();
-        // The CLI's optional title also renames an existing link found by URL.
         // The offered title belongs to the card. Adoption only adds the link.
         return [reference(await lessons.archiveCommand('link', {lesson: lessonId, link: safeLink(artifact.url)}, signal))];
       }
@@ -458,7 +545,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
           }
           return result.installed.map(({path, validation}) => ({kind: 'material', lessonId, path, title: validation.title}));
         }
-        if (recoveryBasis && (recoverableMaterial(artifact) || isPdf(artifact))) {
+        if (recoveryBasis && recoverableMaterial(artifact)) {
           const existing = await recoverMaterial(artifact, sources[0], lessonId, recoveryBasis, lessons, signal);
           await verify();
           if (existing) return [existing];

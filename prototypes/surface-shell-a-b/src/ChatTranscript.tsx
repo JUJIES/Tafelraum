@@ -18,6 +18,8 @@ export function ChatTranscript({url, initial, attach, close, error}: {
   url?: string; initial: string; error?: string; attach(file: File): Promise<boolean | undefined>; close(): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
   const [link, setLink] = useState(url ?? '');
   const [text, setText] = useState(initial);
   const [failed, setFailed] = useState(false);
@@ -31,15 +33,26 @@ export function ChatTranscript({url, initial, attach, close, error}: {
     return () => dialog.close();
   }, []);
   return <dialog ref={ref} className="interactive-reset-dialog chat-transcript" aria-labelledby="transcript-title"
-    onKeyDown={event => event.stopPropagation()} onCancel={close}>
+    onKeyDown={event => event.stopPropagation()} onCancel={event => {
+      if (submitting.current) event.preventDefault();
+      else close();
+    }}>
     <form onSubmit={async event => {
       event.preventDefault();
-      if (invalid || tooLarge || !text.trim()) return;
-      if (await attach(new File([content], source ? transcriptName(source.videoId) : 'Transkript.txt', {type:'text/plain'}))) close();
+      if (submitting.current || invalid || tooLarge || !text.trim()) return;
+      submitting.current = true;
+      setPending(true);
+      try {
+        const file = new File([content], source ? transcriptName(source.videoId) : 'Transkript.txt', {type:'text/plain'});
+        if (await attach(file) && ref.current?.open) close();
+      } finally {
+        submitting.current = false;
+        setPending(false);
+      }
     }}>
       <h2 id="transcript-title">{t('Transkript einfügen')}</h2>
       <label>{t('YouTube-Link (optional)')}
-        <input type="url" value={link} placeholder="https://youtu.be/…" aria-invalid={invalid}
+        <input type="url" value={link} readOnly={pending} placeholder="https://youtu.be/…" aria-invalid={invalid}
           onChange={event => {setLink(event.target.value); setFailed(false);}}/>
       </label>
       {invalid && <span role="alert">{t('Bitte einen gültigen YouTube-Link einfügen.')}</span>}
@@ -48,14 +61,14 @@ export function ChatTranscript({url, initial, attach, close, error}: {
         <ExternalLink size={16}/>{t('Auf YouTube öffnen')}</button>}
       {failed && <span role="alert">{t('Link konnte nicht geöffnet werden.')}</span>}
       <label>{t('Transkript mit oder ohne Zeitangaben')}
-        <textarea value={text} autoFocus rows={7} onChange={event => setText(event.target.value)}
+        <textarea value={text} readOnly={pending} autoFocus rows={7} onChange={event => setText(event.target.value)}
           placeholder={t('Bei YouTube unter „Transkript anzeigen“ den verfügbaren Text kopieren und hier einfügen.')}/>
       </label>
       {error && <span role="alert">{t(error)}</span>}
       {tooLarge && <span role="alert">{t('Anhänge dürfen jeweils höchstens 3 MB groß sein.')}</span>}
       <div className="interactive-reset-dialog__actions">
-        <button type="button" onClick={close}>{t('Abbrechen')}</button>
-        <button type="submit" disabled={invalid || tooLarge || !text.trim()}>{t('Anhängen')}</button>
+        <button type="button" disabled={pending} onClick={close}>{t('Abbrechen')}</button>
+        <button type="submit" disabled={pending || invalid || tooLarge || !text.trim()}>{t('Anhängen')}</button>
       </div>
     </form>
   </dialog>;

@@ -1,11 +1,12 @@
+import {openNativeMemory} from './native-memory.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile, lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {setTimeout as delay} from 'node:timers/promises';
 import {setImmediate as flush} from 'node:timers/promises';
+import {createPoll} from './test-support/poll.mjs';
 import {createCodexSession} from './codex-session.mjs';
 
 const login = {type: 'chatgpt', authUrl: 'https://auth.openai.com/oauth/authorize?state=synthetic', loginId: 'attempt'};
@@ -158,14 +159,81 @@ test('refuse a pre-existing account without signing it out or opening a browser'
   assert.equal(f.grants.length, 0);
 });
 
-test('closing a pending restart cannot create a new login process during shutdown', async () => {
+test('a duplicate login cannot replace a pending attempt during shutdown', async () => {
   const f = fixture();
   await f.session.begin();
-  const restart = f.session.begin();
+  await assert.rejects(f.session.begin(), /bereits aktiv/);
   await f.session.close();
-  await assert.rejects(restart, /beendet/);
+  await assert.rejects(f.session.begin(), /beendet/);
   assert.equal(f.calls.filter(call => call === 'account/login/start').length, 1);
   assert.equal(f.session.status().phase, 'disconnected');
+});
+
+const deviceLogin = {type: 'chatgptDeviceCode', loginId: login.loginId,
+  verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-1234'};
+
+test('a catalogue timeout retries once after rechecking the recipient without restarting OAuth', async () => {
+  for (const outcome of ['success', 'timeout', 'changed']) {
+    let calls = 0;
+    const f = fixture({
+      'account/read': () => calls && outcome === 'changed' ? {...account, userId: 'other'} : account,
+      'model/list': () => {
+        if (++calls === 1 || outcome === 'timeout') throw Object.assign(Error(), {rpcTimeout: true});
+        return {data: [model]};
+      },
+    });
+    await f.session.begin();
+    await f.complete();
+    assert.equal(calls, outcome === 'changed' ? 1 : 2);
+    assert.equal(f.calls.filter(method => method === 'account/login/start').length, 1);
+    assert.equal(f.session.status().phase, outcome === 'success' ? 'connected' : 'error');
+    await f.session.close();
+  }
+});
+
+test('device approval uses the same identity checks and clears the code before activation', async () => {
+  const f = fixture({'account/login/start': params => {
+    assert.deepEqual(params, {type: deviceLogin.type});
+    return deviceLogin;
+  }});
+  assert.equal(await f.session.begin(deviceLogin.type), undefined);
+  const {attemptId, device} = f.session.status();
+  assert.equal(device.userCode, deviceLogin.userCode);
+  await assert.rejects(f.session.cancel('stale'));
+  await f.complete({loginId: 'stale'});
+  assert.equal(f.grants.length, 0);
+  await f.complete();
+  assert.equal(f.session.status().phase, 'connected');
+  assert.equal(f.session.status().device, undefined);
+  await assert.rejects(f.session.cancel(attemptId));
+  assert.equal(f.grants.length, 1);
+  await f.session.close();
+});
+
+test('device cancellation, rejection and timeout clear the attempt and fence late approvals', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const reason of ['cancel', 'reject', 'timeout']) {
+    const f = fixture({'account/login/start': () => deviceLogin});
+    await f.session.begin(deviceLogin.type);
+    if (reason === 'cancel') await f.session.cancel(f.session.status().attemptId);
+    if (reason === 'reject') await f.complete({success: false});
+    if (reason === 'reject') assert.match(f.session.status().detail, /Gerätecode/);
+    if (reason === 'timeout') t.mock.timers.tick(15 * 60_000);
+    await f.complete();
+    assert.equal(f.session.status().phase, reason === 'cancel' ? 'disconnected' : 'error');
+    assert.equal(f.session.status().device, undefined);
+    assert.equal(f.calls.includes('account/login/cancel'), reason !== 'reject');
+    assert.equal(f.grants.length, 0);
+  }
+});
+
+test('device login refuses unexpected methods, URLs and malformed codes', async () => {
+  for (const result of [login, {...deviceLogin, verificationUrl: 'https://auth.openai.com.example.test/codex/device'},
+    {...deviceLogin, userCode: 'invalid code'}]) {
+    const f = fixture({'account/login/start': () => result});
+    await assert.rejects(f.session.begin(deviceLogin.type));
+    assert.equal(f.session.status().device, undefined);
+  }
 });
 
 const mac = {skip: process.platform !== 'darwin'};
@@ -175,19 +243,20 @@ async function isolated(t) {
   const directory = join(root, 'account');
   const opened = [];
   let unavailable = false;
-  function host(initial = true, overrides = {}) {
+  function host(initial = true, overrides = {}, retained = []) {
     const f = fixture(overrides, {initial, persistentAccountDir: directory, openAccount: async ({profileDir}) => {
       if (unavailable) throw Error('SYNTHETIC_OFFLINE');
       opened.push(profileDir);
-      assert.deepEqual(await readdir(profileDir), []);
+      assert.deepEqual((await readdir(profileDir)).sort(), retained);
       await writeFile(join(profileDir, 'mock-rollout.jsonl'), 'SYNTHETIC_HISTORY');
       return f.rpc;
     }});
     t.after(() => f.session.close());
     return f;
   }
+  const until = createPoll({attempts: 201, intervalMs: 5});
   async function phase(f, expected) {
-    for (let n = 0; n < 200 && f.session.status().phase !== expected; n++) await delay(5);
+    await until('session phase ' + expected, () => f.session.status().phase === expected);
     assert.equal(f.session.status().phase, expected);
   }
   async function loginOnce() {
@@ -267,6 +336,38 @@ test('wrong workspace on restore never connects, signs out the foreign account o
   assert.deepEqual(await readdir(directory), []);
 });
 
+test('renumbered Mac volume restores the Keychain path, preserving unverified legacy scratch', mac, async t => {
+  const {loginOnce, host, opened, directory} = await isolated(t);
+  const a = await loginOnce();
+  const journal = join(directory, 'scratch.json');
+  const template = JSON.parse(await readFile(journal));
+  assert.equal(template.birthtimeNs, String((await lstat(opened[0], {bigint: true})).birthtimeNs));
+  await a.session.close();
+  for (const variant of ['current', 'legacy', 'replacement']) {
+    await mkdir(opened[0], {mode: 0o700});
+    const {dev, ino, birthtimeNs} = await lstat(opened[0], {bigint: true});
+    const record = {...template, dev: String(dev + 2n), ino: String(ino), birthtimeNs: String(birthtimeNs)};
+    if (variant === 'legacy') delete record.birthtimeNs;
+    if (variant === 'replacement') record.birthtimeNs = String(birthtimeNs + 1n);
+    await writeFile(join(opened[0], 'keep'), variant);
+    await writeFile(journal, JSON.stringify(record), {mode: 0o600});
+    const b = host();
+    await b.session.restore();
+    if (variant === 'replacement') {
+      assert.equal(b.session.status().phase, 'error');
+      assert.equal(b.calls.length, 0);
+      assert.equal(await readFile(join(opened[0], 'keep'), 'utf8'), variant);
+    } else {
+      assert.equal(b.session.status().phase, 'connected');
+      assert.equal(opened.at(-1), opened[0]);
+      await b.session.close();
+      const recovered = (await readdir(directory)).filter(name => name.startsWith('recovered-'));
+      assert.equal(recovered.length, variant === 'legacy' ? 1 : 0);
+      if (recovered.length) assert.equal(await readFile(join(directory, recovered[0], 'keep'), 'utf8'), variant);
+    }
+  }
+});
+
 test('after a crash remove only the owned scratch directory, reject replaced folders and symlinked bindings', mac, async t => {
   const {loginOnce, host, opened, root, directory} = await isolated(t);
   await (await loginOnce()).session.close();
@@ -333,5 +434,42 @@ test('missing Keychain entry never triggers a silent login, disabling the chat r
   assert.notEqual(opened[0], opened.at(-1));
   await c.session.close({logout: true});
   assert.equal(c.calls.filter(method => method === 'account/logout').length, 1);
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test('a failed scratch journal write does not block the next personal restore', mac, async t => {
+  const {loginOnce, host, directory} = await isolated(t);
+  await (await loginOnce()).session.close();
+  // Limit only the synthetic child. Creation succeeds, writing the record fails.
+  const {execFileSync} = await import('node:child_process');
+  const child = `
+    import {createCodexSession} from '${new URL('./codex-session.mjs', import.meta.url).href}';
+    const session = createCodexSession({persistentAccountDir: process.argv[1],
+      openAccount: async () => { process.exitCode = 1; }});
+    await session.restore();
+    if (session.status().phase !== 'error') process.exitCode = 1;
+    await session.close();
+  `;
+  execFileSync('/bin/sh', ['-c', 'ulimit -f 0; trap "" XFSZ; exec "$@"', 'test',
+    process.execPath, '--input-type=module', '-e', child, directory]);
+  assert.deepEqual(await readdir(directory), ['connection.json']);
+  const retry = host();
+  await retry.session.restore();
+  assert.equal(retry.session.status().phase, 'connected');
+});
+
+test('personal memory survives restart under the same verified login and ends on disconnect', mac, async t => {
+  const {loginOnce, host, opened, directory} = await isolated(t);
+  const a = await loginOnce();
+  const memory = await openNativeMemory({profile: opened[0]}, a.grants[0].recipient);
+  await memory.setEnabled(true);
+  await mkdir(join(opened[0], 'sessions'));
+  await a.session.close();
+  const b = host(true, {}, ['sessions', 'tafelraum-memory.json']);
+  await b.session.restore();
+  assert.equal(b.session.status().phase, 'connected');
+  assert.equal(opened[1], opened[0]);
+  assert.equal((await openNativeMemory({profile: opened[1]}, b.grants[0].recipient)).enabled, true);
+  await b.session.disconnect();
   assert.deepEqual(await readdir(directory), []);
 });

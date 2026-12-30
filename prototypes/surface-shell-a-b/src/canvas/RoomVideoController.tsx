@@ -1,7 +1,7 @@
 import { t, useUiLocale } from "../i18n";
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Play,Pause,RotateCcw,RotateCw,Expand,Minimize2} from 'lucide-react';
-import {useRoomVideoStatus,sendRoomVideoCommand,type RoomVideoCommand} from '../live/room-video-status';
+import {useRoomVideoStatus,subscribeRoomVideoInterruptions,sendRoomVideoCommand,type RoomVideoCommand} from '../live/room-video-status';
 import type {VideoFullscreenControls} from './useVideoFullscreen';
 import './room-video-controller.css';
 
@@ -20,6 +20,12 @@ export function RoomVideoController({frame,title,position,initialVolume=1,fullsc
     &&Math.abs(intent.volume-status.volume)<.02&&(intent.playing?status.position>=intent.position-.2&&status.position<intent.position+3:Math.abs(status.position-intent.position)<.2)){pending.current=null;refresh(v=>v+1);}},[status]);
   const pendingTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   useEffect(()=>()=>clearTimeout(pendingTimer.current),[]);
+  useEffect(()=>subscribeRoomVideoInterruptions(id=>{
+    if(id!==frame.elementId||!pending.current)return;
+    clearTimeout(pendingTimer.current);
+    pending.current=null;
+    refresh(value=>value+1);
+  }),[frame.elementId]);
   const playback=useRef(onPlayback);playback.current=onPlayback;
   useEffect(()=>{playback.current?.(frame.elementId,false,position,initialVolume);},[frame.elementId]);
   const time=pending.current?.position??status?.position??position,playing=pending.current?.playing??status?.playing??false,volume=pending.current?.volume??status?.volume??initialVolume;

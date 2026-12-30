@@ -1,6 +1,7 @@
+import {liftMaterial, flyMaterial} from './material-motion';
 import { t, useUiLocale } from "./i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from "react";
-import { GripVertical, Check, CirclePlay, FileAudio, FileVideo2, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
+import { GripVertical, Check, CirclePlay, AudioLines, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
 import {
   lessonMaterialDisplayName,
   lessonMaterialIdentities,
@@ -36,6 +37,7 @@ type LessonMaterialPanelProps = {
   onRemove(material: LessonMaterial, request?: MaterialDeletionRequest): Promise<void>;
   onClose(): void;
   onLocate(archivePath: string, legacyFileName?: string): void;
+  onPickup?(material: LessonMaterial, row: Element): void;
   onInsert(material: LessonMaterial, archiveMaterialPath: string): void;
   onPickDevice(): void;
   onConnectPhone?: () => void;
@@ -51,7 +53,7 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
   return <LessonMaterialPanelContent key={props.lessonId} {...props}/>;
 }
 
-function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemovalShown, lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style, panelRef, positionHandle, manualPosition }: LessonMaterialPanelProps) {
+function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemovalShown, lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onPickup, onInsert, onPickDevice, onConnectPhone, style, panelRef, positionHandle, manualPosition }: LessonMaterialPanelProps) {
   useUiLocale();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
@@ -70,6 +72,9 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
   const [orderSaving, setOrderSaving] = useState(false);
   const [orderMessage, setOrderMessage] = useState("");
   const [dropTarget, setDropTarget] = useState<{path: string; position: "before" | "after"} | null>(null);
+  const markDrop = (path: string, position: "before" | "after") => {
+    setDropTarget(last => last?.path === path && last.position === position ? last : {path, position});
+  };
   const dragSource = useRef<{lessonId: string; path: string; materials: LessonMaterial[]} | null>(null);
   const orderRevision = useRef(0);
   const renameRevision = useRef(0);
@@ -271,6 +276,8 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
       legacyFileName: collection.materials.filter(item => item.name === material.name).length === 1 ? material.name : undefined,
       material,
     }));
+    onPickup?.(material, event.currentTarget);
+    liftMaterial(event, lessonMaterialDisplayName(material), material.kind);
   };
 
   const submitLink = async () => {
@@ -294,6 +301,7 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
 
   return (
     <aside
+      data-ui="materials"
       className="lesson-material-panel"
       ref={panelRef}
       aria-label={t("Material")}
@@ -324,13 +332,13 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
           <button type="button" aria-label={t("Material neu laden")} title={t("Material neu laden")} onClick={() => void refresh()}>
             <RefreshCw aria-hidden="true" strokeWidth={1.9}/>
           </button>
-          <button type="button" aria-label={t("Material schließen")} title={t("Material schließen")} onClick={onClose}>
+          <button type="button" data-ui="materials-close" aria-label={t("Material schließen")} title={t("Material schließen")} onClick={onClose}>
             <X aria-hidden="true" strokeWidth={1.9}/>
           </button>
         </div>
       </header>
 
-      {open && previewMaterial && <LessonMaterialPreview key={`${lessonId}:${previewMaterial.path}`}
+      {open && !importing && previewMaterial && <LessonMaterialPreview key={`${lessonId}:${previewMaterial.path}`}
         lessonId={lessonId} material={previewMaterial}/>}
 
       <div className="lesson-material-list" role="list" aria-busy={loading || orderSaving}
@@ -342,7 +350,7 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
           if (event.clientY < bounds.top + 36) list.scrollTop -= 16;
           else if (event.clientY > bounds.bottom - 36) list.scrollTop += 16;
           if (!(event.target as Element).closest(".lesson-material-item") && collection?.materials.length) {
-            setDropTarget({path: collection.materials.at(-1)!.path, position: "after"});
+            markDrop(collection.materials.at(-1)!.path, "after");
           }
         }}
         onDrop={event => {
@@ -376,11 +384,11 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
             tabIndex={0}
             title={used ? t("{0} im Canvas anzeigen", lessonMaterialDisplayName(material)) : t("{0} auf die Fläche ziehen", lessonMaterialDisplayName(material))}
             onPointerEnter={() => {
-              if (!renameTarget && !dragSource.current && !orderSaving) showPreview(material.path);
+              if (!importing && !renameTarget && !dragSource.current && !orderSaving) showPreview(material.path);
             }}
             onPointerLeave={hidePreview}
             onFocusCapture={() => {
-              if (!renameTarget && !dragSource.current && !orderSaving) showPreview(material.path, true);
+              if (!importing && !renameTarget && !dragSource.current && !orderSaving) showPreview(material.path, true);
             }}
             onBlurCapture={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hidePreview();
@@ -391,7 +399,7 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
               if (!dragSource.current || dragSource.current.lessonId !== lessonId || orderSaving) return;
               event.preventDefault();
               const bounds = event.currentTarget.getBoundingClientRect();
-              setDropTarget({path: material.path, position: event.clientY < bounds.top + bounds.height / 2 ? "before" : "after"});
+              markDrop(material.path, event.clientY < bounds.top + bounds.height / 2 ? "before" : "after");
             }}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             onClick={(event) => {
@@ -416,13 +424,11 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
               event.currentTarget.click();
             }}
           >
-            <span className="lesson-material-thumb">
+            <span data-ui="material-thumb" className="lesson-material-thumb">
               {material.kind === "image" ? (
                 <img src={lessonMaterialFileUrl(lessonId, material.path)} alt="" loading="lazy"/>
               ) : material.kind === "audio" ? (
-                <FileAudio aria-hidden="true" strokeWidth={1.7}/>
-              ) : material.kind === "video" ? (
-                <FileVideo2 aria-hidden="true" strokeWidth={1.7}/>
+                <AudioLines aria-hidden="true" strokeWidth={1.7}/>
               ) : material.kind === "link" ? (
                 material.provider === "youtube"
                   ? <CirclePlay aria-hidden="true" strokeWidth={1.7}/>
@@ -457,21 +463,26 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
                   <span className="lesson-material-type">{material.folder ?? (material.kind === "pdf" ? "PDF" : material.kind === "audio" ? "Audio" : material.kind === "video" ? "Video" : material.provider === "youtube" ? "YouTube" : "Weblink")}</span>
                 )}
                 {used && (
-                  <span className="lesson-material-used">{t("Im Canvas")} <Check aria-hidden="true" strokeWidth={2}/></span>
+                  <span data-ui="material-used" className="lesson-material-used">{t("Im Canvas")} <Check aria-hidden="true" strokeWidth={2}/></span>
                 )}
               </span>
             </span>
             <button
+              data-ui="material-insert"
+              onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+              }}
               className="lesson-material-insert"
               type="button"
               draggable={false}
               disabled={importing || removing || orderSaving}
               aria-label={importing ? t("Wird importiert") : t("{0} {1}auf die Fläche", lessonMaterialDisplayName(material), used ? t("noch einmal ") : "")}
               title={importing ? t("Wird importiert") : used ? t("Noch einmal auf Fläche") : t("Auf Fläche")}
-              onClick={() => collection && onInsert(
-                material,
-                lessonMaterialArchivePath(collection.basis.archivePath, material.path),
-              )}
+              onClick={event => {
+                if (!collection) return;
+                flyMaterial(event.currentTarget.closest('[data-material-path]'), lessonMaterialDisplayName(material), material.kind);
+                onInsert(material, lessonMaterialArchivePath(collection.basis.archivePath, material.path));
+              }}
             >
               <Plus aria-hidden="true" strokeWidth={2}/>
             </button>

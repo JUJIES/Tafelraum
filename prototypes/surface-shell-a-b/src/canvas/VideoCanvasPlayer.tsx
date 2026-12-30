@@ -1,3 +1,4 @@
+import { surfaceScale } from "./surface-scale";
 import { t, useUiLocale } from "../i18n";
 import {useRoomVideoStatus} from '../live/room-video-status';
 import {RoomVideoController} from './RoomVideoController';
@@ -77,6 +78,7 @@ function LocalVideoCanvasPlayer({ frame, materialShadow, presentedId, fullscreen
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(initialVolume);
   const scale = getVideoPlayerViewportScale(frame.width, frame.height);
+  const { zoom, transformScale } = surfaceScale(scale);
 
   const syncTime = useCallback(() => {
     const video = videoRef.current;
@@ -135,7 +137,7 @@ function LocalVideoCanvasPlayer({ frame, materialShadow, presentedId, fullscreen
     >
       <div
         className="local-video-canvas-player__surface"
-        style={{ transform: `scale(${scale})` }}
+        style={{ zoom, transform: `scale(${transformScale})` }}
         onContextMenu={(event) => {
           if (isVideoControlTarget(event.target)) return;
           onContextMenu(event, frame.elementId);

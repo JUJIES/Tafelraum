@@ -1,4 +1,4 @@
-import { mergeTrashChanges } from "../catalog-hierarchy.mjs";
+import { mergeCatalogEntries, mergeTrashChanges } from "../catalog-hierarchy.mjs";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { t } from "./i18n/translate.ts";
 export type LessonSeed = {
@@ -109,39 +109,20 @@ const emptyLocalLessonCatalog = (): LocalLessonCatalog => ({
   lessonOrderBySeriesId: {},
 });
 
-function mergeById<T extends { id: string }>(existing: readonly T[], incoming: readonly T[]) {
-  const merged = new Map(existing.map((item) => [item.id, item]));
-  for (const item of incoming) merged.set(item.id, item);
-  return [...merged.values()];
-}
-
-function mergeOrderMap(existing: Record<string, string[]>, incoming: Record<string, string[]>) {
-  const merged = { ...existing };
-  for (const [parentId, incomingIds] of Object.entries(incoming)) {
-    merged[parentId] = [...new Set([...incomingIds, ...(existing[parentId] ?? [])])];
-  }
-  return merged;
-}
-
 /**
  * Additively combines the file archive with a browser catalog. Items from the
- * incoming catalog win on identical ids, while ids known only on either side
+ * incoming catalog win on edited ids (all shared ids for legacy drafts), while ids known only on either side
  * are retained. This is the migration boundary from the former browser-only
  * archive to the file archive.
  */
-export function mergeLocalLessonCatalog(existing: LocalLessonCatalog, incoming: LocalLessonCatalog): LocalLessonCatalog {
+export function mergeLocalLessonCatalog(existing: LocalLessonCatalog, incoming: LocalLessonCatalog, catalogChanges?: string[]): LocalLessonCatalog {
   const trash = new Map(existing.trash.map((item) => [`${item.kind}:${item.id}`, item]));
   for (const item of incoming.trash) trash.set(`${item.kind}:${item.id}`, item);
   return {
     version: 1,
-    subjects: mergeById(existing.subjects, incoming.subjects),
-    series: mergeById(existing.series, incoming.series),
-    lessons: mergeById(existing.lessons, incoming.lessons),
+    ...mergeCatalogEntries(existing, incoming, catalogChanges),
     hiddenLessonIds: [...new Set([...existing.hiddenLessonIds, ...incoming.hiddenLessonIds])],
     trash: [...trash.values()],
-    subjectOrderByClassId: mergeOrderMap(existing.subjectOrderByClassId, incoming.subjectOrderByClassId),
-    seriesOrderBySubjectId: mergeOrderMap(existing.seriesOrderBySubjectId, incoming.seriesOrderBySubjectId),
-    lessonOrderBySeriesId: mergeOrderMap(existing.lessonOrderBySeriesId, incoming.lessonOrderBySeriesId),
   };
 }
 
@@ -150,9 +131,28 @@ export function reconcileFileAndBrowserCatalog(
   browserCatalog: LocalLessonCatalog,
   browserHasUnsavedChanges: boolean,
   trashChanges?: string[],
+  catalogChanges?: string[],
+  linked = false,
 ) {
+  // A modern outbox owns only keyed records. Browser-only additions in
+  // legacy drafts must still migrate, even if they had no edit key.
+  if (linked && catalogChanges) {
+    const keys = new Set(catalogChanges);
+    const changed = (field: string) => (item: {id: string}) => keys.has(field + ":" + item.id);
+    const order = (field: string, value: Record<string, string[]>) =>
+      Object.fromEntries(Object.entries(value).filter(([id]) => keys.has(field + ":" + id)));
+    browserCatalog = {
+      ...browserCatalog,
+      subjects: browserCatalog.subjects.filter(changed("subjects")),
+      series: browserCatalog.series.filter(changed("series")),
+      lessons: browserCatalog.lessons.filter(changed("lessons")),
+      subjectOrderByClassId: order("subjectOrderByClassId", browserCatalog.subjectOrderByClassId),
+      seriesOrderBySubjectId: order("seriesOrderBySubjectId", browserCatalog.seriesOrderBySubjectId),
+      lessonOrderBySeriesId: order("lessonOrderBySeriesId", browserCatalog.lessonOrderBySeriesId),
+    };
+  }
   const merged = browserHasUnsavedChanges
-    ? mergeLocalLessonCatalog(fileCatalog, browserCatalog)
+    ? mergeLocalLessonCatalog(fileCatalog, browserCatalog, catalogChanges)
     : mergeLocalLessonCatalog(browserCatalog, fileCatalog);
   const authoritativeCatalog = browserHasUnsavedChanges ? browserCatalog : fileCatalog;
   return {
@@ -577,15 +577,30 @@ export function buildLessonClasses(
     }
   }
 
+  // Index only series receiving local entries. The index is valid until the
+  // saved order is applied below and never escapes this catalog rebuild.
+  const lessonPositions = new Map<LessonSeries, Map<string, number>>();
   for (const localLesson of localCatalog.lessons) {
     if (hiddenLessonIds.has(localLesson.id)) continue;
     const lessonClass = classes.find((candidate) => candidate.id === localLesson.classId);
     const subject = lessonClass?.subjects.find((candidate) => candidate.id === localLesson.subjectId);
     const series = subject?.series.find((candidate) => candidate.id === localLesson.seriesId);
     if (!series) continue;
-    const existingLessonIndex = series.lessons.findIndex((candidate) => candidate.id === localLesson.id);
-    if (existingLessonIndex === -1) series.lessons.push(localLesson);
-    else series.lessons[existingLessonIndex] = {
+    let positions = lessonPositions.get(series);
+    if (!positions) {
+      positions = new Map();
+      for (const [index, lesson] of series.lessons.entries()) {
+        if (!positions.has(lesson.id)) positions.set(lesson.id, index);
+      }
+      lessonPositions.set(series, positions);
+    }
+    const existingLessonIndex = positions.get(localLesson.id);
+    if (existingLessonIndex === undefined) {
+      positions.set(localLesson.id, series.lessons.length);
+      series.lessons.push(localLesson);
+      continue;
+    }
+    series.lessons[existingLessonIndex] = {
       ...localLesson,
       metadata: { ...localLesson.metadata },
       seed: { ...localLesson.seed },

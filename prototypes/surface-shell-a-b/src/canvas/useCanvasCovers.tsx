@@ -1,47 +1,41 @@
+import { commitCanvasGesture } from "./commit-canvas-gesture";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
+import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import {
-  canvasCoverShapeForTarget,
-  canvasCoverStrokeWidth,
-  canvasCoverTargetMembers,
-  isPlainCanvasCoverTarget,
-} from "./canvas-cover-target";
-import { CoverSweep } from "./cover-sweep";
-import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
+import { prepareBoundCover, prepareCoverReset, prepareFreeCover, prepareReveal, type CoverChange } from "./canvas-cover-changes";
+import { JadeSweep, jadeAnchor } from "./Jade";
+import "./cover-sweep.css";
 import { isYouTubeMaterialElement } from "./youtube-embed";
-import { imageAnnotationGroupId, prepareCanvasAnnotationGroups } from "./image-annotation-groups";
+import { prepareCanvasAnnotationGroups } from "./image-annotation-groups";
 import {
   forgetImageCover,
   getImageCover,
-  imageCoverRectToScene,
-  imageCoverRole,
-  initialImageCoverEdge,
-  initialImageCoverRect,
+  selectionAfterCoverChange,
   recallImageCover,
-  rememberImageCover,
   type ImageCoverEdge,
 } from "./image-cover";
-import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry";
 import {
   type ImageCoverFrame,
-  coverBundleGroupId,
-  getImageCoverEdge,
   getImageCoverFrame,
   isCoverTarget,
-  shapedCoverElement,
 } from "./canvas-cover-scene";
+
+type CoverOptions = {
+  discard?: boolean;
+  reveal?: boolean;
+  reset?: boolean;
+  snapStart?: ExcalidrawElement;
+};
+export type ToggleCanvasCover = (request: string | string[], options?: CoverOptions) => void;
 
 type ImageCoverFeedback = {
   cover: ImageCoverFrame;
   direction: ImageCoverEdge;
   key: number;
+  anchor: ReturnType<typeof jadeAnchor>;
   mode: "added" | "revealed";
 };
-
-const imageCoverAddedFeedbackDuration = 220;
-const imageCoverRevealFeedbackDuration = 220;
 
 export function useCanvasCovers(
   api: ExcalidrawImperativeAPI | null,
@@ -61,143 +55,97 @@ export function useCanvasCovers(
     };
   }, [api]);
 
-  const playCoverFeedback = useCallback((feedback: ImageCoverFeedback, onFinish?: () => void) => {
-    const imageId = feedback.cover.imageId;
-    const previous = coverTimers.current.get(imageId);
-    if (previous) window.clearTimeout(previous.timer);
-    setCoverFeedbacks(current => [...current.filter(item => item.cover.imageId !== imageId), feedback]);
-    const duration = feedback.mode === "added" ? imageCoverAddedFeedbackDuration : imageCoverRevealFeedbackDuration;
+  const playCoverFeedback = useCallback((items: ImageCoverFeedback[], onFinish?: () => void) => {
+    const ids = new Set(items.map((item) => item.cover.imageId));
+    setCoverFeedbacks((current) => [...current.filter((item) => !ids.has(item.cover.imageId)), ...items]);
     const timer = window.setTimeout(() => {
-      coverTimers.current.delete(imageId);
+      for (const id of ids) if (coverTimers.current.get(id)?.timer === timer) coverTimers.current.delete(id);
       onFinish?.();
-      setCoverFeedbacks(current => current.filter(item => item.key !== feedback.key));
-    }, duration);
-    coverTimers.current.set(imageId, { timer, mode: feedback.mode });
+      setCoverFeedbacks((current) => current.filter((item) => !items.includes(item)));
+    }, 240);
+    for (const item of items) coverTimers.current.set(item.cover.imageId, { timer, mode: item.mode });
   }, []);
 
-  const toggleCanvasCover = useCallback((imageId: ExcalidrawElement["id"]) => {
-    if (!api) return;
-    if (coverTimers.current.get(imageId)?.mode === "added") return;
-    const elements = api.getSceneElements();
-    const image = elements.find((element) => element.id === imageId);
-    if (!image || !isCoverTarget(image)) return;
-    const groupId = coverBundleGroupId(image);
-    const plainTargetMemberIds = isPlainCanvasCoverTarget(image)
-      ? new Set(canvasCoverTargetMembers(elements, image.id).map((element) => element.id))
-      : null;
-    if (isYouTubeMaterialElement(image)) setActiveYouTubePlayerId(null);
-    const existingCover = getImageCover(elements, image.id);
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (existingCover) {
-      const coverFrame = getImageCoverFrame(image, existingCover, api.getAppState(), rootRef.current, true);
-      const coverRect = coverRectForTarget(image, existingCover);
-      const coverEdge = getImageCoverEdge(existingCover, coverRect);
-      if (coverFrame && !reduceMotion) {
-        playCoverFeedback({
-          cover: coverFrame,
-          direction: coverEdge,
-          key: ++imageCoverFeedbackKey.current,
-          mode: "revealed",
-        });
-      }
-      api.updateScene({
-        elements: prepareCanvasAnnotationGroups(elements.map((element) => {
-          if (element.id === existingCover.id) return newElementWith(element, { isDeleted: true });
-          if (plainTargetMemberIds?.has(element.id)) {
-            return newElementWith(element, {
-              groupIds: element.groupIds.filter((candidate) => candidate !== groupId),
-            });
-          }
-          if (element.id === image.id) {
-            return newElementWith(element, {
-              customData: rememberImageCover(element.customData, coverRect, coverEdge),
-              groupIds: isYouTubeMaterialElement(element) || isInteractiveHtmlMaterialElement(element)
-                ? element.groupIds.filter((groupId) => groupId !== imageAnnotationGroupId(element.id))
-                : element.groupIds,
-            });
-          }
-          return element;
-        })).elements,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-      return;
-    }
-
-    const rememberedCover = isPlainCanvasCoverTarget(image) ? null : recallImageCover(image);
-    const coverRect = rememberedCover?.rect ?? initialImageCoverRect;
-    const coverEdge = rememberedCover?.edge ?? initialImageCoverEdge;
-    const sceneCover = imageCoverRectToScene(image, coverRect);
-    const coverShape = isPlainCanvasCoverTarget(image)
-      ? canvasCoverShapeForTarget(image)
-      : { roundness: null, type: "rectangle" as const };
-    const [convertedCover] = convertToExcalidrawElements([{
-      type: coverShape.type,
-      ...sceneCover,
-      backgroundColor: "#3e4854",
-      fillStyle: "solid",
-      opacity: 100,
-      roughness: 0,
-      strokeColor: "#3e4854",
-      strokeWidth: canvasCoverStrokeWidth(image, coverRect),
-      customData: {
-        coverEdge,
-        imageId: image.id,
-        role: imageCoverRole,
-      },
-    }]);
-    const cover = isShapedCoverTarget(image)
-      ? shapedCoverElement(image, coverRect)
-      : newElementWith(convertedCover, { roundness: coverShape.roundness ?? null });
-    const groupedCover = newElementWith(cover, { groupIds: [groupId], customData: {
-      ...cover.customData, coverEdge, coverRect,
-    } });
-    const addCover = () => {
+  const toggleCanvasCover = useCallback<ToggleCanvasCover>(
+    (request, { discard = false, reveal = false, snapStart, reset = false } = {}) => {
+      if (!api) return;
       const elements = api.getSceneElements();
-      const currentTarget = elements.find((element) => element.id === imageId);
-      const alreadyCovered = getImageCover(elements, imageId);
-      if (currentTarget && isCoverTarget(currentTarget) && !alreadyCovered) {
-        const groupId = coverBundleGroupId(currentTarget);
-        const plainTargetMemberIds = isPlainCanvasCoverTarget(currentTarget)
-          ? new Set(canvasCoverTargetMembers(elements, currentTarget.id).map((element) => element.id))
-          : null;
-        const restoredCover = isShapedCoverTarget(currentTarget)
-          ? shapedCoverElement(currentTarget, coverRect, groupedCover)
-          : newElementWith(groupedCover, {
-              ...imageCoverRectToScene(currentTarget, coverRect),
-              strokeWidth: canvasCoverStrokeWidth(currentTarget, coverRect),
-              groupIds: [groupId],
-            });
-        const preparedElements = elements.map((element) => {
-          const joinsCoverGroup = plainTargetMemberIds?.has(element.id) ?? element.id === currentTarget.id;
-          if (!joinsCoverGroup) return element;
-          return newElementWith(element, {
-            customData: element.id === currentTarget.id && rememberedCover
-              ? forgetImageCover(element.customData)
-              : element.customData,
-            groupIds: [...new Set([...element.groupIds, groupId])],
-          });
-        });
-        api.updateScene({
-          elements: prepareCanvasAnnotationGroups([...preparedElements, restoredCover]).elements,
-          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-        });
-      }
-    };
-    const coverFrame = getImageCoverFrame(image, groupedCover, api.getAppState(), rootRef.current, true);
-    if (coverFrame && !reduceMotion) {
-      playCoverFeedback({
-        cover: coverFrame,
-        direction: coverEdge,
-        key: ++imageCoverFeedbackKey.current,
-        mode: "added",
-      }, addCover);
-    } else {
-      addCover();
-    }
-  }, [api, playCoverFeedback, rootRef, setActiveYouTubePlayerId]);
+      const batch = Array.isArray(request);
+      const changes: CoverChange[] = [];
+      const feedbacks: ImageCoverFeedback[] = [],
+        reveals: ImageCoverFeedback[] = [];
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      for (const imageId of new Set(batch ? request : [request])) {
+        if (coverTimers.current.get(imageId)?.mode === "added") continue;
+        const image = elements.find((element) => element.id === imageId);
+        if (!image) continue;
+        if (reset && image.customData?.role === "image-cover") {
+          const change = prepareCoverReset(elements, image);
+          if (change) changes.push(change);
+          continue;
+        }
+        if (image.customData?.freeFrame) {
+          if (batch && !discard && (image.customData.role === "free-tab") === reveal) continue;
+          changes.push(prepareFreeCover(image, { discard, reset, snapStart }));
+          continue;
+        }
+        if (!isCoverTarget(image)) continue;
+        if (isYouTubeMaterialElement(image)) setActiveYouTubePlayerId(null);
+        const existingCover = getImageCover(elements, image.id);
+        if (discard && !existingCover) {
+          if (recallImageCover(image))
+            changes.push((scene) =>
+              scene.map((e) => (e.id === imageId ? newElementWith(e, { customData: forgetImageCover(e.customData) }) : e)),
+            );
+          continue;
+        }
+        if (batch && !discard && Boolean(existingCover) !== reveal) continue;
 
-  const coverAnimations = coverFeedbacks.map(imageCoverFeedback => (
+        const change = existingCover
+          ? prepareReveal(image, existingCover, discard, snapStart)
+          : prepareBoundCover(image, reset);
+        changes.push(change.apply);
+        if (reduceMotion) continue;
+        const frame = getImageCoverFrame(image, change.preview, api.getAppState(), rootRef.current, true);
+        if (frame) {
+          (existingCover ? reveals : feedbacks).push({
+            cover: frame,
+            anchor: jadeAnchor(change.preview, elements, image),
+            direction: change.direction,
+            key: ++imageCoverFeedbackKey.current,
+            mode: existingCover ? "revealed" : "added",
+          });
+        }
+      }
+      if (!changes.length) return;
+      const commit = () => {
+        const initial = api.getSceneElements();
+        const next = changes.reduce<readonly ExcalidrawElement[]>((scene, add) => add(scene), initial);
+        if (snapStart) {
+          commitCanvasGesture(api, [snapStart], prepareCanvasAnnotationGroups(next).elements, {
+            selectedElementIds: {},
+            selectedGroupIds: {},
+          });
+          return;
+        }
+        if (next !== initial)
+          api.updateScene({
+            appState: {
+              selectedElementIds: selectionAfterCoverChange(next, api.getAppState().selectedElementIds, request, discard),
+              selectedGroupIds: {},
+            },
+            elements: prepareCanvasAnnotationGroups(next).elements,
+            captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+          });
+      };
+      if (reveals.length) playCoverFeedback(reveals);
+      if (!feedbacks.length) commit();
+      else playCoverFeedback(feedbacks, commit);
+    },
+    [api, playCoverFeedback, rootRef, setActiveYouTubePlayerId],
+  );
+
+  const coverAnimations = coverFeedbacks.map((imageCoverFeedback) => (
     <div
       className={`image-cover-feedback-frame is-${imageCoverFeedback.mode} from-${imageCoverFeedback.direction}`}
       aria-hidden="true"
@@ -210,7 +158,9 @@ export function useCanvasCovers(
         width: imageCoverFeedback.cover.width,
       }}
     >
-      <CoverSweep
+      <JadeSweep
+        anchor={imageCoverFeedback.anchor}
+        scale={imageCoverFeedback.cover.width / imageCoverFeedback.cover.geometry.width}
         direction={imageCoverFeedback.direction}
         geometry={imageCoverFeedback.cover.geometry}
         mode={imageCoverFeedback.mode === "added" ? "cover" : "reveal"}

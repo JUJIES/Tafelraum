@@ -24,11 +24,6 @@ type ImageQuickActionLayoutInput = {
 
 const viewportMargin = 4;
 
-/** Reserved action-row width; never apply this minimum to the engine textarea. */
-export function getTextEntryMinimumWidth(zoom: number, buttonSize: number, gap: number): number {
-  return (3 * buttonSize + 2 * gap + 24) / Math.max(0.1, zoom);
-}
-
 function overflowScore(points: readonly { x: number; y: number }[], radius: number, viewportWidth: number, viewportHeight: number) {
   const minX = Math.min(...points.map((point) => point.x - radius));
   const maxX = Math.max(...points.map((point) => point.x + radius));
@@ -145,15 +140,19 @@ export function getImageQuickActionLayout({
     overflowScore(points, radius, viewportWidth, viewportHeight) * 10_000
     + obstacleOverlapScore(points, radius, obstacles)
   );
-  const best = preferredSides
-    .map((side, preference) => ({ points: candidate(side), preference, side }))
-    .reduce((current, next) => {
-      const currentScore = score(current.points);
-      const nextScore = score(next.points);
-      return nextScore < currentScore || (nextScore === currentScore && next.preference < current.preference)
-        ? next
-        : current;
-    });
+  // Scores are nonnegative. The first clear side wins, including ties.
+  let best: ImageQuickActionLayout | undefined;
+  let bestScore = Infinity;
+  for (const side of preferredSides) {
+    const points = candidate(side);
+    const value = score(points);
+    if (!best || value < bestScore) {
+      best = { points, side };
+      bestScore = value;
+      if (value === 0) break;
+    }
+  }
+  if (!best) throw new Error("Missing quick action side");
   const points = fitPointsToViewport(best.points, radius, viewportWidth, viewportHeight);
 
   return { points, side: best.side };

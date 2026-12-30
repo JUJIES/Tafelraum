@@ -147,6 +147,8 @@ def copy(source_root, source_path, destination_root, outer, kind, budget):
             if kind == "file":
                 copy_file(source, output, name, info, budget)
             else:
+                if not stat.S_ISDIR(info.st_mode):
+                    raise ValueError("Wähle den relativen Paketordner mit manifest.json statt einer Einzeldatei.")
                 child = stack.enter_context(directory(name, source))
                 package = stack.enter_context(created_directory(output, name)) if output is not None else None
                 copy_folder(child, package, info, budget, 0)
