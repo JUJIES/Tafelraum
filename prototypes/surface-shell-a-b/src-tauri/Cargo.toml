@@ -1,6 +1,6 @@
 [package]
 name = "tafelraum"
-version = "0.2.10"
+version = "0.2.14"
 description = "Lokale Unterrichts- und Präsentationsumgebung"
 authors = ["JUJIES"]
 license-file = "../../../LICENSE"

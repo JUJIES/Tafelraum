@@ -1,4 +1,10 @@
 {
+  "0.2.14": [
+    "Schule und private Nutzung verwenden auf dem Mac mit Apple Silicon dieselbe App und denselben Updatekanal.",
+    "Die Unterrichtsassistenz lässt sich mit dem eigenen ChatGPT-Konto verbinden. Die Anmeldung ist freiwillig.",
+    "Freigegebene lokale Apps bleiben bei Aktualisierungen im eigenen Benutzerprofil.",
+    "Die Einführung führt durch eine Beispielstunde. Beim Vergrößern bleiben interaktive Arbeitsblätter besser lesbar."
+  ],
   "0.2.10": [
     "Bei einer Mehrfachauswahl bleibt jedes Objekt einzeln markiert. Du kannst alle gemeinsam verschieben.",
     "Timer, Glücksrad und Taschenrechner bleiben beim Zoomen besser lesbar. Alarm und Ticken lassen sich getrennt schalten.",
