@@ -149,7 +149,7 @@
   color: var(--danger);
 }
 .lesson-controls-list {
-  order: 1;
+  order: 2;
   width: min(360px, 100%);
   padding: 8px;
   border-radius: 18px;
@@ -164,6 +164,9 @@
   max-height: min(420px, 100dvh - 290px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.lesson-controls:has(p) .lesson-controls-list > div {
+  max-height: min(420px, 100dvh - 350px);
 }
 .lesson-controls-list button {
   width: 100%;

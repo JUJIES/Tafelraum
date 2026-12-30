@@ -12,6 +12,8 @@ type Playback = {
   player: Narrator;
   pointer: HTMLElement;
   lines: Tutorial['lines'];
+  sentenceStarts?: Tutorial['sentenceStarts'];
+  setSentence?: (sentence?: string) => void;
   pauseAfterMs?: Tutorial['pauseAfterMs'];
   chapterOf: (cue: string) => number;
   from: number;
@@ -26,6 +28,8 @@ export function createTimeline({
   player,
   pointer,
   lines,
+  sentenceStarts = {},
+  setSentence,
   pauseAfterMs = {},
   chapterOf,
   from,
@@ -67,12 +71,26 @@ export function createTimeline({
     if (index < 0) throw Error('Unknown tutorial cue: ' + name);
     if (index < from) return;
     mark('');
+    const starts = sentenceStarts[name];
+    const parts = starts && lines[name].split(/(?<=[.!?]) /);
+    setSentence?.(parts?.[0]);
     setStep(name);
     if (before) await before();
     check();
     play(name);
-    const readingTime = Math.max(3000, lines[name].split(/\s+/).length * 350);
-    await Promise.all([sleep(readingTime), motion?.()]);
+    // A spoken sentence follows the audio clock independently of the pointer.
+    const captions = async () => {
+      if (!starts || !parts) return;
+      for (const [i, time] of starts.entries()) {
+        await at(time);
+        setSentence?.(parts[i + 1]);
+      }
+    };
+    // Retain the longer reading allowance for silent playback. The recording
+    // and all scheduled actions must still finish before advancing.
+    const wordMs = starts && !player.usingFallback ? 290 : 350;
+    const readingTime = Math.max(3000, lines[name].split(/\s+/).length * wordMs);
+    await Promise.all([sleep(readingTime), motion?.(), captions()]);
     let line;
     do {
       line = player.finished();

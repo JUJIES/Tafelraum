@@ -179,6 +179,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         // in one frame so the menu cannot close between browser round trips.
         const preview = frame.locator('body:has(.pil.bar[data-paused="false"]):has([data-guide-control="steps"][aria-expanded="true"])');
         await preview.getByRole('navigation', { name: 'Schritte' }).locator('[aria-current="step"]').waitFor();
+        assert.equal(await frame.locator('.lesson-controls p').textContent(), lines.bar);
         await screen('steps');
         await list.waitFor({ state: 'detached' });
         await frame.locator('[data-guide-control="exit"][data-guide-icon]').waitFor();
@@ -356,6 +357,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         await frame.locator('.pil.library[data-beat="alreadyUsed"]').waitFor();
         await panel.locator('[data-ui="material-used"][data-guide-icon]').nth(2).waitFor();
         assert.equal(await used.count(), 3);
+        for (const title of ['Arbeitsbogen 8b', 'Wasserwelten']) {
+          const label = panel.getByText(title, {exact:true});
+          assert.ok(await label.evaluate(el => el.scrollWidth <= el.clientWidth), title + ' must fit');
+        }
         assert.equal(await panel.locator('[data-guide-icon]').count(), 3);
         assert.equal(await panel.locator('[data-material-path="interaktiv/glasbogen"] [data-ui="material-used"]').count(), 0);
         await page.waitForTimeout(500);
@@ -365,6 +370,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         await screen('already-used');
         await frame.locator('.pil.library[data-beat="worksheet"]').waitFor();
         await panel.locator('[data-guide-icon]').first().waitFor({ state: 'detached' });
+      }
+      if (cue === 'room') {
+        await frame.locator('.live-host-trigger.has-session').waitFor();
+        assert.equal(await frame.locator('[data-ui="room-start"], .welcome-room').count(), 0);
       }
       if (cue === 'view' || (!full && cue === 'room')) {
         // Capture the first rendered frame, including short-lived drafts during the demo click.
@@ -389,6 +398,7 @@ async function verify(engine, previewUrl, teacherTitle) {
         await frame.locator('.clip-frame.is-material .clip-number[aria-pressed="true"]').waitFor();
         await frame.locator('.pil.view[data-beat="private"]').waitFor();
         await page.waitForTimeout(810);
+        assert.equal(await frame.locator('.clip-number.is-live').count(), 1);
         await screen('clip-visible');
         assert.equal(await frame.locator('[data-ui="materials"][data-state="open"]').count(), 0);
       }
@@ -411,6 +421,7 @@ async function verify(engine, previewUrl, teacherTitle) {
           return spot && getComputedStyle(spot).backgroundColor !== 'rgba(0, 0, 0, 0)';
         }, undefined, { timeout: 1500 });
         await page.waitForTimeout(720);
+        assert.equal(await frame.locator('.lesson-controls p').textContent(), lines.keySheet.split(/(?<=\.) /)[2]);
         await screen('key-private');
       }
       if (cue === 'answers') {
@@ -423,6 +434,10 @@ async function verify(engine, previewUrl, teacherTitle) {
       if (cue === 'student') {
         await frame.locator('.welcome-room[data-enlarged="true"]').waitFor();
         await page.waitForTimeout(850);
+        const crop = await frame.locator('.welcome-page').boundingBox();
+        const paper = await frame.locator('.welcome-page iframe').boundingBox();
+        const bottom = (crop.y + crop.height - paper.y) / paper.height;
+        assert.ok(bottom > .442 && bottom < .465, 'Crop should end between tasks: ' + bottom);
         await screen('zoom-student');
         for (const selector of ['.interactive-html-canvas-frame iframe[src*="/glasbogen/"]', '.welcome-room iframe']) {
           const sheet = frame.frameLocator(selector);
@@ -432,6 +447,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         await frame.locator('.welcome-room[data-enlarged="false"]').waitFor();
         await page.waitForTimeout(540);
         await screen('zoom-back');
+        await frame.locator('#live-host-panel .live-host-end').waitFor();
+        assert.equal(await frame.locator('.welcome-room').count(), 0);
+        await screen('room-end');
+        await frame.locator('[data-ui="room-start"]').waitFor();
       }
       if (cue === 'assistant' || (!full && cue === 'origin')) {
         const panel = frame.locator('.lesson-chat-panel[data-open="true"]');
@@ -529,6 +548,7 @@ async function verify(engine, previewUrl, teacherTitle) {
             await account.waitFor();
             assert.ok(await account.isDisabled());
             await checkBar();
+            await frame.getByText('Hier nicht verfügbar', {exact:true}).waitFor();
             await screen('settings-account');
           }
           if (beat === 'assistant') {
@@ -538,6 +558,7 @@ async function verify(engine, previewUrl, teacherTitle) {
             await checkComposer(frame);
             await frame.locator('.pil.settings[data-beat="modelEffort"]').waitFor();
             assert.equal(await menu.locator('select').inputValue(), 'high');
+            assert.equal(await menu.locator('option:checked').textContent(), 'Hoch');
             await screen('model-effort');
           }
           if (beat === 'disabled') assert.equal(await frame.locator('[data-ui="assistant"][data-open="true"]').count(), 0);

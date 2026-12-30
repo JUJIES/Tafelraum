@@ -39,6 +39,7 @@ if (host && lesson.initialLessonId) localStorage.setItem('surface-lab-active-les
 createRoot(shell).render(
   <PracticeChatContext.Provider value={session?.practiceChat}>
     <App
+      simulateRoom={lesson.format === 'demo'}
       onPracticeCanvas={session?.onPracticeCanvas}
       materialDropGuide={session?.materialDropGuide}
       lessonButton={LessonButton}
@@ -58,6 +59,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const play = (name: string) => player.play(name, setProblem);
   const [runFrom, start] = useState<{ index: number } | null>(null);
   const [paused, pause] = useState(false);
+  const [sentence, setSentence] = useState<string>();
   const [caption, read] = useState(initialCaption);
   const [menu, show] = useState<boolean | 'preview'>(false);
   const [asking, ask] = useState(false);
@@ -236,6 +238,8 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       player,
       pointer,
       lines,
+      sentenceStarts: lesson.sentenceStarts,
+      setSentence,
       pauseAfterMs: lesson.pauseAfterMs,
       chapterOf,
       from: runFrom.index,
@@ -342,7 +346,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
               ? 'Schritt wird vorbereitet …'
               : step === 'welcome' || step === 'error'
                 ? ''
-                : session.caption?.({ step, beat }) ?? lines[step]
+                : sentence ?? session.caption?.({ step, beat }) ?? lines[step]
           }
           open={menu}
           show={show}

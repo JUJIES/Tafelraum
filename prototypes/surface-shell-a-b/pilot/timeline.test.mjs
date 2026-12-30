@@ -52,15 +52,18 @@ test('demonstrated releases play one cue, strokes and aborted actions stay quiet
   assert.deepEqual(events, [['click', 1], ['click', 0.75], ['drop', 1]]);
 });
 
-test('muted chapter entry counts a pause once across simultaneous reading and motion', async (t) => {
+test('muted chapter entry counts a pause once across captions, reading and motion', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   t.mock.method(performance, 'now', () => Date.now());
-  const lines = { first: 'Eins' };
+  const lines = { first: 'Eins. Zwei.' };
+  const captions = [];
   const player = new Narrator(lines, { './audio/first.mp3': 'local' }, true);
   const timeline = createTimeline({
     signal: new AbortController().signal,
     player,
     lines,
+    sentenceStarts: { first: [640] },
+    setSentence: text => captions.push([text, Date.now() - start]),
     chapterOf: () => 0,
     from: 0,
     mark() {},
@@ -83,8 +86,10 @@ test('muted chapter entry counts a pause once across simultaneous reading and mo
   player.pause(true);
   await advance(1200);
   assert.equal(arrival, undefined);
+  assert.deepEqual(captions, [['Eins.', 0]]);
   player.pause(false);
   await advance(4000);
   await run;
+  assert.deepEqual(captions, [['Eins.', 0], ['Zwei.', 1840]]);
   assert.equal(arrival, 2160);
 });

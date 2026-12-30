@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Captions,
   ChevronDown,
@@ -36,7 +36,7 @@ import './controls.css';
 
 // Follow the visible board during sidebar motion. Floating panels only affect the fade.
 // Measure the actual panels, including their translated position during entry.
-const panels = [targets.side, targets.chat, targets.settings, targets.panel, targets.roomPreview].join(',');
+const panels = [targets.side, targets.chat, targets.settings, targets.panel, targets.roomPanel, targets.roomPreview].join(',');
 function followPanels(root: HTMLElement) {
   const strip = root.querySelector<HTMLElement>(targets.bar)!;
   let previous = '';
@@ -64,14 +64,15 @@ function followPanels(root: HTMLElement) {
     root.style.setProperty('--caption-right', Math.max(0, right - (innerWidth - area.right)) + 'px');
   }
   const workspace = document.querySelector<HTMLElement>(targets.canvas);
-  const observer = new ResizeObserver(() => {
+  function position() {
     const rect = workspace?.getBoundingClientRect();
     if (!rect?.width) return;
     root.style.left = rect.left + rect.width / 2 + 'px';
     measure();
-  });
+  }
+  position();
+  const observer = new ResizeObserver(position);
   if (workspace) observer.observe(workspace);
-  measure();
   const timer = window.setInterval(measure, 100);
   return () => {
     observer.disconnect();
@@ -103,7 +104,7 @@ export default function Controls({
   const playback = paused ? 'Fortsetzen' : 'Pause';
   const bar = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ended && !busy) return followPanels(bar.current!);
   }, [ended, busy]);
   function close() {
@@ -159,7 +160,7 @@ export default function Controls({
           </div>
         </nav>
       )}
-      {caption && !open && !ended && (
+      {caption && open !== true && !ended && (
         <p key={text} aria-live="polite">
           {text}
         </p>

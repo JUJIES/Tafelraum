@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-30 · Welcome rehearsal and narration
+
+Demonstrate Start, clip selection and End with the normal Room controls. Keep the receiver inside the exercise and leave the external host inactive. Time sentence changes against the narration so they follow pauses independently of the pointer. Localize effort labels in the shared model picker while retaining the original API values.
+
 ## 2026-12-30 · Tutorial controls and covers
 
 Centre playback on the visible board as sidebars slide. Floating panels leave that centre unchanged. Fade the overlapping edge and restore it during interaction. The introduction demonstrates the direct click on each cover in selection mode.
