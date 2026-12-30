@@ -11,10 +11,14 @@ const delivery = await readFile(new URL('server/desktop-release.json', source), 
   .then(JSON.parse, error => { if (error.code !== 'ENOENT') throw error; });
 const qa = delivery?.channel === 'qa-lesson-chat'
   && delivery.identifier === 'app.jujies.tafelraum.qa.lessonchat' && delivery.port === 49324 && delivery.chatgptPort === 49325;
-export const teacherMac = delivery?.channel === 'colleagues' && delivery.profile === 'public'
+const staffMac = delivery?.channel === 'colleagues' && delivery.profile === 'public'
   && delivery.identifier === 'app.jujies.tafelraum' && delivery.port === 49317;
-export const colleagues = teacherMac && delivery.updatesEnabled !== false;
-export const diagnosticRelease = teacherMac && !colleagues ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
+const publicMac = delivery?.channel === 'public' && delivery.profile === 'public'
+  && delivery.identifier === 'app.jujies.tafelraum.public' && delivery.port === 49318
+  && delivery.updatesEnabled !== false && process.platform === 'darwin' && process.arch === 'arm64';
+export const teacherMac = staffMac || publicMac;
+const shipped = teacherMac && delivery.updatesEnabled !== false;
+export const diagnosticRelease = teacherMac && !shipped ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
 export const packaged = qa || teacherMac;
 export const appVersion = delivery?.version ?? '0.0.0';
 export const lessonChatPrefix = '/_agent-experiment/';
@@ -32,7 +36,7 @@ export const mediaRuntime = packaged ? fileURLToPath(vendor('media'))
   : process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR
     ? join(process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR, 'media') : undefined;
 export const appDependency = name => new URL((packaged ? 'experiments/agent-integration/runtime/' : 'prototypes/surface-shell-a-b/') + 'node_modules/' + name, source);
-export const helperPython = colleagues ? fileURLToPath(vendor('python/bin/python3.12')) : '/usr/bin/python3';
+export const helperPython = shipped ? fileURLToPath(vendor('python/bin/python3.12')) : '/usr/bin/python3';
 export const playwrightModule = appDependency('playwright/index.mjs');
 export const materialCheckModule = new URL(packaged ? 'agent-kit/scripts/check-interactive-material.mjs' : 'scripts/check-interactive-material.mjs', source);
 export const printHostModule = new URL('scripts/worksheet-print-browser-host.mjs', source);
@@ -40,11 +44,11 @@ export const packagedPrint = new URL('worksheet-print.browser.js', import.meta.u
 
 // Keep the teacher's Playwright cache separate from developer installations.
 // No network or browser dependency at application startup or for text-only chat.
-if (colleagues) process.env.PLAYWRIGHT_BROWSERS_PATH = join(homedir(), 'Library/Caches/app.jujies.tafelraum/playwright');
+if (shipped) process.env.PLAYWRIGHT_BROWSERS_PATH = join(homedir(), 'Library/Caches', delivery.identifier, 'playwright');
 let installing;
 export async function chatChromium() {
   const {chromium} = await import(playwrightModule);
-  if (!colleagues) return chromium;
+  if (!shipped) return chromium;
   const cache = process.env.PLAYWRIGHT_BROWSERS_PATH;
   const {browsers} = JSON.parse(await readFile(appDependency('playwright-core/browsers.json'), 'utf8'));
   const ready = () => Promise.all(['chromium', 'chromium-headless-shell'].map(name => {

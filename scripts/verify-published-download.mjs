@@ -8,6 +8,10 @@ export async function verifyPublishedDownload(channel,directory){
  assert.ok(latestResponse.ok);
  const latest=await latestResponse.json();
  assert.equal(latest.version,local.version);
+ if(channel==='public' && local.updater){
+  const approved=JSON.parse(await readFile(path.join(directory,'latest.json'),'utf8'));
+  assert.deepEqual(latest,approved,'Public download page uses another update manifest');
+ }
  if(channel==='mdm' && local.profile==='public'){
   const target=latest.platforms?.['darwin-aarch64'];
   const archive=new URL('releases/'+local.version+'/Tafelraum.app.tar.gz?v='+local.version,policy.latestManifest);

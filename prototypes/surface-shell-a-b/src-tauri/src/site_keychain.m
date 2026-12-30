@@ -4,8 +4,9 @@
 // The desktop parent owns the service, random encryption keys and password
 // entry. Neither the renderer nor the child can supply password bytes to save.
 static NSDictionary *site_item(NSString *account, bool password) {
+    NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
     return @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-             (__bridge id)kSecAttrService: password ? @"app.jujies.tafelraum.website-login.v1" : @"app.jujies.tafelraum.website-key.v1",
+             (__bridge id)kSecAttrService: [bundle stringByAppendingString:password ? @".website-login.v1" : @".website-key.v1"],
              (__bridge id)kSecAttrAccount: account,
              (__bridge id)kSecAttrSynchronizable: @NO};
 }

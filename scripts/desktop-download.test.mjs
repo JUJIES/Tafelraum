@@ -258,3 +258,29 @@ test('signed Mac packaging checks the selected delivery and rejects private reso
  await configureBundle('colleagues');
  await assert.rejects(packageDownload(source,{...args,output:path.join(root,'private-resource')}),/Private content/);
 });
+
+test('Public download page and updater must agree on the Mac release',async t=>{
+ const root=await fixture(t,'public-mac-published-');
+ const identity=downloadIdentity('public','public',version,sourceCommit);
+ const base='https://github.com/JUJIES/Tafelraum/releases/download/v'+version+'/';
+ const updater={filename:'Tafelraum-Public.app.tar.gz',bytes:3,sha256:hash('mac'),signature:'synthetic'};
+ const latest={version,sourceCommit,edition:'public',platforms:{
+  'darwin-aarch64':{url:base+updater.filename,signature:updater.signature},
+ }};
+ const d=await downloadFixture(root,identity,{updateChannel:'public',url:base+identity.filename,updater});
+ await writeFile(path.join(root,updater.filename),'mac');
+ await writeFile(path.join(root,updater.filename+'.sig'),updater.signature);
+ await writeFile(path.join(root,'latest.json'),JSON.stringify(latest));
+ t.mock.method(globalThis,'fetch',async input=>{
+  const url=new URL(input);
+  if(url.pathname.endsWith('/latest.json'))return Response.json(latest);
+  if(url.pathname.endsWith('/download.json'))return Response.json(d);
+  if(url.href===d.url)return new Response(await readFile(path.join(root,d.filename)));
+  if(url.pathname.endsWith('/'+d.instructions))return new Response(guide);
+  if(url.pathname.endsWith('/download/'))return new Response('synthetic');
+  throw Error('Unexpected request: '+url.href);
+ });
+ assert.equal((await verifyPublishedDownload('public',root)).artifact,d.url);
+ latest.platforms['windows-x86_64']={};
+ await assert.rejects(verifyPublishedDownload('public',root),/another update manifest/);
+});

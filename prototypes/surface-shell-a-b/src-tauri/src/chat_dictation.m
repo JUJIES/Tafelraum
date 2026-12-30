@@ -2,14 +2,15 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 
-static BOOL IsTeacherDocument(NSURL *url) {
+static BOOL IsTeacherDocument(NSURL *url, NSNumber *port) {
     return [url.scheme isEqualToString:@"http"]
         && [url.host isEqualToString:@"127.0.0.1"]
-        && [url.port isEqualToNumber:@49317]
+        && [url.port isEqualToNumber:port]
         && (url.path.length == 0 || [url.path isEqualToString:@"/"] || [url.path isEqualToString:@"/index.html"]);
 }
 
 @interface TafelraumChatDictation : NSObject <WKScriptMessageHandlerWithReply>
+@property(nonatomic, strong) NSNumber *port;
 @end
 
 @implementation TafelraumChatDictation
@@ -19,8 +20,8 @@ static BOOL IsTeacherDocument(NSURL *url) {
     WKWebView *view = message.webView;
     NSWindow *window = view.window;
     NSResponder *responder = window.firstResponder;
-    if (!message.frameInfo.isMainFrame || !IsTeacherDocument(message.frameInfo.request.URL)
-        || !IsTeacherDocument(view.URL) || !NSApp.isActive || !window.isKeyWindow
+    if (!message.frameInfo.isMainFrame || !IsTeacherDocument(message.frameInfo.request.URL, self.port)
+        || !IsTeacherDocument(view.URL, self.port) || !NSApp.isActive || !window.isKeyWindow
         || ![responder isKindOfClass:NSView.class] || ![(NSView *)responder isDescendantOf:view]
         || ![responder conformsToProtocol:@protocol(NSTextInputClient)]
         || ![message.body isKindOfClass:NSString.class] || ![message.body isEqualToString:@"start"]) {
@@ -42,16 +43,19 @@ static BOOL IsTeacherDocument(NSURL *url) {
 }
 @end
 
-void tafelraum_install_chat_dictation(WKWebView *view, const char *js) {
+void tafelraum_install_chat_dictation(WKWebView *view, const char *js, uint16_t port) {
     if (![NSApp respondsToSelector:NSSelectorFromString(@"startDictation:")]) {
         return;
     }
     WKContentWorld *world = [WKContentWorld worldWithName:@"TafelraumChatDictation"];
     WKUserContentController *controller = view.configuration.userContentController;
-    [controller addScriptMessageHandlerWithReply:[TafelraumChatDictation new]
+    TafelraumChatDictation *handler = [TafelraumChatDictation new];
+    handler.port = @(port);
+    NSString *script = [[NSString stringWithUTF8String:js] stringByReplacingOccurrencesOfString:@"__TEACHER_PORT__" withString:handler.port.stringValue];
+    [controller addScriptMessageHandlerWithReply:handler
                                   contentWorld:world
                                            name:@"tafelraumChatDictation"];
-    [controller addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithUTF8String:js]
+    [controller addUserScript:[[WKUserScript alloc] initWithSource:script
                                                     injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
                                                  forMainFrameOnly:YES
                                                    inContentWorld:world]];

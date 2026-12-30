@@ -6,7 +6,7 @@ import {readFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-export const publicPlatforms = ['darwin-aarch64', 'windows-x86_64'];
+export const publicPlatforms = Object.freeze(['darwin-aarch64']);
 const safeName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
 export function validateWindowsBuildReceipt(receipt,{version,sourceCommit},runtimePin){
   for(const [key,value] of Object.entries({schemaVersion:1,profile:'public',channel:'public',
@@ -21,14 +21,23 @@ export function validateWindowsBuildReceipt(receipt,{version,sourceCommit},runti
   assert.equal(receipt.nodeSha256,runtimePin.nodeSha256,'Windows runtime binary differs from source pin');
   return receipt;
 }
-export function validateReleaseSet({latest,downloads}, {version,sourceCommit}) {
+export function validateReleaseSet(set, expected) {
+  return validatePlatforms(set, expected, publicPlatforms);
+}
+
+// Only for retention of past dual-platform packages. Never used for publication.
+export function validateLegacyReleaseSet(set, expected) {
+  return validatePlatforms(set, expected, ['darwin-aarch64', 'windows-x86_64']);
+}
+
+function validatePlatforms({latest,downloads}, {version,sourceCommit}, platforms) {
   assert.match(version,/^\d+\.\d+\.\d+$/);
   assert.match(sourceCommit,/^[a-f0-9]{40}$/);
   assert.equal(latest.version,version);
   assert.equal(latest.sourceCommit,sourceCommit);
   assert.equal(latest.edition,'public');
-  assert.deepEqual(Object.keys(latest.platforms).sort(),[...publicPlatforms].sort(),'Every supported public platform must be present');
-  assert.deepEqual(downloads.map(d=>d.platform).sort(),[...publicPlatforms].sort());
+  assert.deepEqual(Object.keys(latest.platforms).sort(),[...platforms].sort(),'Every supported public platform must be present');
+  assert.deepEqual(downloads.map(d=>d.platform).sort(),[...platforms].sort());
   const names = new Set();
   for (const d of downloads) {
     assert.equal(d.schemaVersion,1);
@@ -64,13 +73,13 @@ export function validateReleaseSet({latest,downloads}, {version,sourceCommit}) {
       assert.equal(d.updater.filename,'Tafelraum-Public.app.tar.gz');
     }
   }
-  return {version,sourceCommit,platforms:[...publicPlatforms]};
+  return {version,sourceCommit,platforms:[...platforms]};
 }
 
 export async function verifyPublicReleaseSet(directory,expected) {
   const json=async file=>JSON.parse(await readFile(path.join(directory,file),'utf8'));
   const latest=await json('latest.json');
-  const downloads=await Promise.all(['download.json','windows-download.json'].map(json));
+  const downloads=[await json('download.json')];
   const result=validateReleaseSet({latest,downloads},expected);
   const hash=async filename=>{
     const h=createHash('sha256');

@@ -19,7 +19,7 @@
       "versionedManifest": "https://updates.jujies.app/tafelraum-public/releases/{version}/download.json",
       "updater": true,
       "instructions": "English public-edition installation guide",
-      "sourceRule": "The app package must come from a clean, published public Git commit. Its GitHub release and Beelink manual-download pointer belong to that same release.",
+      "sourceRule": "New Public releases target macOS Apple Silicon only. The app package must come from a clean, published public Git commit. Its GitHub release and Beelink manual-download pointer belong to that same release.",
       "updaterManifest": "https://github.com/JUJIES/Tafelraum/releases/latest/download/latest.json",
       "binaryHosting": "GitHub Releases"
     }

@@ -12,7 +12,9 @@ pub struct DesktopRelease {
 
 impl DesktopRelease {
     pub fn supports_teacher_chat(&self) -> bool {
-        self.channel == "colleagues" && self.port == 49317
+        (self.channel == "colleagues" && self.port == 49317)
+            || (cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                && self.channel == "public" && self.port == 49318 && self.updates_enabled)
     }
 
     pub fn from_config(config: &tauri::Config) -> Result<Self, String> {
@@ -53,8 +55,7 @@ impl DesktopRelease {
     }
 
     fn validate_ai_capability(cap: &Value, port: u16) -> Result<(), String> {
-        let permissions = if port == 49317 { serde_json::json!(["allow-manage-ai-connection", "allow-save-chat-audio", "allow-capture-teacher-canvas"]) }
-            else { serde_json::json!(["allow-manage-ai-connection", "allow-save-chat-audio"]) };
+        let permissions = serde_json::json!(["allow-manage-ai-connection", "allow-save-chat-audio", "allow-capture-teacher-canvas"]);
         if cap["windows"] != serde_json::json!(["main"]) || cap["local"] != false
             || cap["remote"]["urls"] != serde_json::json!([format!("http://127.0.0.1:{port}/*")])
             || cap["platforms"] != serde_json::json!(["macOS"])

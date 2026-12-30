@@ -56,12 +56,14 @@ fn install_chat_dictation(app: &tauri::App) -> tauri::Result<()> {
         fn tafelraum_install_chat_dictation(
             view: *mut std::ffi::c_void,
             script: *const std::ffi::c_char,
+            port: u16,
         );
     }
-    window.with_webview(|webview| {
+    let port = release.port;
+    window.with_webview(move |webview| {
         // Wry supplies a live WKWebView on the main thread.
         let script = concat!(include_str!("chat_dictation.js"), "\0");
-        unsafe { tafelraum_install_chat_dictation(webview.inner(), script.as_ptr().cast()) };
+        unsafe { tafelraum_install_chat_dictation(webview.inner(), script.as_ptr().cast(), port) };
     })
 }
 

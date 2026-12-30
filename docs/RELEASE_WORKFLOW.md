@@ -4,9 +4,10 @@ This release contract reflects the shared source workflow as of 2026-12-05. Publ
 An explicit colleagues-update or public-release request includes all corresponding
 downloads below. A local build/install never advances a public pointer.
 
-For coordinated Mac/Windows development and Public releases,
-follow [the release matrix](RELEASE_MATRIX.md). Both platform artifacts and their matching guides/metadata must pass the
-complete release-set checks before advancing the stable feed.
+For Public Mac releases follow [the release matrix](RELEASE_MATRIX.md).
+Before the first Mac-only publication, review the effect of a missing Windows
+target on installed Windows clients and arrange a separately authorized transition.
+Retain existing assets while any updater, version page or release note depends on them.
 
 ## Shared source and separate delivery channels
 
@@ -19,10 +20,8 @@ MDM uses the school-specific German guide and existing Beelink updater.
 Official Public packages use an English guide and the GitHub updater. Default
 source builds use manual updates. Platform support and update identities are
 listed in [channel contract 65](implementation/65_DESKTOP_RELEASE_CHANNELS.md).
-Mac ZIPs include the app and guide. Windows uses a per-user NSIS installer
-and separate guide. Public targets are macOS Apple Silicon and Windows x64.
-Ad-hoc Mac signing is not Apple notarization; the Windows installer has no
-Authenticode certificate. Intel Mac and Windows ARM are not supported packages.
+Mac ZIPs include the app and guide. Public targets Apple Silicon with ad-hoc
+signing and no Apple notarization. Windows remains available in source.
 
 Stable entry points are the [Colleagues download page](https://updates.jujies.app/tafelraum/download/),
 the [Public download page](https://updates.jujies.app/tafelraum-public/download/)
@@ -35,9 +34,7 @@ The Mac packager validates the embedded distribution profile, app version,
 ARM64 binary and codesign, includes the correct guide, rejects private runtime
 files and verifies the extracted ZIP. download.json binds version, edition,
 filename, ZIP hash/size, guide hash and the source commit for new shared-source packages.
-The Windows receipt and `windows-download.json` bind the x64 installer to the
-same version/source, runtime pin, hash and platform guide. The complete-set guard
-requires both platform manifests and update targets before publication.
+The Public validator requires exactly the signed Mac target.
 
 ## Colleagues release
 
@@ -65,24 +62,20 @@ A personal build with external additions is outside both release inputs.
 1. Review/test the public source and release version. Commit/push the intended
    public source as explicitly authorized, preserving existing public content.
    Build from a clean checkout of that exact published commit.
-2. Build Mac ARM64 and Windows x64 from that same clean commit, using their
-   official Public configurations and separate Public updater identity. The
-   maintainer's Mac builder packages the signed bundle; the manually dispatched
-   Windows candidate workflow uploads the unchanged installer and build receipt.
-   Assemble and sign the Windows updater on the signing host, then validate the
-   complete two-platform set as described in [the release matrix](RELEASE_MATRIX.md).
-   Verify the Public identity in the binary and receipt before assembling the release.
-3. The maintainer's scripts/publish-public-desktop.mjs SOURCE RELEASE_DIRECTORY
+2. Build Mac ARM64 with the Public configuration and pinned lesson chat runtime.
+   Verify the Public identity, signed update and isolated account as described
+   in [the release matrix](RELEASE_MATRIX.md).
+3. The maintainer's `scripts/publish-public-desktop.mjs SOURCE COMMIT RELEASE_DIRECTORY`
    performs a read-only preflight. Add --publish only on an authorized release.
    It checks the published main commit and stages a GitHub draft release.
-4. Upload both platform downloads, guides, manifests, updater files/signatures
-   and one Tauri latest.json containing both platform targets. Existing assets are
+4. Upload the Mac ZIP, guide, download manifest, updater and signature,
+   and a Mac-only Tauri latest.json. Existing assets are
    immutable: a retry must match their GitHub SHA-256 digests and source commit.
    Publish the GitHub release, then publish small metadata/guides on Beelink.
    Public binary downloads use GitHub; historical Beelink binary links redirect
    to the matching GitHub asset.
-5. Verify both public downloads, guides, hashes, signatures and source commit,
-   plus the platform choices on the stable download page. Record publication
+5. Verify the Mac download, guide, hashes, signature, source commit and
+   stable page. Record publication
    receipts and confirm that the colleagues channel has not changed.
    Neither a source push alone nor a successful app build completes this flow.
 

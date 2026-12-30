@@ -19,15 +19,14 @@ test('official Windows receipt rejects QA identity and another source',()=>{
 function fixture(){
   const base='https://github.com/JUJIES/Tafelraum/releases/download/v1.2.3/';
   const downloads=publicPlatforms.map(platform=>{
-    const win=platform==='windows-x86_64';
-    const filename=win?'Tafelraum-Public-1.2.3-Windows-x64-setup.exe':'Tafelraum-Public-1.2.3-macOS-arm64.zip';
-    return {schemaVersion:1,profile:'public',channel:'public',updateChannel:'public',...expected,platform,filename,url:base+filename,bytes:10,sha256:'b'.repeat(64),instructions:win?'WINDOWS-INSTALLATION.txt':'INSTALLATIONSANLEITUNG.txt',instructionsSha256:'c'.repeat(64),updater:{filename:win?filename:'Tafelraum-Public.app.tar.gz',bytes:10,sha256:'b'.repeat(64),signature:'test-signature'}};
+    const filename='Tafelraum-Public-1.2.3-macOS-arm64.zip';
+    return {schemaVersion:1,profile:'public',channel:'public',updateChannel:'public',...expected,platform,filename,url:base+filename,bytes:10,sha256:'b'.repeat(64),instructions:'INSTALLATIONSANLEITUNG.txt',instructionsSha256:'c'.repeat(64),updater:{filename:'Tafelraum-Public.app.tar.gz',bytes:10,sha256:'b'.repeat(64),signature:'test-signature'}};
   });
   const latest={...expected,edition:'public',platforms:Object.fromEntries(downloads.map(d=>[d.platform,{url:base+d.updater.filename,signature:d.updater.signature}]))};
   return {latest,downloads};
 }
-test('a public release binds both platform packages to one source and version',()=>{
-  assert.deepEqual(validateReleaseSet(fixture(),expected).platforms,publicPlatforms);
+test('a public release binds the Mac package to one source and version',()=>{
+  assert.deepEqual(validateReleaseSet(fixture(),expected).platforms,['darwin-aarch64']);
 });
 
 test('artifact and guide bytes are checked rather than trusting the manifests',async()=>{
@@ -42,13 +41,16 @@ test('artifact and guide bytes are checked rather than trusting the manifests',a
       await writeFile(path.join(dir,d.updater.filename+'.sig'),d.updater.signature);
     }
     await writeFile(path.join(dir,'download.json'),JSON.stringify(data.downloads[0]));
-    await writeFile(path.join(dir,'windows-download.json'),JSON.stringify(data.downloads[1]));
     await writeFile(path.join(dir,'latest.json'),JSON.stringify(data.latest));
     await verifyPublicReleaseSet(dir,expected);
-    await writeFile(path.join(dir,data.downloads[1].filename),'tampered');
+    const updater=path.join(dir,data.downloads[0].updater.filename);
+    await writeFile(updater,Buffer.alloc(content.length));
+    await assert.rejects(verifyPublicReleaseSet(dir,expected),/Artifact bytes differ/);
+    await writeFile(updater,content);
+    await writeFile(path.join(dir,data.downloads[0].filename),'tampered');
     await assert.rejects(verifyPublicReleaseSet(dir,expected));
-    await writeFile(path.join(dir,data.downloads[1].filename),content);
-    await writeFile(path.join(dir,data.downloads[1].instructions),'wrong guide');
+    await writeFile(path.join(dir,data.downloads[0].filename),content);
+    await writeFile(path.join(dir,data.downloads[0].instructions),'wrong guide');
     await assert.rejects(verifyPublicReleaseSet(dir,expected),/guide differs/);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
@@ -56,12 +58,13 @@ test('partial releases, mixed versions/sources and edition or signature drift fa
   for(const change of [
     s=>delete s.latest.platforms['darwin-aarch64'],
     s=>s.downloads.pop(),
-    s=>s.downloads[1].sourceCommit='d'.repeat(40),
-    s=>s.downloads[1].version='1.2.4',
-    s=>s.downloads[1].updateChannel='colleagues',
-    s=>s.latest.platforms['windows-x86_64'].signature='other',
-    s=>s.latest.platforms['windows-x86_64'].url='https://example.com/update.exe',
-    s=>s.downloads[1].instructions='../secret',
-    s=>s.downloads[1].updater.sha256='e'.repeat(64)
+    s=>s.downloads[0].sourceCommit='d'.repeat(40),
+    s=>s.downloads[0].version='1.2.4',
+    s=>s.downloads[0].updateChannel='colleagues',
+    s=>s.latest.platforms['windows-x86_64']={},
+    s=>s.latest.platforms['darwin-aarch64'].signature='other',
+    s=>s.latest.platforms['darwin-aarch64'].url='https://example.com/update.exe',
+    s=>s.downloads[0].instructions='../secret',
+    s=>s.downloads[0].updater.sha256='invalid'
   ]){const s=fixture();change(s);assert.throws(()=>validateReleaseSet(s,expected));}
 });

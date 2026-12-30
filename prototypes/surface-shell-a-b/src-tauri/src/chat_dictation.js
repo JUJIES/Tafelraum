@@ -1,6 +1,6 @@
 // Runs once in a named WebKit content world, in the main frame only.
 (() => {
-  if (window !== window.top || location.origin !== 'http://127.0.0.1:49317' || !['/', '/index.html'].includes(location.pathname)) return;
+  if (window !== window.top || location.origin !== 'http://127.0.0.1:__TEACHER_PORT__' || !['/', '/index.html'].includes(location.pathname)) return;
   const channel = window.webkit?.messageHandlers?.tafelraumChatDictation;
   if (!channel) return;
 

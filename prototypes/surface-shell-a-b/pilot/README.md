@@ -4,7 +4,7 @@ From the shell project run `node pilot/start.mjs` with the project Node runtime 
 
 ## Reference and scope
 
-Use `npm run test:public-welcome` to test a fresh Public stage. After building, `node pilot/check-welcome.mjs --desktop --public` checks chapter entries. Append `--full` for continuous playback.
+Use `npm run test:public-welcome` to test a fresh Public stage. On Apple Silicon this requires the [official chat runtime](../../../docs/RELEASE_MATRIX.md#mac-teacher-chat) in `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR`. The tutorial itself stays offline. After building, `node pilot/check-welcome.mjs --desktop --public` checks chapter entries. Append `--full` for continuous playback.
 
 The standard preview, Public desktop and personal desktop list **Willkommen im Tafelraum** only.
 It runs against the real UI. UI-only edits require a fresh app build and live
