@@ -5,7 +5,7 @@ a read-only sample chat in the German lesson. It does not connect to your accoun
 
 ## Public Mac 0.1.98
 
-The public download has no built-in ChatGPT sign-in. Adding an API key
+Version 0.1.98 has no built-in ChatGPT sign-in. Adding an API key
 cannot enable it. If you already use an external assistant that can read
 local files and run tools, keep the teacher window open and choose
 **Settings → Connect agent → Copy starting prompt**. Review the prompt
@@ -15,9 +15,9 @@ local commands. The external tool has its own file permissions, account
 and data policies. Follow the [0.1.98 guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/docs/AGENT_WORKFLOW.md)
 and use the kit supplied by that app.
 
-## Built-in assistant in the development build
+## Built-in assistant on Mac
 
-These steps apply to the Mac build shown in the video. If **ChatGPT** is
+These steps apply to the official 1.0.0 Mac download. If **ChatGPT** is
 missing, check your version. Running the browser app from source does
 not install the desktop integration.
 

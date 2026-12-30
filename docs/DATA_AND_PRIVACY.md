@@ -2,9 +2,9 @@
 
 Start with [storage locations](#where-are-my-lessons) and
 [backup and restore](#how-do-i-back-up-and-restore). The public Mac download
-0.1.98 works without AI and has no built-in lesson chat. The hosted demo
+1.0.0 works without signing in. The hosted demo
 opens a sample lesson with a read-only chat. The optional built-in assistant
-described below is available in newer Mac builds configured for it.
+described below is available in the official Apple Silicon package.
 
 In Mac builds with the assistant, the microphone button invokes macOS Dictation.
 Audio processing depends on your system settings. Tafelraum receives the
@@ -68,8 +68,8 @@ local connection details. Check its permissions and provider policies.
 Standard canvas inspection excludes private notes. A tool with direct file
 access could still read them or your backups.
 
-**Built-in assistant in development builds.** Before sending a request,
-check the account and [Agent permissions](AGENT_WORKFLOW.md#built-in-assistant-in-the-development-build).
+**Built-in assistant on Mac.** Before sending a request,
+check the account and [Agent permissions](AGENT_WORKFLOW.md#built-in-assistant-on-mac).
 Draft mode controls edits. It does not prevent data from reaching ChatGPT.
 
 | Setting | What can leave your computer |

@@ -6,9 +6,9 @@
 
 I built Tafelraum for my classroom and for other teachers. You can use the whiteboard without AI or an account.
 
-The public Mac download (0.1.98) saves lessons locally. It doesn’t include the built-in assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.
+Tafelraum 1.0 for Mac saves lessons locally and includes the optional assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.
 
-**With your own ChatGPT account**, the development build in the video can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
+**With your own ChatGPT account**, Tafelraum for Mac can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
 
 **[Try the lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Watch the video](https://youtu.be/WEj4NcAyuJ8) · [Download for Mac](#download-tafelraum) · [For developers](#under-the-hood)
 
@@ -43,19 +43,21 @@ I use Tafelraum in my own classroom and change the things that get in the way.
 
 ## Download Tafelraum
 
-**[Download for Mac · Apple Silicon · 0.1.98](https://github.com/JUJIES/Tafelraum/releases/download/v0.1.98/Tafelraum-Public-0.1.98-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
+**[Download for Mac · Apple Silicon · 1.0.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.0/Tafelraum-Public-1.0.0-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
 
-The Mac app is ad-hoc signed and has no Apple notarization. Read the guide in the ZIP before opening it. For a managed Mac, check with your school’s IT team.
+The Mac app is self-signed and has no Apple notarization. Read the guide in the ZIP before opening it. For a managed Mac, check with your school’s IT team.
 
-[Your first lesson and materials](docs/GETTING_STARTED.md) · [Data and backups](docs/DATA_AND_PRIVACY.md) · [External assistant in 0.1.98](docs/AGENT_WORKFLOW.md#public-mac-0198)
+[Your first lesson and materials](docs/GETTING_STARTED.md) · [Data and backups](docs/DATA_AND_PRIVACY.md) · [Connect ChatGPT](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
+
+Public versions through 0.1.98 require one manual installation. Keep the previous school app until your archive has been migrated and verified.
 
 ## Teaching assistant in the video
 
-In the development build, open **Settings → Teaching assistant → ChatGPT**. After signing in, check **Agent permissions**. Try **Draft** with a sample lesson first. Even with archive search off, ChatGPT can receive messages, attachments and content retrieved from that lesson.
+In Tafelraum 1.0 for Mac, open **Settings → Teaching assistant → ChatGPT**. After signing in, check **Agent permissions**. Try **Draft** with a sample lesson first. Even with archive search off, ChatGPT can receive messages, attachments and content retrieved from that lesson.
 
 The optional **Media API** uses a separate OpenAI API key for directed speech generation and supported direct sentence or translation checks. These can incur additional charges. Tafelraum sets no spending limit.
 
-[Connect your account, choose permissions and try a worksheet](docs/AGENT_WORKFLOW.md#built-in-assistant-in-the-development-build)
+[Connect your account, choose permissions and try a worksheet](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
 
 ## Under the hood
 

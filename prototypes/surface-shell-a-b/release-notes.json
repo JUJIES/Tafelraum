@@ -1,4 +1,10 @@
 {
+  "1.0.0": [
+    "Tafelraum 1.0 für Macs mit Apple Silicon speichert deine Stunden lokal. Schule und private Nutzung verwenden bei Neuinstallationen dieselbe App.",
+    "Die integrierte Unterrichtsassistenz lässt sich mit deinem eigenen ChatGPT-Konto verbinden. Du kannst Tafelraum auch ohne Anmeldung nutzen.",
+    "Die interaktive Einführung zeigt an einer Beispielstunde, was du auf deiner Tafel und was die Klasse im Room Canvas sieht.",
+    "Offizielle Mac-Updates erhältst du über GitHub. Bei Public-Versionen bis 0.1.98 ist einmalig die manuelle Installation nötig. Bestehende Kollegen-Installationen bitte bis zur Datenübernahme behalten."
+  ],
   "0.2.14": [
     "Schule und private Nutzung verwenden auf dem Mac mit Apple Silicon dieselbe App und denselben Updatekanal.",
     "Die Unterrichtsassistenz lässt sich mit dem eigenen ChatGPT-Konto verbinden. Die Anmeldung ist freiwillig.",
