@@ -4,9 +4,9 @@ Deutsch · [English](README.md)
 
 **Du hast die ganze Stunde im Blick. Die Klasse sieht die nächste Frage.**
 
-Tafelraum ist eine digitale Tafel von einem Lehrer für andere Lehrkräfte. Du kannst sie ohne Konto und ohne KI nutzen.
+Tafelraum ist eine digitale Tafel, die du ohne Konto und ohne KI nutzen kannst.
 
-Tafelraum 1.0 für Mac speichert deine Stunden lokal und enthält die optionale Unterrichtsassistenz aus dem Video. In der Browserdemo kannst du die Stunde ausprobieren und einen Beispielchat lesen.
+Tafelraum 1.0 für Mac speichert deine Stunden lokal und enthält den optionalen Unterrichtsassistenten aus dem Video. In der Browserdemo kannst du die Stunde ausprobieren und einen Beispielchat lesen.
 
 **Mit deinem eigenen ChatGPT-Konto** kannst du in der Mac-App Arbeitsblätter, Lösungen und Präsentationen direkt in der Stunde erstellen. Die Anmeldung läuft über Codex. Du brauchst dafür weder ein separates Codex-Fenster noch einen API-Schlüssel. Die Limits deines Kontos gelten auch für die Bildgenerierung, sofern verfügbar.
 
@@ -26,7 +26,7 @@ In OneNote konnte ich meine Stunden gut organisieren. Vor der Klasse wollte ich 
 
 Mit ChatGPT kam eine neue Frage dazu. Wie kommt das Arbeitsblatt aus dem Chat eigentlich auf meine Tafel? Ich wollte die Stunde nicht zwischen meinen privaten Chats suchen oder im Unterricht nebenbei ein Entwicklerwerkzeug wie Codex offen haben. Und wer einfach eine Aufgabe für morgen braucht, soll sich dafür nicht erst durch technische Einstellungen arbeiten müssen.
 
-Deshalb hat die Assistenz ihren Platz direkt in der Stunde. „Erstell mir zu diesen Folien ein Arbeitsblatt mit Lösungen.“ So kann ich direkt an der Tafel weiterarbeiten. Wenn ich die Stunde wieder öffne, liegen die Materialien schon dort. Was davon die Klasse sieht und wann, entscheide ich.
+Deshalb ist der Unterrichtsassistent direkt neben der Tafel. Ich schreibe einfach „Erstell mir zu diesen Folien ein Arbeitsblatt mit Lösungen“ und arbeite in derselben Stunde weiter. Wenn ich die Stunde wieder öffne, liegen die Materialien schon dort. Was davon die Klasse sieht und wann, entscheide ich.
 
 Ich nutze Tafelraum selbst im Unterricht und ändere, was mir dabei im Weg steht.
 
@@ -38,7 +38,7 @@ Ich nutze Tafelraum selbst im Unterricht und ändere, was mir dabei im Weg steht
 | Unterrichten | Schreiben, markieren und Antworten nach und nach aufdecken. |
 | Präsentieren | Eine Aufgabe einrahmen und mit nummerierten Ausschnitten zur nächsten wechseln. |
 | Erkunden | Gemeinsam ein interaktives Arbeitsblatt bearbeiten oder eine Simulation ausprobieren. |
-| Assistenz nutzen | In unterstützten Desktopversionen eine Aufgabe erstellen und auf der Tafel platzieren lassen. |
+| Unterrichtsassistent nutzen | In unterstützten Desktopversionen eine Aufgabe erstellen und auf der Tafel platzieren lassen. |
 | Weiterarbeiten | Die Stunde im lokalen Archiv öffnen und dort weitermachen, wo ihr aufgehört habt. |
 
 ## Tafelraum für Mac
@@ -55,7 +55,7 @@ Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaf
 
 In Tafelraum 1.0 für Mac öffnest du **Einstellungen → Unterrichtsassistent → ChatGPT**. Wähle **Im Browser anmelden** oder **Mit Gerätecode anmelden**. Prüfe danach unter **Agentenrechte** das Konto. Wähle zum Ausprobieren **Entwerfen** und lass **Archiv durchsuchen** sowie automatische Websuche und Medien ausgeschaltet.
 
-Öffne den Assistenten in der gewünschten Stunde und probiere diesen Auftrag mit einem Beispiel ohne personenbezogene Daten aus.
+Öffne den Unterrichtsassistenten in der gewünschten Stunde und probiere diesen Auftrag mit einem Beispiel ohne personenbezogene Daten aus.
 
 > Erstelle zum Foto des kalten Glases ein Arbeitsblatt für Klasse 8. Lass die Klasse zuerst vermuten, woher die Tropfen kommen. Lege die Lösung getrennt an.
 
@@ -63,7 +63,7 @@ Auch beim Entwerfen können Nachrichten, Anhänge und abgerufene Inhalte der Stu
 
 Unter **Einstellungen → Unterrichtsassistent** findest du auf unterstützten Macs auch die optionale **Medien-API**. Erzeugte Sprachaufnahmen mit Sprechregie und unterstützte direkte Satz- oder Übersetzungsprüfungen benötigen einen eigenen OpenAI-API-Schlüssel und können zusätzliche Kosten verursachen. Tafelraum setzt dafür kein Ausgabenlimit. Im Mac-Dialog kannst du den Schlüssel im Schlüsselbund speichern, ersetzen oder entfernen. Gib ihn nie im Chat ein.
 
-Auf Englisch · [Erste Stunde und Materialien](docs/GETTING_STARTED.md) · [Daten und Sicherungen](docs/DATA_AND_PRIVACY.md) · [Assistenz und Freigaben](docs/AGENT_WORKFLOW.md)
+Auf Englisch · [Erste Stunde und Materialien](docs/GETTING_STARTED.md) · [Daten und Sicherungen](docs/DATA_AND_PRIVACY.md) · [Unterrichtsassistent und Freigaben](docs/AGENT_WORKFLOW.md)
 
 ## Wie Tafelraum funktioniert
 

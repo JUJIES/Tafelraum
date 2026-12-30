@@ -4,9 +4,9 @@
 
 **Keep the whole lesson in front of you. Show the class one question at a time.**
 
-I built Tafelraum for my classroom and for other teachers. You can use the whiteboard without AI or an account.
+Tafelraum is a digital whiteboard you can use without AI or an account.
 
-Tafelraum 1.0 for Mac saves lessons locally and includes the optional assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.
+Tafelraum 1.0 for Mac saves lessons locally and includes the optional teaching assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.
 
 **With your own ChatGPT account**, Tafelraum for Mac can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
 
@@ -26,7 +26,7 @@ I liked organising lessons in OneNote. In class, I wanted to see the worksheet, 
 
 When I started using ChatGPT, I had another question. How do I get the worksheet out of the chat and onto my board? I didn’t want to hunt for a lesson among my personal chats or keep a developer tool like Codex open while teaching. If you need an activity for tomorrow, you shouldn’t have to learn your way around a developer’s settings first.
 
-That’s why the assistant sits alongside the board, inside the lesson. I can ask it to “make a worksheet and answer key for these slides.” When I reopen the lesson, the materials are right there. I decide what the class sees and when.
+That’s why the teaching assistant sits alongside the board, inside the lesson. I can ask it to “make a worksheet and answer key for these slides.” When I reopen the lesson, the materials are right there. I decide what the class sees and when.
 
 I use Tafelraum in my own classroom and change the things that get in the way.
 
@@ -38,7 +38,7 @@ I use Tafelraum in my own classroom and change the things that get in the way.
 | Teach | Write, highlight and uncover answers as you go. |
 | Present | Frame a task and switch to the next one with a numbered clip. |
 | Explore | Work through an interactive worksheet or simulation together. |
-| Get help | In supported desktop builds, ask the assistant to create an activity and place it on the board. |
+| Get help | In supported desktop builds, ask the teaching assistant to create an activity and place it on the board. |
 | Come back | Open the lesson from your local archive and pick up where you left off. |
 
 ## Download Tafelraum
