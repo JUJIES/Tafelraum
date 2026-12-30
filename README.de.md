@@ -19,7 +19,7 @@ Mit deinem ChatGPT-Konto kannst du in der Mac-App Arbeitsblätter, Lösungen, Pr
 </p>
 <p align="center"><em>Browserdemo auf Deutsch · Beispielchat zum Mitlesen · Beim Neuladen beginnt die Stunde von vorn.</em></p>
 
-[![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/WEj4NcAyuJ8)
+[![Video ansehen. Auf der Tafel der Lehrkraft sind Archiv, Unterrichtsmaterial und Unterrichtsassistent zu sehen. Die Klasse sieht nur die ausgewählte Folie über Wasser in drei Zuständen.](docs/media/product-de.png)](https://youtu.be/WEj4NcAyuJ8)
 
 *Whiteboard meets ChatGPT · 7:14 Minuten · Deutsch · [Zum Mitlesen](docs/welcome.de.md)*
 

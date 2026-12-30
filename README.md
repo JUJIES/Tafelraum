@@ -19,7 +19,7 @@ With your ChatGPT account, you can create worksheets, answer keys, presentations
 </p>
 <p align="center"><em>Browser demo in German · Read-only sample chat · Reload to reset the lesson.</em></p>
 
-[![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/WEj4NcAyuJ8)
+[![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/product-en.png)](https://youtu.be/WEj4NcAyuJ8)
 
 *Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
 
