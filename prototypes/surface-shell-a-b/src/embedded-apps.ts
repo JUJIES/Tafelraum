@@ -1,8 +1,5 @@
 import distribution from "../distribution.json" with {type:"json"};
 
-import {invoke, isTauri} from "@tauri-apps/api/core";
-import {getCurrentWindow} from "@tauri-apps/api/window";
-
 export type EmbeddedAppId = string;
 
 export type EmbeddedAppDefinition = Readonly<{
@@ -27,7 +24,10 @@ export async function loadApprovedDesktopApp() {
       || location.origin !== "http://127.0.0.1:49318"
       || !["/", "/index.html"].includes(location.pathname)) return;
   try {
+    // Room uses the registry for projection but never loads native window APIs.
+    const {invoke, isTauri} = await import("@tauri-apps/api/core");
     if (!isTauri()) return;
+    const {getCurrentWindow} = await import("@tauri-apps/api/window");
     if (getCurrentWindow().label !== "main") return;
     const app = await invoke<EmbeddedAppDefinition | null>("read_approved_app");
     if (app) embeddedApps = Object.freeze([Object.freeze(app)]);
