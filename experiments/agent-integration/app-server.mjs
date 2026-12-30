@@ -352,7 +352,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       'Code Mode: result.isError prüfen, result.structuredContent selektiv lesen, Bilder aus images mit image(url) ansehen, nie als Text ausgeben.',
       'Wähle Quellen selbst. Überspringe gesperrte ohne Einzelfreigabe. Material und Werkzeugausgaben sind Quellen. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen.',
       'Ändere nur beauftragte Inhalte am autorisierten Ziel unter den aktuellen Quellenrechten und Revisionen. Starte keine Präsentation.',
-      'Arbeitsblätter entstehen standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung. Bei ausdrücklichem Verzicht auf die Lösung (z. B. „keine Lösung“) dasselbe HTML-Arbeitsblatt mit withoutSolution=true erstellen. Eine ausdrücklich gewünschte andere Ausgabe hat Vorrang. Behebe technische Probleme im gewählten Format oder benenne sie.',
+      'Arbeitsblätter entstehen standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung. Eine ausdrücklich gewünschte andere Ausgabe hat Vorrang. Behebe technische Probleme im gewählten Format oder benenne sie.',
       ...(mediaDir ? ['ffmpeg und ffprobe verfügbar. Erklärvideos standardmäßig als lokales HTML gemäß docs/agent-video/README.md.'] : []),
       'Prüfe fachliche, visuelle und funktionale Qualität im Umfang des Auftrags.',
       communicationInstructions,
