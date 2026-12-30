@@ -7,12 +7,12 @@ for(const [name,engine] of [['WebKit',webkit],['Chromium',chromium]]){
  const browser=await engine.launch();
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:2});
-  await page.goto(origin);await page.locator('.interactive-html-canvas-frame iframe').waitFor();
-  await page.locator('.material-shadow-layer > *').first().waitFor({state:'attached'});
-  const initialFilters=await page.locator('.material-shadow-layer > *').count();
+  await page.goto(origin+'/?lesson=volcanoes');await page.locator('.interactive-html-canvas-frame iframe').waitFor();
+  await page.locator('.material-shadow-layer :is(.material-shadow-frame,.shape-shadow-frame)').first().waitFor({state:'attached'});
+  const initialFilters=await page.locator('.material-shadow-layer :is(.material-shadow-frame,.shape-shadow-frame)').count();
   assert.ok(initialFilters>0);
   // The demo's large rectangular cards must use the native shadow fast path.
-  assert.ok(await page.locator('.material-shadow-layer > div.material-shadow-frame').count()>=4);
+  assert.ok(await page.locator('.material-shadow-layer div.material-shadow-frame').count()>=4);
   const box=await page.locator('.interactive-html-canvas-frame').first().boundingBox();
   const point={x:box.x+box.width/2,y:box.y+box.height/2};
   await page.keyboard.down('Control');await page.mouse.move(point.x,point.y);await page.keyboard.up('Control');

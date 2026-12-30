@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-30 · Continue the welcome lesson online
+
+Reuse the desktop welcome seed at build time. The static preview opens the revealed board with empty answers and a worksheet clip. The teacher can still open the answer key separately. Only the preview arranges these materials for small windows. Keep the explicit English volcanoes link, sandboxed HTML and tab-local changes.
+
 ## 2026-12-30 · Welcome rehearsal and narration
 
 Demonstrate Start, clip selection and End with the normal Room controls. Keep the receiver inside the exercise and leave the external host inactive. Time sentence changes against the narration so they follow pauses independently of the pointer. Localize effort labels in the shared model picker while retaining the original API values.

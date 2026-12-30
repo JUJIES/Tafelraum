@@ -1,17 +1,51 @@
 // Preview build only. Scenes and drawings are isolated to this document and reset on reload.
 const boards = new Map();
 const images = new Map();
-export async function loadCanvasSnapshot(id) {
+export function beginSnapshotRead(id) {
+  const pending=fetch('/api/archive/lessons/'+encodeURIComponent(id)+'/board');
+  void pending.catch(()=>{});
+  return pending;
+}
+export async function loadCanvasSnapshot(id,resolveRecovery,beforeAdoption,pending) {
+  await beforeAdoption;
   if (!boards.has(id)) {
-    const response = await fetch('/api/archive/lessons/'+encodeURIComponent(id)+'/board');
+    const response = await (pending ?? beginSnapshotRead(id));
     if (!response.ok) return null;
-    boards.set(id, await response.json());
+    const board=await response.json();
+    if(id==='lesson-water'){
+      const area=document.querySelector('.workspace')?.getBoundingClientRect();
+      const width=area?.width || innerWidth-280, height=area?.height || innerHeight-100;
+      if (width<620 && height>width*1.35) {
+        const sheet=board.elements.find(el=>el.id==='worksheet');
+        const film=board.elements.find(el=>el.id==='video');
+        sheet.x=(film.width-sheet.width)/2;
+        sheet.y=film.y+film.height+52;
+      }
+      const right=Math.max(...board.elements.map(el=>el.x+el.width));
+      const bottom=Math.max(...board.elements.map(el=>el.y+el.height));
+      const zoom=Math.max(.1,Math.min((width-Math.min(68,width*.09))/right,(height-80)/bottom));
+      board.viewport={scrollX:width/(2*zoom)-right/2,scrollY:(height-60)/(2*zoom)-bottom/2,zoom:{value:zoom}};
+    }
+    boards.set(id,board);
   }
   return structuredClone(boards.get(id));
 }
 export async function saveCanvasSnapshot(id,scene) { boards.set(id,structuredClone(scene)); }
 export async function clearCanvasSnapshot(id) { boards.set(id,null); }
 export async function loadCanvasFiles(id,ids) {
+  if(id==='lesson-water'){
+    const pictures={intro:'einstieg.png',observation:'beobachtung.png'};
+    await Promise.all(ids.filter(key=>Object.hasOwn(pictures,key)&&!images.get(id)?.has(key)).map(async key=>{
+      const response=await fetch('/api/archive/lessons/'+id+'/materials/file?path='+pictures[key]);
+      if(!response.ok)throw Error('Missing lesson image');
+      const reader=new FileReader();
+      const blob=await response.blob();
+      const dataURL=await new Promise((resolve,reject)=>{
+        reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);
+      });
+      await saveCanvasFiles(id,[{id:key,dataURL,mimeType:blob.type,created:1,lastRetrieved:1}]);
+    }));
+  }
   const starter=id+'-picture';
   if(ids.includes(starter) && !images.get(id)?.has(starter)){
     const response=await fetch('/api/archive/lessons/'+encodeURIComponent(id)+'/starter-image');
@@ -24,3 +58,7 @@ export async function saveCanvasFiles(id,files) { if(!images.has(id))images.set(
 export async function clearCanvasFiles(id) { images.delete(id); }
 export async function syncLocalCanvasStateToFileArchive(){return {savedSnapshots:0,savedAssets:0}}
 export async function copyCanvasLessonState(source,target){await saveCanvasSnapshot(target,await loadCanvasSnapshot(source));images.set(target,new Map(images.get(source)));}
+
+export const cacheCanvasRecoveryDraft=saveCanvasSnapshot;
+export function stageLessonMaterialCopy(){throw Error('Copy unavailable in the preview')}
+export function discardStagedLessonMaterialCopy(){}

@@ -1,8 +1,10 @@
 # Public lesson preview
 
-The hosted preview contains the synthetic Year 7 geography lesson **Volcanoes — Why live so close?** from the narrated demo. It includes the USGS YouTube starter, printable worksheet, separate teacher answers, native text and shapes, and four clips. The fixture in lessons/volcanoes is the saved demonstration lesson, with empty answers and stable public lesson ID volcanoes. No personal archive is required at build time.
+The root and `/?lesson=kondensation` open **Das Glas mit Eiswürfeln** in German. The static build uses the desktop welcome seed for the two prompts, the four-step presentation, the blank worksheet and the answer PDF. The presentation starts at step one. Clip 1 shares the worksheet. The PDF stays in the material tray and is linked from the [German guide](kondensation.html). On narrow portrait screens the worksheet sits below the presentation.
 
-Run node preview/build.mjs, then node preview/serve.mjs output/public-preview 5987. Run node preview/check.mjs against that server. The build validates both unchanged HTML packages with --require-print; their original print acceptance belongs to the demo material workflow.
+The English link `/?lesson=volcanoes` keeps the synthetic Year 7 geography lesson **Volcanoes — Why live so close?** from the narrated demo. It includes the USGS YouTube starter, printable worksheet, separate teacher answers, native text and shapes, and four clips. The fixture in lessons/volcanoes is the saved demonstration lesson, with empty answers and stable public lesson ID volcanoes. No personal archive is required at build time.
+
+Run node preview/build.mjs, then node preview/serve.mjs output/public-preview 5987. Run `node preview/check-condensation.mjs` and `node preview/check.mjs` against that server. The static-preview build excludes the desktop tour and host services. The synthetic archive server is used only at build time to snapshot explicitly selected resources. The build validates both volcano packages with --require-print; their original print acceptance belongs to the demo material workflow.
 
 The existing memory-only persistence and read-only static route service remain the boundary. No archive server is exposed. Teacher and Room share live worksheet inputs; separate tabs and reloads start clean. External video loading requires a visitor gesture. Legacy lesson query links open the current example rather than an empty board.
 

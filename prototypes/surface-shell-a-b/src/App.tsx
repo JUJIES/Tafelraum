@@ -644,7 +644,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
   const agentTarget = agentStatus && findVisibleLesson(agentStatus.lessonId, lessonClasses);
-  const hostServicesEnabled = lessonChatMode !== "practice";
+  const hostServicesEnabled = lessonChatMode !== "practice" && import.meta.env.MODE !== "static-preview";
   const currentCanvasSession = useCanvasAgent(hostServicesEnabled ? canvasPort : null, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
   useEffect(() => {

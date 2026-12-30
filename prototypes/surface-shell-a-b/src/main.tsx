@@ -5,7 +5,7 @@ import { App } from "./App";
 import "./teacher-styles";
 
 // Only a desktop host that also serves isolated sessions advertises this entry.
-const lessons = document.querySelector('meta[name="tafelraum-practice"][content="desktop"]')
+const lessons = import.meta.env.MODE !== "static-preview" && document.querySelector('meta[name="tafelraum-practice"][content="desktop"]')
   ? lazy(async () => ({ default: (await import('../pilot/lessons')).LessonButton }))
   : undefined;
 

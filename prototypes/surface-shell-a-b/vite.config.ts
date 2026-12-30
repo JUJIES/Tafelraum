@@ -78,7 +78,7 @@ export default defineConfig(({ mode }) => {
     build: { rolldownOptions: { input: {
       main: fileURLToPath(new URL('./index.html', import.meta.url)),
       room: fileURLToPath(new URL('./room.html', import.meta.url)),
-      practice: fileURLToPath(new URL('./pilot/index.html', import.meta.url)),
+      ...(mode === 'static-preview' ? {} : {practice: fileURLToPath(new URL('./pilot/index.html', import.meta.url))}),
     } } },
     // Surface Lab supersamples Excalidraw at a minimum of 2x.
     define: {

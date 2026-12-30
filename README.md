@@ -13,7 +13,7 @@
 
 The links above point to published packages. The [development notes](docs/WORKING_STATES.md) describe the source separately.
 
-**[Try the live demo](https://tafelraum-demo.jujies.app/?lesson=volcanoes)** · No installation or account needed. Open the volcanoes lesson from the video, try its worksheet and send a numbered clip to Room Canvas. Reload to start fresh.
+**[Try the live demo](https://tafelraum-demo.jujies.app/)** · No installation or account needed. Continue the [German condensation lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation) or open the [English volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes). Try the worksheet and share it with a numbered clip. Reload to start fresh.
 
 ## Demo video
 
@@ -28,7 +28,7 @@ See a new lesson appear in the library, its materials arrive and the canvas take
 
 **[Volcanoes — Why live so close?](https://tafelraum-demo.jujies.app/?lesson=volcanoes)** is the complete Year 7 geography lesson from the film: a USGS YouTube starter, a fictional family case, a printable HTML worksheet, separate teacher answers, native canvas tasks, consolidation and transfer.
 
-Open **Present → Room Canvas → Start**, then switch clips 1–4. Clip 2 opens just the worksheet. You can also open the [worksheet](https://tafelraum-demo.jujies.app/api/archive/lessons/volcanoes/materials/interactive/volcanoes-field-sheet/index.html) or [teacher answers](https://tafelraum-demo.jujies.app/api/archive/lessons/volcanoes/materials/interactive/volcanoes-teacher-answers/index.html) on their own.
+Choose **Start room view**, then switch clips 1–4. Clip 2 opens just the worksheet. You can also open the [worksheet](https://tafelraum-demo.jujies.app/api/archive/lessons/volcanoes/materials/interactive/volcanoes-field-sheet/index.html) or [teacher answers](https://tafelraum-demo.jujies.app/api/archive/lessons/volcanoes/materials/interactive/volcanoes-teacher-answers/index.html) on their own.
 
 Changes stay in the current tab. Reload to restore the example. Agent connections and importing your own materials require a local installation.
 
