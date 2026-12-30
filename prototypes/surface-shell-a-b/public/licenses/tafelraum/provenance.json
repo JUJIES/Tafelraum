@@ -26,6 +26,11 @@
   ],
   "assets": [
     {
+      "source": "prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg",
+      "sha256": "2cdd388c591a909016fb213d96aca05394a6d77c4adadeb6af97b274fd1ff648",
+      "provenance": "project-vector"
+    },
+    {
       "source": "prototypes/surface-shell-a-b/src-tauri/app-icon.png",
       "sha256": "2ce2f8164f85b78960beba05166f1ab1c70d02b656ab77c5a46d7d222b4d4a2c",
       "provenance": "owner-attested-imagegen",

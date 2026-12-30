@@ -40,7 +40,7 @@ export async function checkProjectLicense(repository,{built=null}={}) {
  for(const asset of manifest.assets) {
   const source=safeRelative(asset.source);
   assert.ok(!seen.has(source),'Duplicate own-asset evidence');seen.add(source);
-  assert.ok(['owner-attested-imagegen','recorded-imagegen-generation'].includes(asset.provenance),'Unclassified own-asset evidence');
+  assert.ok(['owner-attested-imagegen','recorded-imagegen-generation','project-vector'].includes(asset.provenance),'Unclassified own-asset evidence');
   assert.equal(hash(await readFile(path.join(repository,source))),asset.sha256,`Project asset changed: ${source}`);
  }
  if(built) {

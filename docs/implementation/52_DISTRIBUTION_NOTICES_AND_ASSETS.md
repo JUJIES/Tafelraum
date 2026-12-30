@@ -107,7 +107,7 @@ gemeinsame Build enthält den Konverter gemäß [Decision Log](DECISION_LOG.md#2
 | Assetgruppe | Belegbarer Stand | Noch offen |
 | --- | --- | --- |
 | Neutrales Transport-Demo | Erzeugungsprompt und Herkunft in [Asset-README](../../prototypes/surface-shell-a-b/src/assets/demo/README.md). | Seit D-324 unter den eigenen Projektbedingungen, soweit entsprechende Rechte bestehen. |
-| Native Appicons | `src-tauri/app-icon.png` ist die kanonische Quelle; Tauri erzeugt die Plattformfassungen. Auswahl des Motivs ist durch D-197/D-199 und die Abnahmen16/17 belegt. | ImageGen-Herkunft seit D-324 vom Projektinhaber bestätigt; konkrete Datei und Grenze der Bestätigung in ASSET_PROVENANCE.md. |
+| Native Appicons | macOS verwendet [B · Dock aus dem TR-Intro](../../prototypes/surface-shell-a-b/src-tauri/APP_ICON.md). Für die übrigen Plattformen gilt weiterhin `src-tauri/app-icon.png` (D-197/D-199). | Die ImageGen-Bestätigung D-324 gilt für das PNG. Die macOS-Vektorquelle ist separat in ASSET_PROVENANCE.md erfasst. |
 | Web-SVG und Web-PNGs | `public/tafelraum-icon.svg` und `public/icons/` liegen im ersten Quellimport vor. SVG-Pfade sind sichtbar. | Eigene Projekticons nach Bestätigung des Projektinhabers; kein unabhängig rekonstruierter Generierungs-/Vektorisierungsverlauf. |
 | Lerndeck-SVG | Drei vorhandene Zeichenpfade unter `public/apps/lerndeck.svg`; seit erstem Quellimport vorhanden. | In der seit D-324 bestätigten Gruppe eigener Projekticons erfasst; Bestätigung und konkrete Datei dokumentiert, keine Fremdmarkenrechte daraus ableiten. |
 | Frühere Unterrichtsmockups | Bereits aus aktuellem Quellkandidaten ausgeschlossen. | Bestehende private Git-Historie weiterhin nicht ungeprüft hochladen. |
