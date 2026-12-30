@@ -95,7 +95,8 @@ their parent tests or enable system-wide link privileges just to obtain green te
 | `INSTALLATIONSANLEITUNG.txt` | English guide |
 | Versioned Mac ZIP | Direct download |
 | `Tafelraum-Public.app.tar.gz` and its `.sig` | Signed update |
-| `latest.json` | Only `darwin-aarch64` |
+| `latest-mac.json` | Only `darwin-aarch64`. Called `latest.json` locally and on the Public download server. |
+| `latest.json` | Frozen GitHub compatibility response for old installations. Never advance its version. |
 
 Run `node scripts/public-release-set.mjs RELEASE_DIRECTORY VERSION SOURCE_COMMIT`.
 It rejects missing or extra platforms, mixed version/source/channel, unsafe filenames,

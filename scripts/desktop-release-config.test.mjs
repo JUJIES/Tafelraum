@@ -43,6 +43,12 @@ test('shared source selects the existing colleagues Mac delivery only by explici
   assert.equal(official.channel, 'public');
   assert.equal(manual.port, 49318);
   assert.equal(official.port, 49318);
+  const policy = JSON.parse(await readFile(new URL('./downloads/release-policy.json',import.meta.url)));
+  assert.equal(official.endpoint, 'https://github.com/JUJIES/Tafelraum/releases/latest/download/latest-mac.json');
+  assert.equal(policy.channels.public.updaterManifest, official.endpoint);
+  const legacy = config('public');
+  legacy.plugins.updater.endpoints = [official.endpoint.replace('latest-mac.json','latest.json')];
+  assert.throws(() => desktopReleaseIdentity('public',legacy,catalog), /endpoint/);
   const delivery = desktopReleaseIdentity('public', {...colleagues,version:manual.version}, catalog);
   assert.deepEqual(delivery, {...desktopReleaseIdentity('personal', config('personal'), catalog),
     profile:'public', version:manual.version});

@@ -38,25 +38,22 @@ jobs:
         run: npm ci --prefix prototypes/surface-shell-a-b
       - name: Use an isolated build cache
         run: '"CARGO_TARGET_DIR=$env:RUNNER_TEMP/tafelraum-target" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
-      - name: Build official Windows candidate without transferring signing keys
+      - name: Build a manual Windows installer without an updater
         working-directory: prototypes/surface-shell-a-b
-        run: npx tauri build --config src-tauri/tauri.public-release.conf.json --target x86_64-pc-windows-msvc --bundles nsis --no-sign
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis --no-sign
       - name: Test compiled native delivery context
         working-directory: prototypes/surface-shell-a-b/src-tauri
         run: |
-          $env:TAURI_CONFIG = Get-Content -Raw tauri.public-release.conf.json
           cargo test --locked --release --target x86_64-pc-windows-msvc --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Write exact-source artifact receipt
-        run: |
-          $files = @(Get-ChildItem -LiteralPath "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter '*-setup.exe')
-          if ($files.Count -ne 1) { throw 'Expected exactly one Windows installer' }
-          node scripts/windows-build-receipt.mjs $files[0].FullName output/windows-release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify the worksheet kit inside the installed candidate
+      - name: Verify the worksheet kit and manual delivery in the installed candidate
         shell: pwsh
         run: |
-          $installer = @(Get-ChildItem output/windows-release -Filter '*-setup.exe')
+          $desktop = Get-Content -Raw prototypes/surface-shell-a-b/windows-resources/server/desktop-release.json | ConvertFrom-Json
+          if ($desktop.channel -ne 'manual' -or $desktop.endpoint -or $desktop.sourceCommit -ne $env:GITHUB_SHA) { throw 'Unexpected Windows delivery' }
+          node scripts/prepare-agent-kit.mjs --verify-desktop prototypes/surface-shell-a-b/windows-resources
+          if ($LASTEXITCODE -ne 0) { throw 'Staged worksheet kit differs from source' }
+          $installer = @(Get-ChildItem -LiteralPath "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter '*-setup.exe')
           if ($installer.Count -ne 1) { throw 'Expected one Windows installer' }
           $process = Start-Process $installer[0].FullName -ArgumentList '/S' -PassThru
           if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) { throw 'Installation failed' }
