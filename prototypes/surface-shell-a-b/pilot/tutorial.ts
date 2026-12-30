@@ -17,6 +17,7 @@ export type Tutorial = {
   images: { src: string; alt: string }[];
   lines: Record<string, string>;
   audio: Record<string, string>;
+  sentenceStarts?: Partial<Record<string, readonly number[]>>;
   pauseAfterMs?: Partial<Record<string, number>>;
   chapters: { id: string; title: string; cues: string[] }[];
   create: () => TutorialSession;

@@ -28,6 +28,12 @@ export function validateTutorials(modules: Record<string, Tutorial>) {
     );
     const cues = lesson.chapters.flatMap((c) => c.cues);
     checkIds(cues, lesson.id);
+    for (const [cue, starts] of Object.entries(lesson.sentenceStarts ?? {})) {
+      if (!cues.includes(cue) || !Array.isArray(starts) ||
+          starts.length !== lesson.lines[cue]?.split(/(?<=[.!?]) /).length - 1 ||
+          starts.some((ms, i) => !Number.isInteger(ms) || ms <= (starts[i - 1] ?? 0)))
+        throw Error('Invalid sentenceStarts for ' + cue + ' in ' + lesson.id);
+    }
     const { pauseAfterMs } = lesson;
     if (pauseAfterMs !== undefined) {
       if (

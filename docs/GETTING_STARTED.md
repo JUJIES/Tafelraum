@@ -9,7 +9,7 @@ In Public desktop builds from this source, select the graduation cap and **Willk
 
 | Route | What you need | What happens to your work |
 | --- | --- | --- |
-| [Online demo](https://tafelraum-demo.jujies.app/?lesson=volcanoes) | A browser; no account or installation | Example lessons; reload restores the example. Your own imports and agent connections are unavailable. |
+| [Online demo](https://tafelraum-demo.jujies.app/) | A browser; no account or installation | Example lessons; reload restores the example. Your own imports and agent connections are unavailable. |
 | [Public Mac app](https://updates.jujies.app/tafelraum-public/download/) | Apple Silicon Mac; follow the guide in the ZIP | Your archive is saved separately from the app. Official packages offer public updates. |
 | [Public Windows app](https://updates.jujies.app/tafelraum-public/download/) | Windows x64; select Windows and run the installer | Your archive is saved separately from the program. Official packages offer the same public update channel. |
 | [Run from source](../README.md#try-it-on-your-computer) | Git, Node.js and npm | Your archive lives in the checkout. `npm start` runs the browser app, not an installer. |

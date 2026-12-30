@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Captions,
   ChevronDown,
@@ -31,7 +31,54 @@ type Props = {
   show: (value: boolean) => void;
   reset: () => void;
 };
+import { targets } from './targets';
 import './controls.css';
+
+// Follow the visible board during sidebar motion. Floating panels only affect the fade.
+// Measure the actual panels, including their translated position during entry.
+const panels = [targets.side, targets.chat, targets.settings, targets.panel, targets.roomPanel, targets.roomPreview].join(',');
+function followPanels(root: HTMLElement) {
+  const strip = root.querySelector<HTMLElement>(targets.bar)!;
+  let previous = '';
+  function measure() {
+    const box = strip.getBoundingClientRect();
+    const area = root.getBoundingClientRect();
+    let left = 0, right = 0, barLeft = 0, barRight = 0;
+    for (const panel of document.querySelectorAll<HTMLElement>(panels)) {
+      const r = panel.getBoundingClientRect();
+      if (!r.width || r.bottom <= box.top || r.top >= area.bottom) continue;
+      if (r.left + r.right < innerWidth) {
+        left = Math.max(left, r.right + 12);
+        if (r.top < box.bottom && r.right > box.left) barLeft = Math.max(barLeft, r.right - box.left + 12);
+      } else if (r.left + r.right > innerWidth) {
+        right = Math.max(right, innerWidth - r.left + 12);
+        if (r.top < box.bottom && r.left < box.right) barRight = Math.max(barRight, box.right - r.left + 12);
+      }
+    }
+    const key = [left, right, barLeft, barRight, area.left].join('/');
+    if (previous === key) return;
+    previous = key;
+    root.style.setProperty('--overlap-left', barLeft + 'px');
+    root.style.setProperty('--overlap-right', barRight + 'px');
+    root.style.setProperty('--caption-left', Math.max(0, left - area.left) + 'px');
+    root.style.setProperty('--caption-right', Math.max(0, right - (innerWidth - area.right)) + 'px');
+  }
+  const workspace = document.querySelector<HTMLElement>(targets.canvas);
+  function position() {
+    const rect = workspace?.getBoundingClientRect();
+    if (!rect?.width) return;
+    root.style.left = rect.left + rect.width / 2 + 'px';
+    measure();
+  }
+  position();
+  const observer = new ResizeObserver(position);
+  if (workspace) observer.observe(workspace);
+  const timer = window.setInterval(measure, 100);
+  return () => {
+    observer.disconnect();
+    window.clearInterval(timer);
+  };
+}
 
 export default function Controls({
   title,
@@ -57,6 +104,9 @@ export default function Controls({
   const playback = paused ? 'Fortsetzen' : 'Pause';
   const bar = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!ended && !busy) return followPanels(bar.current!);
+  }, [ended, busy]);
   function close() {
     show(false);
     trigger.current?.focus({ preventScroll: true });
@@ -86,7 +136,7 @@ export default function Controls({
   return (
     // Playback controls are separate from the teacher UI. A volume or pause
     // press must not dismiss the class picker during the guided selection.
-    <section className="lesson-controls" aria-label="Übungssteuerung" ref={bar}
+    <section className="lesson-controls" data-active={paused || !!open || ended || busy} aria-label="Übungssteuerung" ref={bar}
       onPointerDown={(event) => event.stopPropagation()}>
       {open && (
         <nav aria-label="Schritte" className="lesson-controls-list">
@@ -110,7 +160,7 @@ export default function Controls({
           </div>
         </nav>
       )}
-      {caption && !open && !ended && (
+      {caption && open !== true && !ended && (
         <p key={text} aria-live="polite">
           {text}
         </p>
@@ -119,7 +169,7 @@ export default function Controls({
         <div className="lesson-controls-id" data-guide-control="identity">
           <GraduationCap aria-hidden="true" />
           <span>
-            Lektion: <strong>{title}</strong>
+            <strong>{title}</strong>
           </span>
         </div>
         {ended ? <strong role="status">Vorführung beendet</strong> : (

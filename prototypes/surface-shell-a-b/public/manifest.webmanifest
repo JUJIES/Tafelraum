@@ -10,28 +10,16 @@
   "theme_color": "#171B22",
   "icons": [
     {
-      "src": "./icons/tafelraum-192.png",
+      "src": "./icons/desktop-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icons/tafelraum-512.png",
+      "src": "./icons/desktop-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
-    },
-    {
-      "src": "./icons/tafelraum-maskable-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "./icons/tafelraum-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
     }
   ]
 }

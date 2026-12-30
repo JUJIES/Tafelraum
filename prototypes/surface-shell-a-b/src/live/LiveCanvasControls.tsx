@@ -16,9 +16,13 @@ import { boundedCamera } from "./viewer-camera";
 import type { Viewport } from "../../../../shared/live-canvas/protocol";
 import "./live-host.css";
 
-export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: string) {
+export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: string, simulateRoom = false) {
   const [room] = useState(() => new RoomCanvasHost());
-  const roomState = useSyncExternalStore(room.subscribe,room.getSnapshot);
+  const snapshot = useSyncExternalStore(room.subscribe,room.getSnapshot);
+  // A guided demo uses the normal clip selection with an in-frame receiver.
+  // Never start the external host or discover displays for this session.
+  const [rehearsing, setRehearsing] = useState(false);
+  const roomState = rehearsing ? {...snapshot, active: true, ready: true} : snapshot;
   const [previewOpen,setPreviewOpen] = useState(false);
   const [creatingClip, setCreatingClip] = useState(false);
   const clipShortcut = useRef<((number: number) => boolean) | null>(null);
@@ -40,7 +44,16 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
       });
   }, [api]);
   return {
-    previewOpen, setPreviewOpen, room, roomState, presenting: active,
+    previewOpen, setPreviewOpen, room, roomState, presenting: active, simulateRoom,
+    startRoom() {
+      if (simulateRoom) setRehearsing(true);
+      else void room.start();
+    },
+    async endRoom() {
+      if (!simulateRoom) return room.end();
+      room.waitForClip();
+      setRehearsing(false);
+    },
     open, setOpen, pendingLesson, creatingClip, setCreatingClip,
     materialControls: {
       showWidget: (id:string, title:string) => { if (active) room.showMaterial(id,title); },
@@ -122,7 +135,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   const [inventory,setInventory]=useState<Inventory|null>(null);
   const [choice,setChoice]=useState<{pair:string;id:string}|null>(null);
   useEffect(()=>{
-    if(!nativeMacRoom())return;
+    if(live.simulateRoom || !nativeMacRoom())return;
     let disposed=false, revision=0;
     let timer:ReturnType<typeof setTimeout>;
     const refresh=async(previousMissing?:string)=>{
@@ -176,7 +189,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   const startRoom=()=>{
     room.displaySelection=choice && choice.pair===inventory?.pair ? [choice.pair,choice.id] : null;
     setChoice(null);
-    void room.start();
+    live.startRoom();
   };
   const showPresentationMenu = live.presenting || Boolean(roomState.error) || roomState.startup === "failed" || (nativeMacRoom() && (!inventory || inventory.devices.length >= 2));
   const {target} = roomState;
@@ -236,7 +249,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
       {roomState.active&&<button className="live-host-copy live-host-recall" onClick={()=>void room.showWindow()}><MonitorUp aria-hidden="true"/>{t("Fenster anzeigen")}</button>}
       <div className="live-host-footer">
         {!roomState.active&&<button className="live-host-primary live-host-session-action" disabled={!live.ready} onClick={startRoom}><Play aria-hidden="true"/>{t(nativeMacRoom()&&inventory&&!inventory.pair?"Im Fenster starten":"Starten")}</button>}
-        {roomState.active&&<button className="live-host-end live-host-session-action" onClick={()=>{void (mirrorAvailable ? room.endAndMirror(route) : room.end()).then(()=>{if(!room.state.error)live.setOpen(false);});}}><Square aria-hidden="true"/>{mirrorAvailable ? mirrorLabel : t("Beenden")}</button>}
+        {roomState.active&&<button className="live-host-end live-host-session-action" onClick={()=>{void (mirrorAvailable ? room.endAndMirror(route) : live.endRoom()).then(()=>{if(!room.state.error)live.setOpen(false);});}}><Square aria-hidden="true"/>{mirrorAvailable ? mirrorLabel : t("Beenden")}</button>}
         {roomState.active&&<button className="live-host-copy live-preview-toggle" aria-pressed={live.previewOpen} onClick={()=>{live.setPreviewOpen(!live.previewOpen);live.setOpen(false);}}><Eye/>{t("Raumvorschau")}</button>}
       </div>
       {roomError&&<div className="live-host-error" role="alert">{t(roomError)}

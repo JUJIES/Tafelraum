@@ -18,10 +18,10 @@ function Worksheet({ enlarged }: { enlarged: boolean }) {
 }
 
 export function Overlay({ step, beat }: CueState) {
-  if ((step === 'view' && ['projection', 'preview', 'frame', 'private'].includes(beat)) || step === 'answers' || step === 'student')
+  if ((step === 'view' && ['projection', 'preview', 'frame', 'private'].includes(beat)) || step === 'answers' || (step === 'student' && beat !== 'closing'))
     return <Worksheet enlarged={step === 'student' && beat !== 'back'} />;
   if (beat === 'uncover')
-    return <div className="welcome-hint">Abdeckung entfernen</div>;
+    return <div className="welcome-hint">Zum Aufdecken einmal auf die Abdeckung klicken</div>;
   if (step === 'tools' && beat === 'marker')
     return <div className="welcome-hint"><kbd>M</kbd> Marker</div>;
   return null;

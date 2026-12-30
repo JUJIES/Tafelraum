@@ -10,7 +10,7 @@ Tafelraum ist eine digitale Tafel von einem Lehrer für andere Lehrkräfte. Du k
 
 Die integrierte Assistenz ist im öffentlichen Mac-Download 0.1.98 noch nicht enthalten. Die Browserdemo zeigt den Beispielchat zum Mitlesen.
 
-**[Stunde ausprobieren](https://tafelraum-demo.jujies.app/)** · [Video ansehen](https://youtu.be/Ly3m2V8xdV0) · [Für Mac laden](#tafelraum-für-mac) · [Für Entwickler](#wie-tafelraum-funktioniert)
+**[Stunde ausprobieren](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Video ansehen](https://youtu.be/Ly3m2V8xdV0) · [Für Mac laden](#tafelraum-für-mac) · [Für Entwickler](#wie-tafelraum-funktioniert)
 
 [![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/Ly3m2V8xdV0)
 
@@ -18,7 +18,7 @@ Die integrierte Assistenz ist im öffentlichen Mac-Download 0.1.98 noch nicht en
 
 **Warum wird ein kaltes Glas außen nass?** Sammle Vermutungen, markiere die Tropfen mit dem Stift und decke die Erklärung auf, wenn die Klasse so weit ist.
 
-[Mach direkt in der Stunde aus dem Video weiter](https://tafelraum-demo.jujies.app/). Du brauchst weder ein Konto noch eine Installation. Beim Neuladen beginnt die Demo von vorn.
+[Mach direkt in der Stunde aus dem Video weiter](https://tafelraum-demo.jujies.app/?lesson=kondensation). Du brauchst weder ein Konto noch eine Installation. Beim Neuladen beginnt die Demo von vorn.
 
 ## Warum ich Tafelraum baue
 

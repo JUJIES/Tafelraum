@@ -590,7 +590,8 @@ function chatLessonNames(lessonClasses: LessonClass[]) {
 
 const noSceneSubscription = () => () => {};
 
-export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas }: {
+export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas, simulateRoom }: {
+  simulateRoom?: boolean;
   onPracticeCanvas?: (lessonId: string, port: CanvasPort, camera: Pick<ExcalidrawImperativeAPI, "getSceneElements" | "getAppState" | "updateScene">) => () => void;
   lessonButton?: React.ComponentType<{ prepare: () => Promise<boolean>; disabled: boolean }>;
   materialDropGuide?: {
@@ -643,13 +644,13 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
   const agentTarget = agentStatus && findVisibleLesson(agentStatus.lessonId, lessonClasses);
-  const hostServicesEnabled = lessonChatMode !== "practice";
+  const hostServicesEnabled = lessonChatMode !== "practice" && import.meta.env.MODE !== "static-preview";
   const currentCanvasSession = useCanvasAgent(hostServicesEnabled ? canvasPort : null, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
   useEffect(() => {
     if (canvasPort && liveApi && onPracticeCanvas) return onPracticeCanvas(activeLesson.id, canvasPort, liveApi);
   }, [activeLesson.id, canvasPort, liveApi, onPracticeCanvas]);
-  const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
+  const liveCanvas = useLiveCanvas(liveApi, activeLesson.id, simulateRoom);
   const onWheelRuntimeReady = useCallback((runtime: WheelRuntime | null) => liveCanvas.room.attachWheels(runtime), [liveCanvas.room]);
   const onCalculatorRuntimeReady = useCallback((runtime: CalculatorRuntime | null) => liveCanvas.room.attachCalculators(runtime), [liveCanvas.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);

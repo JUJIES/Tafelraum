@@ -16,6 +16,15 @@ test('recorded or silent cue sets remain valid', () => {
   assert.equal(check({ audio: {} }).length, 1);
   assert.throws(() => check({ audio: { ...audio, './audio/goal.mp3': '' } }), /recordings/);
 });
+test('sentence starts must cover every following sentence in order', () => {
+  const withStarts = starts => check({
+    lines: { ...lines, goal: 'Eins. Zwei? Drei!' }, sentenceStarts: { goal: starts },
+  });
+  assert.equal(withStarts([810, 1500]).length, 1);
+  for (const starts of [[0, 100], [810], [810, 600], [810, 810], [810, 900, 1000]])
+    assert.throws(() => withStarts(starts), /sentenceStarts/);
+});
+
 test('reject ambiguous identity and incomplete chapters', () => {
   assert.throws(() => validateTutorials({ [path]: metadata, other: metadata }), /duplicate/);
   assert.throws(() => check({ id: 'invalid folder' }), /Invalid/);

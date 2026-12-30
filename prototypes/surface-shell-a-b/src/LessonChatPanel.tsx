@@ -14,7 +14,7 @@ import {ChatModelChoice} from './ChatModelChoice';
 import {useChatSuggestion} from './useChatSuggestion';
 import {ChatFilePreview, DraftFiles, useChatFiles} from './ChatFiles';
 import {useChatInput} from './useChatInput';
-import {lessonMaterialUsageLookup, type LessonMaterialUsage} from './lesson-materials';
+import {lessonMaterialUsageLookup, lessonMaterialArchivePath, loadLessonMaterials, type LessonMaterialUsage} from './lesson-materials';
 import {ChatCanvas, ChatImage, chatMaterialLoader, MaterialReference} from './ChatPreview';
 import {ChatAudio} from './ChatAudio';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
@@ -845,6 +845,19 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     const {signal} = controller;
     clearError();
     try {
+      // A hosted transcript can only point to the current synthetic lesson.
+      // Resolve its public material locally without contacting the chat service.
+      if (import.meta.env.MODE === 'static-preview') {
+        if (reference.kind !== 'material' || reference.lessonId !== lessonId) return;
+        const {basis, materials} = await loadLessonMaterials(lessonId, signal);
+        if (signal.aborted || !materials.some(item => item.path === reference.path)) return;
+        await onFollow({...reference, archivePath: lessonMaterialArchivePath(basis.archivePath, reference.path)}, signal);
+        if (!signal.aborted) {
+          if (workspace) showWorkspace(false);
+          showPanel(false);
+        }
+        return;
+      }
       const current = await chatAction<ChatReference>('reference', reference, chat.connectionId, signal);
       // Following the reference may itself switch lessons. Check the source only before navigation.
       if (signal.aborted || !chat.isCurrent(conversationId, chat.connectionId, lessonId)) return;
@@ -943,7 +956,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const editedRow = rename?.row && chat.conversations.find(item => item.id === rename.id && item.status !== 'trash');
   const showMemory = chat.connected && chat.status?.memoryEnabled !== undefined;
   const compactHeader = conversationLayout && !!conversation && !workspace && width < (showMemory ? 378 : 330);
-  const newChat = <button type="button" className={compactHeader ? 'action-button' : 'action-button icon-only'}
+  const newChat = import.meta.env.MODE !== 'static-preview' && <button type="button" className={compactHeader ? 'action-button' : 'action-button icon-only'}
     aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
     disabled={chat.changing || !chat.status || chat.status.phase === 'disabled' || chat.status.phase === 'unavailable'}
     onClick={() => {
@@ -1094,7 +1107,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             initial={transcript} error={errors[errorKey]} attach={file => addFiles([file])} close={() => {setTranscript(undefined); input.current?.focus();}}/>}
           {conversation && !rename?.row && renameForm(conversation)}
         {prompt === undefined && !chat.connected && <div className="lesson-chat-connection">
-          <p>{t(chat.status?.phase === 'disabled' && chat.messages.length ? 'Beispielgespräch · Nur lesen'
+          <p>{t(import.meta.env.MODE === 'static-preview'
+            ? chat.messages.length
+              ? 'Beispielgespräch aus dem Video. Eigene Fragen kannst du in der Desktop-Version stellen.'
+              : 'Der Unterrichtsassistent ist nur in der Desktop-Version von Tafelraum verfügbar.'
+            : chat.status?.phase === 'disabled' && chat.messages.length ? 'Beispielgespräch · Nur lesen'
             : chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'
             : (chat.status?.phase === 'error' || chat.status?.phase === 'disabled') && chat.status.detail ? chat.status.detail
               : 'Verbinde ChatGPT unter Einstellungen → Unterrichtsassistent.')}</p>

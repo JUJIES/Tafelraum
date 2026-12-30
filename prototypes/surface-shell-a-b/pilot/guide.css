@@ -87,10 +87,12 @@ body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-
   50% { opacity: var(--guide-canvas-light, 1); }
 }
 /* Glow on the live icon without moving its neighbours or changing the hit area. */
+[data-lesson-ready] > svg,
 [data-guide-icon] > :is(svg, .fluent-toolbar-icon, .tool-ink-icon, .fluent-shape-icon) {
   color: color-mix(in srgb, var(--guide-ink) calc(100% * var(--guide-glow)), currentColor);
   animation: guide-icon-pulse 1.45s ease-in-out infinite;
 }
+[data-lesson-ready] > svg,
 [data-guide-icon] > svg,
 button[data-guide-icon]:not([data-ui="toolbar"] *, .lesson-chat-edge) {
   --halo: color-mix(in srgb, var(--guide-light) calc(100% * var(--guide-glow)), transparent);
@@ -359,6 +361,7 @@ button[data-guide-icon]:not([data-ui="toolbar"] *, .lesson-chat-edge) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  [data-lesson-ready] > svg,
   [data-guide-icon] > :is(svg, .fluent-toolbar-icon, .tool-ink-icon, .fluent-shape-icon),
   .pil *,
   .pil *::after,
@@ -381,34 +384,17 @@ button[data-guide-icon]:not([data-ui="toolbar"] *, .lesson-chat-edge) {
 .guide-rest[data-state='ended'] {
   mask-image: radial-gradient(circle at var(--cap-centre, -80px -80px), transparent 22px, black 44px);
 }
-.topbar .action-button[data-ui="lessons"][aria-pressed][data-lesson-ready],
-.lesson-controls .lesson-controls-exit[data-lesson-ready] {
-  color: var(--guide-ink);
+/* The handoff highlights the icons, leaving the underlying buttons unchanged. */
+[data-lesson-ready] > svg {
+  --guide-glow: 1;
+  animation-duration: 2.8s;
+}
+body[data-picker-open] [data-lesson-ready] > svg {
+  animation-play-state: paused;
 }
 .lesson-controls .lesson-controls-exit[data-lesson-ready] {
   padding-inline: 12px;
   font-weight: 600;
-}
-.topbar .action-button[data-ui="lessons"][aria-pressed][data-lesson-ready],
-.lesson-controls .lesson-controls-exit[data-lesson-ready]::before {
-  background: color-mix(in srgb, var(--guide-light) 15%, var(--toolbar-strong));
-  box-shadow: 0 0 0 1px var(--guide-line), 0 0 15px color-mix(in srgb, var(--guide-light) 24%, transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .topbar [data-lesson-ready],
-  .lesson-controls [data-lesson-ready]::before {
-    animation: guide-choice 2.8s ease-in-out infinite;
-  }
-  body[data-picker-open] .topbar [data-lesson-ready],
-  body[data-picker-open] .lesson-controls [data-lesson-ready]::before {
-    animation-play-state: paused;
-  }
-}
-@keyframes guide-choice {
-  50% {
-    background-color: color-mix(in srgb, var(--guide-light) 27%, var(--toolbar-strong));
-    box-shadow: 0 0 0 1px var(--guide-line), 0 0 15px color-mix(in srgb, var(--guide-light) 48%, transparent);
-  }
 }
 .guide-rest[data-state] {
   visibility: visible;

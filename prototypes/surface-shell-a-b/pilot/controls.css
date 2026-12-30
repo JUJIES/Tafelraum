@@ -32,8 +32,8 @@
 }
 .lesson-controls p {
   order: 1;
-  margin: 0;
-  max-width: min(100%, 660px);
+  margin: 0 var(--caption-right, 0px) 0 var(--caption-left, 0px);
+  max-width: min(660px, 100% - var(--caption-left, 0px) - var(--caption-right, 0px));
   font-size: 15px;
   line-height: 1.5;
   text-align: center;
@@ -108,6 +108,7 @@
   color: var(--text);
 }
 .lesson-controls .lesson-controls-switch {
+  width: 312px;
   padding-inline: 15px;
   margin-right: 5px;
 }
@@ -148,7 +149,7 @@
   color: var(--danger);
 }
 .lesson-controls-list {
-  order: 1;
+  order: 2;
   width: min(360px, 100%);
   padding: 8px;
   border-radius: 18px;
@@ -163,6 +164,9 @@
   max-height: min(420px, 100dvh - 290px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.lesson-controls:has(p) .lesson-controls-list > div {
+  max-height: min(420px, 100dvh - 350px);
 }
 .lesson-controls-list button {
   width: 100%;
@@ -198,7 +202,7 @@
     padding: 0;
   }
   .lesson-controls-id {
-    padding-right: 7px;
+    display: none;
   }
 }
 /* The floating material panel does not change the full-width practice canvas. */
@@ -217,9 +221,6 @@
   .lesson-controls {
     font-size: 13px;
   }
-  .lesson-controls-id svg {
-    display: none;
-  }
   .lesson-controls .lesson-controls-switch {
     padding-inline: 10px;
   }
@@ -228,9 +229,6 @@
   }
 }
 @media (max-width: 690px) {
-  .lesson-controls-id {
-    display: none;
-  }
   .lesson-controls-bar {
     padding-left: 5px;
   }
@@ -244,7 +242,6 @@
 @keyframes lesson-controls-fade {
   from {
     opacity: 0;
-    transform: translateY(-3px);
   }
 }
 .lesson-controls-list header {
@@ -261,4 +258,31 @@
 .lesson-controls-id span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@property --fade-left {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-right {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+.lesson-controls-bar {
+  --fade-left: 0px;
+  --fade-right: 0px;
+}
+.lesson-controls[data-active="false"] .lesson-controls-bar:not(:hover, :has(:focus-visible), [data-guide-icon]) {
+  --fade-left: var(--overlap-left, 0px);
+  --fade-right: var(--overlap-right, 0px);
+}
+.lesson-controls-bar {
+  mask-image: linear-gradient(to right,
+    #0001 calc(var(--fade-left) - 20px), black var(--fade-left),
+    black calc(100% - var(--fade-right)), #0001 calc(100% - var(--fade-right) + 20px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-controls-bar { transition: --fade-left 240ms ease, --fade-right 240ms ease; }
 }
