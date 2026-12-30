@@ -50,10 +50,21 @@ The resource build writes desktop-release.json from the same Tauri config used
 for compilation. It records profile, channel, identity, version and source commit;
 the signed bundle and ZIP packager validate it. Official public releases require
 a clean published commit, exact source tag, separate signing key, ZIP/guide,
-updater archive/signature, download.json and Tauri latest.json. Secrets stay in
+updater archive/signature, download.json and both GitHub feed files. Secrets stay in
 the maintainer's external encrypted key file and macOS Keychain, never Git.
 
-The public updater checks GitHub Releases/latest/download/latest.json. Large
+New Public Macs check `releases/latest/download/latest-mac.json`. The local
+release directory and Public download server still call this file `latest.json`.
+
+On GitHub only, `releases/latest/download/latest.json` stays frozen at 0.1.89
+using the original signed Mac artifact URL and signature in Tauri's single-target
+response format. All released Windows builds (0.1.92–0.1.98) are newer.
+Every previous auto-updating Mac is at least 0.1.89. Tauri 2.12.0 resolves
+the target even when no update is due. Removing this response, adding a
+platform map or advancing its version could break old clients. Preserve it
+in every new latest release. Existing Mac users need one manual upgrade.
+
+Large
 public ZIP/update files are served by GitHub. Beelink holds stable landing pages,
 small manifests/guides and fixed redirects for historical public file links.
 Public links must identify the exact repository/tag/filename: no open redirects.

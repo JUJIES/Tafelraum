@@ -5,9 +5,10 @@ An explicit colleagues-update or public-release request includes all correspondi
 downloads below. A local build/install never advances a public pointer.
 
 For Public Mac releases follow [the release matrix](RELEASE_MATRIX.md).
-Before the first Mac-only publication, review the effect of a missing Windows
-target on installed Windows clients and arrange a separately authorized transition.
-Retain existing assets while any updater, version page or release note depends on them.
+The shared GitHub endpoint was retired on 2026-12-30. Users of earlier Public
+Mac versions through 0.1.98 must install the first new Mac build manually.
+Keep the [compatibility response](implementation/65_DESKTOP_RELEASE_CHANNELS.md#release-integrity)
+in every future GitHub release.
 
 ## Shared source and separate delivery channels
 
@@ -69,7 +70,7 @@ A personal build with external additions is outside both release inputs.
    performs a read-only preflight. Add --publish only on an authorized release.
    It checks the published main commit and stages a GitHub draft release.
 4. Upload the Mac ZIP, guide, download manifest, updater and signature,
-   and a Mac-only Tauri latest.json. Existing assets are
+   the Mac manifest as `latest-mac.json` and the frozen response as `latest.json`. Existing assets are
    immutable: a retry must match their GitHub SHA-256 digests and source commit.
    Publish the GitHub release, then publish small metadata/guides on Beelink.
    Public binary downloads use GitHub; historical Beelink binary links redirect
