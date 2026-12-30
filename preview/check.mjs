@@ -16,6 +16,12 @@ try{
  assert.ok(board.elements.filter(e=>e.type==='text').length>=15);
  const sheet=page.frameLocator('iframe[src*="/interactive/volcanoes-field-sheet/"]').first();
  await sheet.locator('textarea').first().waitFor();
+ assert.equal(await page.locator('#preview-bar').count(),0);
+ await page.getByRole('button',{name:'Open assistant',exact:true}).click();
+ const panel=page.locator('[data-ui="assistant"][data-open="true"]');
+ await panel.getByText(/only available in the Tafelraum desktop app/).waitFor();
+ assert.equal(await panel.locator('[data-ui="chat-question"],[data-ui="chat-composer"]').count(),0);
+ await panel.locator('[data-ui="chat-close"]').click();
  await page.getByRole('button',{name:'Fit to content',exact:true}).click();
  await sheet.locator('textarea').first().fill('A benefit and a risk');
  const other=await ctx.newPage();await other.goto(origin+'/?lesson=volcanoes');

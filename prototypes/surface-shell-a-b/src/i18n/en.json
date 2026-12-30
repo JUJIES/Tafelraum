@@ -1031,6 +1031,8 @@
   "Widerruf stoppt den Zugriff auch während eines Auftrags. Bereits übermittelte Inhalte bleiben beim Empfänger.": "Revoking access stops it during a running task as well. Content already sent remains with the recipient.",
   "Zugriff widerrufen": "Revoke access",
   "Lesezugriff erlauben": "Allow read access",
+  "Beispielgespräch aus dem Video. Eigene Fragen kannst du in der Desktop-Version stellen.": "Example conversation from the video. You can ask your own questions in the desktop app.",
+  "Der Unterrichtsassistent ist nur in der Desktop-Version von Tafelraum verfügbar.": "The teaching assistant is only available in the Tafelraum desktop app.",
   "Assistent öffnen": "Open assistant",
   "Assistent einklappen": "Collapse assistant",
   "Gespräch wählen": "Choose conversation",

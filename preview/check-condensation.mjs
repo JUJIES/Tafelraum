@@ -28,8 +28,18 @@ for(const engine of [chromium,webkit]){
   await p.screenshot({path:new URL(engine.name()+'-water.png',screens).pathname});
   for(const field of [ice,film.locator('#next')]){
     const rect=await field.boundingBox();
-    assert.ok(rect.x>=0&&rect.y>34&&rect.x+rect.width<=p.viewportSize().width&&rect.y+rect.height<p.viewportSize().height);
+    assert.ok(rect.x>=0&&rect.y>0&&rect.x+rect.width<=p.viewportSize().width&&rect.y+rect.height<p.viewportSize().height);
   }
+  assert.equal(await p.locator('#preview-bar').count(),0);
+  await p.getByRole('button',{name:'Assistent öffnen',exact:true}).click();
+  const panel=p.locator('[data-ui="assistant"][data-open="true"]');
+  await panel.getByText(/Eigene Fragen kannst du in der Desktop-Version/).waitFor();
+  assert.equal(await panel.locator('[data-ui="chat-question"]').count(),3);
+  assert.equal(await panel.locator('[data-ui="chat-answer"]').count(),3);
+  assert.equal(await panel.locator('[data-ui="chat-composer"], textarea, [contenteditable=true]').count(),0);
+  await panel.getByText('Beide Ergänzungen sind im Stundenmaterial gespeichert.').scrollIntoViewIfNeeded();
+  await panel.locator('[data-ui="chat-close"]').click();
+  await p.waitForTimeout(300);
   await film.locator('#next').click();
   await film.getByText('2 / 4',{exact:true}).waitFor();
   await ice.click();await p.keyboard.type('fest');
@@ -55,7 +65,13 @@ for(const engine of [chromium,webkit]){
     wait();
   }));
   await room.close();
-  await Promise.all([p.waitForEvent('domcontentloaded'),p.getByRole('link',{name:'Neu starten'}).click()]);
+  await p.getByRole('button',{name:'Assistent öffnen',exact:true}).click();
+  await panel.getByText('Beide Ergänzungen sind im Stundenmaterial gespeichert.').scrollIntoViewIfNeeded();
+  await panel.getByRole('button',{name:'Arbeitsbogen im Browser öffnen',exact:true}).hover();
+  await panel.getByRole('button',{name:'Arbeitsbogen in der Stunde zeigen',exact:true}).locator('svg').click();
+  await p.locator('[data-ui="assistant"][data-open="false"]').waitFor();
+  assert.equal(await ice.inputValue(),'fest');
+  await p.reload();
   assert.equal(await ice.inputValue(),'');
   assert.deepEqual(failures,[]);
   console.log(engine.name(),'PASS water, presentation, input, independent tab, clip 1, sync and reset');

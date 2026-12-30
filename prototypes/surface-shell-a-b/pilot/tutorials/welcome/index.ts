@@ -10,7 +10,7 @@ import { find, targets, toolbarIcons } from '../../targets';
 import chapters from './chapters.json';
 import timing from './timing.json';
 import pauseAfterMs from './pauseAfterMs.json';
-import chat from './chat.json';
+import { welcomeChat } from './welcome-chat';
 import lines from './narration.json';
 import sheetImage from './assets/glasbogen/blatt.png';
 import cover from './assets/beobachtung.png';
@@ -57,7 +57,7 @@ function create(): TutorialSession {
 
   return {
     practiceChat: {
-      lessonId: 'lesson-water',
+      ...welcomeChat(),
       modelPreview: {
         subscribe(notify) {
           listeners.add(notify);
@@ -73,14 +73,6 @@ function create(): TutorialSession {
           return () => listeners.delete(notify);
         },
       },
-      messages: chat.map(({ frage, antwort, materialien, anhaenge }) => ({
-        question: frage,
-        attachments: anhaenge,
-        answer: antwort,
-        references: materialien?.map(({ path, title }) => ({
-          kind: 'material' as const, lessonId: 'lesson-water', path, title,
-        })),
-      })),
     },
     onPracticeCanvas: board.connect,
     pointerMaterial: ({ step, beat }) =>

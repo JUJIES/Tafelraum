@@ -41,8 +41,8 @@ try {
       if(/(?:^|\/)canvas-persistence(?:\.ts)?$/.test(id))return path.join(here,'memory-canvas.mjs')},
     transformIndexHtml:{order:'post',handler(html,ctx){
       const head='<script src="/preview-bootstrap.js"></script><link rel="stylesheet" href="/preview.css">';
-      html=html.replace('</head>',head+'</head>');
-      return ctx.path==='/index.html' ? html.replace('<div id="root">','<aside id="preview-bar"></aside><div id="root">') : html;
+      const mode=ctx.path==='/index.html' ? '<meta name="tafelraum-lesson-chat" content="practice">' : '';
+      return html.replace('</head>',mode+head+'</head>');
     }}
   }]});
   await copyFile(path.join(here,'preview.css'),path.join(out,'preview.css'));

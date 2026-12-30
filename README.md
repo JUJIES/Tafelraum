@@ -13,7 +13,7 @@
 
 The links above point to published packages. The [development notes](docs/WORKING_STATES.md) describe the source separately.
 
-**[Try the live demo](https://tafelraum-demo.jujies.app/)** · No installation or account needed. Continue the [German condensation lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation) or open the [English volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes). Try the worksheet and share it with a numbered clip. Reload to start fresh.
+**[Try the live demo](https://tafelraum-demo.jujies.app/)** · No installation or account needed. Continue the [German condensation lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation) or open the [English volcanoes lesson](https://tafelraum-demo.jujies.app/?lesson=volcanoes). Open the teaching assistant in the German lesson to read the example conversation. Try the worksheet and share it with a numbered clip. Reload to start fresh.
 
 ## Demo video
 

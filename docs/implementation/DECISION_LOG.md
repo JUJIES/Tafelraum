@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Continue the welcome lesson online
 
-Reuse the desktop welcome seed at build time. The static preview opens the revealed board with empty answers and a worksheet clip. The teacher can still open the answer key separately. Only the preview arranges these materials for small windows. Keep the explicit English volcanoes link, sandboxed HTML and tab-local changes.
+Reuse the desktop welcome seed at build time. The static preview opens the revealed board with empty answers and a worksheet clip. The teacher can still open the answer key separately. Only the preview arranges these materials for small windows. Keep the explicit English volcanoes link, sandboxed HTML and tab-local changes. The regular assistant rail replaces the need for a separate demo banner. Only the matching lesson shows the read-only transcript. The hosted preview has no composer or chat connection.
 
 ## 2026-12-30 · Welcome rehearsal and narration
 
