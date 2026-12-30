@@ -10,9 +10,9 @@ The public Mac download (0.1.98) saves lessons locally. It doesn’t include the
 
 **With your own ChatGPT account**, the development build in the video can create worksheets, answer keys and presentations inside your lesson. Sign-in goes through Codex. You don’t need a separate Codex window or API key for these tasks. Your account limits also apply to image generation where available.
 
-**[Try the lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Watch the video](https://youtu.be/Ly3m2V8xdV0) · [Download for Mac](#download-tafelraum) · [For developers](#under-the-hood)
+**[Try the lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Watch the video](https://youtu.be/WEj4NcAyuJ8) · [Download for Mac](#download-tafelraum) · [For developers](#under-the-hood)
 
-[![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/Ly3m2V8xdV0)
+[![Watch the walkthrough. The teacher has three slides, a worksheet and its solution. The class sees only the ice glass and the opening question.](docs/media/welcome-en.jpg)](https://youtu.be/WEj4NcAyuJ8)
 
 *Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
 

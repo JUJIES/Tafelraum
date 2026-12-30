@@ -10,9 +10,9 @@ Der öffentliche Mac-Download 0.1.98 speichert deine Stunden lokal. Die integrie
 
 **Mit deinem eigenen ChatGPT-Konto** kannst du in der gezeigten Entwicklungsversion Arbeitsblätter, Lösungen und Präsentationen direkt in der Stunde erstellen. Die Anmeldung läuft über Codex. Du brauchst dafür weder ein separates Codex-Fenster noch einen API-Schlüssel. Die Limits deines Kontos gelten auch für die Bildgenerierung, sofern verfügbar.
 
-**[Stunde ausprobieren](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Video ansehen](https://youtu.be/Ly3m2V8xdV0) · [Für Mac laden](#tafelraum-für-mac) · [Für Entwickler](#wie-tafelraum-funktioniert)
+**[Stunde ausprobieren](https://tafelraum-demo.jujies.app/?lesson=kondensation)** · [Video ansehen](https://youtu.be/WEj4NcAyuJ8) · [Für Mac laden](#tafelraum-für-mac) · [Für Entwickler](#wie-tafelraum-funktioniert)
 
-[![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/Ly3m2V8xdV0)
+[![Zum Video. Auf der Tafel der Lehrkraft liegen drei Folien, Arbeitsblatt und Lösung. Die Klasse sieht nur das Eisglas mit der Einstiegsfrage.](docs/media/welcome-de.jpg)](https://youtu.be/WEj4NcAyuJ8)
 
 *Whiteboard meets ChatGPT · 7:14 Minuten · Deutsch · [Zum Mitlesen](docs/welcome.de.md)*
 
