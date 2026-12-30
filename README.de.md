@@ -1,6 +1,9 @@
 # ![Tafelraum](docs/media/tafelraum.png)
 
-🇩🇪 Deutsch · [🇬🇧 English](README.md)
+<p align="center">
+  <a href="README.de.md"><img src="docs/media/buttons/language-de-active.svg" alt="Deutsch (aktiv)"></a>
+  <a href="README.md"><img src="docs/media/buttons/language-en.svg" alt="English"></a>
+</p>
 
 Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto und ohne KI nutzen. Auf dem Mac speicherst du deine Stunden lokal und entscheidest, welchen Ausschnitt die Klasse sieht.
 

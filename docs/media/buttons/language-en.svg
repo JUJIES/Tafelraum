@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="116" height="40" viewBox="0 0 116 40" role="img" aria-labelledby="label" lang="en">
+  <title id="label">English</title>
+  <rect x="1.5" y="2.5" width="113" height="35" rx="10" fill="#f8f6ef" stroke="#d6d2c5"/>
+  <defs><clipPath id="flag"><rect width="21" height="14" rx="2"/></clipPath></defs>
+  <g transform="translate(15 13)" clip-path="url(#flag)">
+    <path fill="#193c76" d="M0 0h21v14H0z"/>
+    <path stroke="white" stroke-width="3" d="M0 0l21 14M21 0 0 14"/>
+    <path stroke="#ce203b" stroke-width="1.2" d="M0 0l21 14M21 0 0 14"/>
+    <path stroke="white" stroke-width="5" d="M10.5 0v14M0 7h21"/>
+    <path stroke="#ce203b" stroke-width="3" d="M10.5 0v14M0 7h21"/>
+  </g>
+  <text x="72" y="25" text-anchor="middle" fill="#102f33" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold">English</text>
+</svg>

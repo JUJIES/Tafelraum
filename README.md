@@ -1,6 +1,9 @@
 # ![Tafelraum](docs/media/tafelraum.png)
 
-[🇩🇪 Deutsch](README.de.md) · 🇬🇧 English
+<p align="center">
+  <a href="README.de.md"><img src="docs/media/buttons/language-de.svg" alt="Deutsch"></a>
+  <a href="README.md"><img src="docs/media/buttons/language-en-active.svg" alt="English (current)"></a>
+</p>
 
 Tafelraum is a digital whiteboard you can use without an account or AI. On your Mac, you can save lessons locally and choose which part of the board your class sees.
 
