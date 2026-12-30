@@ -171,7 +171,7 @@ test('public package cleanup preserves receipts, other channels and newer releas
     const directory = `output/public-${version}/release/`;
     const base = `https://github.com/JUJIES/Tafelraum/releases/download/v${version}/`;
     const platforms = {};
-    for (const platform of ['darwin-aarch64', 'windows-x86_64']) {
+    for (const platform of version === '1.0.4' ? ['darwin-aarch64'] : ['darwin-aarch64', 'windows-x86_64']) {
       const mac = platform === 'darwin-aarch64';
       const filename = `Tafelraum-Public-${version}-` + (mac ? 'macOS-arm64.zip' : 'Windows-x64-setup.exe');
       const updater = { filename: mac ? 'Tafelraum-Public.app.tar.gz' : filename, signature:'sig', bytes:4, sha256:hash };

@@ -5,12 +5,20 @@ build the same product features for each supported platform. Channel identity
 selects local data and native capabilities. The build also sets the update
 policy. Source commits, signed artifacts and deployments have separate evidence.
 
+## Decision · 2026-12-30
+
+New Public releases ship only Mac ARM64. Keep historical manifests and Windows
+source separate from the new release set. The optional teacher host shares the
+Mac implementation. Its native operations require the approved teacher window
+and the exact delivery origin. Public uses its own archive, account profile,
+website Keychain services and browser cache. Manual builds omit the host.
+
 ## Fixed boundaries
 
 | Build | Identity and local port | Delivery |
 | --- | --- | --- |
 | Default source desktop build | `app.jujies.tafelraum.public`, 49318 | Manual updates |
-| Official Public Mac ARM64 and Windows x64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
+| Official Public Mac ARM64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
 | Official Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |
 | Local personal Mac ARM64 | `app.jujies.tafelraum`, 49317 | Local bundle replacement |
 

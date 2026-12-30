@@ -1,8 +1,7 @@
 # Keeping source, desktop packages and updates aligned
 
-This public Mac/Windows checklist complements the [release workflow](RELEASE_WORKFLOW.md).
-A new Windows candidate needs installer and real-update acceptance before publication.
-Never move the stable feed to a partial or unaccepted release.
+New Public packages target macOS Apple Silicon. Windows source and CI remain available.
+Follow the [release workflow](RELEASE_WORKFLOW.md) and preserve historical links.
 
 ## Shared authoring resources
 
@@ -13,16 +12,16 @@ own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUND
 
 ## Desktop introduction
 
-Public Mac and Windows stage the welcome sample only. Verify the graduation cap, playback and return to the original board on both final packages. The simulated chat needs no teacher runtime. Manual builds and published Colleagues packages keep their existing selection.
+Public Mac stages only the welcome sample. Verify playback and return to the original board. The tutorial uses simulated chat independently of the optional teacher connection.
 
 ## Mac teacher chat
 
-QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.
-Colleagues 0.1.152 and later require a clean TAFELRAUM_LESSON_CHAT_RUNTIME_DIR with the pinned
+Public Mac, QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.
+Public Mac and Colleagues 0.1.152 and later require a clean TAFELRAUM_LESSON_CHAT_RUNTIME_DIR with the pinned
 Codex ARM64 npm package and isolated CPython 3.12 file helper. Check the helper
 and a cold Playwright install under a synthetic HOME. The app downloads Chromium
 through the packaged Playwright CLI on first browser use. Verify the signed
-updater independently. Public, pilot and manual packages omit the teacher host.
+updater independently. Pilot and manual packages omit the teacher host.
 `scripts/prepare-chat-ffmpeg.mjs` verifies both source archives by SHA-256 before extraction.
 The first build needs access to ffmpeg.org and downloads.sourceforge.net or the pinned
 `ffmpeg-9.1.tar.xz` and `lame-3.100.tar.gz` in `local-data/ffmpeg/`. Xcode tools compile
@@ -36,14 +35,11 @@ Repeat with `RESOURCES/runtime/node scripts/check-chat-ffmpeg.mjs RESOURCES`
 from the source root, substituting the staged desktop resources path.
 No login or personal archive is required.
 
-## One source release, two platform builds
+## One Public Mac release
 
-Each app-changing public release has one version and one exact clean Git commit
-for Mac Apple Silicon and Windows x64. Build both from that commit. Native
-adapters and runtime binaries differ; the product source stays shared. If either
-required platform fails, fix/rebuild or defer publication. Do not announce a new
-shared version while retaining old Mac bytes. Independently advancing platform
-versions would require a deliberate change to the manifest/version contract.
+Build the ZIP and signed updater from the same clean public commit and version.
+Compare their app bundles and confirm the teacher host is disabled on first use.
+Test account replacement, logout and denied Room access with synthetic profiles.
 
 Colleagues use the common product source and keep their separate Mac delivery,
 archive identity and signing channel. Record the frozen commit and publication
@@ -54,8 +50,8 @@ source equality.
 
 | Change | Required work |
 | --- | --- |
-| Common app/runtime | Relevant regression tests; Mac and Windows build/runtime checks; both packages for an app release |
-| Version | App `package.json`, root/app entries in `package-lock.json`, Tauri config, own Cargo package in `Cargo.toml`/`Cargo.lock`, versioned release notes. When publishing, update both direct README download links to the matching release assets and verify them. |
+| Common app/runtime | Relevant regression tests; Mac package acceptance and shared CI checks |
+| Version | App `package.json`, root/app entries in `package-lock.json`, Tauri config, own Cargo package in `Cargo.toml`/`Cargo.lock`, versioned release notes. When publishing, update any direct Mac download links to the matching release assets and verify them. |
 | Public desktop web resources | Keep both teacher (`index.html`) and Room (`room.html`) entries in the staged web directory. Check with `node --test scripts/desktop-download.test.mjs`. |
 | Server/agent/material resource | Shared `stage-desktop-common.mjs`, kit/runtime notices as applicable; verify files in both packaged outputs |
 | Platform adapter | Targeted native check and other-platform regression check; document capability differences |
@@ -83,7 +79,7 @@ their parent tests or enable system-wide link privileges just to obtain green te
 1. Select/review changes against current public main, preserving unrelated work.
    Check profile, types, tests and synthetic browser flows on Mac/Windows. npm is
    the documented JavaScript workflow; native checks use locked Cargo dependencies.
-2. Freeze version/source. Both build receipts identify commit, profile, platform,
+2. Freeze version/source. The build receipt identifies commit, profile, platform,
    runtime version and hashes. No productive archive, key or private configuration
    enters a package. Use separate QA identities/archives for native/install/update
    tests. State hardware/OS and missing stylus, offline or fresh-machine checks.
@@ -96,25 +92,19 @@ their parent tests or enable system-wide link privileges just to obtain green te
 | File | Role |
 | --- | --- |
 | `download.json` | Existing Mac metadata retained for compatibility |
-| `windows-download.json` | Windows metadata for the same version/commit |
-| `INSTALLATIONSANLEITUNG.txt`, `WINDOWS-INSTALLATION.txt` | Separate English platform guides |
-| Versioned Mac ZIP, Windows `-setup.exe` | Direct downloads |
-| Mac `.app.tar.gz`, Windows installer, both `.sig` files | Update artifacts |
-| `latest.json` | Both `darwin-aarch64` and `windows-x86_64` targets |
+| `INSTALLATIONSANLEITUNG.txt` | English guide |
+| Versioned Mac ZIP | Direct download |
+| `Tafelraum-Public.app.tar.gz` and its `.sig` | Signed update |
+| `latest.json` | Only `darwin-aarch64` |
 
 Run `node scripts/public-release-set.mjs RELEASE_DIRECTORY VERSION SOURCE_COMMIT`.
-It rejects missing platforms, mixed version/source/channel, unsafe filenames,
+It rejects missing or extra platforms, mixed version/source/channel, unsafe filenames,
 hash/guide drift and inconsistent updater links/signatures. This complements
 cryptographic verification (`verify_update` with platform argument) and actual
 install/update tests; it does not replace them.
 
-The manually dispatched `Windows release candidate` GitHub workflow builds the
-exact selected branch commit using locked dependencies and `--no-sign`. It uploads
-only installer, guide and `windows-build.json`, and publishes no release. Download
-that artifact on the maintainer host; `assemble-public-release.mjs` there validates
-its commit/version/hashes, signs the unchanged installer with the Public key and
-combines it with the matching Mac artifacts. Private signing keys never enter
-Windows or Actions. A candidate artifact is not a native acceptance receipt.
+The manually dispatched Windows packaging check exercises the installer on CI.
+It uploads no candidate. Windows has no role in the Public release set.
 
 Bundled Node pins are explicit per platform in `scripts/desktop-node-runtime.json`.
 Mac retains the Node22 LTS line compatible with the app's macOS12 minimum;
@@ -124,13 +114,8 @@ licences on every pin change. The Mac builder checks the actual Mach-O minimum
 against the declared app minimum; Node24's macOS13.5 requirement must not silently
 exclude existing Macs. Re-run native/material/save tests after a runtime change.
 
-The maintainer publisher requires and verifies the complete two-platform set. Upload immutable assets, verify their bytes, then publish the
-GitHub release and corresponding Beelink download metadata/pages. Preserve both
-update targets; never replace the shared feed with a Windows-only manifest.
-Download pages must expose both choices and their exact guides.
-
-After publication, download and verify both platform artifacts, signatures,
-stable update targets, source/tag and download choices. Confirm the colleagues
+Verify immutable GitHub assets before advancing the Beelink metadata. Check the
+Mac ZIP, update, signature, source tag and guide live. Confirm the colleagues
 manifest is unchanged. Record a publication receipt and open limits; retain
 rollback artifacts. Source push, successful build or draft upload alone is not
 release completion.

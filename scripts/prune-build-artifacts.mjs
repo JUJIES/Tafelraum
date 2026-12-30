@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { validateReleaseSet } from './public-release-set.mjs';
+import { validateLegacyReleaseSet, validateReleaseSet } from './public-release-set.mjs';
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -133,7 +133,9 @@ const releaseFiles = version => new Set([
 ]);
 
 async function readPublicPackage(directory) {
-  const names = ['latest.json', 'download.json', 'windows-download.json'];
+  const names = ['latest.json', 'download.json'];
+  const legacy = await info(path.join(directory, 'windows-download.json'));
+  if (legacy) names.push('windows-download.json');
   for (const name of names) {
     if (!(await info(path.join(directory, name)))?.isFile()) return;
   }
@@ -141,7 +143,8 @@ async function readPublicPackage(directory) {
     const [latest, ...downloads] = await Promise.all(names.map(async name =>
       JSON.parse(await readFile(path.join(directory, name), 'utf8'))));
     const { version, sourceCommit } = latest;
-    validateReleaseSet({ latest, downloads }, { version, sourceCommit });
+    const validate = legacy ? validateLegacyReleaseSet : validateReleaseSet;
+    validate({ latest, downloads }, { version, sourceCommit });
     const proofPath = path.join(directory, 'publication-proof.json');
     const proof = (await info(proofPath))?.isFile() && JSON.parse(await readFile(proofPath, 'utf8'));
     const published = proof?.published === true && proof.version === version && proof.sourceCommit === sourceCommit;
