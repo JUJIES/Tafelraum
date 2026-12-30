@@ -2,8 +2,6 @@
 
 [🇩🇪 Deutsch](README.de.md) · 🇬🇧 English
 
-**Keep the whole lesson in front of you. Show the class one question at a time.**
-
 Tafelraum is a digital whiteboard you can use without AI or an account.
 
 Tafelraum 1.0 for Mac saves lessons locally and includes the optional teaching assistant shown in the video. The browser demo lets you try the lesson and read a sample chat.

@@ -2,8 +2,6 @@
 
 🇩🇪 Deutsch · [🇬🇧 English](README.md)
 
-**Du hast die ganze Stunde im Blick. Die Klasse sieht die nächste Frage.**
-
 Tafelraum ist eine digitale Tafel, die du ohne Konto und ohne KI nutzen kannst.
 
 Tafelraum 1.0 für Mac speichert deine Stunden lokal und enthält den optionalen Unterrichtsassistenten aus dem Video. In der Browserdemo kannst du die Stunde ausprobieren und einen Beispielchat lesen.
