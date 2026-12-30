@@ -54,6 +54,8 @@ web or media permissions.
 | Draft worksheets, solutions or presentations, arrange the board, generate images where available | Your ChatGPT account through Codex. Account limits apply. No separate API key or Codex window. |
 | Generate directed speech or run a supported direct sentence or translation check | Separate OpenAI API key. API usage can cost extra. Tafelraum sets no spending limit. |
 
+[Set up an OpenAI API key](MEDIA_API.md) · [Anleitung auf Deutsch](MEDIA_API.de.md)
+
 On supported Macs, **Settings → Teaching assistant → Media API** opens
 the native dialog. Use **Save** to store or replace the key in Keychain,
 or **Remove** to delete it. Never paste it into a chat or worksheet.

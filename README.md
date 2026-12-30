@@ -9,7 +9,7 @@ Tafelraum is a digital whiteboard you can use without an account or AI. On your 
 
 **With your ChatGPT account**, you can ask the teaching assistant in the Mac app to create worksheets, answer keys, presentations and interactive HTML exercises and simulations. If your account supports image generation, you can also create illustrations. None of these tasks require a separate API key.
 
-**With an OpenAI API key**, you can also turn text into audio files for listening exercises, dialogues or narration. OpenAI bills this text-to-speech (TTS) usage separately.
+**With an OpenAI API key**, you can also turn text into audio files for listening exercises, dialogues or narration. OpenAI bills this text-to-speech (TTS) usage separately. [Set up an OpenAI API key](docs/MEDIA_API.md)
 
 ---
 
@@ -24,8 +24,6 @@ Tafelraum is a digital whiteboard you can use without an account or AI. On your 
 
 *Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
 
-[Continue with the same lesson in your browser](https://tafelraum-demo.jujies.app/?lesson=kondensation) · German · No account or installation needed. Reload to reset the lesson.
-
 ## Why I built Tafelraum
 
 For a long time, I planned my lessons in OneNote. What I missed most was being able to see the whole lesson on my screen while showing the class just the part I wanted them to see.
@@ -36,14 +34,14 @@ That’s why I built Tafelraum. It brings my lesson archive, a digital whiteboar
 
 ## In your classroom
 
-| | What you can do |
+| Step | What you can do |
 | --- | --- |
-| Prepare | Put pictures, PDFs and videos together on one board. |
-| Teach | Write, highlight and uncover answers as you go. |
-| Present | Frame a task and switch to the next one with a numbered clip. |
-| Explore | Work through an interactive worksheet or simulation together. |
-| Get help | In supported desktop builds, ask the teaching assistant to create an activity and place it on the board. |
-| Come back | Open the lesson from your local archive and pick up where you left off. |
+| Start a lesson | Choose a class, subject and unit, then create a lesson. |
+| Create materials | Ask the teaching assistant for a worksheet with a separate answer key or an interactive exercise. |
+| Prepare the board | Arrange images, PDF pages and videos, then cover the answer. |
+| Present | Draw a frame around a task and select its numbered clip to show it on the projector. |
+| Work together | Write on the board, explore a simulation and reveal the answer. |
+| Continue later | Reopen the saved lesson in your local archive with its materials and notes. |
 
 ## Download Tafelraum
 

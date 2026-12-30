@@ -9,7 +9,7 @@ Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto 
 
 **Mit deinem ChatGPT-Konto** kannst du in der Mac-App gemeinsam mit dem Unterrichtsassistenten Arbeitsblätter, Lösungen und Präsentationen erstellen. Auch interaktive Übungen und Simulationen in HTML sind möglich. Wenn dein Konto die Bildgenerierung unterstützt, kannst du außerdem Illustrationen erstellen. Dafür brauchst du keinen separaten API-Schlüssel.
 
-**Mit einem OpenAI-API-Schlüssel** kannst du zusätzlich Texte in Sprachdateien umwandeln, etwa für Hörübungen, Dialoge oder Erklärvideos. OpenAI rechnet diese Sprachausgabe (Text-to-Speech, TTS) separat ab.
+**Mit einem OpenAI-API-Schlüssel** kannst du zusätzlich Texte in Sprachdateien umwandeln, etwa für Hörübungen, Dialoge oder Erklärvideos. OpenAI rechnet diese Sprachausgabe (Text-to-Speech, TTS) separat ab. [OpenAI-API-Schlüssel einrichten](docs/MEDIA_API.de.md)
 
 ---
 
@@ -24,8 +24,6 @@ Tafelraum ist eine digitale Tafel für den Unterricht. Du kannst sie ohne Konto 
 
 *Whiteboard meets ChatGPT · 7:14 Minuten · Deutsch · [Zum Mitlesen](docs/welcome.de.md)*
 
-[Mach direkt in der Stunde aus dem Video weiter](https://tafelraum-demo.jujies.app/?lesson=kondensation). Du brauchst weder ein Konto noch eine Installation. Beim Neuladen beginnt die Demo von vorn.
-
 ## Warum ich Tafelraum entwickelt habe
 
 Lange habe ich meinen Unterricht mit OneNote vorbereitet. Mir fehlte vor allem die Möglichkeit, auf meinem Bildschirm die gesamte Stunde zu sehen und am Beamer gezielt einzelne Inhalte zu zeigen.
@@ -36,14 +34,14 @@ Daraus ist Tafelraum entstanden. Die App verbindet mein Unterrichtsarchiv mit ei
 
 ## In deinem Unterricht
 
-| | Was du machen kannst |
+| Schritt | Was du machen kannst |
 | --- | --- |
-| Vorbereiten | Bilder, PDFs und Videos auf einer Tafel zusammenstellen. |
-| Unterrichten | Schreiben, markieren und Antworten nach und nach aufdecken. |
-| Präsentieren | Eine Aufgabe einrahmen und mit nummerierten Ausschnitten zur nächsten wechseln. |
-| Erkunden | Gemeinsam ein interaktives Arbeitsblatt bearbeiten oder eine Simulation ausprobieren. |
-| Unterrichtsassistent nutzen | In unterstützten Desktopversionen eine Aufgabe erstellen und auf der Tafel platzieren lassen. |
-| Weiterarbeiten | Die Stunde im lokalen Archiv öffnen und dort weitermachen, wo ihr aufgehört habt. |
+| Stunde anlegen | Klasse, Fach und Reihe auswählen und eine neue Stunde anlegen. |
+| Materialien erstellen | Mit dem Unterrichtsassistenten etwa ein Arbeitsblatt mit separater Lösung oder eine interaktive Übung erstellen. |
+| Tafel vorbereiten | Bilder, PDF-Seiten und Videos anordnen und die Lösung abdecken. |
+| Präsentieren | Eine Aufgabe einrahmen und den nummerierten Ausschnitt am Beamer zeigen. |
+| Gemeinsam arbeiten | Auf der Tafel schreiben, eine Simulation ausprobieren und die Lösung aufdecken. |
+| Weiterarbeiten | Die gespeicherte Stunde mit Materialien und Notizen im lokalen Archiv wieder öffnen. |
 
 ## Tafelraum für Mac
 
