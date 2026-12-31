@@ -120,10 +120,12 @@ export function LessonChatSettings({chat, onAgentRights}: {
           </button>
           <div className="chat-login-notice">
             <p id="chat-login-privacy">
-              <strong>{t('Tafelraum ruft deine privaten ChatGPT-Chats und Erinnerungen nicht ab.')}</strong>{' '}
+              <strong>{t('Tafelraum ruft deine privaten ChatGPT‑Chats und Erinnerungen nicht ab.')}</strong>{' '}
               {t('Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}
             </p>
-            <a href={privacyUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>{t('Mehr zum Datenschutz')}</a>
+            <a href={privacyUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>
+              <span aria-hidden="true">🔎</span><span>{t('Mehr zum Datenschutz')}</span>
+            </a>
           </div>
         </div>}
       {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}

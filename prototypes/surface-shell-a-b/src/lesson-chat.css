@@ -37,7 +37,8 @@
 }
 .chat-login-notice p { margin: 0; }
 .chat-login-notice strong { display: block; color: var(--text); font-weight: 500; margin-bottom: 4px; }
-.chat-login-notice a { display: inline-flex; align-items: center; min-height: 36px; }
+.chat-login-notice a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; text-decoration: none; }
+.chat-login-notice a span:last-child { text-decoration: underline; }
 .chat-login button { color: inherit; border-radius: 10px; cursor: pointer; }
 .chat-login-options button {
   display: flex;
