@@ -21,7 +21,7 @@ Keep the previous school app until you have migrated and verified your archive.
 Check **Settings → Version and updates** for official Public updates.
 If upgrading from 0.1.88, read the migration note first. Its archive stays separate.
 
-**Following the [video](https://youtu.be/_4mNDGkZZxQ)?** In the Mac app, open the graduation cap, select **Willkommen im Tafelraum** and choose **Vorführung starten**. In the browser demo, the lesson opens directly.
+**Following the [video](https://youtu.be/_qb59liJ1io)?** In the Mac app, open the graduation cap, select **Willkommen im Tafelraum** and choose **Vorführung starten**. In the browser demo, the lesson opens directly.
 
 If controls appear in German, select **Einstellungen → Sprache → English**.
 Lesson and material titles keep their original language.

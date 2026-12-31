@@ -11,16 +11,16 @@ The board works without an account or AI. In the Mac app, you can also use ChatG
 
 <p align="center">
   <a href="https://tafelraum-demo.jujies.app/?lesson=condensation"><img src="docs/media/buttons/lesson-en.svg" alt="Try the lesson"></a>
-  <a href="https://youtu.be/_4mNDGkZZxQ"><img src="docs/media/buttons/video-en.svg" alt="Watch the video"></a>
+  <a href="https://youtu.be/_qb59liJ1io"><img src="docs/media/buttons/video-en.svg" alt="Watch the video"></a>
   <a href="#download-tafelraum"><img src="docs/media/buttons/mac-en.svg" alt="Download for Mac"></a>
   <a href="#under-the-hood"><img src="docs/media/buttons/developers-en.svg" alt="For developers"></a>
 </p>
 
 *The browser demo opens an English sample lesson with a read-only chat. Reloading resets your changes.*
 
-[![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/condensation-en.png)](https://youtu.be/_4mNDGkZZxQ)
+[![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/condensation-en.png)](https://youtu.be/_qb59liJ1io)
 
-**[Watch the video](https://youtu.be/_4mNDGkZZxQ)** · Digitales Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)
+**[Watch the video](https://youtu.be/_qb59liJ1io)** · Welcome to Tafelraum · 7:08 · English captions · [German transcript](docs/welcome.de.md)
 
 ## Try a lesson
 

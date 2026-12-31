@@ -11,16 +11,16 @@ Die Tafel funktioniert ohne Konto und ohne KI. In der Mac-App kannst du zusätzl
 
 <p align="center">
   <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-de.svg" alt="Stunde ausprobieren"></a>
-  <a href="https://youtu.be/_4mNDGkZZxQ"><img src="docs/media/buttons/video-de.svg" alt="Video ansehen"></a>
+  <a href="https://youtu.be/1XvslVFzTSQ"><img src="docs/media/buttons/video-de.svg" alt="Video ansehen"></a>
   <a href="#tafelraum-für-mac"><img src="docs/media/buttons/mac-de.svg" alt="Für Mac laden"></a>
   <a href="#wie-tafelraum-funktioniert"><img src="docs/media/buttons/developers-de.svg" alt="Für Entwickler"></a>
 </p>
 
 *Die Browserdemo öffnet eine deutsche Beispielstunde mit einem Chat zum Mitlesen. Beim Neuladen werden deine Änderungen zurückgesetzt.*
 
-[![Video ansehen. Auf der Tafel der Lehrkraft sind Archiv, Unterrichtsmaterial und Unterrichtsassistent zu sehen. Die Klasse sieht nur die ausgewählte Folie über Wasser in drei Zuständen.](docs/media/condensation-de.png)](https://youtu.be/_4mNDGkZZxQ)
+[![Video ansehen. Auf der Tafel der Lehrkraft sind Archiv, Unterrichtsmaterial und Unterrichtsassistent zu sehen. Die Klasse sieht nur die ausgewählte Folie über Wasser in drei Zuständen.](docs/media/condensation-de.png)](https://youtu.be/1XvslVFzTSQ)
 
-**[Video ansehen](https://youtu.be/_4mNDGkZZxQ)** · Digitales Whiteboard meets ChatGPT · 7:14 Minuten · [Transkript](docs/welcome.de.md)
+**[Video ansehen](https://youtu.be/1XvslVFzTSQ)** · Willkommen im Tafelraum · 7:14 Minuten · [Transkript](docs/welcome.de.md)
 
 ## Eine Stunde ausprobieren
 
