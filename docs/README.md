@@ -5,7 +5,7 @@
 | Teach without AI | [Deutsch](../README.de.md) · [English](../README.md) · [First lesson and materials](GETTING_STARTED.md) |
 | Try the sample lesson and read the example chat | [Browser demo](https://tafelraum-demo.jujies.app/) · [Preview source](../preview/README.md) |
 | Find my data, back it up or understand private notes | [Data, privacy and backups](DATA_AND_PRIVACY.md) |
-| Choose an assistant | [External agent in 0.1.98](AGENT_WORKFLOW.md#public-mac-0198) · [ChatGPT on Mac](AGENT_WORKFLOW.md#built-in-assistant-on-mac) |
+| Choose an assistant | [ChatGPT on Mac](AGENT_WORKFLOW.md#built-in-assistant-on-mac) · [Earlier Mac release 0.1.98](AGENT_WORKFLOW.md#public-mac-0198) |
 | Design a worksheet | [Layout guide](agent-references/LAYOUT.md) · [Illustrated references](agent-references/README.md) |
 | Understand the HTML format | [Minimal packages](agent-examples/README.md) |
 | Understand or change the application | [Current architecture](ARCHITECTURE.md) · [Contributing](../CONTRIBUTING.md) · [Browser tests](../scripts/BROWSER_TESTS.md) |

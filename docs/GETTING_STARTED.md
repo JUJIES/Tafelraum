@@ -7,7 +7,7 @@ that you can share, and a question such as “What do you notice?”
 
 | Route | What you can try | What happens to your work |
 | --- | --- | --- |
-| [Browser demo](https://tafelraum-demo.jujies.app/) | [Condensation in German](https://tafelraum-demo.jujies.app/?lesson=kondensation) includes a read-only sample chat. | Reload to reset. No personal imports, account or live assistant connection. |
+| [Browser demo](https://tafelraum-demo.jujies.app/?lesson=kondensation) | The German condensation lesson includes a read-only sample chat. | Reload to reset. No personal imports, account or live assistant connection. |
 | [Public Mac 1.0.0](../README.md#download-tafelraum) | Teach on an Apple Silicon Mac. Sign in to ChatGPT only if you want to use the assistant. | Lessons stay on your Mac, separately from the app. |
 | [Run from source](../README.md#try-it-on-your-computer) | Run the browser app with Git, Node.js and npm. This does not install the Mac assistant. | The archive lives in the checkout. |
 
@@ -21,8 +21,7 @@ Keep the previous school app until you have migrated and verified your archive.
 Check **Settings → Version and updates** for official Public updates.
 If upgrading from 0.1.88, read the migration note first. Its archive stays separate.
 
-**Following the video?** In builds with the graduation cap, select
-**Willkommen im Tafelraum** to explore the guided practice lesson in German.
+**Following the [video](https://youtu.be/_4mNDGkZZxQ)?** In the Mac app, open the graduation cap, select **Willkommen im Tafelraum** and choose **Vorführung starten**. In the browser demo, the lesson opens directly.
 
 If controls appear in German, select **Einstellungen → Sprache → English**.
 Lesson and material titles keep their original language.
@@ -35,8 +34,7 @@ lesson. Rename it through its actions menu, or use **New lesson** under a unit
 to create your own. If needed, create a class/course, subject and unit first.
 The selected lesson is the destination for your materials and drawing.
 
-In the online demo, select an existing example instead. Its navigation is a
-demonstration, not your local archive.
+In the browser demo, **8b → Physik → Wärmelehre → Das Glas mit Eiswürfeln** is already open. Select **Assistent öffnen** on the right to read the sample conversation.
 
 ## 3. Add material and a question
 
@@ -46,10 +44,7 @@ Use **Text** to add your question, then **Pen** or **Highlighter** to annotate i
 Use **Select** to move objects and **Fit to content** if you lose the overview.
 Undo reverses an accidental edit.
 
-![Teacher view with lesson navigation at the left, numbered clips on the canvas and tools below](images/teacher-canvas.png)
-
-*Demo example: navigation is on the left, presentation controls at the top, and
-drawing tools below. Your new lesson starts with an empty canvas.*
+The browser demo already has two photos, a presentation and a worksheet. Select **Inhalt finden** to bring them all into view.
 
 ## 4. Choose what the class sees
 
@@ -57,22 +52,23 @@ Select **Capture clip**, then drag a frame around the picture and question.
 This creates a numbered view of that part of your board. A clip changes the
 presentation view; it does not duplicate or remove your materials.
 
-- **Public Mac 1.0.0** — Open **Present → Room Canvas → Start**.
-  Move the second window to your projector or put both windows side by side.
-- **Newer controls** — Select **Start room view**. On Mac, use **Present**
-  to choose a display first or **Change display** during a session.
-  Without a selected clip, Room shows **We’ll continue in a moment**.
-  **Hide content** returns to that message. **Show the canvas live** lets
-  the class follow your board view.
+Select **Start room view** (**Raumansicht starten** in the demo). Allow the second window to open. On a Mac with multiple displays, use **Present** to choose a display before starting or **Change display** during the session.
+
+Until you select a clip, the class sees **We’ll continue in a moment**. **Hide content** returns to that message. Use **Show the canvas live** only when you want the class to follow your board view.
 
 Choose a clip number in the teacher window. Check the classroom display.
 Try a second clip for the explanation and switch between them.
 
-![Room Canvas showing one activity without the teacher navigation](images/room-canvas.png)
+### Recreate the two views in the browser demo
 
-*Room example from a different demo lesson: only the selected activity is shown.
-An interactive worksheet is optional; your first clip can contain just a picture
-and a question.*
+1. Clip 1 already frames the worksheet. Select **Clip aufnehmen** and drag around the blue presentation below the two photos to create clip 2.
+2. Select **Raumansicht starten** if Room is closed. Click **2** on the presentation. The green frame marks what the class sees.
+
+![Teacher window with the lesson tree on the left, clip 2 around the presentation and the example chat on the right](images/condensation-teacher.jpg)
+
+Check the second window. Only the presentation should appear there. The archive, worksheet and chat stay on your screen.
+
+![Class display showing the first slide of Wasser in drei Zuständen from clip 2](images/condensation-room.png)
 
 Clips and answer covers are presentation tools, not a way to protect confidential
 information. Keep private notes in the separate lesson-notes feature.
@@ -83,7 +79,7 @@ If your worksheet is a Word file, export it as a PDF before dropping it on
 the board. Public Mac 1.0.0 can also convert DOCX files. Use the pen to
 write over a PDF page. For typed answers, try the interactive worksheet in
 the [condensation lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation).
-Start Room, select clip 1 and type an answer. Check the same field in Room.
+With Room open, select **1** on the worksheet and type an answer. Check the same field in Room.
 The answer key stays in the material tray.
 
 For your own [interactive material](agent-examples/README.md), check the

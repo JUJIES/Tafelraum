@@ -3,18 +3,6 @@
 You can [teach without AI](GETTING_STARTED.md). The hosted demo shows
 a read-only sample chat in the German lesson. It does not connect to your account.
 
-## Public Mac 0.1.98
-
-Version 0.1.98 has no built-in ChatGPT sign-in. Adding an API key
-cannot enable it. If you already use an external assistant that can read
-local files and run tools, keep the teacher window open and choose
-**Settings → Connect agent → Copy starting prompt**. Review the prompt
-before pasting it into that assistant. Check the reported archive and
-teacher session before requesting edits. A web chat alone cannot run these
-local commands. The external tool has its own file permissions, account
-and data policies. Follow the [0.1.98 guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/docs/AGENT_WORKFLOW.md)
-and use the kit supplied by that app.
-
 ## Built-in assistant on Mac
 
 These steps apply to the official 1.0.0 Mac download. If **ChatGPT** is
@@ -200,6 +188,18 @@ target ready and its exact Canvas session appears in the connected list for
 that lesson. A painted board can precede registration. If the switch remains
 unconfirmed, check `context` in the same teacher session before acting.
 Never pick a different window solely by matching a lesson ID.
+
+## Public Mac 0.1.98
+
+Version 0.1.98 has no built-in ChatGPT sign-in. Adding an API key
+cannot enable it. If you already use an external assistant that can read
+local files and run tools, keep the teacher window open and choose
+**Settings → Connect agent → Copy starting prompt**. Review the prompt
+before pasting it into that assistant. Check the reported archive and
+teacher session before requesting edits. A web chat alone cannot run these
+local commands. The external tool has its own file permissions, account
+and data policies. Follow the [0.1.98 guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/docs/AGENT_WORKFLOW.md)
+and use the kit supplied by that app.
 
 ## Compatibility and privacy
 
