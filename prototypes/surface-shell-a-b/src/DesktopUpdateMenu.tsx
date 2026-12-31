@@ -130,7 +130,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
       setLinkFailed(false);
       return;
     }
-    rootRef.current?.focus();
+    rootRef.current?.querySelector<HTMLButtonElement>(".desktop-update-close")?.focus();
     const closeOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) close();
     };
@@ -167,7 +167,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   };
   return <section ref={rootRef} className="desktop-update-popover" role="dialog" tabIndex={-1}
     aria-label={t(view ?? "Über Tafelraum")}>
-  <button type="button" className="desktop-update-close" aria-label={t("Schließen")} onClick={dismiss}><X aria-hidden="true"/></button>
+  <button type="button" className="desktop-update-close dialog-close" aria-label={t("Schließen")} onClick={dismiss}><X aria-hidden="true"/></button>
   {view ? <div className="about-licenses">
     <button type="button" autoFocus aria-label={t("Zurück")} onClick={() => {
       setView(null);

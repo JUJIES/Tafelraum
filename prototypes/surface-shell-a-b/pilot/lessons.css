@@ -6,7 +6,7 @@
   width: 520px;
   padding: 0;
   border: 0;
-  border-radius: 22px;
+  border-radius: var(--dialog-radius);
   color: var(--text);
   background: transparent;
   overflow: visible;
@@ -16,10 +16,7 @@
     'Segoe UI',
     sans-serif;
 }
-.lesson-dialog::backdrop {
-  background: var(--focus-dim);
-  backdrop-filter: blur(3px);
-}
+
 .lesson-dialog iframe {
   position: fixed;
   inset: 0;
@@ -67,8 +64,6 @@
 }
 .lesson-picker-card h2 {
   margin: 0;
-  font-size: 25px;
-  letter-spacing: -0.7px;
 }
 .lesson-picker-card p {
   margin: 0 0 20px;
@@ -135,13 +130,7 @@
   border: 0;
   font: inherit;
 }
-.lesson-picker-card header button {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-}
+
 .lesson-picker-card button.lesson-choice {
   display: flex;
   width: 100%;

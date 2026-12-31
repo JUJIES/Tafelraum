@@ -169,8 +169,8 @@ function WebsiteAccess({connectionId, busy}: {connectionId: string; busy: boolea
         {confirm === origin && <>
           <p>{t('Gespeicherte Sitzung und Passwort für diese Website auf diesem Mac entfernen?')}</p>
           <div className="lesson-chat-approval-actions">
-            <button type="button" className="action-button" onClick={() => setConfirm('')}>{t('Abbrechen')}</button>
-            <button type="button" className="action-button" disabled={working || busy} onClick={() => void load(origin)}>{t('Entfernen')}</button>
+            <button type="button" className="dialog-action" onClick={() => setConfirm('')}>{t('Abbrechen')}</button>
+            <button type="button" className="dialog-action is-danger" disabled={working || busy} onClick={() => void load(origin)}>{t('Entfernen')}</button>
           </div>
         </>}
       </div>)}

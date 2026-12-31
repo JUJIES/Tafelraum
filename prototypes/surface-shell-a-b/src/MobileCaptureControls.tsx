@@ -66,7 +66,7 @@ export function MobileCaptureControls({capture,open,onClose,lessonId,lessonTitle
   },[session?.inviteUrl]);
   return <dialog ref={dialog} className="mobile-capture-dialog" aria-labelledby="capture-dialog-title"
     onCancel={onClose} onClose={onClose} onKeyDown={event=>event.stopPropagation()}>
-    <header><h2 id="capture-dialog-title">{t("Bild übertragen")}</h2><button type="button" onClick={onClose} aria-label={t("Schließen")}><X aria-hidden="true"/></button></header>
+    <header><h2 id="capture-dialog-title">{t("Bild übertragen")}</h2><button className="dialog-close" type="button" onClick={onClose} aria-label={t("Schließen")}><X aria-hidden="true"/></button></header>
     <p className="mobile-capture-target">{session?.title??lessonTitle}</p>
     {session&&<>
       {qr&&<img className="mobile-capture-qr" src={qr} alt={t("QR-Code zum Senden von Aufnahmen in diese Stunde")}/>}

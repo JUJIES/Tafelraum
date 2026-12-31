@@ -1165,7 +1165,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}
         {contextView === 'legacy' && !!legacyExchanges.length && <section className="lesson-chat-context lesson-chat-legacy">
           <header><strong>{chat.recall.length ? t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length) : t('Alte Beiträge freigeben')}</strong>
-            <button type="button" className="action-button icon-only" ref={contextClose} aria-label={t('Schließen')}
+            <button type="button" className="action-button icon-only dialog-close" ref={contextClose} aria-label={t('Schließen')}
               onClick={() => { setContextView(undefined); menuButton.current?.focus(); }}><X size={18}/></button></header>
           <p>{t('Ausgewählte Fragen und Antworten werden mit der nächsten Nachricht gesendet. Der frühere Empfänger und die Herkunft von Zitaten sind unbekannt.')}</p>
           <p>{t('Empfänger: {0}', chatRecipient(chat))}</p>
@@ -1180,7 +1180,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         </section>}
         {contextView === 'files' && !!saved.length && lessonId && <section className="lesson-chat-context">
           <header><strong>{t('Gespeicherte Kontextdateien')} ({saved.length})</strong>
-            <button type="button" className="action-button icon-only" ref={contextClose} aria-label={t('Schließen')}
+            <button type="button" className="action-button icon-only dialog-close" ref={contextClose} aria-label={t('Schließen')}
               onClick={() => { setContextView(undefined); menuButton.current?.focus(); }}><X size={18}/></button></header>
           <ul>{saved.map(file => <li key={file.id}>
             <button className="action-button" type="button" onClick={() => void files.viewContext(file.id, 'list')}>{file.name}</button>

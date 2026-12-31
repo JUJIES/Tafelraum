@@ -33,7 +33,7 @@ export function ChatMemory({chat}: {chat: LessonChat}) {
       onKeyDown={event => event.stopPropagation()} onClose={() => setData(undefined)}>
       <div className="agent-rights-header">
         <h2 id="memory-title"><Brain size={19} aria-hidden="true"/>{t('Erinnerungen')}</h2>
-        <button type="button" className="action-button icon-only" aria-label={t('Schließen')}
+        <button type="button" className="action-button icon-only dialog-close" aria-label={t('Schließen')}
           onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true"/></button>
       </div>
       {failed ? <p role="alert">{t('Erinnerungen sind gerade nicht verfügbar.')}</p> : !data
@@ -49,7 +49,7 @@ export function ChatMemory({chat}: {chat: LessonChat}) {
           {data.updated && <p>{t('Stand: {0}', new Date(data.updated).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'}))}</p>}
           {data.configured && <>
             <p>{t('Ausschalten pausiert das Lernen und Abrufen. Nach dem Löschen eines Gesprächs kann sich die Übersicht erst später ändern.')}</p>
-            <button type="button" className="action-button chat-memory-reset" disabled={pending || chat.busy}
+            <button type="button" className="chat-memory-reset" disabled={pending || chat.busy}
               onClick={() => void request('reset')}>{t('Alle Erinnerungen zurücksetzen')}</button>
           </>}
         </>}

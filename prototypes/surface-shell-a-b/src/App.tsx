@@ -2231,6 +2231,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             />
             <button
               type="submit"
+              className="icon-hover-button"
               aria-label={t("Link platzieren")}
               title={t("Link platzieren")}
               disabled={!pendingCanvasLink.label.trim() || isImportingMaterial}
@@ -2239,6 +2240,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             </button>
             <button
               type="button"
+              className="dialog-close"
               aria-label={t("Link verwerfen")}
               title={t("Link verwerfen")}
               disabled={isImportingMaterial}
@@ -2257,7 +2259,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           </div>
           <div className="interactive-reset-dialog__actions">
             <button type="button" autoFocus onClick={() => setPendingMaterialDuplicate(null)}>{t("Abbrechen")}</button>
-            <button type="button" onClick={() => {
+            <button type="button" className="is-primary" onClick={() => {
               const pending = pendingMaterialDuplicate;
               setPendingMaterialDuplicate(null);
               if (pending && pending.lessonId === activeLesson.id) void importLessonMaterial(

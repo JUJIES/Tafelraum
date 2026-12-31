@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-31 · Shared teacher dialogs
+
+[Teacher dialog styles](../design/00_UI_UX_STYLEGUIDE.md#teacher-dialogs-and-popovers)
+own surfaces and action hierarchy. Reuse the toolbar icon tint for close controls.
+About and lesson notes now focus the close button on entry. Feature owners keep
+their positioning, dismissal and save behaviour.
+
 ## 2026-12-31 · About Tafelraum
 
 Keep version, channel-specific update controls and project links in the existing settings dialog. Feedback opens a draft addressed to mail@jujies.app with the subject `Tafelraum Feedback <running version> (<OS>)` in both languages. The dialog and draft share the installed app version and a local OS label (macOS product version, Windows build and update revision, or Linux distribution release when available). Browsers use the app build version and only the recognised OS family. GitHub opens the repository. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.

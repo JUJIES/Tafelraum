@@ -32,10 +32,10 @@
 .chat-preview[data-reserved] > img { position: relative; }
 .chat-preview[data-reserved]:disabled { opacity: 1; }
 .chat-preview > .lesson-material-thumbnail { aspect-ratio: 16 / 10; height: auto; min-width: 0; }
-.chat-image-dialog { border: 0; border-radius: var(--chat-preview-radius); padding: 0; background: var(--surface); color: var(--text); }
-.chat-image-dialog::backdrop { background: rgb(0 0 0 / 70%); }
+.chat-image-dialog { padding: 0; }
+
 .chat-image-dialog > img { display: block; width: auto; max-width: 92vw; max-height: 85vh; object-fit: contain; }
-.chat-image-dialog > button { position: absolute; top: 6px; right: 6px; background: var(--surface); }
+.chat-image-dialog > button { position: absolute; top: 6px; right: 6px; }
 
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) {
   container-type: inline-size;

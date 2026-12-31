@@ -74,7 +74,7 @@
 .canvas-engine .clip-layer .clip-resize { cursor:nwse-resize!important; }
 @media (prefers-reduced-motion:reduce) { .clip-resize::before, .clip-resize::after { transition:none; } }
 .clip-context-menu { position:absolute; z-index:2; width:192px; padding:4px; border-radius:10px; background:var(--surface,#fffefa); color:var(--text,#263442); box-shadow:0 8px 24px #0003; pointer-events:auto; }
-.clip-context-menu button { display:block; width:100%; min-height:44px; padding:0 12px; border:0; border-radius:6px; background:transparent; color:inherit; text-align:left; cursor:pointer; font:inherit; }
+.clip-context-menu button { display:block; width:100%; min-height:48px; padding:0 12px; border:0; border-radius:6px; background:transparent; color:inherit; text-align:left; cursor:pointer; font:inherit; }
 .clip-context-menu button:hover, .clip-context-menu button:focus-visible { background:var(--toolbar-strong,#edf1f4); }
 .clip-context-menu input:focus-visible { outline:2px solid var(--accent,#2385bd); outline-offset:1px; }
 .clip-context-menu label { display:block; padding:8px 8px 4px; font-size:13px; }

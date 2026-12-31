@@ -230,7 +230,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     </button>}
     {hasTarget&&<button type="button" className="live-target-clear" aria-label={t("Inhalt ausblenden")} title={t("Inhalt ausblenden")} onClick={()=>room.waitForClip()}><X aria-hidden="true"/></button>}
     {showPresentationMenu && live.open && <div id="live-host-panel" ref={panelRef} className="live-host-panel" role="region" aria-label={t("Präsentieren")}>
-      <div className="live-host-heading"><h2>{t("Präsentieren")}</h2><button className="live-host-icon" aria-label={t("Schließen")} onClick={() => { live.setOpen(false); triggerRef.current?.focus(); }}><X/></button></div>
+      <div className="live-host-heading"><h2>{t("Präsentieren")}</h2><button className="live-host-icon dialog-close" aria-label={t("Schließen")} onClick={() => { live.setOpen(false); triggerRef.current?.focus(); }}><X/></button></div>
       {blockedChannel&&<button type="button" className="live-host-copy live-host-recall" onClick={()=>{
         live.setOpen(false);
         boardDialog.current?.showModal();

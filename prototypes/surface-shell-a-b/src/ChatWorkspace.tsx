@@ -125,7 +125,7 @@ export function ChatSidePreview({selection, close}: {selection: ChatSelection; c
       {selection.alternative && <button className="action-button" type="button" onClick={selection.alternative.run}>
         {selection.alternative.label}
       </button>}
-      <button type="button" ref={closeButton} className="action-button icon-only" aria-label={t('Materialvorschau schließen')} onClick={close}><X size={18}/></button>
+      <button type="button" ref={closeButton} className="action-button icon-only dialog-close" aria-label={t('Materialvorschau schließen')} onClick={close}><X size={18}/></button>
     </header>
     {failed ? <p role="alert">{t('Vorschau nicht verfügbar')}</p>
       : !source ? <SideLoading kind={selection.kind}/>

@@ -1,5 +1,6 @@
 @import "./theme-tokens.css";
 @import "./button-states.css";
+@import "./dialogs.css";
 
 :root {
   --control-hover: 100ms ease-out;
@@ -196,18 +197,7 @@ button {
   position: absolute;
   top: 8px;
   right: 8px;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text-muted);
-  background: transparent;
-  cursor: pointer;
 }
-.desktop-update-close:is(:hover, :focus-visible) { background: var(--toolbar-strong); color: var(--text); }
-.desktop-update-close svg { width: 20px; height: 20px; }
 
 .desktop-update-popover {
   position: absolute;
@@ -222,10 +212,7 @@ button {
   gap: 12px;
   padding: 18px;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
   color: var(--text);
-  background: var(--toolbar);
-  box-shadow: var(--shadow-soft);
   animation: settings-popover-in var(--menu-motion) both;
 }
 
@@ -246,7 +233,7 @@ button {
   align-items: center;
   vertical-align: middle;
   gap: 2px;
-  min-height: 34px;
+  min-height: 48px;
   padding: 0 5px;
   font: inherit;
   background: transparent;
@@ -280,7 +267,7 @@ button {
 .about-licenses button { justify-self: start; margin-right: 36px; gap: 8px; font-weight: 600; }
 .about-licenses select {
   min-width: 0;
-  height: 36px;
+  height: 48px;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line-strong);
@@ -327,48 +314,12 @@ button {
 .desktop-update-error { color: var(--danger); }
 
 .desktop-update-check {
-  display: flex;
   width: 100%;
-  min-height: 48px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line-strong));
-  border-radius: 10px;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  font-weight: 680;
-  cursor: pointer;
-}
-
-.desktop-update-check:is(:hover, :focus-visible):not(:disabled) {
-  outline: none;
-  background: color-mix(in srgb, var(--accent-soft) 78%, var(--toolbar-strong));
-}
-
-.desktop-update-check:disabled {
-  opacity: 0.48;
-  cursor: default;
 }
 
 .desktop-update-check svg {
   width: 17px;
   height: 17px;
-}
-
-.desktop-update-later {
-  min-height: 40px;
-  border: 0;
-  border-radius: 10px;
-  color: var(--text-muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.desktop-update-later:is(:hover, :focus-visible) {
-  color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .settings-popover {
@@ -382,10 +333,7 @@ button {
   overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
   color: var(--text);
-  background: var(--toolbar);
-  box-shadow: var(--shadow-soft);
   animation: settings-popover-in var(--menu-motion) both;
 }
 
@@ -695,17 +643,14 @@ button {
   position: absolute;
   z-index: 74;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 34px 34px;
+  grid-template-columns: 22px minmax(0, 1fr) 48px 48px;
   align-items: center;
   width: 340px;
   min-height: 58px;
-  padding: 8px 9px 8px 13px;
+  padding: 4px 5px 4px 13px;
   gap: 7px;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
   color: var(--text-muted);
-  background: color-mix(in srgb, var(--toolbar) 97%, transparent);
-  box-shadow: var(--shadow-popover);
   animation: canvas-link-label-enter 140ms ease-out both;
 }
 
@@ -716,7 +661,7 @@ button {
 
 .canvas-link-label-editor input {
   min-width: 0;
-  height: 40px;
+  height: 48px;
   padding: 0 4px;
   border: 0;
   outline: 0;
@@ -734,8 +679,8 @@ button {
 
 .canvas-link-label-editor button {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 48px;
+  height: 48px;
   padding: 0;
   place-items: center;
   border: 0;
@@ -963,7 +908,7 @@ button {
 .lesson-material-link-form > div {
   display: grid;
   min-height: 48px;
-  grid-template-columns: 22px minmax(0, 1fr) auto 40px;
+  grid-template-columns: 22px minmax(0, 1fr) auto 48px;
   align-items: center;
   gap: 7px;
   padding: 4px 4px 4px 11px;
@@ -981,7 +926,7 @@ button {
   .lesson-material-device span { overflow-wrap: anywhere; }
 
   .lesson-material-footer .lesson-material-link-form > div {
-    grid-template-columns: minmax(0, 1fr) auto 40px;
+    grid-template-columns: minmax(0, 1fr) auto 48px;
   }
 
   .lesson-material-link-form > div > svg { display: none; }
@@ -1001,7 +946,7 @@ button {
 
 .lesson-material-link-form input {
   min-width: 0;
-  height: 40px;
+  height: 48px;
   padding: 0;
   border: 0;
   outline: 0;
@@ -1012,7 +957,7 @@ button {
 }
 
 .lesson-material-link-form button {
-  min-height: 40px;
+  min-height: 48px;
   padding: 0 11px;
   border: 0;
   border-radius: 9px;
@@ -1030,7 +975,7 @@ button {
 
 .lesson-material-link-form .lesson-material-link-close {
   display: grid;
-  width: 40px;
+  width: 48px;
   padding: 0;
   place-items: center;
   color: var(--text-muted);
@@ -1990,9 +1935,6 @@ button {
   gap: 2px;
   padding: 5px;
   border: 1px solid var(--line-strong);
-  border-radius: 11px;
-  background: var(--toolbar);
-  box-shadow: var(--shadow-soft);
 }
 
 .archive-context-menu button {
@@ -2959,7 +2901,6 @@ button {
   }
 }
 
-
 .canvas-engine.is-editing-bound-text textarea.excalidraw-wysiwyg {
   min-width: 0 !important;
 }
@@ -3474,7 +3415,6 @@ button {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--text) 28%, transparent);
   pointer-events: auto;
 }
 
@@ -3515,24 +3455,15 @@ dialog.html-replacement-dialog {
   overflow-wrap: anywhere;
   pointer-events: auto;
 }
-.html-replacement-dialog::backdrop {
-  background: color-mix(in srgb, var(--text) 28%, transparent);
-}
+
 .html-replacement-dialog .interactive-reset-dialog__actions { flex-wrap: wrap; align-items: center; }
 .html-replacement-dialog .interactive-reset-dialog__actions button { padding-block: 8px; }
-.html-replacement-dialog .interactive-reset-dialog__actions .is-danger { color: var(--on-accent); }
 
 .interactive-reset-dialog {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 16px;
   width: min(430px, calc(100vw - 48px));
-  padding: 22px;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  color: var(--text);
-  background: var(--toolbar);
-  box-shadow: var(--shadow);
 }
 
 .interactive-reset-dialog__icon {
@@ -3544,8 +3475,6 @@ dialog.html-replacement-dialog {
 
 .interactive-reset-dialog__copy h2 {
   margin: 0;
-  font-size: 19px;
-  line-height: 1.25;
 }
 
 .interactive-reset-dialog__copy p {
@@ -3557,33 +3486,7 @@ dialog.html-replacement-dialog {
 
 .interactive-reset-dialog__actions {
   grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
   margin-top: 4px;
-}
-
-.interactive-reset-dialog__actions button {
-  appearance: none;
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 15px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  color: var(--text);
-  background: var(--toolbar-strong);
-  cursor: pointer;
-}
-
-
-
-.interactive-reset-dialog__actions .is-danger {
-  border-color: color-mix(in srgb, var(--danger) 60%, var(--line-strong));
-  color: #fff;
-  background: var(--danger);
 }
 
 /* Teacher presentation controls keep their full hit area around the monitor. */
@@ -3613,9 +3516,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   gap: 6px;
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--toolbar);
-  box-shadow: var(--shadow-soft);
   transform: translate(-50%, calc(-100% - 28px));
   pointer-events: auto;
   animation: image-crop-mode-menu-in 140ms ease-out both;
@@ -4599,8 +4499,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   background: var(--toolbar-strong);
 }
 
-
-
 .action-button:disabled {
   cursor: default;
   opacity: 0.34;
@@ -4628,9 +4526,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   overflow: auto;
   padding: 7px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--toolbar);
-  box-shadow: var(--shadow-popover);
 }
 
 :root[data-toolbar="top"] .toolbar > .embedded-app-popover {
@@ -4944,11 +4839,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   width: min(540px, calc(100vw - 48px));
   max-height: min(760px, calc(100dvh - 48px));
   padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  background: var(--toolbar);
-  color: var(--text);
-  box-shadow: 0 18px 65px #0005;
 }
 /* Dialog actions must not inherit the circular header utility geometry. */
 :where(dialog) .action-button.icon-only {
@@ -4958,7 +4848,7 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   min-height: 48px;
   border-radius: 9px;
 }
-.shortcut-help::backdrop { background: #0006; }
+
 .shortcut-help header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; position: sticky; top: 0; background: var(--toolbar); }
 .shortcut-help h2 { margin: 0; font-size: 20px; }
 .shortcut-help__body { padding: 0 24px 22px; }
@@ -5000,7 +4890,7 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   overflow-y: auto;
 }
 .lesson-material-remove-dialog:not([open]) { display: none; }
-.lesson-material-remove-dialog::backdrop { background: rgb(0 0 0 / .4); }
+
 .lesson-material-remove-dialog .is-error { color: var(--danger); }
 @media (pointer: coarse) {
   .lesson-material-item { grid-template-columns: 44px minmax(0, 1fr) 48px 48px 48px; }
@@ -5216,7 +5106,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
 }
 .canvas-opening-error .canvas-recovery-actions { justify-content: flex-start; }
 .canvas-recovery-dialog .action-button { min-height: 48px; padding: 8px 16px; }
-
 
 .settings-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 
