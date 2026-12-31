@@ -84,6 +84,8 @@ Mit `npm start` läuft die Browserfassung ohne den integrierten Unterrichtsassis
 
 </details>
 
+[Mac-App mit Unterrichtsassistent selbst bauen](docs/DEVELOPMENT_MAC.md)
+
 [Fehler melden oder eine Idee vorschlagen](https://github.com/JUJIES/Tafelraum/issues). Verwende nur Beispiele, die öffentlich sichtbar sein dürfen.
 
 Quellcode einsehbar unter der [MIT-Lizenz mit Commons Clause 1.0](LICENSE) · [Lizenzen Dritter](THIRD_PARTY_NOTICES.md)

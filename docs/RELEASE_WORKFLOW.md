@@ -10,6 +10,8 @@ Mac versions through 0.1.98 must install the first new Mac build manually.
 Keep the [compatibility response](implementation/65_DESKTOP_RELEASE_CHANNELS.md#release-integrity)
 in every future GitHub release.
 
+Use the [local Mac development build](DEVELOPMENT_MAC.md) for contributor testing. It has its own identity and never enters a release channel.
+
 ## One Mac package and legacy installations
 
 | Channel | Source | Distribution |
@@ -55,7 +57,9 @@ owner from the old identifier. Use the same ZIP for new personal deployments. Ke
 1. Review/test the public source and release version. Commit/push the intended
    public source as explicitly authorized, preserving existing public content.
    Build from a clean checkout of that exact published commit.
-2. Build Mac ARM64 with the Public configuration and pinned lesson chat runtime.
+2. Record the [Mac input plan](MAC_BUILD_INPUTS.md) and review
+   [media provenance](../ASSET_PROVENANCE.md) and [library checks](MAC_LIBRARY_CHECKS.md).
+   Build Mac ARM64 with the Public configuration and pinned lesson chat runtime.
    Verify the Public identity, signed update and isolated account as described
    in [the release matrix](RELEASE_MATRIX.md).
 3. The maintainer's `scripts/publish-public-desktop.mjs SOURCE COMMIT RELEASE_DIRECTORY`
@@ -67,7 +71,11 @@ owner from the old identifier. Use the same ZIP for new personal deployments. Ke
    Publish the GitHub release, then publish small metadata/guides on Beelink.
    Public binary downloads use GitHub; historical Beelink binary links redirect
    to the matching GitHub asset.
-5. Verify the Mac download, guide, hashes, signature, source commit and
+5. Check the exact source ZIP link on GitHub and the public download page.
+   Match the full commit to the source links in the guide, update notes and
+   the app's license folder. Download and rebuild that source before declaring
+   the package verified. Use the same commit throughout, never a moving branch.
+   Verify the Mac download, guide, hashes, signature, source commit and
    stable page. Record publication
    receipts and confirm that the colleagues channel has not changed.
    Neither a source push alone nor a successful app build completes this flow.

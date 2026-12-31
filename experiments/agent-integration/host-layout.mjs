@@ -16,8 +16,11 @@ const staffMac = delivery?.channel === 'colleagues' && delivery.profile === 'pub
 const publicMac = delivery?.channel === 'public' && delivery.profile === 'public'
   && delivery.identifier === 'app.jujies.tafelraum.public' && delivery.port === 49318
   && delivery.updatesEnabled !== false && process.platform === 'darwin' && process.arch === 'arm64';
-export const teacherMac = staffMac || publicMac;
-const shipped = teacherMac && delivery.updatesEnabled !== false;
+const developmentMac = delivery?.channel === 'development' && delivery.profile === 'public'
+  && delivery.identifier === 'app.jujies.tafelraum.public.development' && delivery.port === 49326
+  && delivery.updatesEnabled === false && process.platform === 'darwin' && process.arch === 'arm64';
+export const teacherMac = staffMac || publicMac || developmentMac;
+const shipped = developmentMac || (teacherMac && delivery.updatesEnabled !== false);
 export const diagnosticRelease = teacherMac && !shipped ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
 export const packaged = qa || teacherMac;
 export const appVersion = delivery?.version ?? '0.0.0';

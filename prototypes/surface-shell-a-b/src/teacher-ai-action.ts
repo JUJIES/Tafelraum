@@ -21,7 +21,7 @@ let supported: Promise<boolean> | undefined;
 export function hasNativeAi() {
   if (!aiWindow()) return Promise.resolve(false);
   return supported ??= invoke<{updateChannel:string}>('desktop_update_overview')
-    .then(({updateChannel}) => updateChannel === 'colleagues' || updateChannel === 'public')
+    .then(({updateChannel}) => ['colleagues', 'public', 'development'].includes(updateChannel))
     .catch(() => false);
 }
 

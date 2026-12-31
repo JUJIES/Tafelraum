@@ -1,4 +1,5 @@
 {
+  "KI-generierte Stimme": "AI-generated voice",
   "Leistungsdiagnose": "Performance diagnostics",
   "Vorgemerkt": "Scheduled",
   "Misst Bildrate, Ladezeiten und Systemlast für bis zu 60 Minuten. Die letzten acht Berichte bleiben lokal, ohne Unterrichtsinhalte.": "Measures frame rate, loading times and system load for up to 60 minutes. The last eight reports stay on this device without lesson content.",
@@ -993,6 +994,8 @@
   "Suche nach Updates …": "Checking for updates …",
   "Update {0} verfügbar …": "Update {0} available …",
   "Fenster": "Window",
+  "Lizenzen öffnen": "Open licenses",
+  "Lizenzen konnten nicht geöffnet werden": "Could not open licenses",
   "Lokalen Datenordner öffnen": "Open local data folder",
   "Tafelraum beenden": "Quit Tafelraum",
   "Fenster schließen": "Close window",

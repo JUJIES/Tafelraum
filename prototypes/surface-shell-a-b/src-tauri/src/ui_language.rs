@@ -102,6 +102,8 @@ mod tests {
             "Bearbeiten",
             "Fenster",
             "Tafelraum beenden",
+            "Lizenzen öffnen",
+            "Lizenzen konnten nicht geöffnet werden",
             "Lokalen Datenordner öffnen",
             "Fenster schließen",
             "Ausschneiden",

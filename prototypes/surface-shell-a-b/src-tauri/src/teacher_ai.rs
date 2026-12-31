@@ -41,14 +41,26 @@ fn wait_for_media_focus(deadline: Instant, mut current: impl FnMut() -> Option<b
 
 #[cfg(target_os = "macos")]
 extern "C" {
-    fn teacher_ai_manage(colleagues: bool, english: bool);
-    fn teacher_ai_read(colleagues: bool, destination: *mut u8, capacity: usize) -> usize;
+    fn teacher_ai_manage(identity: KeychainIdentity, english: bool);
+    fn teacher_ai_read(identity: KeychainIdentity, destination: *mut u8, capacity: usize) -> usize;
 }
 
-fn lane(release: &DesktopRelease) -> Option<bool> {
+// Shared with ai_keychain.m. Never use a default identity for an unknown lane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum KeychainIdentity {
+    Public = 0,
+    Colleagues = 1,
+    Development = 2,
+}
+
+fn lane(release: &DesktopRelease) -> Option<KeychainIdentity> {
+    if release.development_mac() {
+        return Some(KeychainIdentity::Development);
+    }
     match (release.channel, release.port) {
-        ("public", 49318) => Some(false),
-        ("colleagues", 49317) => Some(true),
+        ("public", 49318) => Some(KeychainIdentity::Public),
+        ("colleagues", 49317) => Some(KeychainIdentity::Colleagues),
         _ => None,
     }
 }
@@ -210,7 +222,7 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
     #[cfg(target_os = "macos")]
     {
         let release = app.state::<DesktopRelease>();
-        let colleagues = lane(&release).ok_or(())?;
+        let identity = lane(&release).ok_or(())?;
         let port = release.port;
         if !teacher(&window, port) {
             return Err(());
@@ -274,7 +286,7 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
                 let english = super::ui_language::is_english(&app);
                 // AppKit owns the secure text field. No credentials cross Tauri IPC.
                 unsafe {
-                    teacher_ai_manage(colleagues, english);
+                    teacher_ai_manage(identity, english);
                 }
                 #[cfg(not(debug_assertions))]
                 drop(media_change);
@@ -335,7 +347,7 @@ pub(super) fn answer(
     media_generation: Option<u64>,
 ) {
     let release = handle.state::<DesktopRelease>();
-    let Some(colleagues) = lane(&release) else {
+    let Some(identity) = lane(&release) else {
         return;
     };
     let protocol = line.split_whitespace().last();
@@ -389,7 +401,7 @@ pub(super) fn answer(
             None
         };
         let mut bytes = [0u8; 512];
-        let length = unsafe { teacher_ai_read(colleagues, bytes.as_mut_ptr(), bytes.len()) };
+        let length = unsafe { teacher_ai_read(identity, bytes.as_mut_ptr(), bytes.len()) };
         let sent = length > 0
             && match keychain_start {
                 Some(start) => wait_for_media_focus(
@@ -456,9 +468,17 @@ mod tests {
 
     #[test]
     fn only_fixed_desktop_lanes_select_a_keychain_identity() {
+        for (port, updates_enabled) in [(49326, false), (49326, true), (49317, false), (49318, false)] {
+            let release = DesktopRelease { channel: "development", port, updates_enabled };
+            let allowed = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                && port == 49326 && !updates_enabled;
+            assert_eq!(lane(&release), allowed.then_some(KeychainIdentity::Development));
+            assert_eq!(allows_protocol(&release, Some("lesson-chat-v1")), allowed);
+            assert!(!release.official_public_mac());
+        }
         for (channel, port, expected) in [
-            ("public", 49318, Some(false)),
-            ("colleagues", 49317, Some(true)),
+            ("public", 49318, Some(KeychainIdentity::Public)),
+            ("colleagues", 49317, Some(KeychainIdentity::Colleagues)),
             ("public", 49317, None),
             ("colleagues", 49318, None),
             ("manual", 49318, None),
@@ -468,8 +488,8 @@ mod tests {
                 let release = DesktopRelease { channel, port, updates_enabled };
                 assert_eq!(lane(&release), expected);
                 for protocol in ["media-v1", "lesson-chat-v1", "search-v1", "image-v1"] {
-                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true)
-                        || (expected == Some(false) && updates_enabled && cfg!(all(target_os = "macos", target_arch = "aarch64"))));
+                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(KeychainIdentity::Colleagues)
+                        || (expected == Some(KeychainIdentity::Public) && updates_enabled && cfg!(all(target_os = "macos", target_arch = "aarch64"))));
                 }
                 for protocol in ["tafelraum-v1", "video-lab-v1"] {
                     assert_eq!(allows_protocol(&release, Some(protocol)), expected.is_some());

@@ -213,3 +213,37 @@ test('the optional local app is restricted to the official Mac teacher origin',a
   });
   assert.doesNotMatch(JSON.stringify(colleagues),/allow-read-approved-app/);
 });
+
+test('Mac development has an isolated teacher origin and cannot inherit an updater or QA rights', async () => {
+  const local = await readConfig('tauri.macos-development.conf.json');
+  const select = value => desktopReleaseIdentity('public', value, catalog, {platform:'darwin'});
+  const release = select(local);
+  assert.equal(release.channel, 'development');
+  assert.equal(release.identifier, 'app.jujies.tafelraum.public.development');
+  assert.equal(release.port, 49326);
+  assert.equal(release.updatesEnabled, false);
+  assert.equal(release.endpoint, undefined);
+  assert.throws(() => desktopReleaseIdentity('public', local, catalog, {platform:'win32'}));
+  assert.throws(() => desktopReleaseIdentity('personal', local, catalog, {platform:'darwin'}));
+  for (const change of [
+    c => c.identifier = catalog.public.identifier,
+    c => c.identifier = catalog.personal.identifier,
+    c => c.plugins.updater = colleagues.plugins.updater,
+    c => c.plugins['tafelraum-qa'] = {platform:'macos', port:49321},
+    c => c.plugins['tafelraum-development'].port = 49318,
+    c => c.bundle.createUpdaterArtifacts = true,
+    c => c.app.security.capabilities = [],
+    c => c.app.security.capabilities[0].remote.urls.push('http://127.0.0.1:49318/*'),
+    c => c.app.security.capabilities[1].windows.push('room-canvas'),
+    c => c.app.security.capabilities[1].remote.urls = ['http://127.0.0.1:49317/*'],
+    c => c.app.security.capabilities[1].local = true,
+  ]) {
+    const changed = structuredClone(local);
+    change(changed);
+    assert.throws(() => select(changed));
+  }
+  if (process.platform === 'darwin') {
+    const {version} = await readDesktopRelease(root, null);
+    assert.deepEqual(await readDesktopRelease(root, local), {...release, version});
+  }
+});

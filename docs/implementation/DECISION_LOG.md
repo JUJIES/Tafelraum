@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-31 · Tutorial voice and Mac source links
+
+Label AI narration before playback in the lesson picker. Keep [media evidence](../../ASSET_PROVENANCE.md) separate from rights clearance.
+Compare [Mac build inputs](../MAC_BUILD_INPUTS.md), test [library replacement](../MAC_LIBRARY_CHECKS.md) on copies and link public packages to the exact source ZIP. Keep legacy school downloads separate.
+
+## 2026-12-31 · Isolated Mac development builds
+
+[Build from public inputs](../DEVELOPMENT_MAC.md) with a dedicated identity, archive, teacher host and Keychain service. Keep official updates off. Check native paths before vendor re-signing and ship dependency notices and selected sources with the app. No change to the project licence.
+
 ## 2026-12-30 · One public preview lesson
 
 Build only the condensation lesson shared with the welcome tour. Older lesson links now open the same board. Both guide URLs share one source. The preview no longer allows external video frames. Hosting remains a separate deployment.

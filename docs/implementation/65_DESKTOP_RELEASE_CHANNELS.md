@@ -14,12 +14,13 @@ between app identifiers. See the [release workflow](../RELEASE_WORKFLOW.md). Kee
 source separate from the new release set. The optional teacher host shares the
 Mac implementation. Its native operations require the approved teacher window
 and the exact delivery origin. Public uses its own archive, account profile,
-website Keychain services and browser cache. Manual builds omit the host.
+website Keychain services and browser cache. Default manual builds omit the host. The [development build](../DEVELOPMENT_MAC.md) enables it with separate storage and credentials.
 
 ## Fixed boundaries
 
 | Build | Identity and local port | Delivery |
 | --- | --- | --- |
+| Local Development Mac ARM64 | `app.jujies.tafelraum.public.development`, 49326 | Local only, no updater |
 | Default source desktop build | `app.jujies.tafelraum.public`, 49318 | Manual updates |
 | Official Public Mac ARM64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
 | Legacy Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { GraduationCap, ChevronRight, X, Clock3 } from 'lucide-react';
 import { activeLesson, tutorials } from './registry';
 import type { Tutorial } from './tutorial';
+import { t, useUiLocale } from '../src/i18n';
 import './lessons.css';
 
 const params = new URLSearchParams(location.search);
@@ -38,6 +39,7 @@ function retire(id: string) {
 }
 
 export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boolean>; disabled: boolean }) {
+  useUiLocale();
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<'loading' | 'switching' | 'overview' | 'blocked' | 'unavailable' | 'error' | null>(null);
@@ -274,6 +276,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
                   <span>{lesson.summary}</span>
                   <small>
                     <Clock3 size={14} /> {lesson.duration}
+                    {lesson.aiNarration && <> · {t('KI-generierte Stimme')}</>}
                   </small>
                 </span>
                 <ChevronRight size={20} />

@@ -3,7 +3,7 @@ import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {digest} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {writeDesktopRelease} from './desktop-release-config.mjs';
+import {desktopContent, writeDesktopRelease} from './desktop-release-config.mjs';
 import {prepareAgentKit} from './prepare-agent-kit.mjs';
 import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
 
@@ -45,17 +45,15 @@ await copyFile(path.join(repository, 'shared/mobile-capture/protocol.mjs'),
   path.join(server, 'mobile-capture-protocol.mjs'));
 
 // Public ships the reviewed welcome lesson. Authoring samples stay local.
-if (delivery.channel === 'public' || delivery.channel === 'qa-lesson-chat' || delivery.updatesEnabled === false) {
+const {practice, teacherMac, bundledHelper} = desktopContent(delivery, process.platform);
+if (practice) {
   const {stagePractice} = await import('../prototypes/surface-shell-a-b/pilot/samples.mjs');
-  await stagePractice(path.join(server, 'pilot'), {welcomeOnly: delivery.channel === 'public'});
+  await stagePractice(path.join(server, 'pilot'), {welcomeOnly: practice === 'welcome'});
 }
 
-const publicMac = delivery.channel === 'public' && process.platform === 'darwin';
-const teacherMac = publicMac || delivery.channel === 'colleagues';
 const runtimeDir = teacherMac && process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR;
-const bundledHelper = teacherMac && delivery.updatesEnabled !== false;
 if (bundledHelper && (!runtimeDir || process.arch !== 'arm64')) {
-  throw Error('Official Mac builds require an ARM64 lesson chat runtime');
+  throw Error('Public and Colleagues Mac builds require an ARM64 lesson chat runtime');
 }
 if (delivery.channel === 'qa-lesson-chat' || runtimeDir) {
   const {stageLessonChatDesktop} = await import('../experiments/agent-integration/stage-desktop.mjs');

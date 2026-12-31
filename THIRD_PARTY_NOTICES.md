@@ -48,3 +48,49 @@ The native dependency declarations and resolution are in [Cargo.toml](prototypes
 The [source distribution guide](SOURCE_DISTRIBUTION.md) describes the hash checks for the third-party material actually shipped in Git. Build checks cover the web notices, project licence copies and declared asset hashes. An inventory of a source tree is distinct from an inventory of a packaged desktop application, its fonts, native runtimes and transitive libraries.
 
 When updating a dependency, check the resolved version and licence, update affected notices and rerun the build checks. When adding an illustration or another copied asset, record its source, licence and modifications alongside it. Original notices and licence texts remain authoritative.
+
+## macOS ARM64 desktop build
+
+The [Mac preparation step](prototypes/surface-shell-a-b/scripts/prepare-desktop-resources.sh)
+runs [the notice collector](scripts/mac-notices/collect.mjs) through
+`prepare-runtime-notices.mjs` after staging Node and lesson chat. Inspect
+`desktop-resources/runtime/licenses/dependencies/` in the finished bundle.
+
+- `NOTICES.txt` preserves package texts, including Marked’s Markdown notice
+  for John Gruber, polygon-clipping’s attribution for the Martinez code and
+  the Playwright third-party notices. Paths to source archives are relative to this file.
+- `inventory.json` records SHA-256 for the aggregate and individual texts.
+  npm entries correspond to installed lockfile locations after `npm ci`, including
+  nested and development packages. Missing optional packages are skipped.
+  `chatRuntime` identifies matching copies in the staged lesson chat, including
+  Playwright, Playwright Core, qrcode, dijkstrajs, pngjs and jsQR.
+- Cargo uses locked metadata for `aarch64-apple-darwin` with
+  `tauri/custom-protocol`. Roles follow normal, build and procedural macro
+  dependencies. Development-only edges are excluded. Both inventories are
+  conservative and include tools and code that may be removed by bundling or linking.
+- `sources/*.crate` contains the unmodified MPL-2.0 Cargo packages from the
+  standard Cargo registry cache, checked against `Cargo.lock`. Extract each
+  with `tar -xzf`. The npm MPL entries link to the corresponding upstream
+  sources, including the Lightning CSS build tool.
+
+Some archives omit the grant or refer to standard terms. The
+[reviewed supplements](scripts/mac-notices/supplemental.mjs) identify matching
+project texts, README sections, original URLs and checksums, and distinguish
+standard terms from author attribution. Review these mappings when updating
+packages, including the objc2 upstream notes on Apple SDKs. The collector
+rejects missing evidence and mismatched versions. It does not decide licence
+compatibility or check external runtimes supplied separately.
+
+Run `node --test scripts/mac-notices.test.mjs scripts/distribution-notices.test.mjs scripts/license-evidence.test.mjs`
+from the repository root. For a full check, use a fresh Mac staging directory,
+compare the inventory and hashes with the final package and inspect the source
+archives. Keep the separately staged Node, chat runtime and web notices together.
+
+The Mac menu opens `desktop-resources/runtime/licenses/`. For builds with
+the bundled Python helper, [assistant evidence](prototypes/surface-shell-a-b/runtime-licenses/assistant/README.txt)
+includes the original Codex LICENSE and NOTICE, Ratatui, ripgrep and Python
+notices. The build also copies the upstream voice manifest, notices and build
+recipe and verifies source archives for GLib, proxy-libintl, GStreamer and its
+base and good plugins. These are separate from the npm/Cargo inventory.
+Review the upstream binary distribution and any library replacement or
+relinking requirements separately before licensing or distributing a new build.

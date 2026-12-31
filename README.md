@@ -84,6 +84,8 @@ npm start
 
 </details>
 
+[Build the Mac app with the teaching assistant](docs/DEVELOPMENT_MAC.md)
+
 [Report a bug or suggest an idea](https://github.com/JUJIES/Tafelraum/issues). Only include examples you can share publicly.
 
 Source available under the [MIT License with Commons Clause 1.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

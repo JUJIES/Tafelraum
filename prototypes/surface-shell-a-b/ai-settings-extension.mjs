@@ -7,7 +7,13 @@ import channels from './distribution/desktop-channels.json' with {type:'json'};
 import {createDirectSentenceGateway, createVideoLabSentenceGateway} from './interactive-html-sentence-check.mjs';
 
 function supportsAiRelease(release) {
-  return release?.schemaVersion === 1 && [channels.personal,channels.public].some(lane =>
+  if (release?.schemaVersion !== 1) return false;
+  if (release.channel === 'development') {
+    return process.platform === 'darwin' && process.arch === 'arm64' && release.profile === 'public'
+      && release.identifier === 'app.jujies.tafelraum.public.development' && release.port === 49326
+      && release.updatesEnabled === false;
+  }
+  return [channels.personal,channels.public].some(lane =>
     release.channel === lane.channel && release.identifier === lane.identifier && release.port === lane.port);
 }
 
@@ -132,7 +138,7 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
 // with forged argv has no native credential reader. Only the real desktop
 // parent can provide its own child's one-request credential on the private pipe.
 export async function nativeAiSession({parentPid, port, channel}) {
-  if (process.platform !== 'darwin' || parentPid !== process.ppid || !['public','colleagues'].includes(channel)) return;
+  if (process.platform !== 'darwin' || parentPid !== process.ppid || !['public','colleagues','development'].includes(channel)) return;
   try {
     const resources = fileURLToPath(new URL('../', import.meta.url));
     if (process.execPath !== path.join(resources, 'runtime/node')) return;

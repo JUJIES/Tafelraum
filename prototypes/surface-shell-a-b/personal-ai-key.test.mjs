@@ -23,6 +23,7 @@ test('the server bundle has no Keychain adapter, settings route or command-line-
   const native=await readFile(path.join(directory,'src-tauri/src/ai_keychain.m'),'utf8');
   assert.match(native,/app\.jujies\.tafelraum\.openai/);
   assert.match(native,/app\.jujies\.tafelraum\.public\.openai/);
+  assert.match(native,/app\.jujies\.tafelraum\.public\.development\.openai/);
   assert.match(native,/personal-api-key/);
   assert.match(native,/NSSecureTextField/);
 });
@@ -30,7 +31,12 @@ test('the server bundle has no Keychain adapter, settings route or command-line-
 // The fake parent names itself after the real executable and controls stdin.
 // Even the real Node binary in a matching synthetic bundle cannot obtain a key
 // from an affirmative reply. No native app or credential API is called.
-test('forged parent argv0 and replayed yes cannot unlock a direct provider call', {skip:process.platform!=='darwin',timeout:20000}, async t=>{
+for (const release of [
+  {channel:'public',identifier:'app.jujies.tafelraum.public',port:49318},
+  {channel:'development',identifier:'app.jujies.tafelraum.public.development',port:49326,profile:'public',updatesEnabled:false},
+]) test(release.channel + ' forged parent argv0 and replayed yes cannot unlock a direct provider call', {
+  skip:process.platform!=='darwin' || (release.channel==='development' && process.arch!=='arm64'), timeout:20000,
+}, async t=>{
   const root=await mkdtemp(path.join(tmpdir(),'fake-teacher-parent-'));
   t.after(()=>rm(root,{force:true,recursive:true}));
   const contents=path.join(root,'Synthetic.app/Contents');
@@ -40,18 +46,19 @@ test('forged parent argv0 and replayed yes cannot unlock a direct provider call'
   await mkdir(path.join(server,'distribution'),{recursive:true});
   await copyFile(process.execPath,binary,constants.COPYFILE_FICLONE);
   for(const file of modules)await copyFile(path.join(directory,file),path.join(server,file));
-  await writeFile(path.join(server,'desktop-release.json'),JSON.stringify({schemaVersion:1,channel:'public',identifier:'app.jujies.tafelraum.public',port:49318}));
+  await writeFile(path.join(server,'desktop-release.json'),JSON.stringify({schemaVersion:1,...release}));
   await writeFile(path.join(server,'probe.mjs'),`
     import {nativeAiSession,createDesktopAiServices} from './ai-settings-extension.mjs';
     import {sentenceTasks} from './sentence-check-tasks.mjs';
-    const nativeSession=await nativeAiSession({channel:'public',port:49318,parentPid:process.ppid});
+    const {channel,port}=${JSON.stringify(release)};
+    const nativeSession=await nativeAiSession({channel,port,parentPid:process.ppid});
     if(!nativeSession)throw Error('The fixture must reach the native transport');
     let calls=0;
     const {gateway}=createDesktopAiServices({nativeSession,sentenceRequest:async()=>{calls++;throw Error();}});
     const projectId='words-in-context-01',capability={protocol:'tafelraum-v1',projectId};
     const data={projectId,sceneId:'transfer',questionId:'verb',assessment:sentenceTasks[projectId].transfer.verb,value:'We assess the risks.'};
     const request={method:'POST',url:'/api/archive/lessons/one/materials/interactive/quiz/sentence-check',
-      socket:{localPort:49318},headers:{host:'127.0.0.1:49318','x-tafelraum-teacher-action':crypto.randomUUID()}};
+      socket:{localPort:port},headers:{host:'127.0.0.1:'+port,'x-tafelraum-teacher-action':crypto.randomUUID()}};
     try {await gateway(capability,data,undefined,{request,body:JSON.stringify(data),capability,signal:new AbortController().signal});}
     catch(error){if(error.status===403 && !calls)console.log('DENIED');}
     nativeSession.approval.close();
