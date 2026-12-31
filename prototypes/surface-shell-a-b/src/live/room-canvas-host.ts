@@ -515,7 +515,7 @@ export class RoomCanvasHost {
         }
       } else {
         // The static preview has per-tab storage, so Room needs the same lesson link.
-        const previewLesson = import.meta.env.MODE === 'static-preview' && document.documentElement.lang === 'en'
+        const previewLesson = import.meta.env?.MODE === 'static-preview' && document.documentElement.lang === 'en'
           ? '&lesson=condensation' : '';
         this.browserWindow=window.open(`/room.html?channel=${channelId}${previewLesson}`,'tafelraum-room-canvas');
         if (!this.browserWindow) throw new Error('Das Raumfenster wurde blockiert.');
