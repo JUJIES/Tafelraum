@@ -20,7 +20,7 @@ test('only helper Python sources enter the standard library zip', async t => {
     await writeFile(join(dir, file), '');
   }
   await symlink('abc.py', join(dir, 'link.py'));
-  assert.deepEqual(await helperSources(dir), ['abc.py', 'importlib/resources/abc.py']);
+  assert.deepEqual(await helperSources(dir), ['abc.py', join('importlib', 'resources', 'abc.py')]);
 });
 
 test('rejects relative paths, existing directories and corrupt archives', {
