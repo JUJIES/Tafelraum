@@ -13,8 +13,22 @@ import folders from "./tafelraum-folders.svg";
 
 const repository = "https://github.com/JUJIES/Tafelraum";
 
+// The browser can only report a platform family, and may conceal it.
+function browserOperatingSystem() {
+  const agent = navigator.userAgent;
+  if (/Android/.test(agent)) return "Android";
+  if (/CrOS/.test(agent)) return "ChromeOS";
+  if (/iPad/.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPadOS";
+  if (/iPhone|iPod/.test(agent)) return "iOS";
+  if (/Windows/.test(agent)) return "Windows";
+  if (/Macintosh/.test(agent)) return "macOS";
+  if (/Linux/.test(agent)) return "Linux";
+  return "";
+}
+
 type UpdateOverview = {
   currentVersion: string;
+  operatingSystem?: string;
   availableVersion: string | null;
   phase: DesktopUpdatePhase;
   updatesEnabled: boolean;
@@ -139,7 +153,9 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   const available = updatesEnabled ? overview.availableVersion : null;
   const busy = overview.phase !== "idle";
   const dismiss = () => { close(); returnFocusRef.current?.focus(); };
-  const feedbackEmail = `mailto:mail@jujies.app?subject=${encodeURIComponent("Tafelraum Feedback " + overview.currentVersion)}`;
+  const system = overview.operatingSystem ?? browserOperatingSystem();
+  const subject = `Tafelraum Feedback ${overview.currentVersion}${system ? " (" + system + ")" : ""}`;
+  const feedbackEmail = `mailto:mail@jujies.app?subject=${encodeURIComponent(subject)}`;
   const openProjectLink = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!desktopApp) return;
     event.preventDefault();
@@ -162,7 +178,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   <img className="desktop-update-illustration" alt="" src={folders}/>
   <div className="desktop-update-heading">
     <strong>Tafelraum</strong>
-    <span>Version {overview.currentVersion}</span>
+    <span>Version {overview.currentVersion}{system && ` · ${system}`}</span>
     <span>Open Source · GPLv3</span>
   </div>
   {updatesEnabled && (busy || available) && <p className="desktop-update-status" role="status">

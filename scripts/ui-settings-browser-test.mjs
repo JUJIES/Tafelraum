@@ -116,6 +116,8 @@ try {
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
   const versionLabel='Über Tafelraum';
+  const system={darwin:'macOS',linux:'Linux',win32:'Windows'}[process.platform];
+  const feedbackHref=`mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20settings-test%20(${system})`;
   // Escape returns through the two layers, preserving a usable keyboard path.
   await settings.focus();
   await page.keyboard.press('Enter');
@@ -200,7 +202,7 @@ try {
     await page.screenshot({path:path.join(output,`${name}-english-compact-settings.png`),animations:'disabled'});
     await page.getByRole('button',{name:'About Tafelraum',exact:true}).press('Enter');
     const about=page.getByRole('dialog',{name:'About Tafelraum'});
-    assert.equal(await about.getByRole('link',{name:'Feedback',exact:true}).getAttribute('href'),'mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20settings-test');
+    assert.equal(await about.getByRole('link',{name:'Feedback',exact:true}).getAttribute('href'),feedbackHref);
     await about.getByText('© 2026 JUJIES and contributors').waitFor();
     await page.screenshot({path:path.join(output,`${name}-english-compact-about.png`),animations:'disabled'});
     await about.getByRole('button',{name:'License',exact:true}).click();
@@ -220,7 +222,7 @@ try {
    assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),distribution.officialUpdates?1:0);
    if(distribution.officialUpdates)assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).isDisabled(),true);
    await dialog.getByText('Open Source · GPLv3',{exact:true}).waitFor();
-   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),'mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20settings-test');
+   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),feedbackHref);
    assert.equal(await dialog.getByRole('link',{name:'GitHub'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum');
    const rect=await dialog.boundingBox();assert.ok(rect.y+rect.height<=height);assert.ok(rect.x>=0&&rect.x+rect.width<=width);
    await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-version.png`),animations:'disabled'});

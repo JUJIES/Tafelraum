@@ -92,6 +92,7 @@ struct UpdateState {
 #[serde(rename_all = "camelCase")]
 struct UpdateOverview {
     current_version: String,
+    operating_system: &'static str,
     available_version: Option<String>,
     phase: &'static str,
     update_channel: &'static str,
@@ -146,6 +147,7 @@ impl UpdateState {
         let release = app.state::<DesktopRelease>();
         UpdateOverview {
             current_version: app.package_info().version.to_string(),
+            operating_system: operating_system(),
             available_version: self
                 .available_update
                 .lock()
@@ -416,9 +418,18 @@ fn restore_pan_cursor(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
+fn operating_system() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    }
+}
+
 fn feedback_email_url(version: &str) -> String {
     let encoded: String = url::form_urlencoded::byte_serialize(version.as_bytes()).collect();
-    format!("mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20{encoded}")
+    format!("mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20{encoded}%20({})", operating_system())
 }
 
 #[tauri::command]
@@ -554,13 +565,13 @@ fn validate_external_web_url(url: &str) -> Result<Url, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{feedback_email_url, validate_external_web_url};
+    use super::{feedback_email_url, operating_system, validate_external_web_url};
 
     #[test]
     fn feedback_subject_preserves_build_metadata() {
         assert_eq!(
             feedback_email_url("1.2.3-beta+42"),
-            "mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42"
+            format!("mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42%20({})", operating_system())
         );
     }
 
