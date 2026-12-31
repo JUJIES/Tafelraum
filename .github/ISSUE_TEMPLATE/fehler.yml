@@ -1,0 +1,25 @@
+name: Einen Fehler melden
+description: Zeige mit erfundenen Beispielen, was in deiner Stunde passiert ist.
+title: '[Bug] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dein Beitrag ist öffentlich. [Sicherheitslücken vertraulich melden](https://github.com/JUJIES/Tafelraum/blob/main/SECURITY.de.md).
+  - type: textarea
+    id: observation
+    attributes:
+      label: Was wolltest du machen und was ist stattdessen passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Wie lässt sich das in einer leeren Stunde nachstellen?
+      description: Nutze erfundene Beispiele. Lass Schülerdaten, Unterrichtsarchive, Zugangslinks und Anmeldedaten aus dem Bericht und den Screenshots heraus.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, Betriebssystem und Tafelraum-Version oder Commit (falls bekannt)

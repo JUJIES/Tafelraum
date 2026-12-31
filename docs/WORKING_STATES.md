@@ -23,8 +23,7 @@ package receipt and commit when describing a release or installation.
 
 ## Release download contract
 
-A public desktop release includes the app matching the published Git commit,
-its GitHub release assets and https://updates.jujies.app/tafelraum-public/download/.
+Download the Mac app from [GitHub Releases](https://github.com/JUJIES/Tafelraum/releases/latest). Each official package corresponds to a published commit. Keep the existing download page and its metadata aligned with the release.
 New school deployments use the same Public ZIP and GitHub updater. Preserve the legacy Beelink updater and MDM ZIP for existing installations.
 Local builds do not advance these links. See [release workflow](RELEASE_WORKFLOW.md).
 

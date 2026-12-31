@@ -36,6 +36,8 @@ A **clip** is a numbered area of the board. Switch between clips to change what 
 
 **[Download for Mac · Apple Silicon · 1.0.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.0/Tafelraum-Public-1.0.0-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
 
+The 1.0.0 download predates the switch to the GPL. This package uses the [1.0.0 licence](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/LICENSE).
+
 Extract the ZIP, move **Tafelraum Public.app** to a permanent folder you can write to and open it there. The app is self-signed and has no Apple notarization. On a managed Mac, follow your school’s IT guidance.
 
 **To prepare your own lesson**, choose a class, subject and unit, then create a lesson. Drop images or PDFs onto the board, add notes and frame tasks as clips. Reopen the lesson from your local archive to pick up where you left off with the board, materials and notes together.
@@ -68,7 +70,7 @@ Now when I open a lesson before class, the board, worksheet and answer key are a
 
 The board uses React and Excalidraw. A [projection plan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) determines what the class sees in the second window. The local archive stores the board and lesson materials together. You can also build [interactive HTML activities](docs/agent-examples/README.md).
 
-[Architecture](docs/ARCHITECTURE.md#change-map) · [Contributing](CONTRIBUTING.md) · [Documentation](docs/README.md)
+[Architecture](docs/ARCHITECTURE.md#change-map) · [Documentation](docs/README.md)
 
 ### Try it on your computer
 
@@ -90,7 +92,13 @@ Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/publ
 
 [Build the Mac app with the teaching assistant](docs/DEVELOPMENT_MAC.md)
 
-[Report a bug or suggest an idea](https://github.com/JUJIES/Tafelraum/issues). Only include examples you can share publicly.
+## Get involved
+
+I built Tafelraum for my own classes. If you try it, I’d like to hear what works, what’s missing and what gets in the way while you teach.
+
+You can [suggest an improvement or report a bug](https://github.com/JUJIES/Tafelraum/issues/new/choose) in English or German. To work on the code or documentation, see the [contribution guide](CONTRIBUTING.md).
+
+Please [report security issues privately](SECURITY.md).
 
 ## Licence
 

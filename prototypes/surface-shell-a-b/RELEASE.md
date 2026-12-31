@@ -1,7 +1,6 @@
 # Build a public desktop app
 
-Official downloads: [Public Mac app](https://updates.jujies.app/tafelraum-public/download/)
-· [GitHub releases](https://github.com/JUJIES/Tafelraum/releases/latest).
+Download the [official Mac app from GitHub Releases](https://github.com/JUJIES/Tafelraum/releases/latest).
 Each package includes the English installation guide. The public edition has
 no colleagues updater or personal integrations. Room Canvas remains included.
 

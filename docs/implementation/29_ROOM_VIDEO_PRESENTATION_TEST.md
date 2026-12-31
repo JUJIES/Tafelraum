@@ -39,4 +39,4 @@ Positionsstichproben im Browser: laufend Lehrer/Room `5,704 / 5,797 s`; nach +10
 
 Die semantische lokale Kopplung ist geprüft. Reale Legamaster-Ausgabe mit zwei Bildschirmen und Bluetooth-Box benötigt noch einen kurzen Hardwaretest: Play, hörbare Sprache/Lippensynchronität, Pause, Seek, Vollbild/Escape und erneuter Clipaufruf. YouTube puffert unabhängig; bildgenauer Gleichlauf und Bluetooth-Latenz können nicht garantiert werden. Bei mehreren Videos im selben Ausschnitt ist aktuell genau ein Video die aktive Room-Medienprojektion.
 
-Seit 8. Oktober 2026 in App-Update 0.1.43 veröffentlicht. Releaseprüfungen und öffentliche Hash-/Signaturprüfung stehen in [Desktop-App und Updates](09_DESKTOP_APP_UND_UPDATES.md#update-0143-room-schreibposition-und-video-regie). Die genannten Hardwaregrenzen bleiben offen.
+Seit 8. Oktober 2026 in App-Update 0.1.43 veröffentlicht. Releaseprüfungen und öffentliche Hash-/Signaturprüfung wurden damals dokumentiert. Die genannten Hardwaregrenzen bleiben offen.

@@ -227,7 +227,7 @@ Isolierter Vite-Test auf Port 49329 mit eigenem Archiv unter `/tmp/tafelraum-aud
 
 **Grenze:** Der erweiterte Legamaster-/Beamerbildschirm mit tatsächlich weitergereichter Mac-Tastatur ist noch praktisch zu prüfen, einschließlich Lesbarkeit des Strichs, reduzierter Bewegung, langem horizontalem Feldinhalt und schnellen Clipwechseln. Browser- und native Testfelder ersetzen diese Hardwareabnahme nicht. Keine neue Remote-Funktion, Archivmutation oder Veröffentlichung; der öffentliche Appstand bleibt 0.1.42.
 
-**Veröffentlichung D-247:** Seit 8. Oktober 2026 im signierten App-Update 0.1.43 enthalten. Paketprüfung, Datenerhalt beim Dienstwechsel 0.1.42 → 0.1.43 und öffentliche Hash-/Signaturprüfung sind in [Desktop-App und Updates](09_DESKTOP_APP_UND_UPDATES.md#update-0143-room-schreibposition-und-video-regie) festgehalten. Die native Funktionsprüfung oben bleibt maßgeblich; der reale Zweitbildschirm-/Tastaturtest steht weiter aus.
+**Veröffentlichung D-247:** Seit 8. Oktober 2026 im signierten App-Update 0.1.43 enthalten. Paketprüfung, Datenerhalt beim Dienstwechsel 0.1.42 → 0.1.43 und öffentliche Hash-/Signaturprüfung wurden damals dokumentiert. Die native Funktionsprüfung oben bleibt maßgeblich; der reale Zweitbildschirm-/Tastaturtest steht weiter aus.
 
 ## Cursorgeometrie bei responsiven Lückenfeldern (D-255, 14. Oktober 2026)
 

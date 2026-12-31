@@ -42,7 +42,7 @@ Schreibraum. Bei Bedarf vergleiche ihn mit einer passenden Referenz.
 Hybridstandard und Druckabnahme stehen im
 [Unterrichtsworkflow](../unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern).
 Paket-, Feld- und Lösungsvorgaben beschreibt der
-[HTML-Skill](../../.agents/skills/tafelraum-interactive-html/SKILL.md#choose-the-output-before-composing).
+[HTML-Skill](../../.agents/skills/tafelraum-interactive-html/SKILL.md#package-and-interaction).
 
 ## Tastatursteuerung für ein Kreuzworträtsel
 

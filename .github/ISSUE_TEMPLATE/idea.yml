@@ -1,0 +1,20 @@
+name: Suggest an improvement
+description: Describe a teaching situation or a change that would help.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This post is public. Use invented examples and leave out personal data, lesson archives and credentials. [Report security issues privately](https://github.com/JUJIES/Tafelraum/security/policy).
+  - type: textarea
+    id: situation
+    attributes:
+      label: What are you trying to do?
+      description: Where does the current workflow get in your way?
+      placeholder: I’d like to prepare three hints for a task and reveal them one at a time.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would help?
+      description: A rough idea is enough. You can leave this blank if you’re unsure.

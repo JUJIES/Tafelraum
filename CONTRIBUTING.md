@@ -1,6 +1,18 @@
 # Contributing to Tafelraum
 
-Use the [README](README.md) to start your own local checkout. Create a branch for your change and use a lesson with invented content when reporting a problem or taking screenshots.
+[Deutsch](CONTRIBUTING.de.md) · [English](CONTRIBUTING.md)
+
+## Share classroom feedback
+
+[Suggest an improvement or report a bug](https://github.com/JUJIES/Tafelraum/issues/new/choose) in English or German. What were you trying to teach? What happened? A short example helps. Use invented content and keep student data, credentials and real lesson archives out of public posts. [Report security issues privately](SECURITY.md).
+
+## Make a change
+
+1. Fork the repository, clone your fork and create a branch from the latest `main`. You can use your GitHub noreply address for commits.
+2. Follow the [local setup](README.md#try-it-on-your-computer) in your clone. For a documentation change, check the links and preview the page. If you change a bilingual guide, update both versions.
+3. Open a pull request against `JUJIES/Tafelraum` on `main`. Describe the problem, your change, what you tested and any checks still outstanding. Use invented examples in screenshots.
+
+## Work on the app
 
 Read [the current architecture](docs/ARCHITECTURE.md) for state ownership and the
 teacher/Room/archive/agent boundaries. Use npm and the app's `package-lock.json`
@@ -46,15 +58,3 @@ shows why preserving existing documents matters even after a dependency is gone.
 ## Contribution terms
 
 By submitting original work, you offer it under the [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`) and confirm that you have the right to do so. You retain your copyright. Identify the source, licence and any changes for material from others. Keep third-party attributions with their assets and list new dependencies in the [notices](THIRD_PARTY_NOTICES.md). Contact the maintainer at mail@jujies.app.
-
-## Repository privacy maintenance (8 November 2026)
-
-The maintainer's personal author metadata was removed from nine post-release
-commits. All existing desktop release tags and their source trees are unchanged.
-Published application packages, signatures and update manifests retain their
-original hashes. This is repository maintenance, not a new app release.
-
-If your clone predates this maintenance, start from a fresh clone or rebase
-unpublished work onto current main. Do not merge the previous history back into
-the public repository. Use your GitHub noreply address if you want to keep your
-email private.

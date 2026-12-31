@@ -36,6 +36,8 @@ Ein **Clip** ist ein nummerierter Tafelausschnitt. Du kannst zwischen den Aussch
 
 **[Für Mac laden · Apple Silicon · 1.0.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.0/Tafelraum-Public-1.0.0-macOS-arm64.zip)** · [Anleitung zum ersten Start](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [Alle Versionen](https://github.com/JUJIES/Tafelraum/releases)
 
+Version 1.0.0 erschien vor der Umstellung auf die GPL. Für den Download gilt die [damalige Lizenz](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/LICENSE).
+
 Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaften Ordner mit Schreibzugriff. Öffne sie dort. Die App ist selbstsigniert und nicht von Apple beglaubigt. Beachte auf Schulgeräten die Vorgaben deiner IT.
 
 **Deine erste eigene Stunde** legst du im Archiv unter Klasse, Fach und Reihe an. Ziehe Bilder oder PDFs auf die Tafel, ergänze Notizen und lege Clips für einzelne Aufgaben an. Wenn du die Stunde wieder öffnest, findest du Tafelbild, Materialien und Notizen zusammen im lokalen Archiv.
@@ -68,7 +70,7 @@ Heute öffne ich vor dem Unterricht die Stunde und habe Tafelbild, Arbeitsblatt 
 
 Die Tafel basiert auf React und Excalidraw. Der [Projektionsplan](prototypes/surface-shell-a-b/src/live/public-projection-plan.ts) legt fest, was die Klasse im zweiten Fenster sieht. Das lokale Archiv speichert die Tafel zusammen mit den Materialien der Stunde. Du kannst auch [interaktive Übungen mit HTML entwickeln](docs/agent-examples/README.md).
 
-[Architektur](docs/ARCHITECTURE.md#change-map) · [Mitentwickeln](CONTRIBUTING.md) · [Dokumentation](docs/README.md)
+[Architektur](docs/ARCHITECTURE.md#change-map) · [Dokumentation](docs/README.md)
 
 ### Lokal starten
 
@@ -90,7 +92,13 @@ Für die mitgelieferte Excalidraw-Version brauchst du das ganze Repository. Sich
 
 [Mac-App mit Unterrichtsassistent selbst bauen](docs/DEVELOPMENT_MAC.md)
 
-[Fehler melden oder eine Idee vorschlagen](https://github.com/JUJIES/Tafelraum/issues). Verwende nur Beispiele, die öffentlich sichtbar sein dürfen.
+## Mitmachen
+
+Ich entwickle Tafelraum für meinen eigenen Unterricht. Wenn du es ausprobierst, interessiert mich, was bei dir funktioniert, was fehlt und was umständlich ist.
+
+Du kannst auf Deutsch oder Englisch [eine Idee einbringen oder einen Fehler melden](https://github.com/JUJIES/Tafelraum/issues/new/choose). Wenn du am Code oder an der Dokumentation mitarbeiten möchtest, hilft dir die [Anleitung zum Mitmachen](CONTRIBUTING.de.md).
+
+Bitte melde [Sicherheitslücken vertraulich](SECURITY.de.md).
 
 ## Lizenz
 

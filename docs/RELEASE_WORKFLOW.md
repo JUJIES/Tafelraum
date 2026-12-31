@@ -26,11 +26,9 @@ listed in [channel contract 65](implementation/65_DESKTOP_RELEASE_CHANNELS.md).
 Mac ZIPs include the app and guide. Public targets Apple Silicon with a pinned self-signed
 identity and no Apple notarization. Windows remains available in source.
 
-Stable entry points are the [Colleagues download page](https://updates.jujies.app/tafelraum/download/),
-the [Public download page](https://updates.jujies.app/tafelraum-public/download/)
-and [Public GitHub releases](https://github.com/JUJIES/Tafelraum/releases/latest).
+Direct new users and schools to [GitHub Releases](https://github.com/JUJIES/Tafelraum/releases/latest) for the Mac ZIP. [Earlier releases](https://github.com/JUJIES/Tafelraum/releases) remain available.
 
-The corresponding /releases/ pages retain older versioned packages.
+For maintenance, verify the [existing Public landing page](https://updates.jujies.app/tafelraum-public/download/) and the [legacy school download](https://updates.jujies.app/tafelraum/download/) separately. Keep the legacy service available for the one-time transition.
 
 Machine-readable channel definitions: scripts/downloads/release-policy.json.
 The Mac packager validates the embedded distribution profile, app version,

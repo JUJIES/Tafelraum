@@ -110,5 +110,5 @@ separate disposable QA lane; there is no previous official Windows release to
 claim as an official production upgrade. The tested Public app remains installed
 and was closed normally. The HTML file-based installer in a packaged assistant's
 virtualized AppData context was not separately accepted; the final HTML fixture
-was validated then added through Explorer. [Agent context notes](AGENT_WORKFLOW.md#windows-agent-execution-context)
+was validated then added through Explorer. [Agent context notes](AGENT_WORKFLOW.md#historical-windows-command-checks)
 explain that boundary. Hardware and clean-machine limits above remain.

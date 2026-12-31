@@ -75,7 +75,7 @@ Andere Ausgabeziele werden beim Erstellen zwar geprüft, aber **nicht automatisc
 Normales Kompilieren und Programmupdates erzeugen keine Unterrichts-Vollbackups. Die Sicherungspflicht betrifft direkte Codex-Eingriffe in bestehende Unterrichtsdaten, nicht Code-, Dokumentations- oder reine Buildarbeiten. Additive Materialien benötigen weiterhin kein Vollbackup. Die lokale Aufbewahrung begrenzt die Zahl der Stände, nicht die Größe des aktiven Unterrichtsarchivs. Externe Gerätesicherung bleibt notwendig.
 
 Alte Appkopien und erzeugte Builddateien besitzen seit D-305 eine getrennte
-[begrenzte Buildablage](09_DESKTOP_APP_UND_UPDATES.md#begrenzte-buildablage-d-305).
+[begrenzte Buildablage](09_DESKTOP_APP_UND_UPDATES.md#local-mac-build-cache).
 Dieser Ablauf liest oder bereinigt keine Unterrichts-Vollbackups und ersetzt
 deren fünf Stände je Quellarchiv nicht.
 

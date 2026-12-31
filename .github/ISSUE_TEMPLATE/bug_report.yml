@@ -2,6 +2,10 @@ name: Report a problem
 description: Describe what happened in a lesson with invented content.
 title: '[Bug] '
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This post is public. [Report security issues privately](https://github.com/JUJIES/Tafelraum/security/policy).
   - type: textarea
     id: observation
     attributes:
@@ -18,4 +22,4 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Browser, operating system and Tafelraum commit (if known)
+      label: Browser, operating system and Tafelraum version or commit (if known)

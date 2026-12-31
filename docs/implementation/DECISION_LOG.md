@@ -2008,7 +2008,7 @@ canvas owns placement. No model replay. See [lesson chat](../../experiments/agen
 Bundle FFmpeg and ffprobe for model-selected local editing through the
 existing sandboxed shell. Keep tool choice, synthesis and listening independent.
 The build carries the pinned source, licence and recipe. See the
-[package checks](../RELEASE_MATRIX.md#mac-chat-previews).
+[package checks](../RELEASE_MATRIX.md#mac-teacher-chat).
 
 ## 2026-12-13 · Keep video playback and listening independent
 
@@ -2727,3 +2727,15 @@ input and shared state. WebKit rechecks the intersection once panning or
 zooming stops because it can miss the transition from edge contact to visible
 area. Leave undeclared packages on the original path.
 See [HTML materials](04_INTERAKTIVE_HTML_MATERIALIEN.md#anzeigedichte).
+
+## Repository privacy maintenance (8 November 2026)
+
+The maintainer's personal author metadata was removed from nine post-release
+commits. All existing desktop release tags and their source trees are unchanged.
+Published application packages, signatures and update manifests retain their
+original hashes. This is repository maintenance, not a new app release.
+
+If your clone predates this maintenance, start from a fresh clone or rebase
+unpublished work onto current main. Do not merge the previous history back into
+the public repository. Use your GitHub noreply address if you want to keep your
+email private.

@@ -8,7 +8,8 @@
 | Choose an assistant | [ChatGPT on Mac](AGENT_WORKFLOW.md#built-in-assistant-on-mac) · [Earlier Mac release 0.1.98](AGENT_WORKFLOW.md#public-mac-0198) |
 | Design a worksheet | [Layout guide](agent-references/LAYOUT.md) · [Illustrated references](agent-references/README.md) |
 | Understand the HTML format | [Minimal packages](agent-examples/README.md) |
-| Understand or change the application | [Current architecture](ARCHITECTURE.md) · [Contributing](../CONTRIBUTING.md) · [Browser tests](../scripts/BROWSER_TESTS.md) |
+| Understand or change the application | [Current architecture](ARCHITECTURE.md) · [Contributing](../CONTRIBUTING.md) · [Mitmachen](../CONTRIBUTING.de.md) · [Browser tests](../scripts/BROWSER_TESTS.md) |
+| Report a security issue privately | [English](../SECURITY.md) · [Deutsch](../SECURITY.de.md) |
 | Check desktop packaging and delivery | [Release matrix](RELEASE_MATRIX.md) · [Release workflow](RELEASE_WORKFLOW.md) |
 | Change a control or screen | [UI style guide](design/00_UI_UX_STYLEGUIDE.md) · [Brief template](design/UI_BRIEF_TEMPLATE.md) |
 | Look up a command | [Script catalogue](../scripts/README.md) |

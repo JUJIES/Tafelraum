@@ -1,0 +1,20 @@
+name: Eine Verbesserung vorschlagen
+description: Beschreibe eine Unterrichtssituation oder eine Änderung, die dir helfen würde.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dein Beitrag ist öffentlich. Nutze erfundene Beispiele und lasse persönliche Daten, Unterrichtsarchive und Zugangsdaten weg. [Sicherheitslücken vertraulich melden](https://github.com/JUJIES/Tafelraum/blob/main/SECURITY.de.md).
+  - type: textarea
+    id: situation
+    attributes:
+      label: Was möchtest du machen?
+      description: An welcher Stelle kommst du gerade nicht gut weiter?
+      placeholder: Ich möchte drei Tipps zu einer Aufgabe vorbereiten und einzeln aufdecken.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Was würde dir helfen?
+      description: Eine grobe Idee reicht. Du kannst das Feld auch leer lassen.
