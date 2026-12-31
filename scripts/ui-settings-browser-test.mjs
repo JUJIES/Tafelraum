@@ -113,10 +113,26 @@ try {
    const bar=mark.parentElement.getBoundingClientRect(),box=mark.getBoundingClientRect();
    return Math.abs(box.left+box.width/2-bar.left-bar.width/2)<1 && getComputedStyle(mark).pointerEvents==='none';
   }),'The wordmark stays centered and lets input through');
-  await page.setViewportSize({width:1024,height:800});
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.header-wordmark')).opacity==='0');
-  await page.setViewportSize({width:1440,height:1000});
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.header-wordmark')).opacity==='1');
+  // Font metrics put 1024px right at the 28px clearance threshold.
+  // Check the actual title and action bounds, including overlap and recovery.
+  let sawOverlap=false;
+  for(const width of [1024,900,1440]){
+   await page.setViewportSize({width,height:width===1440?1000:800});
+   const gap=await wordmark.evaluate(async mark=>{
+    await document.fonts.ready;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const box=mark.getBoundingClientRect();
+    const bounds=selector=>mark.parentElement.querySelector(selector).getBoundingClientRect();
+    return Math.min(box.left-bounds('.topbar-lesson-title').right,bounds('.topbar-actions').left-box.right);
+   });
+   if(gap<=0){
+    sawOverlap=true;
+    assert.equal(await wordmark.evaluate(mark=>getComputedStyle(mark).visibility),'hidden');
+   }
+   await page.waitForFunction(opacity=>getComputedStyle(document.querySelector('.header-wordmark')).opacity===opacity,gap>=28?'1':'0');
+   if(width===1440)assert.ok(gap>=28,'The restored header has room for the wordmark');
+  }
+  assert.ok(sawOverlap,'Exercise the immediate overlap guard on a narrow header');
   await checkNotesToggle(page,name);
   const boardSaved=()=>page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
