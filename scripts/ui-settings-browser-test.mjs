@@ -134,10 +134,15 @@ try {
   }
   assert.ok(sawOverlap,'Exercise the immediate overlap guard on a narrow header');
   await checkNotesToggle(page,name);
-  const boardSaved=()=>page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
+  // Resizing can save the viewport before the asynchronous image import finishes.
+  const placementSaved=expected=>page.waitForResponse(response=>{
+   const request=response.request();
+   return response.url().endsWith('/lesson-start/board')&&request.method()==='PUT'&&response.status()===200
+    &&request.postDataJSON().elements.filter(e=>e.type==='image'&&!e.isDeleted).length===expected;
+  });
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
   if(!placements){
-   const saved=boardSaved();
+   const saved=placementSaved(placements+1);
    await page.getByLabel('Material auswählen',{exact:true}).setInputFiles(path.join(app,'src/assets/demo/transport-set.png'));
    await saved;placements++;
   }
@@ -211,7 +216,7 @@ try {
     const duplicate=page.locator('dialog[open]').filter({has:page.locator('#material-duplicate-title')});await duplicate.waitFor();
     for(const button of await duplicate.getByRole('button').all())await assertButtonStates(page,button);
     if(name==='webkit'&&placements===1){
-     const saved=boardSaved();
+     const saved=placementSaved(placements+1);
      await duplicate.getByRole('button',{name:'Nochmal hinzufügen',exact:true}).click();
      await saved;placements++;
     }else await duplicate.getByRole('button',{name:'Abbrechen',exact:true}).click();
