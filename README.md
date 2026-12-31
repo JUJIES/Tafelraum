@@ -5,11 +5,9 @@
   <a href="README.md"><img src="docs/media/buttons/language-en-active.svg" alt="English (current)"></a>
 </p>
 
-**Tafelraum is an open-source digital whiteboard with a local lesson archive.** Prepare the full lesson on your screen and choose what to show on the projector. You can use the board without an account or AI.
+**Tafelraum is an open-source digital whiteboard with a local lesson archive.** Keep tasks, answers and notes together on your screen. Choose which part of the board the class sees on the projector.
 
-With your ChatGPT account, you can create worksheets, answer keys, presentations, interactive HTML exercises and simulations in the Mac app. You can also generate illustrations if your account supports it.
-
----
+The board works without an account or AI. In the Mac app, you can also use ChatGPT to prepare teaching materials.
 
 <p align="center">
   <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-en.svg" alt="Try the lesson"></a>
@@ -17,11 +15,46 @@ With your ChatGPT account, you can create worksheets, answer keys, presentations
   <a href="#download-tafelraum"><img src="docs/media/buttons/mac-en.svg" alt="Download for Mac"></a>
   <a href="#under-the-hood"><img src="docs/media/buttons/developers-en.svg" alt="For developers"></a>
 </p>
-<p align="center"><em>Browser demo in German · Read-only sample chat · Reload to reset the lesson.</em></p>
+
+*The browser demo opens a German sample lesson with a read-only chat. Reloading resets your changes.*
 
 [![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/condensation-en.png)](https://youtu.be/_4mNDGkZZxQ)
 
-*Digitales Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
+**[Watch the video](https://youtu.be/_4mNDGkZZxQ)** · Digitales Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)
+
+## Try a lesson
+
+**Why does the outside of a glass of ice water get wet?** Open the [Year 8 physics lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation) to try the classroom display. The buttons in this demo are in German.
+
+1. Zoom in on the worksheet and choose the hand tool. Type an answer next to “Eis ist” (“Ice is”).
+2. Select **Raumansicht starten** (Start room view), then click **1** on the worksheet. The second window shows just the worksheet. Type another answer and watch it appear there.
+3. To show the presentation pictured above, select **Inhalt finden** (Fit to content), then **Clip aufnehmen** (Capture clip). Draw a frame around the blue presentation and click **2**.
+
+A **clip** is a numbered area of the board. Switch between clips to change what the class sees while keeping your materials in place.
+
+## Download Tafelraum
+
+**[Download for Mac · Apple Silicon · 1.0.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.0/Tafelraum-Public-1.0.0-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
+
+Extract the ZIP, move **Tafelraum Public.app** to a permanent folder you can write to and open it there. The app is self-signed and has no Apple notarization. On a managed Mac, follow your school’s IT guidance.
+
+**To prepare your own lesson**, choose a class, subject and unit, then create a lesson. Drop images or PDFs onto the board, add notes and frame tasks as clips. Reopen the lesson from your local archive to pick up where you left off with the board, materials and notes together.
+
+[Your first lesson and updates](docs/GETTING_STARTED.md#1-choose-how-to-start) · [Data and backups](docs/DATA_AND_PRIVACY.md)
+
+## Teaching assistant
+
+In the Mac app, open **Settings → Teaching assistant → ChatGPT** and sign in with a ChatGPT account that includes Codex access. You can create worksheets, answer keys, presentations, interactive HTML exercises and simulations. Image generation depends on your account. Your account’s usage limits apply.
+
+Even drafts can send messages, attachments and lesson content to ChatGPT. Use only material you have permission to share.
+
+**Try it** by attaching a sample photo of a cold glass and asking the assistant for a worksheet.
+
+> Create a Year 8 worksheet based on this photo. Ask where the droplets might have come from. What could the class observe to check whether the glass is leaking? Put the answers on a separate sheet.
+
+Signing in is enough for the materials above. **A separate OpenAI API key** is required for text-to-speech and for direct sentence or translation checks in exercises that support them. This usage is billed separately.
+
+[Sign-in and permissions](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac) · [Set up an API key and check costs](docs/MEDIA_API.md)
 
 ## Why I built Tafelraum
 
@@ -30,37 +63,6 @@ For a long time, I planned my lessons in OneNote. What I missed most was being a
 When I started using ChatGPT, my teaching materials ended up scattered across conversations, sometimes mixed in with personal chats. Codex could automate much of the work, but I found it too technical for everyday classroom use.
 
 Now when I open a lesson before class, the board, worksheet and answer key are all in one place.
-
-## In your classroom
-
-| Step | What you can do |
-| --- | --- |
-| Start a lesson | Choose a class, subject and unit, then create a lesson. |
-| Create materials | Ask the teaching assistant for a worksheet with a separate answer key or an interactive exercise. |
-| Prepare the board | Arrange images, PDF pages and videos, then cover the answer. |
-| Present | Draw a frame around a task and select its numbered clip to show it on the projector. |
-| Work together | Write on the board, explore a simulation and reveal the answer. |
-| Continue later | Reopen the saved lesson in your local archive with its materials and notes. |
-
-## Download Tafelraum
-
-**[Download for Mac · Apple Silicon · 1.0.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.0/Tafelraum-Public-1.0.0-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v1.0.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
-
-The Mac app is self-signed and has no Apple notarization. Read the guide in the ZIP before opening it. For a managed Mac, check with your school’s IT team.
-
-[Your first lesson and updates](docs/GETTING_STARTED.md#1-choose-how-to-start) · [Data and backups](docs/DATA_AND_PRIVACY.md)
-
-## Teaching assistant
-
-In the Mac app, sign in under **Settings → Teaching assistant → ChatGPT**. You don’t need a separate API key to create the materials listed above.
-
-Even drafts can send messages, attachments and lesson content to ChatGPT. For your first try, use a sample photo without personal data.
-
-> Create a worksheet for Year 8 based on the photo of the cold glass. Start by asking where the droplets might have come from. Put the answers on a separate sheet.
-
-To generate speech files for listening exercises or dialogues, you need an **OpenAI API key**. OpenAI bills text-to-speech separately.
-
-[Set up an API key and check costs](docs/MEDIA_API.md) · [Sign-in and permissions](docs/AGENT_WORKFLOW.md#built-in-assistant-on-mac)
 
 ## Under the hood
 
@@ -71,7 +73,7 @@ The board uses React and Excalidraw. A [projection plan](prototypes/surface-shel
 ### Try it on your computer
 
 <details>
-<summary>Instructions for Git, Node.js 22.18+ and npm</summary>
+<summary>Run from source with Git, Node.js 22.18+ and npm</summary>
 
 ```sh
 git clone https://github.com/JUJIES/Tafelraum.git
@@ -80,7 +82,9 @@ npm ci
 npm start
 ```
 
-`npm start` runs the browser version without the built-in Mac teaching assistant. Open the address printed in the terminal. For live reload, use `npm run dev`. Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/public-lessons/` at the repository root before deleting the checkout.
+`npm start` runs the browser version without the built-in Mac teaching assistant. Open the address printed in the terminal. For live reload, use `npm run dev`.
+
+Keep the full checkout for the bundled Excalidraw fork. Back up `local-data/public-lessons/` at the repository root before deleting the checkout.
 
 </details>
 
@@ -88,8 +92,8 @@ npm start
 
 [Report a bug or suggest an idea](https://github.com/JUJIES/Tafelraum/issues). Only include examples you can share publicly.
 
-### Licence
+## Licence
 
 Copyright © 2026 JUJIES and contributors. You may use, modify and redistribute Tafelraum under the [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`). Tafelraum comes without warranty.
 
-[Licence scope](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributing](CONTRIBUTING.md)
+[Licence scope](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
