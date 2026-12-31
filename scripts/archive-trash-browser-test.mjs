@@ -154,7 +154,7 @@ try {
   assert.equal(await copied.count(), 1, "Returning focus to settings must preserve the archive copy");
   await settings.press("Enter");
   await page.locator(".settings-version").press("Enter");
-  const version = page.getByRole("dialog", {name:/^Version/});
+  const version = page.getByRole("dialog", {name:'Über Tafelraum'});
   await version.waitFor();
   await settings.focus();
   await page.keyboard.press("Escape");

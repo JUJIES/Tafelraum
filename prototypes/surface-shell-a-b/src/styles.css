@@ -214,7 +214,10 @@ button {
   z-index: 30;
   top: calc(100% + 8px);
   right: 0;
-  width: min(310px, calc(100vw - 24px));
+  width: min(310px, calc(100vw - 100px));
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 12px;
   padding: 18px;
@@ -227,23 +230,70 @@ button {
 }
 
 .desktop-update-illustration {
+  width: 62px;
+  margin: 0 auto;
+}
+
+.about-footer {
+  border-top: 1px solid var(--line-strong);
+  padding-top: 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.about-footer :is(a, button), .about-licenses button {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 2px;
+  min-height: 34px;
+  padding: 0 5px;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: none;
+  border-radius: 6px;
+}
+.about-footer :is(a, button):is(:hover, :focus-visible), .about-licenses button:is(:hover, :focus-visible) {
+  background: var(--toolbar-strong);
+  text-decoration: underline;
+}
+.about-footer small { display: block; margin-top: 6px; font-size: 12px; }
+.desktop-update-popover:has(.about-licenses) { width: min(620px, calc(100vw - 100px)); }
+@media (max-width: 430px) {
+  .desktop-update-popover, .desktop-update-popover:has(.about-licenses) {
+    right: -32px;
+    width: min(310px, calc(100vw - 56px));
+    padding-inline: 12px;
+  }
+}
+.about-licenses {
   display: grid;
-  width: 58px;
-  height: 58px;
-  margin: 1px auto 0;
-  place-items: center;
-  border-radius: 18px;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
 }
-
-.desktop-update-illustration.has-update {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+.about-licenses button { justify-self: start; margin-right: 36px; gap: 8px; font-weight: 600; }
+.about-licenses select {
+  min-width: 0;
+  height: 36px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
 }
-
-.desktop-update-illustration svg {
-  width: 26px;
-  height: 26px;
+.about-licenses pre {
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(54dvh, calc(100dvh - 236px));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.5 monospace;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .desktop-update-heading {

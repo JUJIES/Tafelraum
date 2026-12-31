@@ -19,6 +19,11 @@
   ],
   "assets": [
     {
+      "source": "prototypes/surface-shell-a-b/src/tafelraum-folders.svg",
+      "sha256": "e76f2a6ee9f8a1451edbadedf73c7cfbc812f9926125eac5108bc0b4cfafdb78",
+      "provenance": "project-vector"
+    },
+    {
       "source": "prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg",
       "sha256": "2cdd388c591a909016fb213d96aca05394a6d77c4adadeb6af97b274fd1ff648",
       "provenance": "project-vector"

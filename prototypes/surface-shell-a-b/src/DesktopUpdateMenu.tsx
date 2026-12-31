@@ -3,9 +3,12 @@ import distribution from "../distribution.json" with {type:"json"};
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Download, Info, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { shouldOpenAutomaticUpdatePrompt, type DesktopUpdatePhase } from "./desktop-update-prompt";
+import { AboutLicenses, type LicenseView } from "./AboutLicenses";
+import { openExternalWebUrl } from "./canvas/external-link";
+import folders from "./tafelraum-folders.svg";
 
 type UpdateOverview = {
   currentVersion: string;
@@ -101,9 +104,15 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
 }) {
   useUiLocale();
   const { open, overview, error, updatesEnabled, desktopApp, close, checkForUpdates } = update;
+  const [view, setView] = useState<LicenseView | null>(null);
+  const [linkFailed, setLinkFailed] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setView(null);
+      setLinkFailed(false);
+      return;
+    }
     rootRef.current?.focus();
     const closeOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) close();
@@ -127,22 +136,34 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   const available = updatesEnabled ? overview.availableVersion : null;
   const busy = overview.phase !== "idle";
   const dismiss = () => { close(); returnFocusRef.current?.focus(); };
+  const projectLink = (label: string, href: string) =>
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={event => {
+      if (!desktopApp) return;
+      event.preventDefault();
+      setLinkFailed(false);
+      void openExternalWebUrl(href).catch(() => setLinkFailed(true));
+    }}>{label}<ArrowUpRight size={14} aria-hidden="true"/></a>;
   return <section ref={rootRef} className="desktop-update-popover" role="dialog" tabIndex={-1}
-    aria-label={updatesEnabled ? t("Version und Updates") : t("Version")}>
+    aria-label={t(view ?? "Über Tafelraum")}>
   <button type="button" className="desktop-update-close" aria-label={t("Schließen")} onClick={dismiss}><X aria-hidden="true"/></button>
-  <div className={`desktop-update-illustration${available ? " has-update" : ""}`} aria-hidden="true">
-    {available ? <Download/> : <Info/>}
-  </div>
+  {view ? <div className="about-licenses">
+    <button type="button" autoFocus aria-label={t("Zurück")} onClick={() => {
+      setView(null);
+      requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(`[data-license="${view}"]`)?.focus());
+    }}><ArrowLeft size={18} aria-hidden="true"/>{t(view)}</button>
+    <AboutLicenses view={view}/>
+  </div> : <>
+  <img className="desktop-update-illustration" alt="" src={folders}/>
   <div className="desktop-update-heading">
-    <span>Tafelraum</span>
-    <strong>Version {overview.currentVersion}</strong>
+    <strong>Tafelraum</strong>
+    <span>Version {overview.currentVersion}</span>
+    <span>Open Source · GPLv3</span>
   </div>
-  {updatesEnabled && <p className="desktop-update-status" role="status">
+  {updatesEnabled && (busy || available) && <p className="desktop-update-status" role="status">
     {overview.phase === "checking" && t("Updates werden gesucht …")}
     {overview.phase === "awaitingConfirmation" && t("Updateentscheidung ist geöffnet.")}
     {overview.phase === "installing" && t("Update wird installiert …")}
     {overview.phase === "idle" && available && t("Version {0} ist verfügbar.", available)}
-    {overview.phase === "idle" && !available && t("Du kannst jederzeit nach einer neuen Version suchen.")}
   </p>}
   {updatesEnabled && error && <p className="desktop-update-error" role="alert">{t(error)}</p>}
   {updatesEnabled && <button
@@ -161,5 +182,15 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
       {t("Später")}
     </button>
   )}
+  <footer className="about-footer">
+    <div>{projectLink("GitHub", "https://github.com/JUJIES/Tafelraum")} · {projectLink("Feedback", "https://github.com/JUJIES/Tafelraum/issues/new/choose")}</div>
+    {linkFailed && <p className="desktop-update-error" role="alert">{t("Dieser Link kann nicht geöffnet werden.")}</p>}
+    <div>
+      <button type="button" data-license="Lizenz" onClick={() => setView("Lizenz")}>{t("Lizenz")}</button> ·
+      <button type="button" data-license="Drittanbieter-Lizenzen" onClick={() => setView("Drittanbieter-Lizenzen")}>{t("Drittanbieter-Lizenzen")}</button>
+    </div>
+    <small>{t("© 2026 JUJIES und Mitwirkende")}</small>
+  </footer>
+  </>}
   </section>;
 }

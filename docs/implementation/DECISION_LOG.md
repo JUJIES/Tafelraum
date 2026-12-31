@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-31 · About Tafelraum
+
+Keep version, channel-specific update controls and project links in the existing settings dialog. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.
+
 ## 2026-12-31 · Welcome follows the app language
 
 Keep one [guided lesson](../../prototypes/surface-shell-a-b/pilot/README.md) with shared actions and chapter IDs. Bind the UI language at launch and isolate the corresponding sample, narration and captions for the session. The hosted browser sample and teacher archives remain unchanged.

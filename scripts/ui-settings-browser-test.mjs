@@ -115,7 +115,7 @@ try {
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
-  const versionLabel=distribution.officialUpdates?'Version und Updates':'Version';
+  const versionLabel='Über Tafelraum';
   // Escape returns through the two layers, preserving a usable keyboard path.
   await settings.focus();
   await page.keyboard.press('Enter');
@@ -198,6 +198,19 @@ try {
      const box=el.getBoundingClientRect(),row=el.closest('.settings-select-row').getBoundingClientRect();return box.left>=row.left&&box.right<=row.right;
     }),true,'English dropdowns stay within their rows');
     await page.screenshot({path:path.join(output,`${name}-english-compact-settings.png`),animations:'disabled'});
+    await page.getByRole('button',{name:'About Tafelraum',exact:true}).press('Enter');
+    const about=page.getByRole('dialog',{name:'About Tafelraum'});
+    await about.getByText('© 2026 JUJIES and contributors').waitFor();
+    await page.screenshot({path:path.join(output,`${name}-english-compact-about.png`),animations:'disabled'});
+    await about.getByRole('button',{name:'License',exact:true}).click();
+    await page.getByRole('dialog',{name:'License',exact:true}).locator('pre').filter({hasText:'GNU GENERAL PUBLIC LICENSE'}).waitFor();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
+    await about.getByRole('button',{name:'Third-party licenses'}).click();
+    const notices=page.getByRole('dialog',{name:'Third-party licenses'});
+    await notices.getByRole('combobox',{name:'Select license'}).selectOption('pdfjs-dist/LICENSE');
+    await notices.locator('pre').filter({hasText:'Apache License'}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
     await page.locator('.settings-language select').selectOption('de');await page.keyboard.press('Escape');continue;
    }
    await page.getByRole('button',{name:versionLabel,exact:true}).focus();await page.keyboard.press('Enter');
@@ -205,7 +218,10 @@ try {
    assert.equal(await page.locator('.settings-popover').count(),0);
    assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),distribution.officialUpdates?1:0);
    if(distribution.officialUpdates)assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).isDisabled(),true);
-   const rect=await dialog.boundingBox();assert.ok(rect.x>=0&&rect.x+rect.width<=width);
+   await dialog.getByText('Open Source · GPLv3',{exact:true}).waitFor();
+   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum/issues/new/choose');
+   assert.equal(await dialog.getByRole('link',{name:'GitHub'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum');
+   const rect=await dialog.boundingBox();assert.ok(rect.y+rect.height<=height);assert.ok(rect.x>=0&&rect.x+rect.width<=width);
    await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-version.png`),animations:'disabled'});
    await page.keyboard.press('Escape');assert.equal(await dialog.count(),0);assert.equal(await settings.evaluate(el=>el===document.activeElement),true);
    await settings.click();await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-settings.png`),animations:'disabled'});await page.keyboard.press('Escape');

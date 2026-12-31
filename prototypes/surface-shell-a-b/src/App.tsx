@@ -463,7 +463,7 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
             {supportsPerformance && <PerformanceSettings/>}
             <button className="settings-option settings-version" type="button" aria-haspopup="dialog"
               onClick={() => { setOpen(false); update.show(); }}>
-              <span>{t(update.updatesEnabled ? "Version und Updates" : "Version")}</span>
+              <span>{t("Über Tafelraum")}</span>
               {availableUpdate && <Download size={18} aria-hidden="true"/>}
             </button>
           </div>

@@ -23,7 +23,7 @@ try {
    const page=await context.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
    await page.goto(origin+'/src/desktop-update-prompt.browser.html');
    await page.waitForFunction(()=>window.setPresenting&&window.emitUpdate);
-   const label=updatesEnabled?'Version und Updates':'Version';
+   const label='Über Tafelraum';
    await page.getByRole('button',{name:label,exact:true}).click();
    const dialog=page.getByRole('dialog',{name:label,exact:true});
    await dialog.getByText('Version 0.1.45',{exact:true}).waitFor();

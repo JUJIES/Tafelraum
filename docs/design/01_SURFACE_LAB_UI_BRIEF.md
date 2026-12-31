@@ -564,8 +564,9 @@ ohne Veränderung von Stunde, Kamera oder Werkzeug. Inhalte bleiben unverändert
 
 Beauftragte Handlung: Version/Updates gezielt öffnen und Werkzeuge ausblenden.
 Die Kopfzeile enthält neben Präsentationsaktionen nur Einstellungen und Vollbild
-als Utilities. `Einstellungen → Version und Updates` öffnet den bestehenden
-Versionshinweis. Bei manuellen Updates heißt der Eintrag `Version`. Kein
+als Utilities. `Einstellungen → Über Tafelraum` zeigt Logo, Version, Lizenz,
+GitHub und Feedback. Lizenztexte öffnen sich lokal im selben Dialog.
+Die Updateprüfung erscheint nur in Kanälen mit Updater. Kein
 separater Infobutton. Ein verfügbarer Updatefund markiert den
 Einstellungsbutton mit einem ruhigen Akzentpunkt sowie Tooltip/zugänglicher
 Beschreibung. Keine wiederkehrende Pulsanimation. Native Statusverwaltung bleibt
@@ -595,7 +596,7 @@ mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Tag / Nacht` i
 Speichern/Übernehmen-Schritt.
 Das Menü gruppiert `Darstellung` die Zeilen `Tag / Nacht` und
 `Sprache`; `Unterrichtsassistent` enthält je nach Profil ChatGPT, Agentenrechte und die optionale Medien-API. Ohne Einträge entfällt die Gruppe. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
-und `Version und Updates` beziehungsweise bei manuellen Updates `Version`. Keine leeren
+und `Über Tafelraum`. Keine leeren
 privaten Einträge, Karten oder zusätzlichen Untermenüs.
 
 Gemeinsame Einzüge und Kontrollbreiten, ruhige Gruppentitel,48-px-Ziele und
