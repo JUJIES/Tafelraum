@@ -17,7 +17,7 @@ export async function loadCanvasSnapshot(id,resolveRecovery,beforeAdoption,pendi
     if (!response) return null;
     if (!response.ok) throw Error('Preview board unavailable');
     const board=await response.json();
-    if(id==='lesson-water'){
+    if((await packaged).has(id)){
       const area=document.querySelector('.workspace')?.getBoundingClientRect();
       const width=area?.width || innerWidth-280, height=area?.height || innerHeight-100;
       if (width<620 && height>width*1.35) {
@@ -38,10 +38,12 @@ export async function loadCanvasSnapshot(id,resolveRecovery,beforeAdoption,pendi
 export async function saveCanvasSnapshot(id,scene) { boards.set(id,structuredClone(scene)); }
 export async function clearCanvasSnapshot(id) { boards.set(id,null); }
 export async function loadCanvasFiles(id,ids) {
-  if(id==='lesson-water'){
-    const pictures={intro:'einstieg.png',observation:'beobachtung.png'};
+  if((await packaged).has(id)){
+    const pictures=Object.fromEntries((boards.get(id)?.elements ?? [])
+      .filter(el=>el.type==='image' && el.customData?.sourceFileName)
+      .map(el=>[el.fileId,el.customData.sourceFileName]));
     await Promise.all(ids.filter(key=>Object.hasOwn(pictures,key)&&!images.get(id)?.has(key)).map(async key=>{
-      const response=await fetch('/api/archive/lessons/'+id+'/materials/file?path='+pictures[key]);
+      const response=await fetch('/api/archive/lessons/'+id+'/materials/file?path='+encodeURIComponent(pictures[key]));
       if(!response.ok)throw Error('Missing lesson image');
       const reader=new FileReader();
       const blob=await response.blob();

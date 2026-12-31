@@ -1,22 +1,20 @@
 // Only loaded by the static preview. No lesson, preference or answer survives a reload.
 {
-  const language = 'de';
+  const language = new URLSearchParams(location.search).get('lesson') === 'condensation' ? 'en' : 'de';
+  let catalog = (/* static catalogues */ null)[language];
   document.documentElement.lang = language;
   const entries = new Map([
     ['tafelraum-ui-language-v1',language],
     ['surface-lab-archive-linked-v1','1'],
     ['tafelraum-active-class','class-8b'],
-    ['surface-lab-active-lesson','lesson-water'],
+    ['surface-lab-active-lesson',catalog.catalog.lessons[0].id],
   ]);
   const memory = {get length(){return entries.size},getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(String(k),String(v)),removeItem:k=>entries.delete(k),clear:()=>entries.clear(),key:i=>[...entries.keys()][i]??null};
   Object.defineProperty(window,'localStorage',{value:memory});
   Object.defineProperty(window,'sessionStorage',{value:memory});
-}
-// Catalogue reconciliation runs on startup. Acknowledge it in this tab only.
-// Other non-read requests never leave the browser, including attempted uploads.
-{
+  // Catalogue reconciliation runs on startup. Acknowledge it in this tab only.
+  // Other non-read requests never leave the browser, including attempted uploads.
   const read=window.fetch.bind(window);
-  let catalog=/* static catalogue */ null;
   window.fetch=async (input,options)=>{
     const address=new URL(typeof input==='string'|| input instanceof URL ? input : input.url,location.href);
     const method=(options?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();

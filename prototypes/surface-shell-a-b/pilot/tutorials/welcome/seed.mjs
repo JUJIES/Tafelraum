@@ -4,28 +4,34 @@ import { join } from 'node:path';
 import { ensureLessonMaterialBases } from '../../../archive-server.mjs';
 import { snapshotPracticeMaterial } from '../../practice-material.mjs';
 
-const source = new URL('./assets/', import.meta.url);
+export const germanLesson = {
+  source: new URL('./assets/', import.meta.url),
+  lessonId: 'lesson-water', classLabel: '8b', subject: 'Physik', series: 'Wärmelehre',
+  title: 'Das Glas mit Eiswürfeln', sheet: 'glasbogen', presentation: 'wasserwelten-v12',
+  intro: 'einstieg.png', observation: 'beobachtung.png', answers: 'loesungen.pdf',
+};
 
-export async function seed(archive, data, examples) {
+export async function seed(archive, data, examples, lessonData = germanLesson) {
+  const { source, lessonId, classLabel, subject, series, title, sheet, presentation, intro, observation, answers } = lessonData;
   const classId = 'class-8b',
     subjectId = 'subject-physics',
     seriesId = 'series-heat';
   const catalog = data.catalog;
-  data.classes.push({ id: classId, label: '8b' });
-  catalog.subjects.push({ id: subjectId, classId, label: 'Physik' });
+  data.classes.push({ id: classId, label: classLabel });
+  catalog.subjects.push({ id: subjectId, classId, label: subject });
   catalog.series.push({
     id: seriesId,
     classId,
     subjectId,
-    label: 'Wärmelehre',
+    label: series,
     archiveRole: 'navigation',
   });
   const lesson = {
-    id: 'lesson-water',
+    id: lessonId,
     classId,
     subjectId,
     seriesId,
-    title: 'Das Glas mit Eiswürfeln',
+    title,
     metadata: { scheduledFor: null },
     seed: { prompt: '', showTransportImage: false },
   };
@@ -37,14 +43,14 @@ export async function seed(archive, data, examples) {
   const base = data.catalog.lessons.find((item) => item.id === lesson.id).materialBasis.archivePath;
   const materials = join(archive, base);
   await mkdir(materials, { recursive: true });
-  for (const name of ['beobachtung.png', 'einstieg.png', 'loesungen.pdf']) await cp(new URL(name, source), join(materials, name));
-  const worksheet = join(materials, 'interaktiv/glasbogen');
-  await cp(new URL('glasbogen', source), worksheet, { recursive: true });
+  for (const name of [observation, intro, answers]) await cp(new URL(name, source), join(materials, name));
+  const worksheet = join(materials, 'interaktiv/' + sheet);
+  await cp(new URL(sheet, source), worksheet, { recursive: true });
   await snapshotPracticeMaterial(examples, lesson.id, worksheet, worksheetBridge);
   const assets = join(materials, '..', 'assets');
   await mkdir(assets, { recursive: true });
-  await cp(join(materials, 'einstieg.png'), join(assets, 'intro.png'));
-  await cp(join(materials, 'beobachtung.png'), join(assets, 'observation.png'));
+  await cp(join(materials, intro), join(assets, 'intro.png'));
+  await cp(join(materials, observation), join(assets, 'observation.png'));
   await writeFile(
     join(assets, 'manifest.json'),
     JSON.stringify({
@@ -87,15 +93,15 @@ export async function seed(archive, data, examples) {
       updated: 1,
       index: 'a0',
       customData: {
-        archiveMaterialPath: base + '/einstieg.png',
+        archiveMaterialPath: base + '/' + intro,
         assetId: 'intro',
-        sourceFileName: 'einstieg.png',
+        sourceFileName: intro,
         sourceKind: 'image',
       },
     },
   ];
   {
-    const id = 'wasserwelten-v12';
+    const id = presentation;
     const path = 'interaktiv/' + id;
     const root = join(materials, path);
     await cp(new URL(id, source), root, { recursive: true });
@@ -146,8 +152,8 @@ export async function seed(archive, data, examples) {
     ...elements[0], id: 'observation', fileId: 'observation', x: -1110,
     index: 'a2', seed: 102, versionNonce: 3,
     customData: {
-      ...elements[0].customData, assetId: 'observation', sourceFileName: 'beobachtung.png',
-      archiveMaterialPath: base + '/beobachtung.png',
+      ...elements[0].customData, assetId: 'observation', sourceFileName: observation,
+      archiveMaterialPath: base + '/' + observation,
     },
   });
   for (const [i, target] of elements.slice(0, 2).entries()) {

@@ -514,7 +514,10 @@ export class RoomCanvasHost {
           if(this.stopping)return;
         }
       } else {
-        this.browserWindow=window.open(`/room.html?channel=${channelId}`,'tafelraum-room-canvas');
+        // The static preview has per-tab storage, so Room needs the same lesson link.
+        const previewLesson = import.meta.env.MODE === 'static-preview' && document.documentElement.lang === 'en'
+          ? '&lesson=condensation' : '';
+        this.browserWindow=window.open(`/room.html?channel=${channelId}${previewLesson}`,'tafelraum-room-canvas');
         if (!this.browserWindow) throw new Error('Das Raumfenster wurde blockiert.');
         this.windowTimer=setInterval(()=>{if(this.browserWindow?.closed)this.stop(false);},750);
       }

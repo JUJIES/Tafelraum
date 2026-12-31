@@ -16,7 +16,7 @@ async function start() {
   if (import.meta.env.MODE !== "static-preview") await loadApprovedDesktopApp();
   const teacher = <App lessonButton={lessons}/>;
   const entry = import.meta.env.MODE === "static-preview"
-    ? <PracticeChatContext.Provider value={welcomeChat()}>{teacher}</PracticeChatContext.Provider>
+    ? <PracticeChatContext.Provider value={welcomeChat(document.documentElement.lang)}>{teacher}</PracticeChatContext.Provider>
     : teacher;
 
   createRoot(document.getElementById("root")!).render(

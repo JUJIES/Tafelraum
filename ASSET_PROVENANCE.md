@@ -16,6 +16,8 @@ The [public asset manifest](prototypes/surface-shell-a-b/public/licenses/tafelra
 
 The [README wordmark](docs/media/tafelraum-folders.png) comes from the Tafelraum logo animation. The [English](docs/media/condensation-en.png) and [German](docs/media/condensation-de.png) README images pair the teacher and classroom windows captured from the public condensation demo. Both use the same synthetic lesson and sample conversation. The [teacher](docs/images/condensation-teacher.jpg) and [Room](docs/images/condensation-room.png) screenshots show the same session after framing the presentation as clip 2. The [German transcript](docs/welcome.de.md) follows the narration and chapter times of the [current welcome video](https://youtu.be/_4mNDGkZZxQ).
 
+The [English preview materials](preview/english/) adapt the German welcome lesson for the English walkthrough. The two slides reuse the original glass photograph with English prompts. The worksheet, answer key, presentation and [sample conversation](prototypes/surface-shell-a-b/pilot/tutorials/welcome/chat.en.json) are localised examples. No live chat is required.
+
 The [preview browser check](preview/check-condensation.mjs) checks the teacher and Room windows for the condensation lesson. The current demo blocks external video frames. The [earlier board source](preview/lessons/boards.mjs) references a [NASA video](https://www.youtube.com/watch?v=hyf5JF_VxwM). No video bytes or third-party thumbnails are bundled.
 
 The [project licence](LICENSE) applies to the project’s own assets where rights exist. Fluent and Lucide controls, fonts and other third-party components keep their [original notices and terms](THIRD_PARTY_NOTICES.md).

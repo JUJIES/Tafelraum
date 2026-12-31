@@ -10,13 +10,13 @@
 The board works without an account or AI. In the Mac app, you can also use ChatGPT to prepare teaching materials.
 
 <p align="center">
-  <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-en.svg" alt="Try the lesson"></a>
+  <a href="https://tafelraum-demo.jujies.app/?lesson=condensation"><img src="docs/media/buttons/lesson-en.svg" alt="Try the lesson"></a>
   <a href="https://youtu.be/_4mNDGkZZxQ"><img src="docs/media/buttons/video-en.svg" alt="Watch the video"></a>
   <a href="#download-tafelraum"><img src="docs/media/buttons/mac-en.svg" alt="Download for Mac"></a>
   <a href="#under-the-hood"><img src="docs/media/buttons/developers-en.svg" alt="For developers"></a>
 </p>
 
-*The browser demo opens a German sample lesson with a read-only chat. Reloading resets your changes.*
+*The browser demo opens an English sample lesson with a read-only chat. Reloading resets your changes.*
 
 [![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/condensation-en.png)](https://youtu.be/_4mNDGkZZxQ)
 
@@ -24,11 +24,11 @@ The board works without an account or AI. In the Mac app, you can also use ChatG
 
 ## Try a lesson
 
-**Why does the outside of a glass of ice water get wet?** Open the [Year 8 physics lesson](https://tafelraum-demo.jujies.app/?lesson=kondensation) to try the classroom display. The buttons in this demo are in German.
+**Why does the outside of a glass of ice water get wet?** Open the [Year 8 physics lesson](https://tafelraum-demo.jujies.app/?lesson=condensation) to try the classroom display.
 
-1. Zoom in on the worksheet and choose the hand tool. Type an answer next to “Eis ist” (“Ice is”).
-2. Select **Raumansicht starten** (Start room view), then click **1** on the worksheet. The second window shows just the worksheet. Type another answer and watch it appear there.
-3. To show the presentation pictured above, select **Inhalt finden** (Fit to content), then **Clip aufnehmen** (Capture clip). Draw a frame around the blue presentation and click **2**.
+1. Zoom in on the worksheet and choose the hand tool. Type an answer next to “Ice is”.
+2. Select **Start room view**, then click **1** on the worksheet. The second window shows just the worksheet. Type another answer and watch it appear there.
+3. To show the presentation pictured above, select **Fit to content**, then **Capture clip**. Draw a frame around the blue presentation and click **2**.
 
 A **clip** is a numbered area of the board. Switch between clips to change what the class sees while keeping your materials in place.
 

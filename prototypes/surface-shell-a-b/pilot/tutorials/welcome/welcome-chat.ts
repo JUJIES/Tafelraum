@@ -1,10 +1,12 @@
 import type { PracticeChat } from '../../../src/lesson-chat-client';
-import chat from './chat.json';
+import german from './chat.json';
+import english from './chat.en.json';
 
 // The hosted lesson only uses the transcript. The guided player adds its
 // temporary prompt and model picker when demonstrating those controls.
-export function welcomeChat(): PracticeChat {
-  const lessonId = 'lesson-water';
+export function welcomeChat(language = 'de'): PracticeChat {
+  const lessonId = language === 'en' ? 'lesson-water-en' : 'lesson-water';
+  const chat = language === 'en' ? english : german;
   return {
     lessonId,
     messages: chat.map(({ frage, antwort, materialien, anhaenge }) => ({
