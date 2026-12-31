@@ -1,4 +1,4 @@
-# ![Tafelraum](docs/media/tafelraum.png)
+# ![Tafelraum](docs/media/tafelraum-folders.png)
 
 <p align="center">
   <a href="README.de.md"><img src="docs/media/buttons/language-de-active.svg" alt="Deutsch (aktiv)"></a>
