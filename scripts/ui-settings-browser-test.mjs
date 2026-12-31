@@ -151,7 +151,11 @@ try {
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
   const versionLabel='Über Tafelraum';
-  const system={darwin:'macOS',linux:'Linux',win32:'Windows'}[process.platform];
+  // WebKit can present a Macintosh user agent on a Linux runner.
+  const agent=await page.evaluate(()=>navigator.userAgent);
+  const platform=agent.match(/Macintosh|Windows|Linux/)?.[0];
+  assert.ok(platform,'Expected a desktop browser user agent: '+agent);
+  const system=platform==='Macintosh'?'macOS':platform;
   const feedbackHref=`mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20settings-test%20(${system})`;
   // Escape returns through the two layers, preserving a usable keyboard path.
   await settings.focus();
