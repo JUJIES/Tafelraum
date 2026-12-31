@@ -5,7 +5,7 @@
   <a href="README.md"><img src="docs/media/buttons/language-en-active.svg" alt="English (current)"></a>
 </p>
 
-**Tafelraum is a digital whiteboard with a local lesson archive.** Prepare the full lesson on your screen and choose what to show on the projector. You can use the board without an account or AI.
+**Tafelraum is an open-source digital whiteboard with a local lesson archive.** Prepare the full lesson on your screen and choose what to show on the projector. You can use the board without an account or AI.
 
 With your ChatGPT account, you can create worksheets, answer keys, presentations, interactive HTML exercises and simulations in the Mac app. You can also generate illustrations if your account supports it.
 

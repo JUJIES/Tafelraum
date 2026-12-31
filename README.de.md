@@ -5,7 +5,7 @@
   <a href="README.md"><img src="docs/media/buttons/language-en.svg" alt="English"></a>
 </p>
 
-**Tafelraum ist eine digitale Tafel mit lokalem Unterrichtsarchiv.** Du kannst die gesamte Stunde auf deinem Bildschirm vorbereiten und am Beamer gezielt einzelne Inhalte zeigen. Die Tafel funktioniert ohne Konto und ohne KI.
+**Tafelraum ist eine quelloffene digitale Tafel mit lokalem Unterrichtsarchiv.** Du kannst die gesamte Stunde auf deinem Bildschirm vorbereiten und am Beamer gezielt einzelne Inhalte zeigen. Die Tafel funktioniert ohne Konto und ohne KI.
 
 Mit deinem ChatGPT-Konto kannst du in der Mac-App Arbeitsblätter, Lösungen, Präsentationen, interaktive Übungen und Simulationen in HTML erstellen. Je nach Konto kannst du auch Bilder erzeugen.
 
