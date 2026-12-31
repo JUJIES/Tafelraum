@@ -12,7 +12,6 @@ import githubMark from "./icons/GitHub_Invertocat_Black.svg";
 import folders from "./tafelraum-folders.svg";
 
 const repository = "https://github.com/JUJIES/Tafelraum";
-const feedbackEmail = "mailto:mail@jujies.app";
 
 type UpdateOverview = {
   currentVersion: string;
@@ -140,6 +139,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   const available = updatesEnabled ? overview.availableVersion : null;
   const busy = overview.phase !== "idle";
   const dismiss = () => { close(); returnFocusRef.current?.focus(); };
+  const feedbackEmail = `mailto:mail@jujies.app?subject=${encodeURIComponent("Tafelraum Feedback " + overview.currentVersion)}`;
   const openProjectLink = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!desktopApp) return;
     event.preventDefault();

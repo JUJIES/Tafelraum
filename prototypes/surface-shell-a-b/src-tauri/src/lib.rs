@@ -416,9 +416,15 @@ fn restore_pan_cursor(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
+fn feedback_email_url(version: &str) -> String {
+    let encoded: String = url::form_urlencoded::byte_serialize(version.as_bytes()).collect();
+    format!("mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20{encoded}")
+}
+
 #[tauri::command]
-fn open_feedback_email() -> Result<(), String> {
-    system_open::open(std::ffi::OsStr::new("mailto:mail@jujies.app"))
+fn open_feedback_email(app: AppHandle) -> Result<(), String> {
+    let url = feedback_email_url(&app.package_info().version.to_string());
+    system_open::open(std::ffi::OsStr::new(&url))
 }
 
 #[tauri::command]
@@ -548,7 +554,15 @@ fn validate_external_web_url(url: &str) -> Result<Url, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_external_web_url};
+    use super::{feedback_email_url, validate_external_web_url};
+
+    #[test]
+    fn feedback_subject_preserves_build_metadata() {
+        assert_eq!(
+            feedback_email_url("1.2.3-beta+42"),
+            "mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42"
+        );
+    }
 
 
     #[test]

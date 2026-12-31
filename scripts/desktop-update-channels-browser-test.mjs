@@ -39,6 +39,8 @@ try {
    await offer();
    await page.getByRole('button',{name:label,exact:true}).click();
    await dialog.getByText('Version channel-test',{exact:true}).waitFor();
+   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),
+    'mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20channel-test','Feedback uses the running version, not the available update');
    assert.equal(await dialog.getByRole('button',{name:'Jetzt aktualisieren …',exact:true}).count(),updatesEnabled?1:0);
    assert.equal(await dialog.getByRole('button',{name:'Später',exact:true}).count(),updatesEnabled?1:0);
    assert.equal(await page.evaluate(()=>window.updateCheckRequests??0),updatesEnabled?1:0);
