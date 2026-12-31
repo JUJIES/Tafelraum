@@ -25,7 +25,7 @@
   const d=await response.json(),channel=mdm?'mdm':'public';
   if(d.version!==version||d.channel!==channel||!/^[a-f0-9]{64}$/.test(d.sha256)||d.filename!==('Tafelraum-'+(mdm?'MDM':'Public')+'-'+version+'-macOS-arm64.zip'))throw Error('invalid');
   if(d.profile==='public'){
-   if(!/^[a-f0-9]{40}$/.test(d.sourceCommit))throw Error('invalid source');
+   if(typeof d.sourceCommit!=='string'||!/^[a-f0-9]{40}$/.test(d.sourceCommit)||(!mdm&&latest.sourceCommit!==undefined&&latest.sourceCommit!==d.sourceCommit))throw Error('invalid source');
    if(mdm&&(d.updateChannel!=='colleagues'||d.bundleName!=='Tafelraum.app'))throw Error('invalid colleagues identity');
   }else if(!mdm||d.profile!=='personal'||(d.updateChannel!==undefined&&d.updateChannel!=='colleagues')||(d.bundleName!==undefined&&d.bundleName!=='Tafelraum.app'))throw Error('invalid legacy identity');
   if(mdm&&(d.url!==undefined||d.updater!==undefined))throw Error('invalid MDM download destination');
@@ -42,7 +42,14 @@
   text('status',mdm?'Freigegebene Version '+version+' · macOS / Apple Silicon':'Public release '+version+' · macOS / Apple Silicon');
   const guide=document.createElement('a');guide.href=new URL('INSTALLATIONSANLEITUNG.txt',manifestURL).href;guide.textContent=mdm?'MDM-Installationsanleitung lesen':'Read the installation guide';document.getElementById('guide').append(guide);
   text('source',mdm?'Entspricht dem freigegebenen Kollegen-Update. Persönliche Unterrichtsdaten sind nicht im Paket enthalten.':'Built from the published public source release.');
-  if(!mdm){const a=document.createElement('a');a.href='https://github.com/JUJIES/Tafelraum/tree/'+d.sourceCommit;a.textContent='Source on GitHub';document.getElementById('source').append(document.createTextNode(' '),a);}
+  if(!mdm){
+   const source=document.getElementById('source');
+   const repo='https://github.com/JUJIES/Tafelraum/';
+   for(const [label,path] of [['Source on GitHub','tree/'+d.sourceCommit],['Download source ZIP','archive/'+d.sourceCommit+'.zip']]){
+    const a=document.createElement('a');a.href=repo+path;a.textContent=label;
+    source.append(document.createTextNode(' · '),a);
+   }
+  }
   text('hash','SHA-256: '+d.sha256);
   button.hidden=false;
  }catch{ document.getElementById('download').hidden=true;document.getElementById('guide').replaceChildren();text('status',mdm?'Der Download ist gerade nicht verfügbar. Bitte später erneut versuchen oder die Lehrkraft fragen.':'No public desktop download is available right now. Please try again later.');}

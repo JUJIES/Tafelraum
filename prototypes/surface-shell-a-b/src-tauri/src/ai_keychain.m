@@ -2,9 +2,16 @@
 #import <Security/Security.h>
 
 // The service is selected by the compiled desktop channel, never by a webview.
-static NSDictionary *item(bool colleagues) {
+static NSDictionary *item(uint8_t identity) {
+    NSString *service;
+    switch (identity) { // KeychainIdentity in teacher_ai.rs
+        case 0: service = @"app.jujies.tafelraum.public.openai"; break;
+        case 1: service = @"app.jujies.tafelraum.openai"; break;
+        case 2: service = @"app.jujies.tafelraum.public.development.openai"; break;
+        default: return nil;
+    }
     return @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-             (__bridge id)kSecAttrService: colleagues ? @"app.jujies.tafelraum.openai" : @"app.jujies.tafelraum.public.openai",
+             (__bridge id)kSecAttrService: service,
              (__bridge id)kSecAttrAccount: @"personal-api-key",
              (__bridge id)kSecAttrSynchronizable: @NO};
 }
@@ -22,9 +29,10 @@ static bool valid_key(NSData *data) {
 }
 
 // Called exclusively from the private child-pipe worker after approval.
-size_t teacher_ai_read(bool colleagues, unsigned char *destination, size_t capacity) {
+size_t teacher_ai_read(uint8_t identity, unsigned char *destination, size_t capacity) {
     @autoreleasepool {
-        NSMutableDictionary *query = [item(colleagues) mutableCopy];
+        NSMutableDictionary *query = [item(identity) mutableCopy];
+        if (!query) return 0;
         query[(__bridge id)kSecReturnData] = @YES;
         CFTypeRef value = NULL;
         if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &value) != errSecSuccess) return 0;
@@ -37,9 +45,10 @@ size_t teacher_ai_read(bool colleagues, unsigned char *destination, size_t capac
 
 // The field, presence and all actions stay inside AppKit. No command accepts
 // a key, service, operation or response destination from JavaScript.
-void teacher_ai_manage(bool colleagues, bool english) {
+void teacher_ai_manage(uint8_t identity, bool english) {
     @autoreleasepool {
-        NSDictionary *query = item(colleagues);
+        NSDictionary *query = item(identity);
+        if (!query) return;
         OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, NULL);
         bool configured = status == errSecSuccess;
         if (configured || status == errSecItemNotFound) {

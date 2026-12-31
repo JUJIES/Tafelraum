@@ -43,7 +43,9 @@ benefit against shipped size, platform support, security updates, licences and
 removal cost. The [Office converter removal](docs/implementation/DECISION_LOG.md#2026-12-06--word-materials-use-the-pdf-import)
 shows why preserving existing documents matters even after a dependency is gone.
 
-By submitting a contribution, you confirm that you have the rights to offer it under the [project licence](LICENSE). You retain your copyright. Keep third-party attributions with their assets and list new dependencies in the [notices](THIRD_PARTY_NOTICES.md). Contact the maintainer at mail@jujies.app.
+## Contribution terms
+
+By submitting original work, you offer it under the [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`) and confirm that you have the right to do so. You retain your copyright. Identify the source, licence and any changes for material from others. Keep third-party attributions with their assets and list new dependencies in the [notices](THIRD_PARTY_NOTICES.md). Contact the maintainer at mail@jujies.app.
 
 ## Repository privacy maintenance (8 November 2026)
 

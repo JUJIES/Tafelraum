@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "scope": "Source repository only; no node_modules, Cargo cache, application binaries or private runtimes.",
-  "projectLicense": "MIT with Commons Clause 1.0 applies only to own contributions; these groups retain their original terms.",
+  "projectLicense": "GPL-3.0-or-later applies to Tafelraum contributions. These groups retain their original terms.",
   "groups": [
     {
       "id": "web-originals",

@@ -16,9 +16,14 @@ impl DesktopRelease {
             && self.channel == "public" && self.port == 49318 && self.updates_enabled
     }
 
+    pub fn development_mac(&self) -> bool {
+        cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && self.channel == "development" && self.port == 49326 && !self.updates_enabled
+    }
+
     pub fn supports_teacher_chat(&self) -> bool {
         (self.channel == "colleagues" && self.port == 49317)
-            || self.official_public_mac()
+            || self.official_public_mac() || self.development_mac()
     }
 
     pub fn from_config(config: &tauri::Config) -> Result<Self, String> {
@@ -35,8 +40,9 @@ impl DesktopRelease {
     fn validate(profile: &str, config: &Value) -> Result<Self, String> {
         let release = Self::select_delivery(profile, config)?;
         let capabilities = &config["app"]["security"]["capabilities"];
+        let ai_override = matches!(release.channel, "colleagues" | "development");
         let requires_override = release.channel.starts_with("qa")
-            || (profile == "public" && (release.channel == "colleagues" || cfg!(windows)));
+            || (profile == "public" && (ai_override || cfg!(windows)));
         if !requires_override && (capabilities.is_null() || capabilities == &serde_json::json!([])) {
             let ai: Value = serde_json::from_str(include_str!("../capabilities/teacher-ai.json")).unwrap();
             Self::validate_ai_capability(&ai, 49318)?;
@@ -47,7 +53,6 @@ impl DesktopRelease {
         if release.channel == "qa-lesson-chat" {
             origins.push(format!("http://127.0.0.1:{LESSON_CHAT_LIVE_PORT}/*"));
         }
-        let ai_override = release.channel == "colleagues";
         if capabilities.as_array().map(Vec::len) != Some(if ai_override { 2 } else { 1 })
             || capabilities[0]["remote"]["urls"] != serde_json::json!(origins)
         {
@@ -114,6 +119,19 @@ impl DesktopRelease {
             || personal != &serde_json::json!({"updates":false}) || !updater.is_null())
         {
             return Err("Invalid personal desktop configuration".into());
+        }
+        if config["identifier"] == "app.jujies.tafelraum.public.development" {
+            if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || profile != "public"
+                || config["plugins"] != serde_json::json!({"tafelraum-development":{"platform":"macos","port":49326}})
+                || config["productName"] != "Tafelraum Development"
+                || config["mainBinaryName"] != "Tafelraum-Development"
+                || config["bundle"]["active"] != true || config["bundle"]["createUpdaterArtifacts"] != false {
+                return Err("Invalid isolated Mac development configuration".into());
+            }
+            return Ok(Self {channel:"development",port:49326,updates_enabled:false});
+        }
+        if !config["plugins"]["tafelraum-development"].is_null() {
+            return Err("Development metadata requires development identity".into());
         }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.windows.update" {
             let disposable_key = updater["pubkey"].as_str().map(|key| key.len() > 100
@@ -290,6 +308,7 @@ mod tests {
     #[test]
     fn native_channels_enforce_window_and_permission_contracts() {
         let cases = [
+            ("development", include_str!("../tauri.macos-development.conf.json")),
             ("colleagues", include_str!("../tauri.colleagues-release.conf.json")),
             ("qa-macos", include_str!("../tauri.macos-qa.conf.json")),
             ("qa", include_str!("../tauri.windows-qa.conf.json")),
@@ -305,6 +324,7 @@ mod tests {
                 assert!(DesktopRelease::validate("public", &mixed).is_err(), "{channel}");
             }
             let supported = match channel {
+                "development" => cfg!(all(target_os = "macos", target_arch = "aarch64")),
                 "colleagues" | "qa-macos" => cfg!(target_os = "macos"),
                 _ => cfg!(windows),
             };
@@ -379,6 +399,12 @@ mod tests {
         if context.config().identifier == "app.jujies.tafelraum" {
             assert_eq!((release.channel, release.port), ("colleagues", 49317));
             assert_eq!(release.updates_enabled(), selected["plugins"]["tafelraum-personal"].is_null());
+        }
+        if context.config().identifier == "app.jujies.tafelraum.public.development" {
+            assert!(release.development_mac());
+            assert!(release.supports_teacher_chat());
+            assert!(!release.official_public_mac());
+            assert!(!release.updates_enabled());
         }
         if context.config().identifier == "app.jujies.tafelraum.qa.lessonchat" {
             assert_eq!((release.channel, release.port), ("qa-lesson-chat", 49324));

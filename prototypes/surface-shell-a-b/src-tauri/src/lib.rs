@@ -622,6 +622,8 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     let quit = quit.build(app)?;
     let mut app_menu = SubmenuBuilder::new(app, "Tafelraum").about_with_text("Über Tafelraum", about).separator();
     if official_updates_enabled(app.handle()) { app_menu = app_menu.item(&check_updates); }
+    #[cfg(target_os = "macos")]
+    let app_menu = app_menu.text("open-licenses", "Lizenzen öffnen");
     let app_menu = app_menu.text("open-data", "Lokalen Datenordner öffnen")
         .separator()
         .item(&quit)
@@ -745,7 +747,7 @@ fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender
     #[cfg(target_os = "windows")]
     { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
     let release = app.state::<DesktopRelease>();
-    let native_ai = cfg!(target_os = "macos") && matches!(release.channel, "public" | "colleagues");
+    let native_ai = cfg!(target_os = "macos") && (matches!(release.channel, "public" | "colleagues") || release.development_mac());
     if native_ai || lesson_chat_qa {
         // No inherited Node preload, debugging or TLS interception hooks.
         for name in ["NODE_OPTIONS","NODE_PATH","NODE_DEBUG","NODE_DEBUG_NATIVE","NODE_EXTRA_CA_CERTS","NODE_TLS_REJECT_UNAUTHORIZED",
@@ -923,6 +925,14 @@ pub fn run() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "quit-app" => app.exit(0),
             "check-updates" => check_for_updates(app.clone(), true),
+            #[cfg(target_os = "macos")]
+            "open-licenses" => {
+                let result = app.path().resource_dir().map_err(|e| e.to_string())
+                    .and_then(|path| system_open::open_folder(&path.join("desktop-resources/runtime/licenses")));
+                if let Err(error) = result {
+                    show_message(app, "Lizenzen konnten nicht geöffnet werden", error, MessageDialogKind::Error);
+                }
+            }
             "open-data" => {
                 let result = app.path().app_data_dir().map_err(|e| e.to_string())
                     .and_then(|path| {

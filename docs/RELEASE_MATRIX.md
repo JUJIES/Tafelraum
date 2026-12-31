@@ -3,6 +3,8 @@
 New Public packages target macOS Apple Silicon. Windows source and CI remain available.
 Follow the [release workflow](RELEASE_WORKFLOW.md) and preserve historical links.
 
+Use the [local Mac development build](DEVELOPMENT_MAC.md) for contributor testing. It has its own identity and never enters a release channel.
+
 ## Shared authoring resources
 
 Verify each staged kit against its exact build source with
@@ -17,7 +19,7 @@ Public Mac stages only the welcome sample. Verify playback and return to the ori
 ## Mac teacher chat
 
 Public Mac, QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.
-Public Mac and Colleagues 0.1.152 and later require a clean TAFELRAUM_LESSON_CHAT_RUNTIME_DIR with the pinned
+The Public builder prepares a fresh TAFELRAUM_LESSON_CHAT_RUNTIME_DIR using the [shared recipe](MAC_BUILD_INPUTS.md). Historical Colleagues builds from 0.1.152 require a supplied clean directory. Both use the pinned
 Codex ARM64 npm package and isolated CPython 3.12 file helper. Check the helper
 and a cold Playwright install under a synthetic HOME. The app downloads Chromium
 through the packaged Playwright CLI on first browser use. Verify the signed

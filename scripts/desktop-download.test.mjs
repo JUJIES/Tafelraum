@@ -295,3 +295,13 @@ test('Public download page and updater must agree on the Mac release',async t=>{
  latest.platforms['windows-x86_64']={};
  await assert.rejects(verifyPublishedDownload('public',root),/another update manifest/);
 });
+
+test('Mac source notes follow the exact Public commit and stay out of local and school builds', async () => {
+ const {macSourceNote}=await import('./mac-source-links.mjs');
+ const commit='a'.repeat(40);
+ const note=macSourceNote(downloadIdentity('public','public','1.0.1',commit));
+ assert.ok(note.includes('https://github.com/JUJIES/Tafelraum/archive/'+commit+'.zip'));
+ assert.ok(note.includes('/blob/'+commit+'/docs/DEVELOPMENT_MAC.md'));
+ for(const channel of ['mdm','colleagues','manual','development']) assert.equal(macSourceNote({channel,sourceCommit:commit}),'');
+ for(const sourceCommit of [null,'main','abcdefg',[commit]]) assert.throws(()=>macSourceNote({channel:'public',sourceCommit}));
+});

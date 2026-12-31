@@ -305,6 +305,7 @@ export default {
   summary: 'Bilder aus der Ablage auf die Tafel ziehen',
   intro:
     'Ich zeige dir, wie du ein Bild aus der Materialablage auf die Tafel ziehst. Beim zweiten Bild bist du dran.',
+  aiNarration: true,
   duration: 'ca. 2 Min.',
   images: [
     { src: morning, alt: 'Sonnenaufgang am See' },

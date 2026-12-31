@@ -84,6 +84,12 @@ npm start
 
 </details>
 
+[Build the Mac app with the teaching assistant](docs/DEVELOPMENT_MAC.md)
+
 [Report a bug or suggest an idea](https://github.com/JUJIES/Tafelraum/issues). Only include examples you can share publicly.
 
-Source available under the [MIT License with Commons Clause 1.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+### Licence
+
+Copyright © 2026 JUJIES and contributors. You may use, modify and redistribute Tafelraum under the [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`). Tafelraum comes without warranty.
+
+[Licence scope](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributing](CONTRIBUTING.md)

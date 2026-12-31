@@ -1,7 +1,7 @@
 {
   "name": "@tafelraum/mobile-capture-relay",
   "private": true,
-  "license": "SEE LICENSE IN ../../LICENSE",
+  "license": "GPL-3.0-or-later",
   "author": { "name": "JUJIES", "email": "mail@jujies.app", "url": "https://github.com/JUJIES" },
   "type": "module",
   "engines": { "node": ">=22" },

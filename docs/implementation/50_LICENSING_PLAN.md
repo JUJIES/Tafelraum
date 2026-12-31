@@ -1,4 +1,9 @@
-# Projektlizenz: MIT mit Commons Clause1.0
+# Historische Lizenzentscheidung vom 29.10.2026
+
+Dieser Eintrag beschreibt den damaligen Stand. Für die aktuelle Quelle gelten
+[GPL-3.0-or-later](../../LICENSE) und der [heutige Geltungsbereich](55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md).
+
+## Frühere Projektlizenz: MIT mit Commons Clause1.0
 
 Stand29.10.2026, D-324. Die zuvor vorbereitete Richtung ist auf ausdrücklichen
 Nutzerauftrag lokal eingesetzt: [LICENSE](../../LICENSE), öffentlicher Auftritt

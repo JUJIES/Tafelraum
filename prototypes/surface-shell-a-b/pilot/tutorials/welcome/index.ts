@@ -840,6 +840,7 @@ function create(): TutorialSession {
 export default {
   id: 'welcome',
   format: 'demo',
+  aiNarration: true,
   order: 0,
   initialLessonId: 'lesson-start',
   title: 'Willkommen im Tafelraum',

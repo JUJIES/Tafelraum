@@ -1,3 +1,4 @@
+import {macSourceNote} from './mac-source-links.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
@@ -66,7 +67,8 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
  execFileSync('lipo',[path.join(bundle,'Contents/MacOS/tafelraum'),'-verify_arch','arm64']);
  execFileSync('codesign',['--verify','--deep','--strict',bundle]);
  assert.ok(channel!=='mdm'||instructions,'MDM requires its installation guide');
- const guide=await readFile(instructions??path.join(app,'distribution/INSTALLATIONSANLEITUNG.txt'),'utf8');
+ const guide=await readFile(instructions??path.join(app,'distribution/INSTALLATIONSANLEITUNG.txt'),'utf8')
+   + macSourceNote(identity);
  assert.ok(guide.includes(channel==='mdm'?'KOLLEGEN / MDM':'PUBLIC EDITION'),'Wrong edition instructions');
  output=path.resolve(output);await mkdir(output,{recursive:true});
  const zip=path.join(output,identity.filename);

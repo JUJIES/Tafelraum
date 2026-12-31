@@ -6,7 +6,10 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-const packages=['prototypes/surface-shell-a-b','services/mobile-capture'];
+const packages=['prototypes/surface-shell-a-b','services/mobile-capture','shared/live-canvas'];
+const spdx='GPL-3.0-or-later';
+// Unchanged Free Software Foundation text from https://www.gnu.org/licenses/gpl-3.0.txt
+const gplSha256='3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986';
 function safeRelative(file) {
  assert.ok(typeof file==='string' && file && !file.includes('\\') && !file.includes(':') && !path.posix.isAbsolute(file)
   && !file.split('/').some(part=>!part || part==='.' || part==='..'),'Unsafe project evidence path');
@@ -20,21 +23,22 @@ export async function checkProjectLicense(repository,{built=null}={}) {
  const manifestBytes=await readFile(path.join(publicRoot,'provenance.json'));
  const manifest=JSON.parse(manifestBytes);
  assert.equal(manifest.schemaVersion,1,'Unknown project license evidence');
- assert.equal(manifest.licenseName,'MIT with Commons Clause 1.0','Project conditions changed: review required');
+ assert.equal(manifest.licenseName,spdx,'Project conditions changed: review required');
  assert.equal(manifest.license.source,'LICENSE');assert.equal(manifest.license.file,'LICENSE');
  const license=await readFile(path.join(repository,'LICENSE'));
  assert.equal(hash(license),manifest.license.sha256,'Project license evidence changed');
- const normalized=license.toString('utf8').replace(/\s+/g,' ');
- assert.ok(normalized.includes('License Condition v1.0') && normalized.includes('MIT License')
-  && normalized.includes('the License does not grant to you, the right to Sell the Software.'),'Missing combined license conditions');
- assert.ok(normalized.includes(`Licensor: ${manifest.licensor}`),'Project licensor differs');
+ assert.equal(hash(license),gplSha256,'Expected the unmodified GNU GPL v3 text');
+ assert.equal(manifest.licensor,'JUJIES','Project licensor differs');
  assert.deepEqual(await readFile(path.join(publicRoot,'LICENSE')),license,'Public project license differs');
  for(const project of packages) {
   const pkg=JSON.parse(await readFile(path.join(repository,project,'package.json'),'utf8'));
-  assert.equal(pkg.license,'SEE LICENSE IN ../../LICENSE',`Misleading project license metadata: ${project}`);
+  assert.equal(pkg.license,spdx,`Misleading project license metadata: ${project}`);
  }
  const cargo=await readFile(path.join(app,'src-tauri/Cargo.toml'),'utf8');
- assert.match(cargo,/^license-file\s*=\s*"\.\.\/\.\.\/\.\.\/LICENSE"\s*$/m,'Native project license pointer differs');
+ assert.match(cargo,/^license\s*=\s*"GPL-3\.0-or-later"\s*$/m,'Native project license differs');
+ assert.doesNotMatch(cargo,/^license-file\s*=/m,'Unexpected alternative native license');
+ const lock=JSON.parse(await readFile(path.join(app,'package-lock.json'),'utf8'));
+ assert.equal(lock.packages[''].license,spdx,'App lockfile license differs');
  assert.ok(Array.isArray(manifest.assets) && manifest.assets.length>0,'Missing own-asset evidence');
  const seen=new Set();
  for(const asset of manifest.assets) {

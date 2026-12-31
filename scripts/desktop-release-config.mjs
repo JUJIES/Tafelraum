@@ -10,7 +10,7 @@ import defaultCapability from '../prototypes/surface-shell-a-b/src-tauri/capabil
 
 function checkTeacherAi(capability, port) {
   assert.deepEqual(capability, {
-    identifier:port===49317?'teacher-ai-colleagues':'teacher-ai',
+    identifier:port === 49317 ? 'teacher-ai-colleagues' : port === 49326 ? 'teacher-ai-development' : 'teacher-ai',
     windows:['main'],local:false,platforms:['macOS'],
     remote:{urls:[`http://127.0.0.1:${port}/*`]},
     permissions:['allow-manage-ai-connection', 'allow-save-chat-audio', 'allow-capture-teacher-canvas'],
@@ -27,17 +27,17 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
   const capabilities = config.app?.security?.capabilities ?? [];
   // Public Mac and legacy personal builds use their checked-in default capability.
   // Tauri uses all capability files when the configured list is empty.
+  const aiOverride = ['colleagues', 'development'].includes(release.channel);
   const requiresOverride = release.channel.startsWith('qa') ||
-    (profile === 'public' && (release.channel === 'colleagues' || platform === 'win32'));
+    (profile === 'public' && (aiOverride || platform === 'win32'));
   if (!requiresOverride && Array.isArray(capabilities) && capabilities.length === 0) {
     checkTeacherAi(teacherAi, catalog.public.port);
     return release;
   }
 
-  const colleagues = release.channel === 'colleagues';
-  assert.ok(Array.isArray(capabilities) && capabilities.length === (colleagues ? 2 : 1),
+  assert.ok(Array.isArray(capabilities) && capabilities.length === (aiOverride ? 2 : 1),
     'Expected isolated desktop capabilities for the selected origin');
-  if (colleagues) checkTeacherAi(capabilities[1], release.port);
+  if (aiOverride) checkTeacherAi(capabilities[1], release.port);
   const [capability] = capabilities;
   const ports = release.chatgptPort === undefined ? [release.port] : [release.port, release.chatgptPort];
   assert.deepEqual(capability?.remote?.urls, ports.map(port => `http://127.0.0.1:${port}/*`),
@@ -74,6 +74,19 @@ function selectDelivery(profile, config, catalog, platform) {
     assert.ok(updater == null, 'Personal delivery must omit the updater');
     assert.equal(config.bundle.createUpdaterArtifacts, false, 'Personal delivery must omit update artifacts');
   }
+  if (config.identifier === 'app.jujies.tafelraum.public.development') {
+    assert.equal(profile, 'public');
+    assert.ok(platform === undefined || platform === 'darwin');
+    assert.deepEqual(config.plugins, {'tafelraum-development': {platform:'macos', port:49326}});
+    assert.equal(config.productName, 'Tafelraum Development');
+    assert.equal(config.mainBinaryName, 'Tafelraum-Development');
+    assert.equal(config.bundle.active, true);
+    assert.deepEqual(config.bundle.targets, ['app']);
+    assert.equal(config.bundle.createUpdaterArtifacts, false);
+    return {schemaVersion:1,profile,channel:'development',identifier:config.identifier,port:49326,
+      version:config.version,updatesEnabled:false};
+  }
+  assert.ok(config.plugins?.['tafelraum-development'] == null, 'Development metadata requires development identity');
   if (config.identifier === 'app.jujies.tafelraum.public.qa.windows.update') {
     assert.equal(profile, 'public');
     assert.deepEqual(config.plugins?.['tafelraum-qa'], {platform:'windows',port:49321,package:'nsis',update:'loopback'});
@@ -153,6 +166,18 @@ function selectDelivery(profile, config, catalog, platform) {
     identifier:lane.identifier, port:lane.port, version:config.version,
     ...(personal ? {updatesEnabled:false} : {}),
     ...(updater ? {endpoint:lane.endpoint,publicKey:lane.publicKey} : {})};
+}
+
+export function desktopContent(delivery, platform) {
+  const shared = ['public', 'development'].includes(delivery.channel);
+  const samples = delivery.channel === 'qa-lesson-chat' || delivery.updatesEnabled === false;
+  const publicMac = shared && platform === 'darwin';
+  const teacherMac = publicMac || delivery.channel === 'colleagues';
+  return {
+    practice: shared ? 'welcome' : samples ? 'all' : null,
+    teacherMac,
+    bundledHelper: publicMac || (teacherMac && delivery.updatesEnabled !== false),
+  };
 }
 
 export async function readDesktopRelease(root, override = process.env.TAURI_CONFIG) {

@@ -16,6 +16,7 @@ export type Tutorial = {
   duration: string;
   images: { src: string; alt: string }[];
   lines: Record<string, string>;
+  aiNarration?: boolean;
   audio: Record<string, string>;
   sentenceStarts?: Partial<Record<string, readonly number[]>>;
   pauseAfterMs?: Partial<Record<string, number>>;

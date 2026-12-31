@@ -59,11 +59,9 @@ Untertiteln verfügbar. Bild, Sprachsynthese und Transkription können später
 
 ### Lizenz und Freigabe
 
-Tafelraum steht unter MIT **mit** Commons Clause. Der Verkaufsvorbehalt
-schließt die Einordnung als OSI-anerkannte Open-Source-Lizenz aus.
-[Unverändertes MIT](https://opensource.org/license/mit) ist OSI-anerkannt.
-Eine lokal laufende, frei verfügbare Tafelraum-Version unter unverändertem
-MIT fällt damit in die dokumentierte Open-Source-Spur für ChatGPT-Plan-Nutzung.
+Der damalige Teststand hatte einen Verkaufsvorbehalt. Für die aktuelle
+Quelle gilt [GPL-3.0-or-later](../../LICENSE). Die Bedingungen des
+Dienstes und die Kontoanmeldung sind separat zu prüfen.
 Die Registrierung dieser Spur erfolgt beim ersten Zustimmen im Browser
 dynamisch pro Benutzer und Workspace. Die Anleitung setzt keine vorgängige
 Partnerbewerbung, OpenAI-Platform-Organisation oder Partner-API-Schlüssel für
@@ -253,7 +251,7 @@ synthetisch.
 Ausgangspunkt ist der geprüfte Prototyp auf
 `codex/agent-integration-experiment` bei
 `7e98ac2bc55a190b47b72593402ae32eb50ed0c4`.
-Für den Open-Source-Weg den öffentlich unter MIT verfügbaren Stand als
+Für den Open-Source-Weg den tatsächlich veröffentlichten Quellstand als
 Lizenzbeleg festhalten. Der Live-Harness selbst bleibt im Experiment.
 Ein eigener Loopback-Port, ein frisches App-Profil, ein isoliertes
 `CODEX_HOME` und ein neues synthetisches Archiv trennen den Lauf von

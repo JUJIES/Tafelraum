@@ -80,7 +80,7 @@ export async function collectAgentKit(repository){
  const approved=(await readFile(path.join(root,'docs/agent-kit/material.sha256'),'utf8')).trim();
  if(materialRevision!==approved)throw Error('Material-Pipeline weicht vom freigegebenen Stand ab: '+materialRevision);
  const metadata=JSON.parse(await readFile(path.join(root,runtimePackage),'utf8'));
- files.set(runtimePackage,Buffer.from(JSON.stringify({name:'@tafelraum/agent-kit-runtime',version:metadata.version,type:'module'})+'\n'));
+ files.set(runtimePackage,Buffer.from(JSON.stringify({name:'@tafelraum/agent-kit-runtime',version:metadata.version,type:'module',license:metadata.license})+'\n'));
  // Keep the complete canonical text. Mark optional developer references absent
  // from this bounded user kit instead of pulling in private/history documents.
  for(const [name,bytes] of files)if(name.endsWith('.md')&&name!=='LICENSE'){

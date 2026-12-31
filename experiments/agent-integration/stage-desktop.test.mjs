@@ -112,7 +112,10 @@ test('Mac teacher chat and personal diagnostics are independent of updater avail
   }
 });
 
-test('Public Mac requires a fresh native approval on its own teacher origin', {
+for (const delivery of [
+  {channel:'public', identifier:'app.jujies.tafelraum.public', port:49318},
+  {channel:'development', identifier:'app.jujies.tafelraum.public.development', port:49326, updatesEnabled:false},
+]) test(delivery.channel + ' Mac requires a fresh native approval on its own teacher origin', {
   skip: process.platform !== 'darwin' || process.arch !== 'arm64',
 }, async t => {
   const {mkdir, writeFile} = await import('node:fs/promises');
@@ -129,10 +132,14 @@ test('Public Mac requires a fresh native approval on its own teacher origin', {
   await mkdir(scripts, {recursive:true});
   await stageChatScripts(scripts, true);
   await writeFile(join(dir, 'server/desktop-release.json'), JSON.stringify({
-    profile:'public', channel:'public', identifier:'app.jujies.tafelraum.public', port:49318,
+    profile:'public', ...delivery,
   }));
   const {createPersonalLessonChat} = await import(join(scripts, 'personal-preview.mjs'));
-  const origin = 'http://127.0.0.1:49318';
+  const origin = 'http://127.0.0.1:' + delivery.port;
+  const layout = await import(join(scripts, 'host-layout.mjs'));
+  assert.equal(layout.diagnosticRelease, undefined);
+  assert.ok(layout.helperPython.endsWith('/runtime/python/bin/python3.12'));
+  assert.ok(process.env.PLAYWRIGHT_BROWSERS_PATH.endsWith('/' + delivery.identifier + '/playwright'));
   let approved = false;
   const host = await createPersonalLessonChat(join(dir, 'archive'), () => origin, {
     confirm: async (_, __, ___, protocol) => approved && protocol === 'lesson-chat-v1',
@@ -150,6 +157,8 @@ test('Public Mac requires a fresh native approval on its own teacher origin', {
   assert.equal((await request('access')).code, 403);
   approved = true;
   assert.equal((await request('access', undefined, 'http://127.0.0.1:49317')).code, 403);
+  const otherPort = delivery.channel === 'development' ? 49318 : 49326;
+  assert.equal((await request('access', undefined, 'http://127.0.0.1:' + otherPort)).code, 403);
   const first = (await request('access')).body.access;
   assert.equal((await request('state', first)).body.status.phase, 'disabled');
   const second = (await request('access')).body.access;

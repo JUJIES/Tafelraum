@@ -20,8 +20,7 @@ const lame = {
 };
 const recipe = fileURLToPath(new URL('./build-chat-ffmpeg.sh', import.meta.url));
 
-async function stageSource({archive, url, sha256}, notices) {
-  const cache = new URL('../local-data/ffmpeg/', import.meta.url);
+export async function stageSource({archive, url, sha256}, notices, cache = new URL('../local-data/ffmpeg/', import.meta.url)) {
   const source = new URL(archive, cache);
   let bytes, downloaded = false;
   try {

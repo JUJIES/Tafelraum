@@ -46,3 +46,9 @@ The optional Media API on supported Mac builds handles
 approved sentence and translation checks. The teacher confirms each request.
 Agents and materials never receive the key. ChatGPT sign-in is separate. The teacher controls file
 permissions and what may be shared with external providers.
+
+## Licence
+
+Copyright © 2026 JUJIES and contributors. Original Agent Kit content is
+licensed under the [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`).
+Third-party materials keep their own licences and attributions.

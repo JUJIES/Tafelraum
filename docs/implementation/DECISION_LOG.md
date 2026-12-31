@@ -1,5 +1,22 @@
 # Public edition decisions
 
+## 2026-12-31 · Project licence
+
+Use [GPL-3.0-or-later](../../LICENSE) for original Tafelraum contributions.
+The [scope](55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md) and [media provenance](../../ASSET_PROVENANCE.md)
+distinguish project work from third-party material. The licence line in the
+worksheet reference record changes the Agent Kit material fingerprint.
+Existing releases retain their original notices. No version or update change.
+
+## 2026-12-31 · Tutorial voice and Mac source links
+
+Label AI narration before playback in the lesson picker. Keep [media evidence](../../ASSET_PROVENANCE.md) separate from rights clearance.
+Compare [Mac build inputs](../MAC_BUILD_INPUTS.md), test [library replacement](../MAC_LIBRARY_CHECKS.md) on copies and link public packages to the exact source ZIP. Keep legacy school downloads separate.
+
+## 2026-12-31 · Isolated Mac development builds
+
+[Build from public inputs](../DEVELOPMENT_MAC.md) with a dedicated identity, archive, teacher host and Keychain service. Keep official updates off. Check native paths before vendor re-signing and ship dependency notices and selected sources with the app. This build decision preceded the licensing change.
+
 ## 2026-12-30 · One public preview lesson
 
 Build only the condensation lesson shared with the welcome tour. Older lesson links now open the same board. Both guide URLs share one source. The preview no longer allows external video frames. Hosting remains a separate deployment.

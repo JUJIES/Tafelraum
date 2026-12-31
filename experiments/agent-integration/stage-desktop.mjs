@@ -1,3 +1,4 @@
+import {stageAssistantNotices} from '../../scripts/prepare-assistant-notices.mjs';
 import assert from 'node:assert/strict';
 import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -44,7 +45,7 @@ export async function stageLessonChatDesktop(resources, {runtimeDir, bundledHelp
     for (const file of ['bin/python3.12', 'lib/python312.zip', 'lib/python3.12/lib-dynload/README', 'LICENSE.txt']) {
       await cp(join(runtimeDir, 'python', file), join(experiment, 'runtime/python', file));
     }
-    await copyFile(join(modules, 'playwright/LICENSE'), join(experiment, 'runtime/CODEX-APACHE-2.0.txt'));
+    await stageAssistantNotices(resources, modules);
   }
   await stageChatFFmpeg(resources);
 }
