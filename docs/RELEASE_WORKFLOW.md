@@ -50,9 +50,34 @@ Keep their apps and data intact. A channel switch needs a separately approved
 migration, including a test with an existing Public archive. Never infer the
 owner from the old identifier. Use the same ZIP for new personal deployments. Keep the old personal installation until its migration is approved and verified.
 
+## Teacher-facing release notes
+
+The coding agent preparing the version writes the notes without asking the
+maintainer for copy. Run this step before the source commit, and repeat if
+the candidate changes. The signed build and publisher only read frozen files.
+
+1. Identify the last published Public Mac release and verify its source
+   commit against the release record. Review `git log --oneline BASE..HEAD`
+   and `git diff BASE` from that commit, including the intended pending changes.
+   Check relevant decision entries and tests against the actual code. Ignore
+   unmerged work, reverted changes, CI chores and private operational details.
+2. Summarize the result in typically one to three short German bullets for
+   teachers. Explain what they can do, what works better or what action they
+   need to take. Mention stability or speed only when supported by evidence.
+   Keep essential migration instructions. Never paste commit titles.
+3. Set the target version's array in `prototypes/surface-shell-a-b/release-notes.json`
+   and translate each bullet into `src/i18n/en.json` in the same app directory.
+   Replace the candidate entry on reruns, preserve published entries and
+   exclude experiments. Use numeric versions only for real release candidates.
+4. Run `node scripts/check-public-versions.mjs` and review the diff before
+   freezing. The same array supplies GitHub, updater and the offline
+   **Settings → About Tafelraum → What’s new** view. The view starts at 1.0.0
+   and ends at the bundled version. Earlier editions had separate channels.
+
 ## Public Git release
 
-1. Review/test the public source and release version. Commit/push the intended
+1. Generate the [teacher-facing notes](#teacher-facing-release-notes).
+   Review/test the public source and release version. Commit/push the intended
    public source as explicitly authorized, preserving existing public content.
    Build from a clean checkout of that exact published commit.
 2. Record the [Mac input plan](MAC_BUILD_INPUTS.md) and review

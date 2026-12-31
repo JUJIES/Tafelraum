@@ -211,6 +211,16 @@ try {
     assert.equal(await about.getByRole('link',{name:'Feedback',exact:true}).getAttribute('href'),feedbackHref);
     await about.getByText('© 2026 JUJIES and contributors').waitFor();
     await page.screenshot({path:path.join(output,`${name}-english-compact-about.png`),animations:'disabled'});
+    const news=about.getByRole('button',{name:'What’s new'});
+    await news.press('Enter');
+    const history=page.getByRole('region',{name:'What’s new'});
+    await history.getByText('Version 1.0.0',{exact:true}).waitFor();
+    await history.getByText(/Tafelraum 1.0 for Apple silicon/).waitFor();
+    assert.equal(await history.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await history.press('End');
+    await page.waitForFunction(()=>document.querySelector('.about-history')?.scrollTop>0);
+    await page.getByRole('button',{name:'Back',exact:true}).click();
+    await page.waitForFunction(()=>document.activeElement?.classList.contains('about-history-link'));
     await about.getByRole('button',{name:'License',exact:true}).click();
     await page.getByRole('dialog',{name:'License',exact:true}).locator('pre').filter({hasText:'GNU GENERAL PUBLIC LICENSE'}).waitFor();
     await page.getByRole('button',{name:'Back',exact:true}).click();
@@ -232,6 +242,11 @@ try {
    assert.equal(await dialog.getByRole('link',{name:'GitHub'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum');
    const rect=await dialog.boundingBox();assert.ok(rect.y+rect.height<=height);assert.ok(rect.x>=0&&rect.x+rect.width<=width);
    await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-version.png`),animations:'disabled'});
+   await dialog.getByRole('button',{name:'Was ist neu?'}).click();
+   const history=page.getByRole('region',{name:'Was ist neu?'});
+   await history.getByText(/Tafelraum 1.0 für Macs/).waitFor();
+   assert.equal(await history.getByText('Version 0.2.14',{exact:true}).count(),0);
+   await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-history.png`),animations:'disabled'});
    await page.keyboard.press('Escape');assert.equal(await dialog.count(),0);assert.equal(await settings.evaluate(el=>el===document.activeElement),true);
    await settings.click();await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-settings.png`),animations:'disabled'});await page.keyboard.press('Escape');
   }
