@@ -370,10 +370,10 @@ try{
    await page.mouse.move(600,400);await page.mouse.down();await page.mouse.move(700,450,{steps:12});await page.mouse.up();await saved;
    assert.equal(outbound.filter(entry=>entry.engine===name).length,0);
    await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
-   await page.getByRole('button',{name:'Version',exact:true}).click();
-   await page.getByRole('dialog',{name:'Version',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Über Tafelraum',exact:true}).click();
+   await page.getByRole('dialog',{name:'Über Tafelraum',exact:true}).waitFor();
    assert.equal(await page.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),0);
-   await page.getByRole('dialog',{name:'Version',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
+   await page.getByRole('dialog',{name:'Über Tafelraum',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
    const popup=page.waitForEvent('popup');
    await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
    const room=await popup;

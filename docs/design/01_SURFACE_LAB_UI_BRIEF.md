@@ -26,7 +26,7 @@ Für die erste Implementierung werden die ausgewählte helle Richtung und die ex
 
 Die Theme-Kontrolle verwendet einen einzelnen kompakten Zwei-Zustands-Schalter mit gleitendem Punkt statt separater Hell-/Dunkel-Buttons. Sonne und Mond kennzeichnen die beiden Zustände. Sie liegt in der ersten einheitlichen Einstellungszeile rechts neben der knappen Bezeichnung `Darstellung` und belastet die Kopfzeile nicht dauerhaft. Eine dezente Linie trennt den Live-Canvas-Einstieg von der gemeinsamen Utility-Gruppe `Einstellungen → Vollbild`. Vollbild und Einstellungen erscheinen als ruhige Lucide-Icons auf transparenten 48-Pixel-Zielen ohne permanente Kreisfläche oder Kontur; nur Hover, Fokus und der geöffnete Zustand geben eine lokale Fläche. `V` schaltet Vollbild als globales Desktop-Kürzel an und aus; der Hinweis bleibt im Tooltip und in zugänglichen Shortcut-Metadaten. Eine globale Aktion zum Zurücksetzen der Unterrichtsfläche erscheint nicht. Das ist eine testbare Hilfsanordnung und keine Festlegung für die spätere Produkteinstellung.
 
-Seit 0.2.2 wechselt „Tag / Nacht“ zwischen Warm und Graphit. Die bisherige Design-Auswahl entfällt. Alte Palettenschlüssel bleiben lesbar. Die Darstellung verändert keine gespeicherten Unterrichtsmaterialien oder Projektionen.
+Seit 0.2.2 wechselt „Tag / Nacht“ zwischen Warm und Graphit. Die bisherige Design-Auswahl entfällt. Studio und Room verwenden nur diese beiden Darstellungen. Der alte Schlüssel für Varianten wird ignoriert. Alte Standardfarben von Links bleiben für den Darstellungswechsel erkennbar. Die Darstellung verändert keine gespeicherten Unterrichtsmaterialien oder Projektionen.
 
 Kopfzeile, Unterrichtsarchiv, Werkzeugleiste und Unterrichtsassistent bilden einen zusammenhängenden Rahmen. Feine Linien trennen die Kopfzeile und die Seitenbereiche. Der rechteckige Lehrer-Canvas sitzt mit einem weichen Innenschatten bündig im Rahmen. Bei seitlicher oder oberer Werkzeugleiste reicht er bis zum unteren Fensterrand. Im Room Canvas schwebt die Werkzeugleiste weiterhin über der Tafel.
 
@@ -564,8 +564,9 @@ ohne Veränderung von Stunde, Kamera oder Werkzeug. Inhalte bleiben unverändert
 
 Beauftragte Handlung: Version/Updates gezielt öffnen und Werkzeuge ausblenden.
 Die Kopfzeile enthält neben Präsentationsaktionen nur Einstellungen und Vollbild
-als Utilities. `Einstellungen → Version und Updates` öffnet den bestehenden
-Versionshinweis. Bei manuellen Updates heißt der Eintrag `Version`. Kein
+als Utilities. `Einstellungen → Über Tafelraum` zeigt Logo, Version, Lizenz,
+GitHub und Feedback. Lizenztexte öffnen sich lokal im selben Dialog.
+Die Updateprüfung erscheint nur in Kanälen mit Updater. Kein
 separater Infobutton. Ein verfügbarer Updatefund markiert den
 Einstellungsbutton mit einem ruhigen Akzentpunkt sowie Tooltip/zugänglicher
 Beschreibung. Keine wiederkehrende Pulsanimation. Native Statusverwaltung bleibt
@@ -595,7 +596,7 @@ mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Tag / Nacht` i
 Speichern/Übernehmen-Schritt.
 Das Menü gruppiert `Darstellung` die Zeilen `Tag / Nacht` und
 `Sprache`; `Unterrichtsassistent` enthält je nach Profil ChatGPT, Agentenrechte und die optionale Medien-API. Ohne Einträge entfällt die Gruppe. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
-und `Version und Updates` beziehungsweise bei manuellen Updates `Version`. Keine leeren
+und `Über Tafelraum`. Keine leeren
 privaten Einträge, Karten oder zusätzlichen Untermenüs.
 
 Gemeinsame Einzüge und Kontrollbreiten, ruhige Gruppentitel,48-px-Ziele und

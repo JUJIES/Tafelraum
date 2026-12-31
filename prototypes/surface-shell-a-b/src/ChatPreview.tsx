@@ -172,7 +172,7 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
     {failed && <small role="alert">{t(pdf ? 'PDF konnte nicht geöffnet werden.' : 'Link konnte nicht geöffnet werden.')}</small>}
     {!waitingForImage && !open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
       onKeyDown={event => event.stopPropagation()} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-      <button type="button" className="action-button icon-only" aria-label={t('Schließen')} onClick={() => dialog.current?.close()}><X size={20}/></button>
+      <button type="button" className="action-button icon-only dialog-close" aria-label={t('Schließen')} onClick={() => dialog.current?.close()}><X size={20}/></button>
       <img src={src} alt={title}/>
     </dialog>}
   </>;

@@ -1,0 +1,103 @@
+[
+  {
+    "id": "start",
+    "title": "Welcome",
+    "cues": [
+      "goal",
+      "purpose",
+      "practice",
+      "bar"
+    ]
+  },
+  {
+    "id": "overview",
+    "title": "The three main areas",
+    "cues": [
+      "scenario",
+      "organize",
+      "teach",
+      "create",
+      "examples",
+      "tour"
+    ]
+  },
+  {
+    "id": "archive",
+    "title": "Lesson archive",
+    "cues": [
+      "archive",
+      "lesson"
+    ]
+  },
+  {
+    "id": "canvas",
+    "title": "Digital whiteboard",
+    "cues": [
+      "canvas"
+    ]
+  },
+  {
+    "id": "tools",
+    "title": "Tools",
+    "cues": [
+      "question",
+      "lead",
+      "tools"
+    ]
+  },
+  {
+    "id": "video",
+    "title": "Interactive presentation",
+    "cues": [
+      "video",
+      "lens",
+      "compare",
+      "play",
+      "solution",
+      "result"
+    ]
+  },
+  {
+    "id": "library",
+    "title": "Lesson materials",
+    "cues": [
+      "library",
+      "worksheet"
+    ]
+  },
+  {
+    "id": "room",
+    "title": "Room view",
+    "cues": [
+      "room",
+      "keySheet",
+      "view",
+      "answers",
+      "student"
+    ]
+  },
+  {
+    "id": "assistant",
+    "title": "Teaching assistant",
+    "cues": [
+      "origin",
+      "assistant"
+    ]
+  },
+  {
+    "id": "settings",
+    "title": "Settings",
+    "cues": [
+      "settings"
+    ]
+  },
+  {
+    "id": "recap",
+    "title": "Recap",
+    "cues": [
+      "recap",
+      "formats",
+      "bye"
+    ]
+  }
+]

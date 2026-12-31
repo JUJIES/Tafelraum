@@ -1,0 +1,133 @@
+/* Only teacher surfaces. Native prompts, classroom content and the full-screen
+   practice frame keep their own layout and interaction model. */
+:root {
+  --dialog-radius: 20px;
+  --popover-radius: 16px;
+  --dialog-inset: clamp(16px, 4vw, 24px);
+}
+
+:root :is(.shortcut-help, .interactive-reset-dialog, .lesson-chat-access,
+    .live-switch-dialog, .mobile-capture-dialog, .document-image-dialog,
+    .text-note-dialog, .chat-image-dialog) {
+  border-radius: var(--dialog-radius);
+  background: var(--toolbar);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+}
+
+:root :is(.interactive-reset-dialog, .lesson-chat-access, .live-switch-dialog,
+    .mobile-capture-dialog, .document-image-dialog, .text-note-dialog) {
+  padding: var(--dialog-inset);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+:root :is(.shortcut-help, .interactive-reset-dialog, .lesson-chat-access,
+    .live-switch-dialog, .mobile-capture-dialog, .document-image-dialog,
+    .lesson-dialog, .text-note-dialog, .chat-image-dialog)::backdrop,
+:root .interactive-reset-dialog-layer {
+  background: var(--focus-dim);
+  backdrop-filter: blur(3px);
+}
+
+:root :is(.settings-popover, .desktop-update-popover, .lesson-notes-popup,
+    .class-picker-popover, .agent-rights-popover, .live-host-panel,
+    .archive-context-menu, .clip-context-menu, .lesson-chat-menu, .chat-model-list,
+    .canvas-link-label-editor,
+    .image-crop-mode-menu, .embedded-app-popover, .tool-ink-options) {
+  border-radius: var(--popover-radius);
+  background-color: var(--toolbar);
+  box-shadow: var(--shadow-soft);
+}
+
+:root :is(.shortcut-help, .interactive-reset-dialog, .lesson-chat-access,
+    .live-switch-dialog, .mobile-capture-dialog, .document-image-dialog,
+    .lesson-picker-card) h2, .text-note-dialog label {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* The circle is painted by button-states.css, independently of the hit box. */
+:root button.dialog-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background-color: transparent;
+  cursor: pointer;
+}
+:root button.dialog-close svg { width: 20px; height: 20px; }
+:root button.dialog-close:is(:hover, :focus-visible) { color: var(--text); }
+/* A photo can have any contrast behind the close control. */
+:root .chat-image-dialog button.dialog-close { background-color: var(--toolbar); }
+
+:root :is(.interactive-reset-dialog__actions, .canvas-recovery-actions,
+    .text-note-dialog footer, .document-image-dialog footer, .live-switch-dialog > div) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+:root :is(.interactive-reset-dialog__actions, .canvas-recovery-actions,
+    .text-note-dialog footer, .document-image-dialog footer, .live-switch-dialog > div) > button,
+:root button:is(.desktop-update-check, .desktop-update-later, .chat-login-cancel,
+    .mobile-capture-start, .mobile-capture-stop, .chat-memory-reset, .dialog-action,
+    .live-host-session-action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  min-width: 48px;
+  max-width: 100%;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  background: var(--toolbar-strong);
+  color: var(--text);
+
+  &:is(.is-primary, .document-image-primary, .mobile-capture-start,
+      .live-host-primary, .desktop-update-check) {
+    background: var(--accent-strong);
+    color: var(--on-accent);
+    border-color: transparent;
+  }
+  &:is(.is-danger, .chat-memory-reset, .live-host-end) {
+    background: var(--danger);
+    color: var(--on-accent);
+    border-color: transparent;
+  }
+  &:is(:hover, :focus-visible):enabled {
+    outline: none;
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+  &:disabled { cursor: default; opacity: .48; }
+}
+
+.text-note-dialog textarea {
+  display: block;
+  width: min(65vw, 32rem);
+  max-width: 100%;
+  min-height: 6em;
+  margin: 16px 0;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  font: 20px/1.4 sans-serif;
+  color: var(--text);
+  background: var(--surface);
+}

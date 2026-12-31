@@ -5,8 +5,15 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+import teacherFeedback from '../prototypes/surface-shell-a-b/src-tauri/capabilities/teacher-feedback.json' with {type:'json'};
 import teacherAi from '../prototypes/surface-shell-a-b/src-tauri/capabilities/teacher-ai.json' with {type:'json'};
 import defaultCapability from '../prototypes/surface-shell-a-b/src-tauri/capabilities/default.json' with {type:'json'};
+
+function checkFeedback(capability, urls, identifier) {
+  assert.deepEqual(capability, {
+    identifier, windows: ['main'], local: false, remote: {urls}, permissions: ['allow-open-feedback-email'],
+  }, 'Invalid teacher feedback capability or origin');
+}
 
 function checkTeacherAi(capability, port) {
   assert.deepEqual(capability, {
@@ -24,6 +31,7 @@ function assertExactEntries(actual, expected, message) {
 
 export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}) {
   const release = selectDelivery(profile, config, catalog, platform);
+  assert.ok(!defaultCapability.permissions.includes('allow-open-feedback-email'), 'Room cannot open feedback');
   const capabilities = config.app?.security?.capabilities ?? [];
   // Public Mac and legacy personal builds use their checked-in default capability.
   // Tauri uses all capability files when the configured list is empty.
@@ -32,10 +40,11 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
     (profile === 'public' && (aiOverride || platform === 'win32'));
   if (!requiresOverride && Array.isArray(capabilities) && capabilities.length === 0) {
     checkTeacherAi(teacherAi, catalog.public.port);
+    checkFeedback(teacherFeedback, [`http://127.0.0.1:${catalog.public.port}/*`, 'http://127.0.0.1:5173/*'], 'teacher-feedback');
     return release;
   }
 
-  assert.ok(Array.isArray(capabilities) && capabilities.length === (aiOverride ? 2 : 1),
+  assert.ok(Array.isArray(capabilities) && capabilities.length === (aiOverride ? 3 : 2),
     'Expected isolated desktop capabilities for the selected origin');
   if (aiOverride) checkTeacherAi(capabilities[1], release.port);
   const [capability] = capabilities;
@@ -60,6 +69,7 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
     : defaultCapability.permissions;
   assertExactEntries(capability.permissions, permissions,
     'Desktop capability permissions do not match its channel');
+  checkFeedback(capabilities.at(-1), capability.remote.urls, 'teacher-feedback-channel');
   return release;
 }
 

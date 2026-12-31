@@ -19,9 +19,6 @@
   overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
 }
 .agent-rights-popover .agent-rights-modes {
   display: grid;

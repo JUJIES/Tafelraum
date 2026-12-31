@@ -1,9 +1,9 @@
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
-import {ChevronDown, ChevronRight, Globe, Smartphone, Trash2} from 'lucide-react';
+import {ChevronDown, ChevronRight, Globe, RefreshCw, Smartphone, Trash2} from 'lucide-react';
 import QRCode from 'qrcode';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {chatAction, lessonChatMode, useLessonChat, type LessonChat} from './lesson-chat-client';
-import {t} from './i18n';
+import {t, uiLanguageTag, useUiLocale} from './i18n';
 import {openExternalWebUrl} from './canvas/external-link';
 
 function DeviceLoginQr({url}: {url: string}) {
@@ -88,6 +88,8 @@ export function LessonChatSettings({chat, onAgentRights}: {
       <span>ChatGPT{status && <small id="chat-account-status" role="status">{status}</small>}</span>
       <span className="settings-option-switch" aria-hidden="true"><span/></span>
     </button>
+    {personal && chat.connected && chat.connectionId && !working &&
+      <ChatQuota key={'quota-' + chat.connectionId} connectionId={chat.connectionId} revision={chat.status?.quotaRevision}/>}
     {personal && <dialog ref={dialog} className="lesson-chat-access chat-login" aria-labelledby="chat-login-title"
       onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); cancel(); }}>
       <h2 id="chat-login-title">{t('Mit ChatGPT verbinden')}</h2>
@@ -138,6 +140,70 @@ export function LessonChatLabSettings() {
   </main>;
 }
 
+type QuotaWindow = {remaining: number; minutes: number | null; reset: number | null};
+
+function quotaLabel(minutes: number | null) {
+  if (!minutes) return t('Limit');
+  if (minutes === 10080) return t('Woche');
+  if (minutes > 1440 && minutes % 1440 === 0) return t('{0} Tage', minutes / 1440);
+  if (minutes % 60 === 0) return t('{0} Std.', minutes / 60);
+  return t('{0} Min.', minutes);
+}
+
+function ChatQuota({connectionId, revision}: {connectionId: string; revision?: number}) {
+  useUiLocale();
+  const [expanded, setExpanded] = useState(false);
+  const [windows, setWindows] = useState<QuotaWindow[]>();
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    setWindows(undefined);
+    void chatAction<{windows: QuotaWindow[]}>('quota', {}, connectionId, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      const now = Date.now();
+      const available = result.windows.filter(w => !w.reset || w.reset > now);
+      setWindows(available);
+      const reset = Math.min(...available.map(w => w.reset ?? Infinity));
+      if (Number.isFinite(reset)) {
+        timer = window.setTimeout(() => setRefresh(n => n + 1), Math.min(reset - now + 1000, 2147483647));
+      }
+    }).catch(() => { if (!controller.signal.aborted) setWindows([]); });
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [connectionId, revision, refresh]);
+
+  const label = t('Codex-Kontingent aktualisieren');
+  const locale = uiLanguageTag();
+  const resets = windows?.filter(w => w.reset !== null);
+  return <div className="chat-quota">
+    <button className="settings-option quota-summary" type="button" aria-expanded={expanded}
+      onClick={() => setExpanded(open => !open)}>
+      <span role="status">
+        <span className="quota-label">{t('Codex · verbleibend')}</span>
+        {!windows ? <span>{t('Wird geladen …')}</span> : !windows.length ? <span>{t('Derzeit nicht verfügbar')}</span>
+          : windows.map(({minutes, remaining}, index) =>
+            <span className="quota-row" key={index} data-level={remaining < 10 ? 'danger' : remaining <= 30 ? 'warning' : 'success'}>
+              <span>{quotaLabel(minutes)}</span>
+              <span className="quota-track" aria-hidden="true"><span style={{width: remaining + '%'}}/></span>
+              <strong>{(remaining / 100).toLocaleString(locale, {style: 'percent', maximumFractionDigits: 1})}</strong>
+            </span>)}
+      </span>
+      {expanded ? <ChevronDown size={20} aria-hidden="true"/> : <ChevronRight size={20} aria-hidden="true"/>}
+    </button>
+    {expanded && <div className="quota-details">
+      {!!resets?.length && <div className="quota-times">
+        <strong>{t('Erneuerung')}</strong>
+        {resets.map(({minutes, reset}, index) => <div key={index}>
+          <span>{quotaLabel(minutes)}</span>
+          <time>{new Date(reset!).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time>
+        </div>)}
+      </div>}
+      <button className="settings-option" type="button" disabled={!windows} aria-label={label} title={label}
+        onClick={() => setRefresh(n => n + 1)}>{t('Aktualisieren')}<RefreshCw size={17} aria-hidden="true"/></button>
+    </div>}
+  </div>;
+}
+
 function WebsiteAccess({connectionId, busy}: {connectionId: string; busy: boolean}) {
   const [origins, setOrigins] = useState<string[]>();
   const [working, setWorking] = useState(false);
@@ -169,8 +235,8 @@ function WebsiteAccess({connectionId, busy}: {connectionId: string; busy: boolea
         {confirm === origin && <>
           <p>{t('Gespeicherte Sitzung und Passwort für diese Website auf diesem Mac entfernen?')}</p>
           <div className="lesson-chat-approval-actions">
-            <button type="button" className="action-button" onClick={() => setConfirm('')}>{t('Abbrechen')}</button>
-            <button type="button" className="action-button" disabled={working || busy} onClick={() => void load(origin)}>{t('Entfernen')}</button>
+            <button type="button" className="dialog-action" onClick={() => setConfirm('')}>{t('Abbrechen')}</button>
+            <button type="button" className="dialog-action is-danger" disabled={working || busy} onClick={() => void load(origin)}>{t('Entfernen')}</button>
           </div>
         </>}
       </div>)}

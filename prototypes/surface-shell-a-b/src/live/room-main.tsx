@@ -35,7 +35,7 @@ import type { RoomHistoryCommand, RoomHistoryState } from './room-history';
 import type { RoomMedia } from './room-media';
 import type { RoomObjectCommand, RoomObjectGeometry, RoomVisibleObject } from './room-object-edit';
 import { createHostPointerChannel } from './host-pointer-channel';
-import { canvasBackgrounds, type Theme, type ThemeVariant } from '../theme-preferences';
+import { roomTheme } from '../theme-preferences';
 import { applyInkPreviewPatch, parseHostPointer, type InkPreviewPatch, type Scene, type Viewport, type HostPointer, type LiveInteractiveMaterial } from '../../../../shared/live-canvas/protocol';
 import type { RoomMaterialEdit, RoomMaterialStateCommand } from './room-material-state';
 import '@excalidraw/excalidraw/index.css';
@@ -577,11 +577,9 @@ function RoomView() {
     setInkError(null);
     channelRef.current.postMessage({type:'history',channel:channelId,generation:current.generation,action} satisfies RoomHistoryCommand);
   };
-  const palette=(Object.entries(canvasBackgrounds) as [Theme,Record<ThemeVariant,string>][]) 
-    .flatMap(([theme,variants])=>(Object.entries(variants) as [ThemeVariant,string][])
-      .map(([variant,background])=>({theme,variant,background})))
-    .find(({background})=>background.toLowerCase()===scene?.background.toLowerCase());
-  const currentPenColors=penColors[palette?.theme??(scene&&/^#[0-4][0-9a-f][0-4][0-9a-f][0-4][0-9a-f]$/i.test(scene.background)?'dark':'light')];
+  const theme = roomTheme(scene?.background);
+  const darkInkPalette = scene && /^#[0-4][0-9a-f][0-4][0-9a-f][0-4][0-9a-f]$/i.test(scene.background);
+  const currentPenColors = penColors[darkInkPalette ? 'dark' : theme];
   const penColor=currentPenColors.find(color=>color.id===penColorId)??currentPenColors[0];
   const markerColor=markerColors.find(color=>color.id===markerColorId)??markerColors[0];
   const inkColor=tool==='marker'?markerColor.value:penColor.value;
@@ -633,7 +631,7 @@ function RoomView() {
     const note=noteAt(event);
     if(note){event.preventDefault();event.stopPropagation();openNote(note);}
   }} className={`room-view${fullscreen?' is-fullscreen':''}${mediaFullscreen?' is-video-fullscreen':''}${cameraIndependent?' is-camera-independent':''}${toolsOpen&&tool!=='hand'?' is-inking':''}`}
-    data-theme={palette?.theme??'light'} data-theme-variant={palette?.variant??'calm'}>
+    data-theme={theme}>
     {noteDraft?.textContent&&<TextNoteEditor initial={noteDraft.textContent.originalText??noteDraft.textContent.text}
       draft={noteDrafts.current.get(noteDraft.id)?.text}
       onDraftChange={text=>noteDrafts.current.set(noteDraft.id,{original:noteDraft,text})}

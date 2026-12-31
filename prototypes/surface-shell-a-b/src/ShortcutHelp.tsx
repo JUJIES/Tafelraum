@@ -38,7 +38,7 @@ export function ShortcutHelp() {
         event.stopPropagation();
         if (event.key === "Escape") { event.preventDefault(); dialog.current?.close(); }
       }}>
-      <header><h2 id="shortcut-help-title">{t("Tastenkürzel")}</h2><button type="button" className="action-button icon-only" aria-label={t("Tastenkürzel schließen")} onClick={() => dialog.current?.close()}><X size={22}/></button></header>
+      <header><h2 id="shortcut-help-title">{t("Tastenkürzel")}</h2><button type="button" className="action-button icon-only dialog-close" aria-label={t("Tastenkürzel schließen")} onClick={() => dialog.current?.close()}><X size={22}/></button></header>
       <div className="shortcut-help__body">
         {groups.map(group => <section key={group.title}><h3>{t(group.title)}</h3><dl>{group.rows.map(([label, keys]) => <div key={label}><dt>{t(label)}</dt><dd><kbd>{t(keys)}</kbd></dd></div>)}</dl></section>)}
         <p>{t("Werkzeugkürzel gelten auf der Arbeitsfläche, nicht während der Texteingabe.")}</p>

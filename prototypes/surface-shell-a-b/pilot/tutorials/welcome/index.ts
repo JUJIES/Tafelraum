@@ -7,16 +7,25 @@ import type { Tutorial, TutorialSession } from '../../tutorial';
 import { middle } from '../../timeline';
 import { guideActions, materialGrip, setArchiveOpen } from '../../actions';
 import { find, targets, toolbarIcons } from '../../targets';
+import { getUiLocale, t } from '../../../src/i18n';
+import englishChapters from './en/chapters.json';
+import englishLines from './en/narration.json';
+import speechTiming from './en/sync.json';
+import englishSheet from './assets/en/sheet-preview.png';
+import englishCover from './assets/en/observation.png';
 import chapters from './chapters.json';
 import timing from './timing.json';
 import pauseAfterMs from './pauseAfterMs.json';
 import { welcomeChat } from './welcome-chat';
-import lines from './narration.json';
-import sheetImage from './assets/glasbogen/blatt.png';
+import germanLines from './narration.json';
+import germanSheet from './assets/glasbogen/blatt.png';
 import cover from './assets/beobachtung.png';
 import { board } from './board';
 import { Overlay } from './overlay';
 
+const english = getUiLocale() === 'en';
+const lines = english ? englishLines : germanLines;
+const sheetImage = english ? englishSheet : germanSheet;
 const { side, picker, panel, material, marker, room, fit, canvas, archiveToggle } = targets;
 const worksheet = targets.row(board.sheetPath);
 const keySheet = targets.row(board.keyPath);
@@ -53,11 +62,11 @@ function create(): TutorialSession {
     showModels = visible;
     listeners.forEach(notify => notify());
   };
-  const prompt = lines.create.slice(lines.create.indexOf(': ') + 2);
+  const prompt = english ? 'Plan a lesson on the three states of water.' : lines.create.slice(lines.create.indexOf(': ') + 2);
 
   return {
     practiceChat: {
-      ...welcomeChat(),
+      ...welcomeChat(english ? 'en' : 'de'),
       modelPreview: {
         subscribe(notify) {
           listeners.add(notify);
@@ -843,12 +852,13 @@ export default {
   aiNarration: true,
   order: 0,
   initialLessonId: 'lesson-start',
-  title: 'Willkommen im Tafelraum',
-  summary: 'Die Grundfunktionen von Tafelraum im Überblick',
-  intro:
-    'Hol dir einen kurzen Überblick über Tafelraum. An einer Beispielstunde siehst du, wie du Unterricht organisierst, Materialien erstellst und auf der digitalen Tafel präsentierst. Deine eigene Tafel bleibt unverändert.',
-  duration: 'ca. 8 Min.',
-  images: [{ src: cover, alt: 'Ein Glas mit Eiswürfeln und Tropfen an der Außenseite.' }],
+  get title() { return t('Willkommen im Tafelraum'); },
+  get summary() { return t('Die Grundfunktionen von Tafelraum im Überblick'); },
+  get intro() { return t('Hol dir einen kurzen Überblick über Tafelraum. An einer Beispielstunde siehst du, wie du Unterricht organisierst, Materialien erstellst und auf der digitalen Tafel präsentierst. Deine eigene Tafel bleibt unverändert.'); },
+  get duration() { return getUiLocale() === 'en' ? 'About 7 minutes' : 'ca. 8 Min.'; },
+  get images() {
+    return [{ src: getUiLocale() === 'en' ? englishCover : cover, alt: t('Ein Glas mit Eiswürfeln und Tropfen an der Außenseite.') }];
+  },
   lines,
   // Sentence starts after the first, measured in the approved German takes.
   sentenceStarts: {
@@ -867,7 +877,14 @@ export default {
   },
   pauseAfterMs,
   effects: { click: clickSound, drop: dropSound, key1, key2, key3 },
-  audio: import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?url', import: 'default' }),
-  chapters,
+  audio: english
+    ? Object.fromEntries(Object.entries(import.meta.glob<string>('./en/audio/*.mp3', { eager: true, query: '?url', import: 'default' }))
+        .map(([path, url]) => [path.replace('./en/', './'), url]))
+    : import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?url', import: 'default' }),
+  chapters: english ? englishChapters : chapters,
+  ...(english && {
+    wordMs: 215,
+    speechTiming,
+  }),
   create,
 } satisfies Tutorial;

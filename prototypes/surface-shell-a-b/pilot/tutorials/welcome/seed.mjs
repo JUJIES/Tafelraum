@@ -4,14 +4,31 @@ import { join } from 'node:path';
 import { ensureLessonMaterialBases } from '../../../archive-server.mjs';
 import { snapshotPracticeMaterial } from '../../practice-material.mjs';
 
-export const germanLesson = {
+const germanLesson = {
   source: new URL('./assets/', import.meta.url),
   lessonId: 'lesson-water', classLabel: '8b', subject: 'Physik', series: 'Wärmelehre',
   title: 'Das Glas mit Eiswürfeln', sheet: 'glasbogen', presentation: 'wasserwelten-v12',
   intro: 'einstieg.png', observation: 'beobachtung.png', answers: 'loesungen.pdf',
 };
 
-export async function seed(archive, data, examples, lessonData = germanLesson) {
+export const lessons = {
+  de: germanLesson,
+  en: {
+    source: new URL('./assets/en/', import.meta.url),
+    lessonId: 'lesson-water-en', classLabel: '8B', subject: 'Physics', series: 'Heat',
+    title: 'The glass of ice water', sheet: 'cold-glass', presentation: 'water-world',
+    intro: 'question.png', observation: 'observation.png', answers: 'answer-key.pdf',
+  },
+};
+
+// The guided player addresses a fixed lesson in its isolated archive.
+// The hosted demo keeps distinct IDs so both languages can coexist.
+export function seed(archive, data, examples, locale = 'de') {
+  const lesson = locale === 'en' ? lessons.en : lessons.de;
+  return seedLesson(archive, data, examples, { ...lesson, lessonId: 'lesson-water' });
+}
+
+export async function seedLesson(archive, data, examples, lessonData) {
   const { source, lessonId, classLabel, subject, series, title, sheet, presentation, intro, observation, answers } = lessonData;
   const classId = 'class-8b',
     subjectId = 'subject-physics',

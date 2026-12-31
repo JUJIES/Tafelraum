@@ -181,8 +181,8 @@ werden weiterhin nie exportiert.
 ### Gemeinsame UI-Pflege (30.10.2026)
 
 Room-Einklappen und Versionseinstieg werden in den gemeinsamen Komponenten
-gepflegt und unverändert exportiert. Einstellungen zeigen `Version und Updates` oder `Version` entsprechend dem
-nativen Auslieferungskanal. Offizielle Public-Pakete und Kollegenpakete bieten
+gepflegt und unverändert exportiert. Alle Kanäle zeigen `Über Tafelraum`. Der native Auslieferungskanal
+bestimmt, ob die Updateprüfung darin verfügbar ist. Offizielle Public-Pakete und Kollegenpakete bieten
 ihren jeweils getrennten Updater; manuelle Public-Builds bleiben manuell. `npm run test:ui-settings` prüft beide Profile mit demselben Browserflow.
 Der lokale Kandidat unter `output/ui-settings-public-final/source/` enthält
 diese Änderungen; kein Git-Remote, Upload oder installierter Appaustausch.

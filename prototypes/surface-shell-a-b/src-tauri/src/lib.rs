@@ -35,6 +35,8 @@ mod chat_audio;
 mod canvas_snapshot;
 
 mod system_open;
+mod system_version;
+use system_version::operating_system;
 mod teacher_ai;
 mod approved_app;
 mod desktop_release;
@@ -92,6 +94,7 @@ struct UpdateState {
 #[serde(rename_all = "camelCase")]
 struct UpdateOverview {
     current_version: String,
+    operating_system: &'static str,
     available_version: Option<String>,
     phase: &'static str,
     update_channel: &'static str,
@@ -146,6 +149,7 @@ impl UpdateState {
         let release = app.state::<DesktopRelease>();
         UpdateOverview {
             current_version: app.package_info().version.to_string(),
+            operating_system: operating_system(),
             available_version: self
                 .available_update
                 .lock()
@@ -416,6 +420,21 @@ fn restore_pan_cursor(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
+fn feedback_email_url(window: &str, version: &str, system: &str) -> Result<String, String> {
+    if window != "main" {
+        return Err("Nur die Lehreransicht kann eine Feedback-E-Mail öffnen.".into());
+    }
+    let subject = format!("Tafelraum Feedback {version} ({system})");
+    let encoded = url::form_urlencoded::byte_serialize(subject.as_bytes()).collect::<String>().replace('+', "%20");
+    Ok(format!("mailto:mail@jujies.app?subject={encoded}"))
+}
+
+#[tauri::command]
+fn open_feedback_email(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
+    let url = feedback_email_url(window.label(), &app.package_info().version.to_string(), operating_system())?;
+    system_open::open(std::ffi::OsStr::new(&url))
+}
+
 #[tauri::command]
 fn open_external_web_url(url: String) -> Result<(), String> {
     let parsed = validate_external_web_url(&url)?;
@@ -543,8 +562,23 @@ fn validate_external_web_url(url: &str) -> Result<Url, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_external_web_url};
+    use super::{feedback_email_url, validate_external_web_url};
 
+    #[test]
+    fn feedback_subject_preserves_build_metadata() {
+        assert_eq!(
+            feedback_email_url("main", "1.2.3-beta+42", "macOS 26.2").unwrap(),
+            "mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42%20%28macOS%2026.2%29"
+        );
+    }
+
+
+    #[test]
+    fn feedback_rejects_room_and_unknown_windows() {
+        for label in ["room-canvas", "other", "main-copy"] {
+            assert!(feedback_email_url(label, "1.2.3", "macOS").is_err());
+        }
+    }
 
     #[test]
     fn teacher_approval_only_evaluates_bounded_ids_and_hashes() {
@@ -905,6 +939,7 @@ pub fn run() {
             canvas_snapshot::capture_teacher_canvas,
             restore_pan_cursor,
             open_external_web_url,
+            open_feedback_email,
             room_display_inventory,
             room_display_transition,
             open_room_canvas,

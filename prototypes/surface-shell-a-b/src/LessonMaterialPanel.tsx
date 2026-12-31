@@ -560,7 +560,7 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
               />
               <button type="submit" disabled={!linkValue.trim() || linkSaving}>{t("Hinzufügen")}</button>
               <button
-                className="lesson-material-link-close"
+                className="lesson-material-link-close dialog-close"
                 type="button"
                 aria-label={t("Linkeingabe schließen")}
                 title={t("Linkeingabe schließen")}

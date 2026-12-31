@@ -807,8 +807,11 @@ try {
           const before = measure();
           document.querySelector('.toolbar-visibility-button').click();
           await new Promise(requestAnimationFrame);
-          const slide = workspace.getAnimations().find(animation => animation.transitionProperty === '--dock-' + edge);
-          if (!slide) throw Error('Missing dock transition at ' + edge);
+          // The dock animates a number. CSS resolves the length once at the current page zoom.
+          const property = `--dock-${edge}-px`;
+          const animations = workspace.getAnimations();
+          const slide = animations.find(animation => animation.transitionProperty === property);
+          if (!slide) throw Error(`Missing ${property} transition. Active: ${animations.map(a => a.transitionProperty).join(', ') || 'none'}`);
           slide.pause();
           slide.currentTime = slide.effect.getTiming().duration / 2;
           const during = measure();
@@ -906,7 +909,6 @@ try {
         artifacts: [{id: 'task', kind: 'interactive', title: 'Beobachtungsauftrag', status: 'ready'},
           {id: 'film', kind: 'video', title: 'Versuchsfilm', status: 'ready'}]});
       await page.setViewportSize({width: 1920, height: 1080});
-      await page.evaluate(() => localStorage.setItem('surface-lab-theme-variants-v1', JSON.stringify({dark: 'clear'})));
       await page.reload();
       await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
       assert.deepEqual(issues, []);
@@ -939,7 +941,6 @@ try {
       const painted = await painting.evaluate(node => node.toDataURL());
       await page.keyboard.press('Escape');
       await edge.click();
-      // Reload changed the theme variant. Compare controls in the same palette.
       const currentHighlight = await iconHover(page.locator('.settings-trigger'));
       assert.equal(await iconHover(button('Arbeitsbereich öffnen')), currentHighlight);
       await button('Arbeitsbereich öffnen').click();

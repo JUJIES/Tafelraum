@@ -192,6 +192,42 @@ test('real Public, colleagues and QA capabilities preserve their window and perm
   await assert.rejects(readDesktopRelease(root, macQa), /permissions/);
 });
 
+test('feedback is restricted to the teacher window on each delivery origin', async () => {
+  const permission = 'allow-open-feedback-email';
+  const base = await readConfig('capabilities/default.json');
+  assert.ok(!base.permissions.includes(permission));
+  const feedback = await readConfig('capabilities/teacher-feedback.json');
+  assert.deepEqual(feedback, {
+    identifier:'teacher-feedback', windows:['main'], local:false,
+    remote:{urls:['http://127.0.0.1:49318/*','http://127.0.0.1:5173/*']}, permissions:[permission],
+  });
+  for (const name of ['colleagues-release', 'macos-development', 'macos-qa', 'lesson-chat-qa',
+    'windows', 'windows-qa', 'windows-installer-qa', 'windows-update-qa']) {
+    const patch = await readConfig(`tauri.${name}.conf.json`);
+    const value = name === 'windows' ? {...await readConfig('tauri.conf.json'), ...patch} : patch;
+    const platform = name.startsWith('windows') ? 'win32' : 'darwin';
+    const validate = config => desktopReleaseIdentity('public', config, catalog, {platform});
+    validate(value);
+    const caps = value.app.security.capabilities;
+    assert.deepEqual(caps.filter(cap => cap.permissions.includes(permission)).map(cap => cap.windows), [['main']], name);
+    for (const mutate of [
+      cap => cap.windows.push('room-canvas'),
+      cap => cap.webviews = ['*'],
+      cap => cap.local = true,
+      cap => cap.remote.urls.push('http://127.0.0.1:9999/*'),
+      cap => cap.permissions = [],
+      cap => cap.permissions.push('core:default'),
+    ]) {
+      const bad = structuredClone(value);
+      mutate(bad.app.security.capabilities.at(-1));
+      assert.throws(() => validate(bad), /feedback/, name);
+    }
+    const shared = structuredClone(value);
+    shared.app.security.capabilities[0].permissions.push(permission);
+    assert.throws(() => validate(shared), /permissions/, name);
+  }
+});
+
 test('the Mac Keychain command only belongs to the main window on its own channel',async()=>{
   for(const [cap,port] of [[await readConfig('capabilities/teacher-ai.json'),49318],[colleagues.app.security.capabilities[1],49317]]){
     assert.deepEqual(cap.windows,['main']);

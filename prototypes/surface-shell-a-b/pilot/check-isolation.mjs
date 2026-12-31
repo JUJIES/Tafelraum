@@ -75,10 +75,10 @@ async function check(engine, previewUrl, teacherTitle) {
     await page.getByRole('switch', { name: dark ? 'Dunkles Design aktivieren' : 'Helles Design aktivieren' }).click();
     await button(page, 'Einstellungen').click();
     const palette = (ui) => ui.locator('html').evaluate((root) => [
-      root.dataset.theme, root.dataset.themeVariant, getComputedStyle(root).getPropertyValue('--canvas'),
+      root.dataset.theme, getComputedStyle(root).getPropertyValue('--canvas').trim(),
     ]);
     const expected = await palette(page);
-    assert.deepEqual(expected.slice(0, 2), dark ? ['dark', 'clear'] : ['light', 'calm']);
+    assert.deepEqual(expected, dark ? ['dark', '#27292c'] : ['light', '#efe8da']);
     const parent = new URL(page.url()).origin;
     const boardPath = '/lessons/lesson-start/board';
     const saved = page.waitForResponse(

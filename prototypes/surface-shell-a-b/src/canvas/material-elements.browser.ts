@@ -21,3 +21,21 @@ export function materialElementsFixture() {
   const restored = restoreElements(serialized.elements,null);
   return {images,media,links,restored};
 }
+
+// Older boards store colours on both linked elements. Exercise the same
+// restoration and theme pass as the board, including a hand-styled link.
+export async function restoredLinkFixture() {
+  const {applyThemeInk} = await import("./canvas-scene-theme");
+  const pair = (x: number, textColor: string) => {
+    const [box, text] = f.createCanvasLinkElements({label:'Quelle',url:'https://example.org'},x,60,'light');
+    return [{...box, backgroundColor:'#f2f6ef', strokeColor:'#c3c9c2'}, {...text, strokeColor:textColor}];
+  };
+  const saved = [...pair(50,'#202e24'), ...pair(400,'#dd1144')];
+  const reopen = (elements: Parameters<typeof serializeAsJSON>[0]) =>
+    restoreElements(JSON.parse(serializeAsJSON(elements, {}, {}, 'local')).elements, null);
+  const restored = reopen(saved);
+  const dark = applyThemeInk(restored, 'dark');
+  const light = applyThemeInk(reopen(dark), 'light');
+  return [saved, restored, dark, light].map(elements => elements.map(
+    ({id, x, y, link, backgroundColor, strokeColor}) => ({id, x, y, link, backgroundColor, strokeColor})));
+}

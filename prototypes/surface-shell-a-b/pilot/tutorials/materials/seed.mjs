@@ -2,13 +2,13 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureLessonMaterialBases } from '../../../archive-server.mjs';
 
-export async function seed(archive, data) {
+export async function seed(archive, data, _examples, locale) {
   const lesson = {
     id: 'lesson-day-night',
     classId: 'class-start',
     subjectId: 'subject-start',
     seriesId: 'series-start',
-    title: 'Tag und Nacht',
+    title: locale === 'en' ? 'Day and night' : 'Tag und Nacht',
     metadata: { scheduledFor: null },
     seed: { prompt: '', showTransportImage: false },
   };

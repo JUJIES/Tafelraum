@@ -31,12 +31,12 @@ function Popup({ anchor, title, onClose, children }: { anchor: NotesAnchor; titl
     };
     // Opening pointer must finish before installing the outside-click handler.
     const timer = setTimeout(() => document.addEventListener('pointerdown', outside), 0);
-    root.current?.focus();
+    root.current?.querySelector<HTMLButtonElement>('.dialog-close')?.focus();
     return () => { clearTimeout(timer); document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', place); previous?.focus(); };
   }, [anchor]);
   return createPortal(<div ref={root} className="lesson-notes-popup" role="dialog" aria-label={title} tabIndex={-1}
     style={position} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
-    <header><strong>{title}</strong><button type="button" aria-label={t("Schließen")} onClick={onClose}><X size={18}/></button></header>{children}
+    <header><strong>{title}</strong><button type="button" className="dialog-close" aria-label={t("Schließen")} onClick={onClose}><X size={18}/></button></header>{children}
   </div>, document.querySelector(".app-shell") ?? document.querySelector("#root") ?? document.body);
 }
 

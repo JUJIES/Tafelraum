@@ -2,21 +2,13 @@
 // starts after the reveal, with a blank worksheet and no rehearsal adapters.
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {seed, germanLesson} from '../prototypes/surface-shell-a-b/pilot/tutorials/welcome/seed.mjs';
+import {seedLesson, lessons} from '../prototypes/surface-shell-a-b/pilot/tutorials/welcome/seed.mjs';
 
-export const lessons = {
-  de: germanLesson,
-  en: {
-    source: new URL('./english/', import.meta.url),
-    lessonId: 'lesson-water-en', classLabel: '8B', subject: 'Physics', series: 'Heat',
-    title: 'The glass of ice water', sheet: 'cold-glass', presentation: 'water-world',
-    intro: 'question.png', observation: 'observation.png', answers: 'answer-key.pdf',
-  },
-};
+export { lessons };
 
 export async function addCondensation(root, archive, data) {
   const packages = new Map();
-  await seed(root, archive, packages, data);
+  await seedLesson(root, archive, packages, data);
   const lesson = archive.catalog.lessons.find(item => item.id === data.lessonId);
   const base = lesson.materialBasis.archivePath;
   const path = join(root,base,'../board/scene.json');

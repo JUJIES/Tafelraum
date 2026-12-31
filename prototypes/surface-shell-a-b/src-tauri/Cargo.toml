@@ -36,11 +36,12 @@ url = "2"
 tempfile = "3"
 webview2-com = "0.39"
 windows-core = "0.62"
+winreg = "0.55"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Public WKFrameInfo/evaluateJavaScript API for the bounded Room fullscreen relay.
 # These framework bindings are already used transitively by Wry.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSCursor", "NSPrintInfo", "NSPrintOperation", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString", "NSURL", "NSURLRequest"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSProcessInfo", "NSString", "NSURL", "NSURLRequest"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentWorld", "WKFrameInfo", "WKScriptMessage", "WKScriptMessageHandler", "WKUserContentController", "WKWebView", "WKWebViewConfiguration"] }

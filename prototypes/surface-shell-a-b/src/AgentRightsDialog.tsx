@@ -239,7 +239,7 @@ export function AgentRightsDialog({chat, trigger, onClose}: {
     onClose={onClose} onKeyDown={event => event.stopPropagation()}>
     <header className="agent-rights-header">
       <h2 id="agent-rights-title">{t('Agentenrechte')}</h2>
-      <button type="button" className="action-button icon-only" aria-label={t('Schließen')} title={t('Schließen')} autoFocus
+      <button type="button" className="action-button icon-only dialog-close" aria-label={t('Schließen')} title={t('Schließen')} autoFocus
         onClick={() => dialog.current?.close()}><X size={20} aria-hidden="true"/></button>
     </header>
     <Rights key={`${chat.connected}/${chat.connectionId ?? ''}`} chat={chat}/>

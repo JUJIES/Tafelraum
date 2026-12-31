@@ -191,7 +191,7 @@ import {
   sameCanvasMaterialUsage,
   type CanvasMaterialUsage,
 } from "./material-usage";
-import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences";
+import { canvasBackgrounds } from "../theme-preferences";
 import { automaticTextColor, canvasBackgroundAtPoint, isNeutralTextColor } from "./text-background-color";
 import { getShapeColor, getShapeFillMode, isBasicShapeElement, shapeTextColor } from "./shape-colors";
 import { layoutRichText, rebaseRichText, richTextFromNative } from "./rich-text";
@@ -339,7 +339,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     recoveryRequest.current = { lessonId, choice };
     return choice;
   }, [lessonId]);
-  const resolvedCanvasBackgroundColor = requestedCanvasBackgroundColor ?? canvasBackgrounds[theme][defaultThemeVariants[theme]];
+  const resolvedCanvasBackgroundColor = requestedCanvasBackgroundColor ?? canvasBackgrounds[theme];
   const [clips, setClips] = useState<PresentationClip[]>([]);
   const clipsRef = useRef<PresentationClip[]>([]);
   const agentClipCommit = useRef<((clips: PresentationClip[]) => void) | null>(null);
@@ -1987,7 +1987,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           case 'audio':return [createAudioElement(material.asset,x,y)];
           case 'video':return [createVideoElement(material.asset,x,y)];
           case 'youtube':return [createYouTubeElement(material.asset,x,y)];
-          case 'link':return [...createCanvasLinkElements(material.asset,x,y,theme,api.getAppState().viewBackgroundColor)];
+          case 'link':return [...createCanvasLinkElements(material.asset,x,y,theme)];
           case 'images':return createImageElements(material.assets,x,y);
           case 'interactive':{const a=material.asset;const size=interactiveHtmlMaterialSize(a);return [createInteractiveHtmlElement(a,x,y,size)];}
         }
@@ -2259,7 +2259,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
   useEffect(() => {
     if (!api) return;
-    const elements = applyThemeInk(api.getSceneElements(), theme, resolvedCanvasBackgroundColor);
+    const elements = applyThemeInk(api.getSceneElements(), theme);
     const editing = api.getAppState().editingTextElement;
     const nextEditing = editing && elements.find(element => element.id === editing.id);
     api.updateScene({

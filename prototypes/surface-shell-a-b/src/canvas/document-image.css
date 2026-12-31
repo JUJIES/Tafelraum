@@ -1,5 +1,5 @@
-.document-image-dialog { box-sizing: border-box; width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
-.document-image-dialog::backdrop { background: var(--focus-dim); }
+.document-image-dialog { box-sizing: border-box; width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+
 .document-image-dialog h2 { margin: 0 0 16px; font-size: 20px; }
 .document-image-dialog button { font: inherit; color: var(--text); background: var(--toolbar); border: 1px solid var(--line-strong); border-radius: 8px; min-height: 48px; }
 .document-image-dialog button { padding: 8px 14px; cursor: pointer; }
@@ -18,7 +18,7 @@
 .document-image-dialog p { font-size: 14px; line-height: 1.5; color: var(--text-muted); }
 .document-image-dialog p[role="alert"] { color: var(--danger); }
 .document-image-dialog footer { justify-content: end; margin-top: 16px; position: sticky; bottom: 0; padding: 12px 0 0; background: var(--surface); }
-.document-image-dialog .document-image-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
 .document-image-loading { min-height: 240px; display: flex; align-items: center; justify-content: center; gap: 12px; }
 .document-image-loading svg { animation: document-image-spin 1.2s linear infinite; }
 @keyframes document-image-spin { to { transform: rotate(360deg); } }

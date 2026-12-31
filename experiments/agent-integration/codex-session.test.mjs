@@ -473,3 +473,70 @@ test('personal memory survives restart under the same verified login and ends on
   await b.session.disconnect();
   assert.deepEqual(await readdir(directory), []);
 });
+
+test('quota uses only the Codex bucket and refreshes on changed limits without exposing account details', async () => {
+  const primary = {usedPercent: 28, windowDurationMins: 300, resetsAt: 2100000000};
+  const secondary = {usedPercent: 100, windowDurationMins: 10080, resetsAt: null};
+  const codex = {limitId: 'codex', planType: 'plus', primary, secondary, credits: {balance: 'private'}};
+  let reply = {rateLimits: {limitId: 'other', primary}, rateLimitsByLimitId: {codex}};
+  const f = fixture({'account/rateLimits/read': () => reply});
+  await f.session.begin();
+  await f.complete();
+  const {readQuota} = f.grants[0];
+  assert.ok(!f.calls.includes('account/rateLimits/read'));
+  assert.deepEqual(await readQuota(), [{remaining: 72, minutes: 300, reset: 2100000000000},
+    {remaining: 0, minutes: 10080, reset: null}]);
+  const event = 'rpc:account/rateLimits/updated';
+  f.rpc.events.emit(event, {rateLimits: reply.rateLimits});
+  f.rpc.events.emit(event, {rateLimits: codex});
+  assert.equal(f.session.status().quotaRevision, undefined);
+  reply = {rateLimits: {secondary, planType: 'prolite'}};
+  f.rpc.events.emit(event, reply);
+  assert.equal(f.session.status().quotaRevision, 1);
+  assert.doesNotMatch(JSON.stringify(f.session.status()), /remaining|credits|prolite|usedPercent/);
+  assert.deepEqual(await readQuota(), [{remaining: 0, minutes: 10080, reset: null}]);
+  reply = {rateLimits: {primary: {...primary, resetsAt: 1}, secondary: {usedPercent: -1}}};
+  assert.deepEqual(await readQuota(), []);
+  reply = {rateLimits: {limitId: 'other', primary}};
+  assert.deepEqual(await readQuota(), []);
+  reply = {rateLimits: {primary: {usedPercent: 0}}};
+  assert.deepEqual(await readQuota(), [{remaining: 100, minutes: null, reset: null}]);
+  await f.session.close();
+  assert.equal(f.rpc.events.listenerCount(event), 0);
+});
+
+test('quota ignores delayed responses after disconnect and leaves login intact on read failures', async () => {
+  const pending = Promise.withResolvers();
+  let delayed = false;
+  const f = fixture({'account/rateLimits/read': () => {
+    if (delayed) return pending.promise;
+    throw Error('unavailable');
+  }});
+  await f.session.begin();
+  await f.complete();
+  const {readQuota} = f.grants[0];
+  await assert.rejects(readQuota());
+  assert.equal(f.session.status().phase, 'connected');
+  delayed = true;
+  const reading = readQuota();
+  await flush();
+  await f.session.close();
+  pending.resolve({rateLimits: {primary: {usedPercent: 10}}});
+  await assert.rejects(reading);
+});
+
+test('quota discards a response when the workspace changes during the read', async () => {
+  let current = account;
+  const f = fixture({
+    'account/read': () => current,
+    'account/rateLimits/read': () => {
+      current = {...account, workspaceRouting: {chatgptAccountId: 'other-workspace'}};
+      return {rateLimits: {primary: {usedPercent: 10}}};
+    },
+  });
+  await f.session.begin();
+  await f.complete();
+  await assert.rejects(f.grants[0].readQuota());
+  current = account;
+  await f.session.close();
+});

@@ -1051,6 +1051,8 @@ async function exerciseFirstAccount(t) {
         async request(method, params) {
           if (method === 'account/login/start' && params.type === 'chatgptDeviceCode') return {
             type: params.type, verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-1234', loginId: 'attempt'};
+          if (method === 'account/rateLimits/read' && !rpc.offline) return {
+            rateLimits: {primary: {usedPercent: 30, windowDurationMins: 300}, credits: {balance: 'private'}}};
           if (method === 'account/read') return rpc.user ? {account: {type: 'chatgpt', email: rpc.user === 'Account A' ? 'a@example.test' : 'b@example.test'},
             userId: rpc.user, workspaceRouting: {chatgptAccountId: 'fixture'}} : {account: null};
           if (method === 'account/login/start') return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'attempt'};
@@ -1151,6 +1153,9 @@ async function exerciseFirstAccount(t) {
   const first = await waitForPhase('connected');
   assert.equal(first.status.model, 'gpt-6.3-astra');
   assert.equal(first.status.searchAvailable, true);
+  assert.equal((await post('quota', {}, 'stale')).status, 409);
+  assert.deepEqual(await (await post('quota', {}, first.connectionId)).json(), {
+    windows: [{remaining: 70, minutes: 300, reset: null}]});
   assert.equal((await post('website-access', {}, 'stale')).status, 409);
   assert.deepEqual(await (await post('website-access', {}, first.connectionId)).json(), {origins: []});
   assert.equal((await post('website-access', {forget:'https://unknown.invalid'}, first.connectionId)).status, 404);
@@ -1245,6 +1250,11 @@ async function exerciseFirstAccount(t) {
   assert.equal(agents.at(-1).searchEnabled, true);
   assert.equal(agents.at(-1).nativeSearch, false);
   assert.equal((await post('model', {model: 'gpt-6.3-astra'}, first.connectionId)).status, 409);
+  peer.offline = true;
+  const failedQuota = await post('quota', {}, first.connectionId);
+  assert.equal(failedQuota.status, 503);
+  assert.deepEqual(await failedQuota.json(), {});
+  peer.offline = false;
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleQuestion.turnId);
   assert.deepEqual(pending.effects.map(effect => effect.status), ['confirmed', 'pending']);

@@ -97,7 +97,10 @@ try {
   browser=await engine.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   await context.route('**/*',route=>route.request().url().startsWith(origin)||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());
-  await context.addInitScript(()=>localStorage.setItem('surface-lab-material-shadows','off'));
+  await context.addInitScript(()=>{
+   localStorage.setItem('surface-lab-material-shadows','off');
+   localStorage.setItem('surface-lab-theme-variants-v1', JSON.stringify({light:'tinted',dark:'calm'}));
+  });
   const page=await context.newPage();page.setDefaultTimeout(20000);
   page.on('pageerror',error=>errors.push(name+': '+error.message));
   await page.goto(origin+'/?dev=1');
@@ -115,7 +118,9 @@ try {
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
-  const versionLabel=distribution.officialUpdates?'Version und Updates':'Version';
+  const versionLabel='Über Tafelraum';
+  const system={darwin:'macOS',linux:'Linux',win32:'Windows'}[process.platform];
+  const feedbackHref=`mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20settings-test%20(${system})`;
   // Escape returns through the two layers, preserving a usable keyboard path.
   await settings.focus();
   await page.keyboard.press('Enter');
@@ -138,7 +143,10 @@ try {
    assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
    assert.equal(await page.getByRole('heading',{name:'Unterrichtsassistent',exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).count(),0);
-   assert.equal(await page.locator('html').getAttribute('data-theme-variant'),theme==='dark'?'clear':'calm');
+   await page.locator('html[data-theme="'+theme+'"]').waitFor();
+   assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).getPropertyValue('--canvas').trim()),
+    theme==='dark'?'#27292c':'#efe8da');
+   assert.equal(await page.locator('html').getAttribute('data-theme-variant'),null);
    assert.equal(await page.locator('.settings-theme-variant').count(),0);
    await page.locator('.settings-popover').evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
    const language=page.getByRole('combobox',{name:'Sprache',exact:true});
@@ -198,6 +206,20 @@ try {
      const box=el.getBoundingClientRect(),row=el.closest('.settings-select-row').getBoundingClientRect();return box.left>=row.left&&box.right<=row.right;
     }),true,'English dropdowns stay within their rows');
     await page.screenshot({path:path.join(output,`${name}-english-compact-settings.png`),animations:'disabled'});
+    await page.getByRole('button',{name:'About Tafelraum',exact:true}).press('Enter');
+    const about=page.getByRole('dialog',{name:'About Tafelraum'});
+    assert.equal(await about.getByRole('link',{name:'Feedback',exact:true}).getAttribute('href'),feedbackHref);
+    await about.getByText('© 2026 JUJIES and contributors').waitFor();
+    await page.screenshot({path:path.join(output,`${name}-english-compact-about.png`),animations:'disabled'});
+    await about.getByRole('button',{name:'License',exact:true}).click();
+    await page.getByRole('dialog',{name:'License',exact:true}).locator('pre').filter({hasText:'GNU GENERAL PUBLIC LICENSE'}).waitFor();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
+    await about.getByRole('button',{name:'Third-party licenses'}).click();
+    const notices=page.getByRole('dialog',{name:'Third-party licenses'});
+    await notices.getByRole('combobox',{name:'Select license'}).selectOption('pdfjs-dist/LICENSE');
+    await notices.locator('pre').filter({hasText:'Apache License'}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
     await page.locator('.settings-language select').selectOption('de');await page.keyboard.press('Escape');continue;
    }
    await page.getByRole('button',{name:versionLabel,exact:true}).focus();await page.keyboard.press('Enter');
@@ -205,7 +227,10 @@ try {
    assert.equal(await page.locator('.settings-popover').count(),0);
    assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),distribution.officialUpdates?1:0);
    if(distribution.officialUpdates)assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).isDisabled(),true);
-   const rect=await dialog.boundingBox();assert.ok(rect.x>=0&&rect.x+rect.width<=width);
+   await dialog.getByText('Open Source · GPLv3',{exact:true}).waitFor();
+   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),feedbackHref);
+   assert.equal(await dialog.getByRole('link',{name:'GitHub'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum');
+   const rect=await dialog.boundingBox();assert.ok(rect.y+rect.height<=height);assert.ok(rect.x>=0&&rect.x+rect.width<=width);
    await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-version.png`),animations:'disabled'});
    await page.keyboard.press('Escape');assert.equal(await dialog.count(),0);assert.equal(await settings.evaluate(el=>el===document.activeElement),true);
    await settings.click();await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-settings.png`),animations:'disabled'});await page.keyboard.press('Escape');
@@ -232,6 +257,12 @@ try {
   assert.equal(glyph,expected.match(/<path[^>]* d="([^"]+)"/)[1]);
   assert.equal(await page.locator('.toolbar-visibility-button .lucide-panel-right-close').count(),1);
   assert.equal(await hide.evaluate(el=>getComputedStyle(el).color),await room.locator('.room-tools__drag').evaluate(el=>getComputedStyle(el).color));
+  for (const [mode, label] of [['dark','Dunkles Design aktivieren'],['light','Helles Design aktivieren']]) {
+   await settings.click();
+   await page.getByRole('switch',{name:label,exact:true}).click();
+   await page.keyboard.press('Escape');
+   await room.locator('.room-view[data-theme="'+mode+'"]').waitFor({timeout:8000});
+  }
   const position=await room.locator('.room-tools').boundingBox();
   await room.screenshot({path:path.join(output,name+'-room-toolbar.png'),animations:'disabled'});
   await hide.click();await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
@@ -245,7 +276,7 @@ try {
   const native=await browser.newContext({viewport:{width:1440,height:1000}});
   await native.addInitScript(updatesEnabled=>{
    window.isTauri=true;window.testHandlers={};window.testCommands=[];
-   window.testOverview={currentVersion:'settings-test',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled};
+   window.testOverview={currentVersion:'settings-test',operatingSystem:'macOS 26.2.1',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>fn,invoke:async(cmd,args)=>{
     window.testCommands.push(cmd);
     if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
@@ -289,6 +320,13 @@ try {
   }
   await nativePage.getByRole('button',{name:versionLabel,exact:true}).click();
   const nativeDialog=nativePage.getByRole('dialog',{name:versionLabel,exact:true});await nativeDialog.waitFor();
+  await nativeDialog.getByText('Version settings-test · macOS 26.2.1',{exact:true}).waitFor();
+  const feedback=nativeDialog.getByRole('link',{name:'Feedback',exact:true});
+  assert.equal(decodeURIComponent(await feedback.getAttribute('href')),'mailto:mail@jujies.app?subject=Tafelraum Feedback settings-test (macOS 26.2.1)');
+  await feedback.click();
+  await nativePage.waitForFunction(()=>window.testCommands.includes('open_feedback_email'));
+  await nativeDialog.getByRole('link',{name:'GitHub',exact:true}).click();
+  await nativePage.waitForFunction(()=>window.testCommands.includes('open_external_web_url'));
   if(distribution.officialUpdates){
    const subscriptions=await nativePage.evaluate(()=>window.testCommands.filter(cmd=>cmd==='desktop_update_overview').length);assert.ok(subscriptions>=1);
    await nativePage.evaluate(()=>window.testUpdateError=true);

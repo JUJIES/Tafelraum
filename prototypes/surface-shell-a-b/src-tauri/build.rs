@@ -31,6 +31,7 @@ fn main() {
                     "save_chat_audio",
                     "restore_pan_cursor",
                     "open_external_web_url",
+                    "open_feedback_email",
                     "room_display_inventory",
                     "room_display_transition",
                     "open_room_canvas",

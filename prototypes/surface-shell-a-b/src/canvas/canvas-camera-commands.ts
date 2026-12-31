@@ -4,16 +4,16 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import type { CanvasPort } from "./canvas-port";
 import { canvasZoomAtPoint, nextToolbarZoomPercent } from "./canvas-zoom";
 import { materialFocusCanvasOffsets } from "./element-focus";
-import { cancelZoomRefresh, scheduleZoomRefresh } from "./zoom-raster-cache";
+import { type ZoomApi, cancelZoomRefresh, scheduleZoomRefresh } from "./zoom-raster-cache";
 
 // The tutorial supplies absolute positions for its animation. Interactive
 // wheel input goes through the editor, including across embedded materials.
-export function applyCanvasZoom(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>) {
+export function applyCanvasZoom(api: ZoomApi, next: ReturnType<typeof canvasZoomAtPoint>) {
   updateCamera(api, next, true);
   scheduleZoomRefresh(api);
 }
 
-function updateCamera(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>, reuseRaster: boolean) {
+function updateCamera(api: ZoomApi, next: ReturnType<typeof canvasZoomAtPoint>, reuseRaster: boolean) {
   api.updateScene({
     appState: {
       shouldCacheIgnoreZoom: reuseRaster,

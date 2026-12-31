@@ -117,3 +117,31 @@ test('a failed seed rolls back its changes and a second tutorial can reuse the w
   const files = await readdir(dirname(run.web), { recursive: true });
   assert.ok(!files.some((file) => file.endsWith('partial.txt')));
 });
+
+test('language selects matching archive and interactive assets without sharing lesson edits', async t => {
+  const { start } = await fixture(t);
+  const { open } = await start();
+  const path = '/lessons/lesson-water/materials';
+  const launch = async locale => {
+    const response = await open('welcome&locale=' + locale);
+    assert.equal(response.status, 200);
+    const { url } = await response.json();
+    assert.equal((await fetch(url)).status, 200);
+    const files = (await archive(url, path)).materials.map(item => item.path);
+    return { url, files };
+  };
+  const [en, de] = await Promise.all([launch('en'), launch('de')]);
+  assert.ok(en.files.includes('answer-key.pdf') && !en.files.includes('loesungen.pdf'));
+  assert.ok(de.files.includes('loesungen.pdf') && !de.files.includes('answer-key.pdf'));
+  for (const [frame, id] of [[en, 'cold-glass'], [de, 'glasbogen']]) {
+    const sheet = new URL('/api/archive' + path + '/interactive/' + id + '/index.html', frame.url);
+    assert.equal((await fetch(sheet)).status, 200);
+    const swapped = new URL(frame.url);
+    swapped.searchParams.set('locale', frame === en ? 'de' : 'en');
+    assert.equal((await fetch(swapped)).status, 403);
+  }
+  await archive(en.url, path, 'DELETE', { path: 'answer-key.pdf' });
+  assert.ok(!(await archive(en.url, path)).materials.some(m => m.path === 'answer-key.pdf'));
+  assert.deepEqual((await launch('en')).files, en.files);
+  assert.deepEqual((await launch('unknown')).files, de.files);
+});

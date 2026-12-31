@@ -83,10 +83,10 @@ function refreshYouTubePlayer(element: ExcalidrawElement) {
   return patch ? newElementWith<ExcalidrawElement>(element, patch) : element;
 }
 
-export function applyThemeInk(elements: readonly ExcalidrawElement[], theme: CanvasTheme, background?: string) {
+export function applyThemeInk(elements: readonly ExcalidrawElement[], theme: CanvasTheme) {
   const links = new Map(elements.filter(e => e.type === "rectangle" && e.link).map(e => [e.id, e]));
   const recolor = new Set<string>();
-  const chip = linkColors(theme, background);
+  const chip = linkColors(theme);
   for (const text of elements) {
     if (text.type !== "text" || !text.containerId || !text.link || !text.originalText?.startsWith("↗  ")) continue;
     const box = links.get(text.containerId);

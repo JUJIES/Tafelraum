@@ -159,7 +159,7 @@ export function canvasMaterialPlacement({
     placeLink(link, point) {
       clearFocus();
       const { x, y } = placementAnchor(point);
-      const elements = createCanvasLinkElements(link, x, y, theme, api.getAppState().viewBackgroundColor);
+      const elements = createCanvasLinkElements(link, x, y, theme);
       const [container] = elements;
       insertSelected(elements.map(element => newElementWith(element, {
         x: element.x - container.width / 2, y: element.y - container.height / 2,

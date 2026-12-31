@@ -213,6 +213,12 @@
           "markdownDescription": "Enables the open_external_web_url command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_feedback_email command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-feedback-email",
+          "markdownDescription": "Enables the open_feedback_email command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_room_canvas command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-room-canvas",
@@ -301,6 +307,12 @@
           "type": "string",
           "const": "deny-open-external-web-url",
           "markdownDescription": "Denies the open_external_web_url command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_feedback_email command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-feedback-email",
+          "markdownDescription": "Denies the open_feedback_email command without any pre-configured scope."
         },
         {
           "description": "Denies the open_room_canvas command without any pre-configured scope.",

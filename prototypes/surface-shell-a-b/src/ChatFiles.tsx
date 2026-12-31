@@ -112,7 +112,7 @@ function FilePreview({file}: {file: DraftFile}) {
 
 export function ChatFilePreview({file, close}: {file: DraftFile; close(): void}) {
   return <div className="lesson-chat-preview">
-    <div><strong>{file.name}</strong><button className="action-button icon-only" type="button" aria-label={t('Dateivorschau schließen')}
+    <div><strong>{file.name}</strong><button className="action-button icon-only dialog-close" type="button" aria-label={t('Dateivorschau schließen')}
       onClick={close}><X size={18}/></button></div>
     <FilePreview file={file}/>
   </div>;

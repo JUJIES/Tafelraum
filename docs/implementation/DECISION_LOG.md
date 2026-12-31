@@ -1,5 +1,43 @@
 # Public edition decisions
 
+## 2026-12-31 · Teacher-only feedback drafts
+
+Give the main window a dedicated feedback capability on every desktop channel.
+Room retains its existing shared commands. Validate the window and delivery
+origin at build and startup, and check the caller again in the native command.
+See [desktop channel boundaries](65_DESKTOP_RELEASE_CHANNELS.md#fixed-boundaries).
+
+## 2026-12-31 · Two fixed display themes
+
+Keep Warm for light and Graphite for dark. Ignore the retired variant preference
+without rewriting local storage or migrating boards. Room recognises older dark
+backgrounds. The link renderer recognises historical default colour triples only
+to retain the existing adaptive behaviour. Custom styles remain independent.
+
+## 2026-12-31 · Private Codex usage limits
+
+Show only reported Codex windows in teacher settings. Read them through the
+verified ChatGPT session and pass only an invalidation counter in chat status.
+Keep quota failures independent of sign-in, turn execution and lesson data.
+Show remaining percentages beside compact bars. Expand for reset times and
+refresh. The colour thresholds apply per window and never gate a turn.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
+## 2026-12-31 · Shared teacher dialogs
+
+[Teacher dialog styles](../design/00_UI_UX_STYLEGUIDE.md#teacher-dialogs-and-popovers)
+own surfaces and action hierarchy. Reuse the toolbar icon tint for close controls.
+About and lesson notes now focus the close button on entry. Feature owners keep
+their positioning, dismissal and save behaviour.
+
+## 2026-12-31 · About Tafelraum
+
+Keep version, channel-specific update controls and project links in the existing settings dialog. Feedback opens a draft addressed to mail@jujies.app with the subject `Tafelraum Feedback <running version> (<OS>)` in both languages. The dialog and draft share the installed app version and a local OS label (macOS product version, Windows build and update revision, or Linux distribution release when available). Browsers use the app build version and only the recognised OS family. GitHub opens the repository. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.
+
+## 2026-12-31 · Welcome follows the app language
+
+Keep one [guided lesson](../../prototypes/surface-shell-a-b/pilot/README.md) with shared actions and chapter IDs. Bind the UI language at launch and isolate the corresponding sample, narration and captions for the session. The hosted browser sample and teacher archives remain unchanged.
+
 ## 2026-12-31 · Project licence
 
 Use [GPL-3.0-or-later](../../LICENSE) for original Tafelraum contributions.

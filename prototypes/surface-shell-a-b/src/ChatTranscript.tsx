@@ -68,7 +68,7 @@ export function ChatTranscript({url, initial, attach, close, error}: {
       {tooLarge && <span role="alert">{t('Anhänge dürfen jeweils höchstens 3 MB groß sein.')}</span>}
       <div className="interactive-reset-dialog__actions">
         <button type="button" disabled={pending} onClick={close}>{t('Abbrechen')}</button>
-        <button type="submit" disabled={pending || invalid || tooLarge || !text.trim()}>{t('Anhängen')}</button>
+        <button type="submit" className="is-primary" disabled={pending || invalid || tooLarge || !text.trim()}>{t('Anhängen')}</button>
       </div>
     </form>
   </dialog>;

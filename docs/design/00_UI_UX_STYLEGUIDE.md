@@ -122,6 +122,25 @@ Apply the same viewBox rule to zoomed audio and video players. Preserve
 At high zoom, check that the seek arrows still surround an open space and
 the three slider lines remain distinct in Safari.
 
+## Teacher dialogs and popovers
+
+Use [dialogs.css](../../prototypes/surface-shell-a-b/src/dialogs.css) for shared teacher
+surfaces. Centred dialogs use 20 px corners, a 20 px heading, the dialog shadow
+and a dimmed, softly blurred backdrop. Anchored popovers and menus use 16 px
+corners and the soft shadow. Keep width, anchoring, scrolling and special content
+in the feature stylesheet. Leave native system prompts and embedded content alone.
+
+- Use `dialog-close` on a labelled close button. The 20 px glyph sits in a 48 px
+  target with the shared circular hover and keyboard tint. Give focus to a useful
+  control and return it to the opener on dismissal. Keep focus on the safe choice
+  for destructive confirmations and on the editable field for text entry.
+- Use the existing action rows or `dialog-action` for standalone actions. Secondary
+  actions use the neutral surface. Use `is-primary` for the main action and
+  `is-danger` for destructive confirmation. Keep links and menu entries quiet.
+  Wrap actions when space runs out. Preserve disabled states and system focus colours.
+- Check both themes with `npm run test:button-states` and `npm run test:ui-settings`
+  from the shell directory. Include a small window and keyboard dismissal.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area

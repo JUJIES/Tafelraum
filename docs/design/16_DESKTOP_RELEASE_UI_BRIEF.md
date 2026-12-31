@@ -3,6 +3,8 @@
 **Stand:** 13. Oktober 2026
 **Status:** verbindlich für den ersten Kolleg:innen-Pilot
 
+> Historischer Pilot. Für den heutigen Einstieg über **Einstellungen → Über Tafelraum** und die Updateanzeige gilt der [aktuelle UI-Brief](01_SURFACE_LAB_UI_BRIEF.md#einstellungen-und-einheitliches-einklappen-30102026).
+
 ## Kontext
 
 - **Oberfläche/Zustand:** bestehende Surface-Lab-Shell innerhalb einer portablen macOS-App

@@ -1161,6 +1161,19 @@ export async function createLessonChatHost({
     return account === login && status.phase === 'connected' && !closing;
   }
 
+  async function handleQuota({req, json}) {
+    const account = login;
+    await readJson(req, 1024);
+    if (!personal || !account?.chatgpt || !isCurrentAccount(account)) return json(403, {});
+    try {
+      const windows = await account.chatgpt.readQuota();
+      if (!isCurrentAccount(account)) return json(409, {});
+      return json(200, {windows});
+    } catch {
+      return json(503, {});
+    }
+  }
+
   async function handleMemory({req, json}) {
     const account = login;
     const body = await readJson(req, 1024);
@@ -2176,6 +2189,7 @@ export async function createLessonChatHost({
   // actions without a connection header. Always check the current login at dispatch.
   const hasSession = Boolean(session);
   const postActions = {
+    quota: {run: handleQuota, bound: true},
     memory: {run: handleMemory, bound: true},
     conversation: {run: handleConversation, bound: false},
     lesson: {run: handleLesson, bound: false},

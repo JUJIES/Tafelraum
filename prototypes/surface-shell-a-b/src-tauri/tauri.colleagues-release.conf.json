@@ -41,6 +41,13 @@
           "platforms": ["macOS"],
           "remote": {"urls": ["http://127.0.0.1:49317/*"]},
           "permissions": ["allow-manage-ai-connection", "allow-save-chat-audio", "allow-capture-teacher-canvas"]
+        },
+        {
+          "identifier": "teacher-feedback-channel",
+          "windows": ["main"],
+          "local": false,
+          "remote": {"urls": ["http://127.0.0.1:49317/*"]},
+          "permissions": ["allow-open-feedback-email"]
         }
       ]
     }

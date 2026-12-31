@@ -7,7 +7,7 @@ import { initializeEmptyArchive } from '../desktop-server.mjs';
 import { createArchiveMiddleware } from '../archive-server.mjs';
 
 // Seed IDs come from the normal empty archive. Keep them stable across disposable copies.
-async function baseArchive(archive) {
+async function baseArchive(archive, locale = 'de') {
   await initializeEmptyArchive(archive);
   const path = join(archive, 'archive.json');
   const data = JSON.parse(await readFile(path, 'utf8'));
@@ -25,10 +25,10 @@ async function baseArchive(archive) {
     lesson.seriesId !== series.id
   )
     throw Error('Practice sample has missing archive references');
-  group.label = 'Übungsklasse';
-  subject.label = 'Kunst';
-  series.label = 'Licht';
-  lesson.title = 'Meine Tafel';
+  group.label = locale === 'en' ? 'Practice class' : 'Übungsklasse';
+  subject.label = locale === 'en' ? 'Art' : 'Kunst';
+  series.label = locale === 'en' ? 'Light' : 'Licht';
+  lesson.title = locale === 'en' ? 'My board' : 'Meine Tafel';
   return data;
 }
 
@@ -45,14 +45,14 @@ const remove = (path) => rm(path, { recursive: true, force: true, maxRetries: 3 
 // Build one template for every lesson. The index refers to absolute paths under
 // sample, so never move it. On a failed contribution discard the entire attempt
 // and replay without that seed. Successful runs never copy the growing tree.
-async function buildSample(sample, tutorialsRoot) {
+async function buildSample(sample, tutorialsRoot, locale) {
   const tutorials = await discoverSamples(tutorialsRoot);
   const failures = new Map();
   for (const tutorial of tutorials) {
     if (tutorial.error) failures.set(tutorial.id, 'invalid-sample');
   }
   for (;;) {
-    const data = await baseArchive(sample);
+    const data = await baseArchive(sample, locale);
     let document = serializeSample(data);
     const examples = new Map();
     const loaded = new Set();
@@ -62,7 +62,7 @@ async function buildSample(sample, tutorialsRoot) {
       try {
         const { seed } = await import(pathToFileURL(join(directory, 'seed.mjs')).href);
         const additions = new Map();
-        await seed(sample, data, additions);
+        await seed(sample, data, additions, locale);
         document = serializeSample(data);
         for (const [url, entry] of additions) {
           if (examples.has(url)) throw Error('Duplicate practice material');
@@ -85,6 +85,7 @@ async function buildSample(sample, tutorialsRoot) {
       else failures.set(id, 'missing-seed');
     }
     return {
+      sample,
       examples,
       available: (id) => available.has(id),
       problems: Array.from(failures, ([id, reason]) => ({ id, reason })),
@@ -137,19 +138,25 @@ export async function createPracticeRun(
       join(root, 'owner.json'),
       JSON.stringify({ type: 'tafelraum-practice-v1', name: basename(root), pid: process.pid }),
     );
-    template = await buildSample(sample, tutorialsRoot);
+    template = await buildSample(sample, tutorialsRoot, 'de');
   } catch (error) {
     await remove(root);
     throw error;
   }
+  // Chapter jumps share an immutable template, never a writable session.
+  let english;
   return {
+    async localized(locale) {
+      if (locale !== 'en') return template;
+      return english ??= buildSample(join(root, 'sample-en'), tutorialsRoot, 'en');
+    },
     web: join(root, 'web'),
     ...template,
-    async open(practice) {
+    async open(practice, selected = template) {
       const folder = await mkdtemp(join(root, 'session-'));
       const archive = join(folder, 'archive');
       try {
-        if (practice) await cp(sample, archive, { recursive: true });
+        if (practice) await cp(selected.sample, archive, { recursive: true });
         else await writeFile(join(archive, 'archive.json'), serializeSample(await baseArchive(archive)));
         return { middleware: createArchiveMiddleware(archive), dispose: () => remove(folder) };
       } catch (error) {

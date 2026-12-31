@@ -26,7 +26,7 @@ button:focus-visible {
     .student-preview-header > button, .clip-context-menu button,
     .room-video-controller button,
     :is(dialog, [role="dialog"]) button:not(:is(
-      .is-danger, .is-destructive, .document-image-primary, .document-image-handle,
+      .is-danger, .is-destructive, .is-primary, .chat-memory-reset, .document-image-primary, .document-image-handle,
       .live-host-primary, .live-host-end, .mobile-capture-start, .desktop-update-check,
       .tool-color-option, .tool-stroke-option, [aria-pressed="true"]))):is(:hover, :focus-visible, [data-guide-hover]):not(:disabled) {
   outline: none;
@@ -48,6 +48,7 @@ button:focus-visible {
 }
 
 :root button.icon-hover-button,
+:root button.dialog-close,
 :root .app-shell :is(
     .topbar-utility-group .action-button.icon-only,
     .archive-toggle, .archive-add-button, .archive-folder-edit-action, .rename-action,
@@ -77,7 +78,8 @@ button:focus-visible {
 
 /* Text actions keep the shape of the entry, including labelled plus actions. */
 :is(.class-picker-trigger, .class-picker-option, .class-picker-actions button,
-    .archive-subject-create, .archive-context-menu button, .lesson-chat-title button,
+    .archive-subject-create, .archive-context-menu button, .clip-context-menu button,
+    .embedded-app-popover button, .settings-option, .lesson-chat-title button,
     .lesson-chat-menu button, .lesson-chat-row, .chat-model-list button) {
   --button-hover-bg: var(--row-hover);
 }

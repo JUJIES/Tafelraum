@@ -12,6 +12,7 @@ type Playback = {
   player: Narrator;
   pointer: HTMLElement;
   lines: Tutorial['lines'];
+  wordMs?: number;
   sentenceStarts?: Tutorial['sentenceStarts'];
   setSentence?: (sentence?: string) => void;
   pauseAfterMs?: Tutorial['pauseAfterMs'];
@@ -28,6 +29,7 @@ export function createTimeline({
   player,
   pointer,
   lines,
+  wordMs: spokenWordMs,
   sentenceStarts = {},
   setSentence,
   pauseAfterMs = {},
@@ -88,7 +90,7 @@ export function createTimeline({
     };
     // Retain the longer reading allowance for silent playback. The recording
     // and all scheduled actions must still finish before advancing.
-    const wordMs = starts && !player.usingFallback ? 290 : 350;
+    const wordMs = player.usingFallback ? 350 : spokenWordMs ?? (starts ? 290 : 350);
     const readingTime = Math.max(3000, lines[name].split(/\s+/).length * wordMs);
     await Promise.all([sleep(readingTime), motion?.(), captions()]);
     let line;

@@ -1,3 +1,4 @@
+import { getUiLocale } from '../../../src/i18n/locale';
 import { find, targets } from '../../targets';
 import { interactiveCanvas } from '../../../src/canvas/projected-media-gestures';
 import { getMaterialBorderRadius } from '../../../src/canvas/material-appearance';
@@ -10,6 +11,8 @@ import { loadLessonMaterials } from '../../../src/lesson-materials';
 import { materialAnnotationGroupIds } from '../../../src/canvas/image-annotation-selection';
 import { CaptureUpdateAction, newElementWith, sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
 
+// One locale per disposable frame, including after a chapter jump.
+const english = getUiLocale() === 'en';
 type Connect = NonNullable<TutorialSession['onPracticeCanvas']>;
 let active: { id: string; port: Parameters<Connect>[1]; camera: Parameters<Connect>[2] } | undefined;
 const connect: Connect = (id, port, camera) => {
@@ -50,10 +53,10 @@ function markerTargets() {
       },
       camera.getAppState(),
     );
-  return [
-    [100, 918, 606],
-    [100, 826, 802],
-  ].map(([left, right, y]) => ({
+  const strokes = english
+    ? [[96, 750, 606], [96, 992, 802]]
+    : [[100, 918, 606], [100, 826, 802]];
+  return strokes.map(([left, right, y]) => ({
     start: () => project(left, y),
     end: () => project(right, y),
   }));
@@ -122,11 +125,12 @@ function ink(type: 'pointerdown' | 'pointermove' | 'pointerup', point: Point) {
   );
 }
 
-const sheetPath = 'interaktiv/glasbogen';
-const keyPath = 'loesungen.pdf';
+const sheetId = english ? 'cold-glass' : 'glasbogen';
+const sheetPath = 'interaktiv/' + sheetId;
+const keyPath = english ? 'answer-key.pdf' : 'loesungen.pdf';
 const blanks = [
-  { id: 'eis', word: 'fest' },
-  { id: 'wasser', word: 'flüssig' },
+  { id: 'eis', word: english ? 'solid' : 'fest' },
+  { id: 'wasser', word: english ? 'liquid' : 'flüssig' },
 ] as const;
 type Blank = typeof blanks[number];
 function sheetFrame() {
@@ -152,7 +156,7 @@ type View = Material | 'opening' | 'all' | 'library' | 'pair' | 'arranging';
 function sceneTarget(id: View) {
   if (id === 'opening') return;
   return workspace().camera.getSceneElements().find((el) =>
-    id === 'key' ? el.customData?.sourceFileName === keyPath : id === 'sheet' ? el.customData?.interactiveHtmlId === 'glasbogen' : el.id === id,
+    id === 'key' ? el.customData?.sourceFileName === keyPath : id === 'sheet' ? el.customData?.interactiveHtmlId === sheetId : el.id === id,
   );
 }
 

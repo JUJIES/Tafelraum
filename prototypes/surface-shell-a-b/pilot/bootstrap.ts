@@ -1,3 +1,5 @@
+import { parseUiLocale, uiLocaleStorageKey } from '../src/i18n/locale';
+
 // The pilot runs at disposable loopback origins. Ports may be reused after a
 // restart. Do not let the teacher shell read a previous origin's browser data.
 function memoryStorage(): Storage {
@@ -32,6 +34,8 @@ async function prepareFrame() {
     localStorage: { value: memoryStorage() },
     sessionStorage: { value: memoryStorage() },
   });
+
+  if (host) localStorage.setItem(uiLocaleStorageKey, parseUiLocale(options.get('locale')));
 
   // Preserve native transactions and upgrade handling, but only expose the
   // disposable practice database to the canvas. Never delete a teacher DB.

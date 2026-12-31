@@ -60,7 +60,7 @@ async function practiceSessions(run, getLauncher) {
     async function retire(id) {
       const pending = children.get(id);
       children.delete(id);
-      if (pending) await (await pending).close();
+      if (pending) await (await pending)?.close();
     }
     const clear = () => Promise.all([...children.keys()].map(retire));
     return {
@@ -79,16 +79,24 @@ async function practiceSessions(run, getLauncher) {
         // Preview probes can open an unselected archive. The picker always names
         // its tutorial so a missing sample fails before we allocate a child.
         const lesson = url.searchParams.get('lesson');
-        if (lesson !== null && !run.available(lesson)) return send(res, 422);
+        const locale = url.searchParams.get('locale') === 'en' ? 'en' : 'de';
         if (children.has(id)) return send(res, 409);
         if (active.size >= 40) return send(res, 503);
-        const created = createSession(origin, lesson);
+        const created = (async () => {
+          const template = locale === 'en' ? await run.localized(locale) : run;
+          if (lesson !== null && !template.available(lesson)) return null;
+          return createSession(origin, lesson, locale, template);
+        })();
         children.set(id, created);
         const forget = () => {
           if (children.get(id) === created) children.delete(id);
         };
         try {
           const child = await created;
+          if (!child) {
+            forget();
+            return send(res, 422);
+          }
           child.retired = forget;
           if (res.destroyed || children.get(id) !== created) {
             await child.close();
@@ -104,7 +112,7 @@ async function practiceSessions(run, getLauncher) {
     };
   }
 
-  async function createSession(parent, lesson = null) {
+  async function createSession(parent, lesson = null, locale = 'de', template = run) {
     if (active.size >= 40) throw Error('Too many practice sessions');
     const session = { parent };
     active.add(session);
@@ -125,7 +133,7 @@ async function practiceSessions(run, getLauncher) {
       if (closing || req.headers.host !== origin.slice(7)) return send(res, 403);
       const url = new URL(req.url, origin);
       const path = url.pathname;
-      const example = parent && opened && req.method === 'GET' && run.examples?.get(path);
+      const example = parent && opened && req.method === 'GET' && template.examples?.get(path);
       // Fonts and ES modules from opaque sandbox frames can carry Origin: null.
       if (req.headers.origin && req.headers.origin !== origin && !(example && req.headers.origin === 'null'))
         return send(res, 403);
@@ -139,6 +147,7 @@ async function practiceSessions(run, getLauncher) {
         if (
           url.searchParams.get('session') !== generation ||
           (parent && url.searchParams.get('host') !== parent) ||
+          (url.searchParams.get('locale') ?? 'de') !== locale ||
           (lesson !== null && url.searchParams.get('lesson') !== lesson)
         )
           return send(res, 403);
@@ -190,7 +199,7 @@ async function practiceSessions(run, getLauncher) {
         session.retired?.();
       })());
     try {
-      archive = await run.open(Boolean(parent));
+      archive = await run.open(Boolean(parent), template);
       let assigned = await listen(service.server, 0);
       while (ports.has(assigned)) {
         await service.close();
@@ -199,6 +208,7 @@ async function practiceSessions(run, getLauncher) {
       ports.add(assigned);
       origin = 'http://' + host + ':' + assigned;
       const params = new URLSearchParams({ session: generation });
+      if (locale === 'en') params.set('locale', locale);
       if (parent) params.set('host', parent);
       if (lesson !== null) params.set('lesson', lesson);
       session.url = origin + '/?' + params;
