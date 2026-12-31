@@ -75,6 +75,10 @@
   color: var(--text-muted);
   font-size: 15px;
 }
+.lesson-picker-card .lesson-outlook {
+  margin: 16px 0 0;
+  text-align: center;
+}
 .lesson-picker-card button {
   cursor: pointer;
   background: transparent;

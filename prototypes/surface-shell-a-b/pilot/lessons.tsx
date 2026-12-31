@@ -283,6 +283,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
                 <ChevronRight size={20} />
               </button>
             ))}
+            <p className="lesson-outlook">{t('Weitere Lektionen folgen bald.')}</p>
           </div>
           {status === 'switching' && (
             <div role="status" className="lesson-transition">
