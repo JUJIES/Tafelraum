@@ -75,9 +75,58 @@
   color: var(--text-muted);
   font-size: 15px;
 }
-.lesson-picker-card .lesson-outlook {
-  margin: 16px 0 0;
+.lesson-outlook {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.lesson-preview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.lesson-preview .lesson-thumb {
+  background: linear-gradient(125deg, #224867, #9fb9a7 55%, #385e58);
+  opacity: 0.45;
+  filter: blur(4px);
+}
+.lesson-preview:nth-child(2) .lesson-thumb {
+  background: linear-gradient(45deg, #955834, #eac685 55%, #644c66);
+}
+.lesson-preview small {
+  flex: 1;
+}
+.lesson-preview small::after {
+  content: '';
+  display: block;
+  width: 75%;
+  height: 12px;
+  margin: 8px 0 16px;
+  background: currentColor;
+  box-shadow: -2px 19px 0 -2px currentColor;
+  opacity: 0.35;
+  filter: blur(4px);
+}
+.lesson-outlook p {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 95%;
+  margin: 0;
+  padding: 9px 18px;
+  border-radius: 24px;
+  background: var(--toolbar);
+  color: var(--text);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
   text-align: center;
+  font-weight: 600;
 }
 .lesson-picker-card button {
   cursor: pointer;
@@ -156,6 +205,9 @@
 }
 
 @media (max-width: 480px) {
+  .lesson-outlook {
+    gap: 26px;
+  }
   .lesson-thumb {
     width: 26vw;
   }

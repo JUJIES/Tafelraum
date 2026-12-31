@@ -283,7 +283,17 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
                 <ChevronRight size={20} />
               </button>
             ))}
-            <p className="lesson-outlook">{t('Weitere Lektionen folgen bald.')}</p>
+            {tutorials.length === 1 && (
+              <div className="lesson-outlook">
+                {[2, 3].map(number => (
+                  <div className="lesson-preview" key={number} aria-hidden="true">
+                    <span className="lesson-thumb" />
+                    <small>{t('Lektion {0}', number)}</small>
+                  </div>
+                ))}
+                <p>{t('Weitere Lektionen folgen bald.')}</p>
+              </div>
+            )}
           </div>
           {status === 'switching' && (
             <div role="status" className="lesson-transition">
