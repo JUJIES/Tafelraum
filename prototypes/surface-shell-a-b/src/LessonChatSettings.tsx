@@ -108,13 +108,6 @@ export function LessonChatSettings({chat, onAgentRights}: {
         <small>{t('Teile den Code mit niemandem.')}</small>
       </div> : pending || phase === 'verifying' ? <p role="status">{status}</p> :
         <div className="chat-login-options">
-          <div className="chat-login-notice">
-            <p id="chat-login-privacy">
-              <strong>{t('Tafelraum ruft deine privaten ChatGPT-Chats und Erinnerungen nicht ab.')}</strong>{' '}
-              {t('Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}
-            </p>
-            <a href={privacyUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>{t('Mehr zum Datenschutz')}</a>
-          </div>
           <button type="button" disabled={blocked} onClick={() => void change('connect')}>
             <Globe size={32} aria-hidden="true"/>
             <strong>{t('Im Browser anmelden')}</strong>
@@ -125,6 +118,13 @@ export function LessonChatSettings({chat, onAgentRights}: {
             <strong>{t('Mit Gerätecode anmelden')}</strong>
             <small>{t('Auf einem anderen Gerät bestätigen')}</small>
           </button>
+          <div className="chat-login-notice">
+            <p id="chat-login-privacy">
+              <strong>{t('Tafelraum ruft deine privaten ChatGPT-Chats und Erinnerungen nicht ab.')}</strong>{' '}
+              {t('Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}
+            </p>
+            <a href={privacyUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>{t('Mehr zum Datenschutz')}</a>
+          </div>
         </div>}
       {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
       <button className="chat-login-cancel" type="button" disabled={working || (pending && !chat.status?.attemptId)}
