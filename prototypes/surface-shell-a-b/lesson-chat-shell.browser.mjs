@@ -168,6 +168,10 @@ try {
         const action = url.pathname.split('/').pop();
         if (action === 'access') return route.fulfill({json: {access: 'synthetic'}});
         assert.equal(request.headers()['x-tafelraum-lesson-chat'], 'synthetic');
+        if (action === 'quota') {
+          assert.equal(request.headers()['x-tafelraum-chat-connection'], 'connection');
+          return route.fulfill({json: {windows: []}});
+        }
         if (action === 'state') {
           const connected = phase === 'connected';
           return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase,
