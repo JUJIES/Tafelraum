@@ -138,6 +138,8 @@ async function checkInkPersistence(page) {
       await expect.poll(async () => (await readBoard()).viewport.scrollX).toBe(scrollX);
       const autosaved = await readBoard();
       await setScroll(++scrollX);
+      // updateScene schedules the viewport change. Flush reads getAppState immediately.
+      await page.waitForFunction(x => window.clipFixture.api.getAppState().scrollX === x, scrollX);
       await flush();
       const flushed = await readBoard();
       assert.equal(flushed.viewport.scrollX, scrollX);
@@ -2123,6 +2125,14 @@ try {
   await button('Lange Textbox').click();
   await expect(page.getByRole('toolbar', { name: 'Textgestaltung' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Textgröße |^Text bearbeiten$|^Textgestaltung öffnen$/ })).toHaveCount(0);
+  // The initial single-line box wraps after the first font load. At 100% zoom
+  // the selection must enclose the rendered text before we measure its corner.
+  await page.waitForFunction(() => {
+    const elements = window.clipFixture.api.getSceneElements();
+    const rendition = elements.find(element => element.customData?.richTextSourceId === 'resize-text');
+    const frame = document.querySelector('.text-box-selection__frame');
+    return rendition && frame && frame.getBoundingClientRect().height >= rendition.height;
+  });
   // Scale the 420px fixture to 150% using its corner, then change only its color.
   const textCorner = await page.locator('[data-text-box-handle="se"]').boundingBox();
   const cornerX = textCorner.x + textCorner.width / 2, cornerY = textCorner.y + textCorner.height / 2;
@@ -2130,6 +2140,10 @@ try {
   await page.mouse.down();
   await page.mouse.move(cornerX + 210, cornerY, { steps: 8 });
   await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => {
+    const text = window.clipFixture.api.getSceneElements().find(element => element.id === 'resize-text');
+    return [...new Set(text.customData.richText.runs.map(run => run.style.fontSize))];
+  }), { message: 'Corner resize must scale every text run before recoloring' }).toEqual([36]);
   await button('Textfarbe').click();
   await button('Textfarbe Rot').click();
   await page.waitForFunction(() => {
