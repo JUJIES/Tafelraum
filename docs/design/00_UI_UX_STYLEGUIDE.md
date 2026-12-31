@@ -20,6 +20,8 @@ A single **Add material** button is enough when its effect is clear. A confirmat
 
 ## Icons and layout
 
+The teacher header centers the decorative G0 folder wordmark independently of the grid. Keep at least 28 px clear on each side at rest. Fade the entire mark out when space runs short and hide it immediately on overlap. The date, lesson title and actions keep their normal layout. Respect reduced motion and keep the mark out of Room and keyboard navigation.
+
 Use `lucide-react` for shell and contextual actions. The teacher toolbar combines Fluent icons and colour previews with purpose-built SVGs for gestures that require separate moving parts. Keep the resting shapes legible at 20–22 px.
 
 The active teacher tool has a short indicator on the canvas-facing edge. Preserve ink and shape previews. The indicator follows exclusive tools, including the pointer, clip and cover modes. One-shot actions leave it in place. Respect reduced motion. Room keeps its own controls.

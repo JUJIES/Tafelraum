@@ -20,56 +20,58 @@
   "assets": [
     {
       "source": "prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg",
-      "sha256": "2cdd388c591a909016fb213d96aca05394a6d77c4adadeb6af97b274fd1ff648",
+      "sha256": "288a98cfd94de1e9845178bb96da5f4feb6ffe8c28253645ca6e2adecc5be5de",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/src-tauri/app-icon.png",
-      "sha256": "2ce2f8164f85b78960beba05166f1ab1c70d02b656ab77c5a46d7d222b4d4a2c",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "5af886240d0e1611daade8737554a93112e2536eeccfebde74d1a9e947cde5f5",
+      "provenance": "project-vector"
+    },
+    {
+      "source": "prototypes/surface-shell-a-b/desktop-shell/icon.png",
+      "sha256": "61403247a7b1a4180ac25424c4738029e570dad1b118a4974384539bdc928190",
+      "provenance": "project-vector"
+    },
+    {
+      "source": "prototypes/surface-shell-a-b/src-tauri/icons/icon.icns",
+      "sha256": "7072d858ec76ade2cf95aeab52fb617dfc932d26d66af90b677b1774e80e39d4",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/tafelraum-icon.svg",
-      "sha256": "d1b9dfe54a2c0ac9bba1db640e1fa5d10451072bcd19d232b85574f8960bc1dc",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "288a98cfd94de1e9845178bb96da5f4feb6ffe8c28253645ca6e2adecc5be5de",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/apple-touch-icon.png",
-      "sha256": "cbb604978a3aa270c0b8499429f30e7cb68c127c463cb5d9c48fb041e42b9b68",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "dd9b24adca91371939922a43251c73d22a72efc13c472739057a9d66c04fca83",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-192.png",
-      "sha256": "ce28eefb1bddb70d545ab90e27f5224accd410dbb1a5fc0c9cf5f2b5dc66d090",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "e6068f60c0b7913625f9d230da61ad019b7b75e473b75d46896812c74fdda683",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-32.png",
-      "sha256": "83c83fe2526f3db8de0417c45660eaed3b32bc110ef4adf70fac6b08c512910d",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "d4b54994ae35996bd84b328a95056e0c5396e1f13ed24d88f47503f762a4ffda",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-512.png",
-      "sha256": "92c77103b16bf3b047fe2e0c588d5d37028fdb4feadbc3caa5d31bcd10fe37ba",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "61403247a7b1a4180ac25424c4738029e570dad1b118a4974384539bdc928190",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-maskable-192.png",
-      "sha256": "ce28eefb1bddb70d545ab90e27f5224accd410dbb1a5fc0c9cf5f2b5dc66d090",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "e6068f60c0b7913625f9d230da61ad019b7b75e473b75d46896812c74fdda683",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-maskable-512.png",
-      "sha256": "92c77103b16bf3b047fe2e0c588d5d37028fdb4feadbc3caa5d31bcd10fe37ba",
-      "provenance": "owner-attested-imagegen",
-      "attestedAt": "2026-10-29"
+      "sha256": "61403247a7b1a4180ac25424c4738029e570dad1b118a4974384539bdc928190",
+      "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/src/assets/demo/transport-set.png",
@@ -80,7 +82,6 @@
   ],
   "limits": [
     "Owner attestation is recorded provenance, not independent proof of rights or exclusive copyright in AI-generated images.",
-    "Historical prompts, reference inputs and original generation sessions for the project icons were not recovered.",
     "Third-party Fluent/Lucide icons, fonts, library assets and archived teaching materials are excluded from this own-asset list."
   ]
 }

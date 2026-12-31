@@ -103,6 +103,17 @@ try {
   await page.goto(origin+'/?dev=1');
   const settings=page.getByRole('button',{name:'Einstellungen',exact:true});await settings.waitFor();
   assert.equal(await page.locator('.topbar-utility-group > .desktop-update-menu, .topbar-utility-group > .desktop-update-trigger').count(),0);
+  const wordmark=page.locator('.header-wordmark');
+  await page.waitForSelector('.header-wordmark[data-fits]');
+  assert.equal(await wordmark.getAttribute('aria-hidden'),'true');
+  assert.ok(await wordmark.evaluate(mark=>{
+   const bar=mark.parentElement.getBoundingClientRect(),box=mark.getBoundingClientRect();
+   return Math.abs(box.left+box.width/2-bar.left-bar.width/2)<1 && getComputedStyle(mark).pointerEvents==='none';
+  }),'The wordmark stays centered and lets input through');
+  await page.setViewportSize({width:1024,height:800});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.header-wordmark')).opacity==='0');
+  await page.setViewportSize({width:1440,height:1000});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.header-wordmark')).opacity==='1');
   await checkNotesToggle(page,name);
   const boardSaved=()=>page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
