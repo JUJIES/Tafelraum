@@ -2,7 +2,10 @@
   "1.0.1": [
     "Unter „Über Tafelraum“ findest du jetzt die Änderungen seit Version 1.0. Beim Senden von Feedback stehen App- und Systemversion schon im E-Mail-Betreff.",
     "Die interaktive Einführung und die Übungsstunde folgen deiner Spracheinstellung.",
-    "In den Dialogen findest du Schließen und die wichtigsten Aktionen jetzt an einheitlichen Stellen."
+    "In den Dialogen findest du Schließen und die wichtigsten Aktionen jetzt an einheitlichen Stellen.",
+    "Die ChatGPT-Einstellungen zeigen dein verbleibendes Codex-Kontingent und, falls bekannt, wann es sich erneuert.",
+    "Vor der ChatGPT-Anmeldung erklären neue Datenschutzhinweise, welche Unterrichtsinhalte der Assistent an OpenAI senden kann.",
+    "Das App-Symbol und die Kopfzeile zeigen das neue Ordnermotiv."
   ],
   "1.0.0": [
     "Tafelraum 1.0 für Macs mit Apple Silicon speichert deine Stunden lokal. Schule und private Nutzung verwenden bei Neuinstallationen dieselbe App.",
