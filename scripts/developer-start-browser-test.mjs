@@ -266,6 +266,20 @@ try {
       assert.ok(links.every(item=>item.link==='https://example.org'));
       assert.deepEqual(restored.map(item=>item.customData),[...images,...media,...links].map(item=>item.customData));
       checks.push('Real Excalidraw material creation: image/PDF geometry, provenance, media/app groups, link binding and serialization/restore');
+      const [savedLinks, reopened, darkLinks, lightLinks] = await page.evaluate(async () => {
+        const {restoredLinkFixture} = await import('/src/canvas/material-elements.browser.ts');
+        return restoredLinkFixture();
+      });
+      assert.deepEqual(reopened, savedLinks);
+      for (const [elements, fill, border, ink] of [
+        [darkLinks, '#1d1e20', '#46484a', '#f3f3f2'], [lightLinks, '#f9f5ec', '#c9c7c3', '#302c24'],
+      ]) {
+        assert.deepEqual(elements, [
+          {...savedLinks[0], backgroundColor:fill, strokeColor:border},
+          {...savedLinks[1], strokeColor:ink}, ...savedLinks.slice(2),
+        ]);
+      }
+      checks.push('Restored standard links follow light and dark while custom colours and geometry survive reopening');
       const dependencies = await page.evaluate(async () => {
         const {dependencySecurityFixture} = await import('/src/dependency-security.browser.ts');
         return dependencySecurityFixture();

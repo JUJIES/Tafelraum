@@ -97,7 +97,10 @@ try {
   browser=await engine.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   await context.route('**/*',route=>route.request().url().startsWith(origin)||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());
-  await context.addInitScript(()=>localStorage.setItem('surface-lab-material-shadows','off'));
+  await context.addInitScript(()=>{
+   localStorage.setItem('surface-lab-material-shadows','off');
+   localStorage.setItem('surface-lab-theme-variants-v1', JSON.stringify({light:'tinted',dark:'calm'}));
+  });
   const page=await context.newPage();page.setDefaultTimeout(20000);
   page.on('pageerror',error=>errors.push(name+': '+error.message));
   await page.goto(origin+'/?dev=1');
@@ -140,7 +143,10 @@ try {
    assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
    assert.equal(await page.getByRole('heading',{name:'Unterrichtsassistent',exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).count(),0);
-   assert.equal(await page.locator('html').getAttribute('data-theme-variant'),theme==='dark'?'clear':'calm');
+   await page.locator('html[data-theme="'+theme+'"]').waitFor();
+   assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).getPropertyValue('--canvas').trim()),
+    theme==='dark'?'#27292c':'#efe8da');
+   assert.equal(await page.locator('html').getAttribute('data-theme-variant'),null);
    assert.equal(await page.locator('.settings-theme-variant').count(),0);
    await page.locator('.settings-popover').evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
    const language=page.getByRole('combobox',{name:'Sprache',exact:true});
@@ -251,6 +257,12 @@ try {
   assert.equal(glyph,expected.match(/<path[^>]* d="([^"]+)"/)[1]);
   assert.equal(await page.locator('.toolbar-visibility-button .lucide-panel-right-close').count(),1);
   assert.equal(await hide.evaluate(el=>getComputedStyle(el).color),await room.locator('.room-tools__drag').evaluate(el=>getComputedStyle(el).color));
+  for (const [mode, label] of [['dark','Dunkles Design aktivieren'],['light','Helles Design aktivieren']]) {
+   await settings.click();
+   await page.getByRole('switch',{name:label,exact:true}).click();
+   await page.keyboard.press('Escape');
+   await room.locator('.room-view[data-theme="'+mode+'"]').waitFor({timeout:8000});
+  }
   const position=await room.locator('.room-tools').boundingBox();
   await room.screenshot({path:path.join(output,name+'-room-toolbar.png'),animations:'disabled'});
   await hide.click();await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();

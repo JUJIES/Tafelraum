@@ -155,7 +155,6 @@ import { embeddedApps } from "./embedded-apps";
 import {
   canvasBackgrounds,
   isTheme,
-  defaultThemeVariants,
   type Theme,
 } from "./theme-preferences";
 
@@ -783,8 +782,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const forwardedCanvasPastes = useRef(new WeakSet<ClipboardEvent>());
   const showDevControls = useMemo(() => new URLSearchParams(window.location.search).get("dev") === "1", []);
   const currentPenColors = penColors[theme];
-  const themeVariant = defaultThemeVariants[theme];
-  const canvasBackgroundColor = canvasBackgrounds[theme][themeVariant];
+  const canvasBackgroundColor = canvasBackgrounds[theme];
   const penColor = currentPenColors.find((color) => color.id === penColorId) ?? currentPenColors[0];
   const markerColor = markerColors.find((color) => color.id === markerColorId) ?? markerColors[0];
   const shapeColor = shapeColorOptions.find((color) => color.id === shapeColorId) ?? shapeColorOptions[0];
@@ -1078,10 +1076,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.themeVariant = themeVariant;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvasBackgroundColor);
     writeBrowserCache("surface-lab-theme", theme);
-  }, [canvasBackgroundColor, theme, themeVariant]);
+  }, [canvasBackgroundColor, theme]);
 
   useEffect(() => {
     writeBrowserCache(activeLessonStorageKey, activeLesson.id);

@@ -196,8 +196,8 @@ export function createYouTubeElement(asset: CanvasYouTubeAsset, x: number, y: nu
   } as YouTubeMaterialElement;
 }
 
-export function createCanvasLinkElements(link: CanvasLink, x: number, y: number, theme: CanvasTheme, background?: string) {
-  const presentation = canvasLinkPresentation(link.label, theme, background);
+export function createCanvasLinkElements(link: CanvasLink, x: number, y: number, theme: CanvasTheme) {
+  const presentation = canvasLinkPresentation(link.label, theme);
   const [container, text] = convertToExcalidrawElements([{
     type: "rectangle" as const,
     x,

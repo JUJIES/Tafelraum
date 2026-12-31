@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-31 · Two fixed display themes
+
+Keep Warm for light and Graphite for dark. Ignore the retired variant preference
+without rewriting local storage or migrating boards. Room recognises older dark
+backgrounds. The link renderer recognises historical default colour triples only
+to retain the existing adaptive behaviour. Custom styles remain independent.
+
 ## 2026-12-31 · Private Codex usage limits
 
 Show only reported Codex windows in teacher settings. Read them through the

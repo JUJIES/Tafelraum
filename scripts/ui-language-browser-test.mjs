@@ -91,10 +91,10 @@ try{
   assert.equal(await page.getByRole('combobox',{name:'Language',exact:true}).inputValue(),'en');
   assert.deepEqual(await page.locator('.settings-language option').allTextContents(),['Deutsch 🇩🇪','English 🇬🇧']);
   await page.getByRole('button',{name:'Pen',exact:true}).waitFor();
-  await page.locator('html[data-theme-variant=calm]').waitFor();
+  await page.locator('html[data-theme=light]').waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to dark theme',exact:true}).click();
-  await page.locator('html[data-theme-variant=clear]').waitFor();
+  await page.locator('html[data-theme=dark]').waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en-dark.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to light theme',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Connect local agent',exact:true}).count(),0);

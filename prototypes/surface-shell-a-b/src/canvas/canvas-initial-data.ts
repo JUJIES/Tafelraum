@@ -140,7 +140,7 @@ export async function buildInitialData(
   const snapshotElements = snapshot?.elements
     ? normalizeInteractiveHtmlFrameGeometry(restoreCanvasAnnotationsAfterEraser(snapshot.elements).elements)
     : null;
-  const elements = (snapshotElements ? applyThemeInk(snapshotElements, theme, canvasBackgroundColor) : createSeedElements(theme, seed))
+  const elements = (snapshotElements ? applyThemeInk(snapshotElements, theme) : createSeedElements(theme, seed))
     .filter(element => !richTextImageSourceId(element));
   receiveStoredState(
     readClipFrames(snapshot?.clips).map(clip => isMaterialClip(clip) ? clip : restoreAreaClip(clip,elements)),

@@ -1,4 +1,3 @@
-import { canvasBackgrounds } from "../theme-preferences.ts";
 import type { CanvasTheme } from "./canvas-port";
 
 const canvasLinkFontSize = 22;
@@ -6,25 +5,29 @@ const canvasLinkMinWidth = 168;
 const canvasLinkMaxWidth = 520;
 
 // Native Excalidraw elements persist literal colours. Match the shell's surface,
-// border (composited over the surface) and text for each canvas variant.
+// border (composited over the surface) and text for each theme.
 function palette(backgroundColor: string, strokeColor: string, textColor: string) {
   return { backgroundColor, strokeColor, textColor };
 }
-const colors = new Map([
-  [canvasBackgrounds.light.calm, palette("#f9f5ec", "#c9c7c3", "#302c24")],
-  [canvasBackgrounds.light.clear, palette("#f5f8fa", "#c4c9cd", "#1b2936")],
-  [canvasBackgrounds.light.tinted, palette("#f2f6ef", "#c3c9c2", "#202e24")],
-  [canvasBackgrounds.dark.calm, palette("#211e1d", "#484746", "#f4eee8")],
-  [canvasBackgrounds.dark.clear, palette("#1d1e20", "#46484a", "#f3f3f2")],
-  [canvasBackgrounds.dark.tinted, palette("#101e31", "#3a4859", "#edf4fa")],
-]);
-const defaults = [...colors.values(),
+const colors = {
+  light: palette("#f9f5ec", "#c9c7c3", "#302c24"),
+  dark: palette("#1d1e20", "#46484a", "#f3f3f2"),
+};
+
+// Old boards store complete link colour triples. Recognise these on load
+// without offering the retired colours for new links.
+const defaults = [
+  ...Object.values(colors),
+  palette("#f5f8fa", "#c4c9cd", "#1b2936"),
+  palette("#f2f6ef", "#c3c9c2", "#202e24"),
+  palette("#211e1d", "#484746", "#f4eee8"),
+  palette("#101e31", "#3a4859", "#edf4fa"),
   palette("#dcebf3", "#3f82a6", "#244f66"),
   palette("#263d4b", "#76b6d2", "#e0f1f8"),
 ];
 
-export function linkColors(theme: CanvasTheme, background?: string) {
-  return colors.get(background ?? "") ?? colors.get(canvasBackgrounds[theme].calm)!;
+export function linkColors(theme: CanvasTheme) {
+  return colors[theme];
 }
 
 // Only update complete default pairs. Preserve user-styled shapes and text.
@@ -40,9 +43,9 @@ export function canvasLinkSize(labelLength: number) {
   };
 }
 
-export function canvasLinkPresentation(label: string, theme: CanvasTheme, background?: string) {
+export function canvasLinkPresentation(label: string, theme: CanvasTheme) {
   return {
-    ...linkColors(theme, background),
+    ...linkColors(theme),
     ...canvasLinkSize([...label.trim()].length),
     fontSize: canvasLinkFontSize,
     text: `↗  ${label.trim()}`,

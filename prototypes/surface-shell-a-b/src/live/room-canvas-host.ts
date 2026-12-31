@@ -1,7 +1,7 @@
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
 import type { WheelState } from '../widgets/wheel/runtime.ts';
 import type { JadeScene } from "./public-projection";
-import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences.ts";
+import { canvasBackgrounds } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
@@ -1151,7 +1151,7 @@ export class RoomCanvasHost {
   private publishWaiting(reason:'lesson-switch'|'presentation'='presentation'){
     const revision=++this.revision;
     const scene:Scene={generation:this.generation,revision,elements:[],assetIds:[],materials:[],
-    viewport:{x:0,y:0,width:1,height:1},background:reason==='lesson-switch'?canvasBackgrounds.light[defaultThemeVariants.light]:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
+    viewport:{x:0,y:0,width:1,height:1},background:reason==='lesson-switch'?canvasBackgrounds.light:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
     // The neutral frame hides the previous lesson before the next API attaches.
     // Its acknowledgement must never mark the new lesson ready.
