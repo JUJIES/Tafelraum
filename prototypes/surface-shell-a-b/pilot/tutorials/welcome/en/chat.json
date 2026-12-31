@@ -1,0 +1,41 @@
+[
+  {
+    "frage": "I want to teach class 8B about the three states of water. Could you suggest a short lesson built around a surprising everyday question?",
+    "antwort": "## Lesson idea for 8B – Where does the water come from?\n\n**Opening question**\n\n> Why does an ice-cold glass get wet on the outside even when it doesn’t leak?\n\nThe class will recognise this everyday puzzle, but many pupils will struggle to explain it. It also brings together all three states of water."
+  },
+  {
+    "frage": "The glass is a great idea! Here’s my photo. Please create the three materials for class 8B on the question “Why does a cold glass get wet on the outside?” and save them in this lesson.",
+    "antwort": "All three materials for **8B** are ready and saved in this lesson.\n\nThe **worksheet** tasks match the examples in the **presentation**.",
+    "materialien": [
+      {
+        "path": "question.png",
+        "title": "Opening slide"
+      },
+      {
+        "path": "interaktiv/water-world",
+        "title": "The three states of water"
+      },
+      {
+        "path": "interaktiv/cold-glass",
+        "title": "Worksheet"
+      }
+    ],
+    "anhaenge": [
+      "glass.png"
+    ]
+  },
+  {
+    "frage": "Add a separate slide before the main question asking “What do you notice about this glass?” and create an answer key.",
+    "antwort": "Both additions are saved with the lesson materials.",
+    "materialien": [
+      {
+        "path": "observation.png",
+        "title": "Observation slide"
+      },
+      {
+        "path": "answer-key.pdf",
+        "title": "Answer key"
+      }
+    ]
+  }
+]

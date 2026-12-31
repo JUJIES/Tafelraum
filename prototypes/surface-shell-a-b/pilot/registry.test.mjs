@@ -43,3 +43,22 @@ test('only known cues can override their pause with whole milliseconds from 0 to
   for (const pauseAfterMs of [{ unknown: 500 }, null, [], 42])
     assert.throws(() => check({ pauseAfterMs }), /pauseAfterMs/);
 });
+
+test('both Welcome languages share chapters, actions and ordered speech clocks', () => {
+  const read = path => JSON.parse(readFileSync(new URL('./tutorials/welcome/' + path + '.json', import.meta.url)));
+  const chapterIds = chapters => chapters.map(({ id, cues }) => ({ id, cues }));
+  const german = chapterIds(read('chapters'));
+  assert.deepEqual(chapterIds(read('en/chapters')), german);
+  const ids = german.flatMap(c => c.cues).sort();
+  const sync = read('en/sync');
+  for (const data of [sync, read('narration'), read('en/narration'), read('recordings'), read('en/recordings')])
+    assert.deepEqual(Object.keys(data).sort(), ids);
+  for (const [cue, points] of Object.entries(sync)) {
+    assert.deepEqual(points[0], [0, 0], cue);
+    assert.ok(points.length >= 2, cue);
+    for (const [i, pair] of points.entries()) {
+      assert.equal(pair.length, 2, cue);
+      assert.ok(pair.every((ms, j) => Number.isInteger(ms) && (!i || ms > points[i - 1][j])), cue);
+    }
+  }
+});

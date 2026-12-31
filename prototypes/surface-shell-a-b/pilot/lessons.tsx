@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { GraduationCap, ChevronRight, X, Clock3 } from 'lucide-react';
 import { activeLesson, tutorials } from './registry';
 import type { Tutorial } from './tutorial';
-import { t, useUiLocale } from '../src/i18n';
+import { t, useUiLocale, type UiLocale } from '../src/i18n';
 import './lessons.css';
 
 const params = new URLSearchParams(location.search);
@@ -33,13 +33,13 @@ export function seekLesson(index: number, audio: boolean, caption: boolean) {
 }
 
 type Entry = { chapter: string; audio: boolean; caption: boolean };
-type Session = { id: string; lesson: Tutorial; url: string };
+type Session = { id: string; lesson: Tutorial; locale: UiLocale; url: string };
 function retire(id: string) {
   void fetch('/end-lesson?id=' + id, { method: 'POST', keepalive: true }).catch(() => {});
 }
 
 export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boolean>; disabled: boolean }) {
-  useUiLocale();
+  const locale = useUiLocale();
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<'loading' | 'switching' | 'overview' | 'blocked' | 'unavailable' | 'error' | null>(null);
@@ -68,7 +68,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
     dispose();
     setStatus('error');
   };
-  const launch = async (lesson: Tutorial, entry?: Entry) => {
+  const launch = async (lesson: Tutorial, entry?: Entry, language = locale) => {
     dispose();
     const id = (request.current = crypto.randomUUID());
     setStatus(session ? 'switching' : 'loading');
@@ -82,7 +82,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
           return;
         }
       }
-      const params = new URLSearchParams({ id, lesson: lesson.id });
+      const params = new URLSearchParams({ id, lesson: lesson.id, locale: language });
       const reply = await fetch('/new-lesson?' + params, { method: 'POST' });
       if (reply.status === 422) {
         if (request.current === id) {
@@ -97,6 +97,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
       const url = new URL(data.url);
       if (
         data.id !== id ||
+        (url.searchParams.get('locale') ?? 'de') !== language ||
         url.searchParams.get('lesson') !== lesson.id ||
         url.searchParams.get('host') !== location.origin ||
         url.hostname !== location.hostname ||
@@ -112,7 +113,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
         url.searchParams.set('audio', entry.audio ? '1' : '0');
         url.searchParams.set('caption', entry.caption ? '1' : '0');
       }
-      setSession({ id, url: url.href, lesson });
+      setSession({ id, url: url.href, lesson, locale: language });
     } catch {
       if (request.current === id) fail();
     }
@@ -165,9 +166,9 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
       if (e.data === 'picker' && session.lesson.format === 'demo') {
         setStatus('overview');
       }
-      if (e.data === 'restart') void launch(session.lesson);
+      if (e.data === 'restart') void launch(session.lesson, undefined, session.locale);
       if (e.data?.type === 'seek' && session.lesson.chapters.some((c) => c.id === e.data.chapter)) {
-        void launch(session.lesson, e.data);
+        void launch(session.lesson, e.data, session.locale);
       }
     };
     window.addEventListener('message', listen);
@@ -180,7 +181,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
     if (status === 'overview') dialog.current?.querySelector<HTMLButtonElement>('.lesson-picker-card button')?.focus();
   }, [status, ready, session]);
   const overview = host && activeLesson.format === 'demo';
-  const label = host && !overview ? 'Zurück zur Tafel' : 'Lektionen';
+  const label = host && !overview ? t('Zurück zur Tafel') : t('Lektionen');
   const button = (
     <button
       className="action-button icon-only"
@@ -207,7 +208,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
       {createPortal(
         <dialog
           className={'lesson-dialog' + (ready ? ' running' : status === 'overview' ? ' overview' : status === 'switching' ? ' switching' : '')}
-          aria-label="Lektionen"
+          aria-label={t('Lektionen')}
           data-owns-escape={open || undefined}
           ref={dialog}
           onKeyDownCapture={(e) => {
@@ -236,21 +237,21 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
           )}
           <div className="lesson-picker-card" inert={ready || status === 'switching'}>
             <header>
-              <h2>Lektionen</h2>
-              <button className="icon-hover-button" aria-label="Lektionen schließen" onClick={dismissPicker}>
+              <h2>{t('Lektionen')}</h2>
+              <button className="icon-hover-button" aria-label={t('Lektionen schließen')} onClick={dismissPicker}>
                 <X size={20} />
               </button>
             </header>
             <p role="status">
               {status === 'loading'
-                ? 'Lektion wird vorbereitet …'
+                ? t('Lektion wird vorbereitet …')
                 : status === 'blocked'
-                  ? 'Beende laufende Aktionen oder die Raumansicht und prüfe, ob alles gespeichert ist.'
+                  ? t('Beende laufende Aktionen oder die Raumansicht und prüfe, ob alles gespeichert ist.')
                   : status === 'unavailable'
-                    ? 'Für diese Lektion fehlen Beispieldaten.'
+                    ? t('Für diese Lektion fehlen Beispieldaten.')
                     : status === 'error'
-                      ? 'Die Lektion konnte nicht starten. Versuche es erneut.'
-                      : 'Entdecke Tafelraum mit Beispielen. Deine eigene Tafel bleibt unverändert.'}
+                      ? t('Die Lektion konnte nicht starten. Versuche es erneut.')
+                      : t('Entdecke Tafelraum mit Beispielen. Deine eigene Tafel bleibt unverändert.')}
             </p>
             {tutorials.map((lesson, index) => (
               <button
@@ -269,8 +270,8 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
                 )}
                 <span>
                   <small>
-                    Lektion {index + 1}
-                    {lesson.format === 'demo' ? ' · Vorführung' : ''}
+                    {t('Lektion {0}', index + 1)}
+                    {lesson.format === 'demo' ? ' · ' + t('Vorführung') : ''}
                   </small>
                   <strong>{lesson.title}</strong>
                   <span>{lesson.summary}</span>
@@ -285,7 +286,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
           </div>
           {status === 'switching' && (
             <div role="status" className="lesson-transition">
-              Schritt wird vorbereitet … <button onClick={close}>Abbrechen</button>
+              {t('Schritt wird vorbereitet …')} <button onClick={close}>{t('Abbrechen')}</button>
             </div>
           )}
         </dialog>,

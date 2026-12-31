@@ -1,3 +1,4 @@
+import { t } from '../src/i18n';
 import { mountMaterialCard } from '../src/material-motion';
 import { PracticeChatContext } from '../src/lesson-chat-client';
 import { App } from '../src/App';
@@ -30,7 +31,7 @@ const titles = chapters.map((chapter) => chapter.title);
 const chapterOf = (name: string) => chapters.findIndex((chapter) => chapter.cues.includes(name));
 const cues = {
   welcome: [lesson.title, lesson.intro],
-  error: ['Die Vorführung hat angehalten', 'Die Übung war noch nicht bereit. Starte sie erneut.'],
+  error: [t('Die Vorführung hat angehalten'), t('Die Übung war noch nicht bereit. Starte sie erneut.')],
 };
 const shell = document.getElementById('root')!;
 const session = host ? lesson.create() : undefined;
@@ -54,7 +55,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const [beat, mark] = useState('');
   const [visible, setVisible] = useState(true);
   const [audio, setAudio] = useState(initialAudio);
-  const [player] = useState(() => new Narrator(lines, lesson.audio, !initialAudio, lesson.effects));
+  const [player] = useState(() => new Narrator(lines, lesson.audio, !initialAudio, lesson.effects, lesson.speechTiming));
   const [problem, setProblem] = useState(false);
   const play = (name: string) => player.play(name, setProblem);
   const [runFrom, start] = useState<{ index: number } | null>(null);
@@ -67,7 +68,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const frozen = paused || menu === true || asking;
   const demo = !session.practice;
   const ended = demo && complete;
-  const endTitle = ended ? 'Zur Tafel' : demo ? 'Vorführung beenden' : 'Übung beenden';
+  const endTitle = ended ? t('Zur Tafel') : demo ? t('Vorführung beenden') : t('Übung beenden');
 
   const [destination, seek] = useState(initialStep ?? 0);
   const chapter = step === 'preparing' ? destination : chapterOf(step);
@@ -238,6 +239,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       player,
       pointer,
       lines,
+      wordMs: lesson.wordMs,
       sentenceStarts: lesson.sentenceStarts,
       setSentence,
       pauseAfterMs: lesson.pauseAfterMs,
@@ -343,7 +345,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
           busy={step === 'preparing'}
           text={
             step === 'preparing'
-              ? 'Schritt wird vorbereitet …'
+              ? t('Schritt wird vorbereitet …')
               : step === 'welcome' || step === 'error'
                 ? ''
                 : sentence ?? session.caption?.({ step, beat }) ?? lines[step]
@@ -372,12 +374,12 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
         <div className="interactive-reset-dialog__copy">
           <h2 id="lesson-exit-title">{endTitle}?</h2>
           <p id="lesson-exit-description">
-            Du kehrst zu deiner Tafel zurück. Änderungen aus der Übung werden verworfen.
+            {t('Du kehrst zu deiner Tafel zurück. Änderungen aus der Übung werden verworfen.')}
           </p>
         </div>
         <div className="interactive-reset-dialog__actions">
           <button onClick={() => confirmExit.current?.close()}>
-            {demo ? 'Weiter ansehen' : 'Weiter üben'}
+            {demo ? t('Weiter ansehen') : t('Weiter üben')}
           </button>
           <button onClick={leave}>{endTitle}</button>
         </div>
@@ -404,7 +406,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
 
         {problem && audio && !intro && (
           <div role="status" className="guide-message">
-            Ton pausiert. Tippe auf den Lautsprecher.
+            {t('Ton pausiert. Tippe auf den Lautsprecher.')}
           </div>
         )}
 
@@ -417,7 +419,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
               player.stop();
             }}
           >
-            <Check /> Frei ausprobieren <ArrowRight />
+            <Check /> {t('Frei ausprobieren')} <ArrowRight />
           </button>
         )}
         {(intro || step === 'error') && (
@@ -432,9 +434,9 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
             <div className="guide-content">
               <div className="guide-row">
                 <span>
-                  Lektion {lessonNumber} · {lesson.duration}
+                  {t('Lektion {0}', lessonNumber)} · {lesson.duration}
                 </span>
-                <button className="icon-hover-button" title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
+                <button className="icon-hover-button" title={t('Zurück zur Tafel')} aria-label={t('Zurück zur Tafel')} onClick={exit}>
                   <X />
                 </button>
               </div>
@@ -452,12 +454,12 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
                   }}
                 >
                   <Play size={18} fill="currentColor" />
-                  {demo ? 'Vorführung starten' : 'Übung starten'}
+                  {demo ? t('Vorführung starten') : t('Übung starten')}
                 </button>
               )}
               {step === 'error' && (
                 <button className="guide-main" onClick={reset}>
-                  Neu starten
+                  {t('Neu starten')}
                 </button>
               )}
             </div>

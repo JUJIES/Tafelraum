@@ -1,7 +1,7 @@
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
-type ZoomApi = Pick<ExcalidrawImperativeAPI, "updateScene" | "getAppState">;
+export type ZoomApi = Pick<ExcalidrawImperativeAPI, "updateScene" | "getAppState">;
 const pendingZoomRefresh = new WeakMap<ZoomApi, number>();
 
 export function cancelZoomRefresh(api: ZoomApi) {

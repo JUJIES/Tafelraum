@@ -35,7 +35,10 @@ export class Narrator {
   private readonly clips: Record<string, string>;
   private muted: boolean;
   private readonly effects: LessonEffects;
-  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false, effects: LessonEffects = {}) {
+  private cue = '';
+  private readonly timing?: Record<string, readonly number[][]>;
+  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false, effects: LessonEffects = {}, timing?: Record<string, readonly number[][]>) {
+    this.timing = timing;
     this.effects = effects;
     this.lines = lines;
     this.clips = clips;
@@ -71,7 +74,18 @@ export class Narrator {
   elapsed() {
     if (this.failed) return (this.pausedAt ?? performance.now()) - this.silentStart;
     if (this.started === undefined || !this.context) return undefined;
-    return (this.context.currentTime - this.started) * 1000;
+    const ms = (this.context.currentTime - this.started) * 1000;
+    const points = this.timing?.[this.cue];
+    if (!points) return ms;
+    // Keep gestures and captions on the shared script clock without retiming audio.
+    for (let i = 1; i < points.length; i++) {
+      const [x, t] = points[i];
+      if (ms > t) continue;
+      const [prevX, prevT] = points[i - 1];
+      return prevX + (ms - prevT) * (x - prevX) / (t - prevT);
+    }
+    const [x, t] = points[points.length - 1];
+    return x + ms - t;
   }
   pause(value: boolean) {
     if (value === this.paused) return;
@@ -93,6 +107,7 @@ export class Narrator {
   }
   play(name: string, onProblem: (error: boolean) => void) {
     this.stop();
+    this.cue = name;
     const silent = (problem: boolean) => {
       this.silentStart = this.pausedAt ?? performance.now();
       this.failed = true;

@@ -1,3 +1,4 @@
+import { t } from '../src/i18n';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Captions,
@@ -101,7 +102,7 @@ export default function Controls({
   paused,
   togglePause,
 }: Props) {
-  const playback = paused ? 'Fortsetzen' : 'Pause';
+  const playback = paused ? t('Fortsetzen') : 'Pause';
   const bar = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -136,12 +137,12 @@ export default function Controls({
   return (
     // Playback controls are separate from the teacher UI. A volume or pause
     // press must not dismiss the class picker during the guided selection.
-    <section className="lesson-controls" data-active={paused || !!open || ended || busy} aria-label="Übungssteuerung" ref={bar}
+    <section className="lesson-controls" data-active={paused || !!open || ended || busy} aria-label={t('Übungssteuerung')} ref={bar}
       onPointerDown={(event) => event.stopPropagation()}>
       {open && (
-        <nav aria-label="Schritte" className="lesson-controls-list">
+        <nav aria-label={t('Schritte')} className="lesson-controls-list">
           <header>
-            {title} <button onClick={reset}>Von vorne</button>
+            {title} <button onClick={reset}>{t('Von vorne')}</button>
           </header>
           <div>
             {steps.map((title, i) => (
@@ -172,7 +173,7 @@ export default function Controls({
             <strong>{title}</strong>
           </span>
         </div>
-        {ended ? <strong role="status">Vorführung beendet</strong> : (
+        {ended ? <strong role="status">{t('Vorführung beendet')}</strong> : (
           <>
             <button
               disabled={busy}
@@ -180,11 +181,11 @@ export default function Controls({
               className="lesson-controls-switch" data-guide-control="steps"
               aria-expanded={!!open}
               onClick={() => show(!open)}
-              title="Schritte anzeigen"
+              title={t('Schritte anzeigen')}
             >
               <strong>{steps[step]}</strong>
               <span>
-                ({step + 1} von {steps.length})
+                ({t('{0} von {1}', step + 1, steps.length)})
               </span>
               {open ? <ChevronUp /> : <ChevronDown />}
             </button>
@@ -201,8 +202,8 @@ export default function Controls({
               <button
                 disabled={busy}
                 className="icon-hover-button"
-                title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-                aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+                title={muted ? t('Ton einschalten') : t('Ton ausschalten')}
+                aria-label={muted ? t('Ton einschalten') : t('Ton ausschalten')}
                 onClick={toggleMute}
               >
                 {muted ? <VolumeX /> : <Volume2 />}
@@ -210,8 +211,8 @@ export default function Controls({
             )}
             <button
               className="icon-hover-button"
-              title="Erklärtext"
-              aria-label="Erklärtext"
+              title={t('Erklärtext')}
+              aria-label={t('Erklärtext')}
               aria-pressed={caption}
               onClick={() => {
                 show(false);
@@ -233,7 +234,7 @@ export default function Controls({
           }}
         >
           <X />
-          <span>{ended ? endTitle : 'Beenden'}</span>
+          <span>{ended ? endTitle : t('Beenden')}</span>
         </button>
       </div>
     </section>

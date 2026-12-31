@@ -16,7 +16,15 @@ if (direct && process.argv[2] === '--lesson' && !selected) throw Error('Expected
 if (!folders.length || (selected && !folders.includes(selected))) throw Error('Unknown or missing tutorial');
 if (args.length && !selected && folders.length !== 1)
   throw Error('Choose a tutorial with --lesson ID before accepting a recording.');
-for (const folder of selected ? [selected] : folders) check(folder);
+const locale = args[0] === '--locale' ? args.splice(0, 2)[1] ?? '' : undefined;
+if (locale !== undefined && (!selected || !['de', 'en'].includes(locale)))
+  throw Error('Expected --lesson ID --locale de|en');
+for (const folder of selected ? [selected] : folders) {
+  const hasEnglish = existsSync(join(tutorials, folder, 'en', 'narration.json'));
+  if (locale === 'en' && !hasEnglish) throw Error('No English narration for ' + folder);
+  if (locale !== 'en') check(folder);
+  if (locale === 'en' || (!locale && !args.length && hasEnglish)) check(folder + '/en');
+}
 
 function check(folder) {
   const root = join(tutorials, folder);
@@ -70,7 +78,7 @@ function check(folder) {
       rmSync(temp, { force: true });
     }
   } else if (action)
-    throw Error('Usage: node pilot/recordings.mjs [--lesson ID] [--accept STEP REVIEWED.wav]');
+    throw Error('Usage: node pilot/recordings.mjs [--lesson ID [--locale de|en]] [--accept STEP REVIEWED.wav]');
   else {
     if (!existsSync(audio) && !Object.keys(manifest).length) return;
     const files = readdirSync(audio)

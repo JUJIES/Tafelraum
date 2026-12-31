@@ -5,6 +5,9 @@ import type { Timeline } from './timeline';
 import type { LessonEffects } from './voice';
 
 export type Tutorial = {
+  // Pairs of script time and recorded time, in milliseconds per cue.
+  speechTiming?: Record<string, readonly number[][]>;
+  wordMs?: number;
   effects?: LessonEffects;
   order?: number;
   format?: 'demo' | 'practice';

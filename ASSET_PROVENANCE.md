@@ -37,11 +37,12 @@ The [project grant](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.m
 covers the rights held by contributors. It does not imply that every generated
 element has exclusive copyright.
 
-Paths for the first four groups are relative to [tutorials](prototypes/surface-shell-a-b/pilot/tutorials/).
+Paths for the first five groups are relative to [tutorials](prototypes/surface-shell-a-b/pilot/tutorials/).
 
 | Files | Provenance and distribution |
 | --- | --- |
 | `welcome/audio/` (35 MP3s) | The [pilot guide](prototypes/surface-shell-a-b/pilot/README.md#voice) identifies the German narration as GPT-Live with the Flitz AI voice. The [voice profile](scripts/voiceover/welcome-flitz.json) and [script](prototypes/surface-shell-a-b/pilot/tutorials/welcome/narration.json) document direction and text. The lesson picker identifies AI narration before playback. |
+| `welcome/en/audio/` (35 MP3s), `welcome/assets/en/` | The [English script](prototypes/surface-shell-a-b/pilot/tutorials/welcome/en/narration.json) uses the GPT-Live Flitz AI voice. The English sample chat, slides, worksheet, answer key and particle model adapt the German examples directly. The slides reuse the original glass image with a generated background patch behind the English text. |
 | `welcome/effects/` (5 MP3s) | The maintainer confirmed that all five effects were generated with Sound in ChatGPT. [Review of redistribution terms](#welcome-sound-effects). |
 | `welcome/assets/` (3 PNGs and 2 PDFs), `welcome/cover.png` | The [synthetic example](prototypes/surface-shell-a-b/pilot/tutorials/welcome/chat.json) illustrates an assistant workflow. The [seed](prototypes/surface-shell-a-b/pilot/tutorials/welcome/seed.mjs) uses `einstieg.png`, `beobachtung.png`, `glasbogen/blatt.png` and `loesungen.pdf`. [Staging](prototypes/surface-shell-a-b/pilot/samples.mjs) copies the whole assets folder, including `uebung.pdf`. The separate cover is outside that folder. The maintainer’s confirmation includes the glass imagery. |
 | `materials/audio/` (16 MP3s), `materials/assets/{Morgen,Nacht}.png` | The pilot guide identifies the authoring reference voice as OpenAI Marin via Realtime. The standard web build excludes the reference lesson and its audio. Public sample staging selects Welcome only. |

@@ -4,20 +4,23 @@ import { join } from 'node:path';
 import { ensureLessonMaterialBases } from '../../../archive-server.mjs';
 import { snapshotPracticeMaterial } from '../../practice-material.mjs';
 
-const source = new URL('./assets/', import.meta.url);
-
-export async function seed(archive, data, examples) {
+export async function seed(archive, data, examples, locale = 'de') {
+  const english = locale === 'en';
+  const source = new URL(english ? './assets/en/' : './assets/', import.meta.url);
+  const question = english ? 'question.png' : 'einstieg.png';
+  const observation = english ? 'observation.png' : 'beobachtung.png';
+  const sheet = english ? 'cold-glass' : 'glasbogen';
   const classId = 'class-8b',
     subjectId = 'subject-physics',
     seriesId = 'series-heat';
   const catalog = data.catalog;
-  data.classes.push({ id: classId, label: '8b' });
-  catalog.subjects.push({ id: subjectId, classId, label: 'Physik' });
+  data.classes.push({ id: classId, label: english ? '8B' : '8b' });
+  catalog.subjects.push({ id: subjectId, classId, label: english ? 'Physics' : 'Physik' });
   catalog.series.push({
     id: seriesId,
     classId,
     subjectId,
-    label: 'Wärmelehre',
+    label: english ? 'Heat' : 'Wärmelehre',
     archiveRole: 'navigation',
   });
   const lesson = {
@@ -25,7 +28,7 @@ export async function seed(archive, data, examples) {
     classId,
     subjectId,
     seriesId,
-    title: 'Das Glas mit Eiswürfeln',
+    title: english ? 'The glass of ice water' : 'Das Glas mit Eiswürfeln',
     metadata: { scheduledFor: null },
     seed: { prompt: '', showTransportImage: false },
   };
@@ -37,14 +40,14 @@ export async function seed(archive, data, examples) {
   const base = data.catalog.lessons.find((item) => item.id === lesson.id).materialBasis.archivePath;
   const materials = join(archive, base);
   await mkdir(materials, { recursive: true });
-  for (const name of ['beobachtung.png', 'einstieg.png', 'loesungen.pdf']) await cp(new URL(name, source), join(materials, name));
-  const worksheet = join(materials, 'interaktiv/glasbogen');
-  await cp(new URL('glasbogen', source), worksheet, { recursive: true });
+  for (const name of [observation, question, english ? 'answer-key.pdf' : 'loesungen.pdf']) await cp(new URL(name, source), join(materials, name));
+  const worksheet = join(materials, 'interaktiv', sheet);
+  await cp(new URL(sheet, source), worksheet, { recursive: true });
   await snapshotPracticeMaterial(examples, lesson.id, worksheet, worksheetBridge);
   const assets = join(materials, '..', 'assets');
   await mkdir(assets, { recursive: true });
-  await cp(join(materials, 'einstieg.png'), join(assets, 'intro.png'));
-  await cp(join(materials, 'beobachtung.png'), join(assets, 'observation.png'));
+  await cp(join(materials, question), join(assets, 'intro.png'));
+  await cp(join(materials, observation), join(assets, 'observation.png'));
   await writeFile(
     join(assets, 'manifest.json'),
     JSON.stringify({
@@ -87,15 +90,15 @@ export async function seed(archive, data, examples) {
       updated: 1,
       index: 'a0',
       customData: {
-        archiveMaterialPath: base + '/einstieg.png',
+        archiveMaterialPath: base + '/' + question,
         assetId: 'intro',
-        sourceFileName: 'einstieg.png',
+        sourceFileName: question,
         sourceKind: 'image',
       },
     },
   ];
   {
-    const id = 'wasserwelten-v12';
+    const id = english ? 'water-world' : 'wasserwelten-v12';
     const path = 'interaktiv/' + id;
     const root = join(materials, path);
     await cp(new URL(id, source), root, { recursive: true });
@@ -146,8 +149,8 @@ export async function seed(archive, data, examples) {
     ...elements[0], id: 'observation', fileId: 'observation', x: -1110,
     index: 'a2', seed: 102, versionNonce: 3,
     customData: {
-      ...elements[0].customData, assetId: 'observation', sourceFileName: 'beobachtung.png',
-      archiveMaterialPath: base + '/beobachtung.png',
+      ...elements[0].customData, assetId: 'observation', sourceFileName: observation,
+      archiveMaterialPath: base + '/' + observation,
     },
   });
   for (const [i, target] of elements.slice(0, 2).entries()) {

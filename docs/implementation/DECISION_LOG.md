@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-31 · Welcome follows the app language
+
+Keep one [guided lesson](../../prototypes/surface-shell-a-b/pilot/README.md) with shared actions and chapter IDs. Bind the UI language at launch and isolate the corresponding sample, narration and captions for the session. The hosted browser sample and teacher archives remain unchanged.
+
 ## 2026-12-31 · Project licence
 
 Use [GPL-3.0-or-later](../../LICENSE) for original Tafelraum contributions.
