@@ -69,15 +69,26 @@ for(const english of [true,false]){
   const mirror=room.frameLocator('iframe').first();
   await mirror.locator('#eis').waitFor({timeout:15000});
   assert.equal(await room.locator('html').getAttribute('lang'),english?'en':'de');
-  assert.equal(await mirror.locator('#eis').inputValue(),input);
+  // The field can be visible before the iframe receives the initial postMessage.
+  async function checkRoomAnswer(selector,expected){
+    const field=mirror.locator(selector);
+    await field.evaluate((el,value)=>new Promise((resolve,reject)=>{
+      const limit=Date.now()+6000;
+      function wait(){
+        if(el.value===value)resolve();
+        else if(Date.now()>limit)reject(Error('Room sync: '+el.id));
+        else setTimeout(wait,80);
+      }
+      wait();
+    }),expected);
+    assert.equal(await field.inputValue(),expected);
+  }
+  await checkRoomAnswer('#eis',input);
   assert.equal(await room.locator('iframe').count(),1);
   const liquid=english?'liquid':'flüssig';
   await sheet.locator('#wasser').fill(liquid);
-  await mirror.locator('#wasser').evaluate((el,expected)=>new Promise((resolve,reject)=>{
-    const limit=Date.now()+6000;
-    function wait(){if(el.value===expected)resolve();else if(Date.now()>limit)reject(Error('Room sync'));else setTimeout(wait,80)}
-    wait();
-  }),liquid);
+  await checkRoomAnswer('#wasser',liquid);
+  await checkRoomAnswer('#eis',input);
   await room.close();
   await p.getByRole('button',{name:assistant,exact:true}).click();
   await panel.getByText(answer).scrollIntoViewIfNeeded();
