@@ -144,7 +144,7 @@ type QuotaWindow = {remaining: number; minutes: number | null; reset: number | n
 
 function quotaLabel(minutes: number | null) {
   if (!minutes) return t('Limit');
-  if (minutes === 10080) return t('Wochenlimit');
+  if (minutes === 10080) return t('Woche');
   if (minutes > 1440 && minutes % 1440 === 0) return t('{0} Tage', minutes / 1440);
   if (minutes % 60 === 0) return t('{0} Std.', minutes / 60);
   return t('{0} Min.', minutes);
@@ -152,6 +152,7 @@ function quotaLabel(minutes: number | null) {
 
 function ChatQuota({connectionId, revision}: {connectionId: string; revision?: number}) {
   useUiLocale();
+  const [expanded, setExpanded] = useState(false);
   const [windows, setWindows] = useState<QuotaWindow[]>();
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -173,16 +174,33 @@ function ChatQuota({connectionId, revision}: {connectionId: string; revision?: n
 
   const label = t('Codex-Kontingent aktualisieren');
   const locale = uiLanguageTag();
+  const resets = windows?.filter(w => w.reset !== null);
   return <div className="chat-quota">
-    <div role="status">{t('Codex-Kontingent')}
-      {!windows ? <small>{t('Wird geladen …')}</small> : !windows.length ? <small>{t('Derzeit nicht verfügbar')}</small>
-        : windows.map(({minutes, remaining, reset}, index) => <div key={index}>
-          <div>{t('{0} · {1} verfügbar', quotaLabel(minutes), (remaining / 100).toLocaleString(locale, {style: 'percent', maximumFractionDigits: 1}))}</div>
-          {reset && <small>{t('Erneuerung am {0}', new Date(reset).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'}))}</small>}
+    <button className="settings-option quota-summary" type="button" aria-expanded={expanded}
+      onClick={() => setExpanded(open => !open)}>
+      <span role="status">
+        <span className="quota-label">{t('Codex · verbleibend')}</span>
+        {!windows ? <span>{t('Wird geladen …')}</span> : !windows.length ? <span>{t('Derzeit nicht verfügbar')}</span>
+          : windows.map(({minutes, remaining}, index) =>
+            <span className="quota-row" key={index} data-level={remaining < 10 ? 'danger' : remaining <= 30 ? 'warning' : 'success'}>
+              <span>{quotaLabel(minutes)}</span>
+              <span className="quota-track" aria-hidden="true"><span style={{width: remaining + '%'}}/></span>
+              <strong>{(remaining / 100).toLocaleString(locale, {style: 'percent', maximumFractionDigits: 1})}</strong>
+            </span>)}
+      </span>
+      {expanded ? <ChevronDown size={20} aria-hidden="true"/> : <ChevronRight size={20} aria-hidden="true"/>}
+    </button>
+    {expanded && <div className="quota-details">
+      {!!resets?.length && <div className="quota-times">
+        <strong>{t('Erneuerung')}</strong>
+        {resets.map(({minutes, reset}, index) => <div key={index}>
+          <span>{quotaLabel(minutes)}</span>
+          <time>{new Date(reset!).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}</time>
         </div>)}
-    </div>
-    <button className="settings-option" type="button" disabled={!windows} aria-label={label} title={label}
-      onClick={() => setRefresh(n => n + 1)}><RefreshCw size={18} aria-hidden="true"/></button>
+      </div>}
+      <button className="settings-option" type="button" disabled={!windows} aria-label={label} title={label}
+        onClick={() => setRefresh(n => n + 1)}>{t('Aktualisieren')}<RefreshCw size={17} aria-hidden="true"/></button>
+    </div>}
   </div>;
 }
 

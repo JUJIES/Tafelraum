@@ -5,6 +5,8 @@
 Show only reported Codex windows in teacher settings. Read them through the
 verified ChatGPT session and pass only an invalidation counter in chat status.
 Keep quota failures independent of sign-in, turn execution and lesson data.
+Show remaining percentages beside compact bars. Expand for reset times and
+refresh. The colour thresholds apply per window and never gate a turn.
 See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
 
 ## 2026-12-31 · Shared teacher dialogs

@@ -219,7 +219,13 @@ workspace before and after `account/rateLimits/read`. Use the reported windows
 and local reset times independently of plan, context size and token totals.
 An `account/rateLimits/updated` notification invalidates the open view via
 `quotaRevision`. Opening settings, manual refresh and the next reset also
-trigger a read. Failed reads leave the chat and login alone. Test with
+trigger a read. Failed reads leave the chat and login alone.
+
+The collapsed row shows the remaining percentage and bar for each window.
+Use green above 30%, ochre from 10% through 30% and red below 10%.
+These are display thresholds only. Expand for reported reset times and
+manual refresh, which stays available even if no windows were returned.
+Changing the connection collapses the details. Test with
 `codex-session.test.mjs`, `chat-host.test.mjs` and `lesson-chat-ui.browser.mjs` (synthetic accounts).
 
 In the sidebar, the arrow beside the conversation title opens the overview.

@@ -17,10 +17,27 @@
 .lesson-chat-settings .settings-option svg { flex: 0 0 auto; }
 .lesson-chat-account > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .lesson-chat-settings .lesson-chat-account small { color: var(--text-muted); font-weight: 400; }
-.chat-quota { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 6px 12px; font-size: 14px; font-weight: 620; }
-.chat-quota [role="status"] > div { margin-top: 5px; font-size: 13px; font-weight: 500; }
-.chat-quota small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
-.chat-quota .settings-option { flex: 0 0 48px; width: 48px; justify-content: center; padding: 0; }
+.chat-quota { font-variant-numeric: tabular-nums; }
+.chat-quota .settings-option { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.chat-quota .quota-summary { padding-block: 5px; gap: 12px; text-align: start; }
+.quota-summary [role="status"] { flex: 1; min-width: 0; display: grid; line-height: 16px; }
+.quota-label { font-weight: 550; }
+.quota-row {
+  --quota-color: var(--success);
+  display: grid;
+  grid-template-columns: minmax(42px, auto) minmax(12px, 1fr) minmax(43px, auto);
+  align-items: center;
+  gap: 8px;
+  min-height: 21px;
+  color: var(--text);
+}
+.quota-row[data-level="warning"] { --quota-color: var(--warning); }
+.quota-row[data-level="danger"] { --quota-color: var(--danger); }
+.quota-row strong { text-align: end; font-size: 14px; color: color-mix(in srgb, var(--quota-color) 72%, var(--text)); }
+.quota-track { height: 5px; background: var(--line); border-radius: 5px; }
+.quota-track > span { display: block; height: 100%; background: var(--quota-color); border-radius: inherit; }
+.quota-times { margin: 0 12px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; line-height: 1.6; }
+.quota-times > div { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 6px; color: var(--text-muted); }
 .lesson-chat-account:disabled { cursor: default; }
 .lesson-chat-access.chat-login {
   width: min(516px, calc(100vw - 32px));
