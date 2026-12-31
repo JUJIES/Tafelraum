@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-31 · Shared welcome lesson and Room startup
+
+The guided session and [static demo](../../preview/README.md) share the
+[welcome seed](../../prototypes/surface-shell-a-b/pilot/tutorials/welcome/seed.mjs),
+materials and transcripts. The isolated player always uses `lesson-water`.
+The English demo uses `lesson-water-en` for its board, materials and chat links.
+Only the English static preview adds the lesson query when opening Room.
+Room also runs outside Vite, where `import.meta.env` is absent.
+
 ## 2026-12-31 · Teacher-only feedback drafts
 
 Give the main window a dedicated feedback capability on every desktop channel.
