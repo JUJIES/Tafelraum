@@ -228,7 +228,7 @@ button {
   font-size: 13px;
   color: var(--text-muted);
 }
-.about-footer :is(a, button), .about-licenses button {
+.about-footer :is(a, button), .about-detail button, .about-history-link {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
@@ -243,29 +243,29 @@ button {
   text-decoration: none;
   border-radius: 6px;
 }
-.about-footer :is(a, button):is(:hover, :focus-visible), .about-licenses button:is(:hover, :focus-visible) {
+.about-footer :is(a, button):is(:hover, :focus-visible), :is(.about-detail button, .about-history-link):is(:hover, :focus-visible) {
   background: var(--toolbar-strong);
   text-decoration: underline;
 }
 .about-footer a { gap: 5px; }
 :root[data-theme="dark"] .about-footer a img { filter: invert(1); }
 .about-footer small { display: block; margin-top: 6px; font-size: 12px; }
-.desktop-update-popover:has(.about-licenses) { width: min(620px, calc(100vw - 100px)); }
+.desktop-update-popover:has(.about-detail) { width: min(620px, calc(100vw - 100px)); }
 @media (max-width: 430px) {
-  .desktop-update-popover, .desktop-update-popover:has(.about-licenses) {
+  .desktop-update-popover, .desktop-update-popover:has(.about-detail) {
     right: -32px;
     width: min(310px, calc(100vw - 56px));
     padding-inline: 12px;
   }
 }
-.about-licenses {
+.about-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   font-size: 14px;
 }
-.about-licenses button { justify-self: start; margin-right: 36px; gap: 8px; font-weight: 600; }
-.about-licenses select {
+.about-detail button { justify-self: start; margin-right: 36px; gap: 8px; font-weight: 600; }
+.about-detail select {
   min-width: 0;
   height: 48px;
   background: var(--surface);
@@ -273,7 +273,7 @@ button {
   border: 1px solid var(--line-strong);
   border-radius: 6px;
 }
-.about-licenses pre {
+.about-detail pre {
   margin: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -284,6 +284,30 @@ button {
   user-select: text;
   -webkit-user-select: text;
 }
+
+.about-history-link {
+  justify-self: center;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.about-history {
+  max-height: min(52dvh, calc(100dvh - 204px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.about-history section + section {
+  border-top: 1px solid var(--line-strong);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.about-history h3 { margin: 0; font-size: 15px; }
+.about-history ul { margin: 8px 0 0; padding-inline-start: 20px; }
+.about-history li + li { margin-top: 6px; }
 
 .desktop-update-heading {
   display: grid;

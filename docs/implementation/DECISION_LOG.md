@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-31 · Offline release history
+
+About uses the same versioned notes as GitHub and the updater, starting with
+the unified 1.0.0 release. The [release agent](../RELEASE_WORKFLOW.md#teacher-facing-release-notes)
+writes the copy before the build. No network request or archive write is needed.
+
 ## 2026-12-31 · Shared teacher dialogs
 
 [Teacher dialog styles](../design/00_UI_UX_STYLEGUIDE.md#teacher-dialogs-and-popovers)

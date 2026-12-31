@@ -8,9 +8,13 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { shouldOpenAutomaticUpdatePrompt, type DesktopUpdatePhase } from "./desktop-update-prompt";
 import { AboutLicenses, type LicenseView } from "./AboutLicenses";
 import { openExternalWebUrl } from "./canvas/external-link";
+import notes from "../release-notes.json" with { type: "json" };
+import { version as packageVersion } from "../package.json";
+import { releaseHistory } from "./release-history";
 import githubMark from "./icons/GitHub_Invertocat_Black.svg";
 import folders from "./tafelraum-folders.svg";
 
+const history = releaseHistory(notes, packageVersion);
 const repository = "https://github.com/JUJIES/Tafelraum";
 
 // The browser can only report a platform family, and may conceal it.
@@ -121,7 +125,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
 }) {
   useUiLocale();
   const { open, overview, error, updatesEnabled, desktopApp, close, checkForUpdates } = update;
-  const [view, setView] = useState<LicenseView | null>(null);
+  const [view, setView] = useState<LicenseView | "Was ist neu?" | null>(null);
   const [linkFailed, setLinkFailed] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -168,17 +172,25 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   return <section ref={rootRef} className="desktop-update-popover" role="dialog" tabIndex={-1}
     aria-label={t(view ?? "Über Tafelraum")}>
   <button type="button" className="desktop-update-close dialog-close" aria-label={t("Schließen")} onClick={dismiss}><X aria-hidden="true"/></button>
-  {view ? <div className="about-licenses">
+  {view ? <div className="about-detail">
     <button type="button" autoFocus aria-label={t("Zurück")} onClick={() => {
       setView(null);
-      requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(`[data-license="${view}"]`)?.focus());
+      requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(`[data-about-view="${view}"]`)?.focus());
     }}><ArrowLeft size={18} aria-hidden="true"/>{t(view)}</button>
-    <AboutLicenses view={view}/>
+    {view === "Was ist neu?" ?
+      <div className="about-history" role="region" aria-label={t(view)} tabIndex={0}>
+        {history.map(([version, changes]) => <section key={version}>
+          <h3>Version {version}</h3>
+          <ul>{changes.map(change => <li key={change}>{t(change)}</li>)}</ul>
+        </section>)}
+      </div> : <AboutLicenses view={view}/>}
   </div> : <>
   <img className="desktop-update-illustration" alt="" src={folders}/>
   <div className="desktop-update-heading">
     <strong>Tafelraum</strong>
     <span>Version {overview.currentVersion}{system && ` · ${system}`}</span>
+    <button type="button" className="about-history-link" data-about-view="Was ist neu?"
+      onClick={() => setView("Was ist neu?")}>{t("Was ist neu?")}</button>
     <span>Open Source · GPLv3</span>
   </div>
   {updatesEnabled && (busy || available) && <p className="desktop-update-status" role="status">
@@ -215,8 +227,8 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
     </div>
     {linkFailed && <p className="desktop-update-error" role="alert">{t("Dieser Link kann nicht geöffnet werden.")}</p>}
     <div>
-      <button type="button" data-license="Lizenz" onClick={() => setView("Lizenz")}>{t("Lizenz")}</button> ·
-      <button type="button" data-license="Drittanbieter-Lizenzen" onClick={() => setView("Drittanbieter-Lizenzen")}>{t("Drittanbieter-Lizenzen")}</button>
+      <button type="button" data-about-view="Lizenz" onClick={() => setView("Lizenz")}>{t("Lizenz")}</button> ·
+      <button type="button" data-about-view="Drittanbieter-Lizenzen" onClick={() => setView("Drittanbieter-Lizenzen")}>{t("Drittanbieter-Lizenzen")}</button>
     </div>
     <small>{t("© 2026 JUJIES und Mitwirkende")}</small>
   </footer>

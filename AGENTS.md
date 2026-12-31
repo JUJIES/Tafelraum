@@ -18,6 +18,9 @@ this repository. Use synthetic archives only, including for reports and screensh
 - **Change desktop resources, versions or delivery** — Consult
   [working states](docs/WORKING_STATES.md), the [release matrix](docs/RELEASE_MATRIX.md)
   and [channel contract 65 (German)](docs/implementation/65_DESKTOP_RELEASE_CHANNELS.md).
+  When preparing a release, automatically write or refresh the bilingual
+  teacher-facing notes from the final change set before freezing source.
+  Follow [release notes](docs/RELEASE_WORKFLOW.md#teacher-facing-release-notes).
   For releases follow the [workflow](docs/RELEASE_WORKFLOW.md) and
   [download policy](scripts/downloads/release-policy.json). Installation,
   publication and archive migration each require explicit authorization.

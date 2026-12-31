@@ -1,4 +1,9 @@
 {
+  "1.0.1": [
+    "Unter „Über Tafelraum“ findest du jetzt die Änderungen seit Version 1.0. Beim Senden von Feedback stehen App- und Systemversion schon im E-Mail-Betreff.",
+    "Die interaktive Einführung und die Übungsstunde folgen deiner Spracheinstellung.",
+    "In den Dialogen findest du Schließen und die wichtigsten Aktionen jetzt an einheitlichen Stellen."
+  ],
   "1.0.0": [
     "Tafelraum 1.0 für Macs mit Apple Silicon speichert deine Stunden lokal. Schule und private Nutzung verwenden bei Neuinstallationen dieselbe App.",
     "Die integrierte Unterrichtsassistenz lässt sich mit deinem eigenen ChatGPT-Konto verbinden. Du kannst Tafelraum auch ohne Anmeldung nutzen.",
