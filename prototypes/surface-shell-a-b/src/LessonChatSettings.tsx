@@ -21,6 +21,8 @@ function DeviceLoginQr({url}: {url: string}) {
 export function LessonChatSettings({chat, onAgentRights}: {
   chat: LessonChat; onAgentRights?(trigger: HTMLButtonElement): void;
 }) {
+  const locale = useUiLocale();
+  const privacyUrl = 'https://github.com/JUJIES/Tafelraum/blob/main/docs/' + (locale === 'de' ? 'CHATGPT.de.md' : 'CHATGPT.md');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -71,6 +73,12 @@ export function LessonChatSettings({chat, onAgentRights}: {
     finally { setWorking(false); chat.refresh(); }
   }
 
+  function openLoginLink(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    event.preventDefault();
+    void openExternalWebUrl(event.currentTarget.href).catch(reason => setError(reason.message));
+  }
+
   function cancel() {
     if (working) return;
     if (pending && chat.status?.attemptId) void change('cancel');
@@ -91,16 +99,13 @@ export function LessonChatSettings({chat, onAgentRights}: {
     {personal && chat.connected && chat.connectionId && !working &&
       <ChatQuota key={'quota-' + chat.connectionId} connectionId={chat.connectionId} revision={chat.status?.quotaRevision}/>}
     {personal && <dialog ref={dialog} className="lesson-chat-access chat-login" aria-labelledby="chat-login-title"
+      aria-describedby={!pending && phase !== 'verifying' ? 'chat-login-privacy' : undefined}
       onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); cancel(); }}>
       <h2 id="chat-login-title">{t('Mit ChatGPT verbinden')}</h2>
       {device ? <div className="lesson-chat-device" role="status">
         <DeviceLoginQr key={device.verificationUrl} url={device.verificationUrl}/>
         <span>{t('Scanne den QR-Code oder öffne den Link. Gib dort den Gerätecode ein.')}</span>
-        <a href={device.verificationUrl} target="_blank" rel="noopener noreferrer" onClick={event => {
-          if (!('__TAURI_INTERNALS__' in window)) return;
-          event.preventDefault();
-          void openExternalWebUrl(device.verificationUrl).catch(reason => setError(reason.message));
-        }}>{device.verificationUrl}</a>
+        <a href={device.verificationUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>{device.verificationUrl}</a>
         <code>{device.userCode}</code>
         <small>{t('Teile den Code mit niemandem.')}</small>
       </div> : pending || phase === 'verifying' ? <p role="status">{status}</p> :
@@ -115,6 +120,15 @@ export function LessonChatSettings({chat, onAgentRights}: {
             <strong>{t('Mit Gerätecode anmelden')}</strong>
             <small>{t('Auf einem anderen Gerät bestätigen')}</small>
           </button>
+          <div className="chat-login-notice">
+            <p id="chat-login-privacy">
+              <strong>{t('Tafelraum ruft deine privaten ChatGPT‑Chats und Erinnerungen nicht ab.')}</strong>{' '}
+              {t('Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}
+            </p>
+            <a href={privacyUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>
+              <span aria-hidden="true">🔎</span><span>{t('Mehr zum Datenschutz')}</span>
+            </a>
+          </div>
         </div>}
       {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
       <button className="chat-login-cancel" type="button" disabled={working || (pending && !chat.status?.attemptId)}

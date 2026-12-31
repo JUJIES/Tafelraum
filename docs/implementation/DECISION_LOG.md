@@ -46,6 +46,15 @@ distinguish project work from third-party material. The licence line in the
 worksheet reference record changes the Agent Kit material fingerprint.
 Existing releases retain their original notices. No version or update change.
 
+## 2026-12-31 · ChatGPT sign-in disclosure
+
+Explain private history and lesson sharing before either sign-in method in
+the existing chooser. Link to the [account guide](../CHATGPT.md) on GitHub
+in the current UI language without starting sign-in. Publish both guides
+on main before shipping the link. Keep technical sources in a collapsible section.
+Distinguish local logout from best-effort token revocation.
+Only the wording changed in the session host. No new consent or permissions.
+
 ## 2026-12-31 · Tutorial voice and Mac source links
 
 Label AI narration before playback in the lesson picker. Keep [media evidence](../../ASSET_PROVENANCE.md) separate from rights clearance.

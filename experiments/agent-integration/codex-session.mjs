@@ -236,7 +236,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
       const retry = Boolean(binding?.saved && (failure || logout));
       state = {phase: failure || retry ? 'error' : 'disconnected',
         detail: retry ? 'Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.'
-          : !result.value ? 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.' : failure ?? '',
+          : !result.value ? 'Lokal getrennt. Der Widerruf bei OpenAI konnte nicht bestätigt werden.' : failure ?? '',
         ...(retry && {canDisconnect: true})};
       disconnecting = undefined;
       if (cleanup.status === 'rejected') throw cleanup.reason;

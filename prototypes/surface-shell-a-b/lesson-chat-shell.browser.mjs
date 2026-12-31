@@ -542,15 +542,45 @@ try {
       assert.equal(await page.getByText('Mit Gerätecode anmelden').isVisible(), false);
       await toggle.click();
       await chooser.waitFor();
+      assert.equal(await chooser.getAttribute('aria-describedby'), 'chat-login-privacy');
+      const privacy = chooser.locator('#chat-login-privacy');
+      assert.ok(await privacy.isVisible());
+      assert.match(await privacy.innerText(), /private.*ChatGPT.*Erinnerungen.*Unterrichtsinhalte.*OpenAI/s);
       assert.equal(await chooser.locator('svg').count(), 2);
+      async function checkPrivacyLink(dialog, name, file) {
+        const link = dialog.getByRole('link', {name, exact: true});
+        const url = 'https://github.com/JUJIES/Tafelraum/blob/main/docs/' + file;
+        assert.equal(await link.getAttribute('href'), url);
+        assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await link.getAttribute('target'), '_blank');
+        await page.evaluate(() => {
+          window.__TAURI_INTERNALS__ = {invoke: async (command, args) => { window.externalLink = [command, args]; }};
+        });
+        try {
+          await link.click();
+          await page.waitForFunction(() => window.externalLink);
+          assert.deepEqual(await page.evaluate(() => window.externalLink), ['open_external_web_url', {url}]);
+          assert.ok(await dialog.isVisible());
+          assert.deepEqual(calls, []);
+        } finally {
+          await page.evaluate(() => { delete window.__TAURI_INTERNALS__; delete window.externalLink; });
+        }
+      }
+      await checkPrivacyLink(chooser, 'Mehr zum Datenschutz', 'CHATGPT.de.md');
       if (evidence) await chooser.screenshot({path: join(evidence, 'Anmeldung-' + engine.name() + '.png')});
       await chooser.getByRole('button', {name: 'Abbrechen'}).click();
       await chooser.waitFor({state: 'hidden'});
       assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await page.getByRole('combobox', {name: 'Sprache', exact: true}).selectOption('en');
       await toggle.press('Enter');
-      await chooser.waitFor();
+      const english = page.getByRole('dialog', {name: 'Connect to ChatGPT'});
+      await english.waitFor();
+      assert.match(await english.locator('#chat-login-privacy').innerText(), /private ChatGPT chats or memories.*lesson content.*OpenAI/s);
+      await checkPrivacyLink(english, 'More about privacy', 'CHATGPT.md');
+      if (evidence) await english.screenshot({path: join(evidence, 'Login-' + engine.name() + '.png')});
       await page.keyboard.press('Escape');
-      await chooser.waitFor({state: 'hidden'});
+      await english.waitFor({state: 'hidden'});
+      await page.getByRole('combobox', {name: 'Language', exact: true}).selectOption('de');
       assert.deepEqual(calls, []);
       await toggle.click();
       await browserLogin.click();
@@ -600,6 +630,8 @@ try {
       const {data, width, height} = PNG.sync.read(await qr.screenshot());
       assert.equal(jsQR(new Uint8ClampedArray(data), width, height)?.data, verificationUrl);
       assert.equal(await page.locator('.lesson-chat-panel').getByText('TEST-1234').count(), 0);
+      assert.equal(await privacy.count(), 0);
+      assert.equal(await chooser.getAttribute('aria-describedby'), null);
       if (evidence) await chooser.screenshot({path: join(evidence, 'Geraetecode-' + engine.name() + '.png')});
       await settings.getByRole('button', {name: 'Anmeldung abbrechen'}).click();
       await chooser.waitFor({state: 'hidden'});
