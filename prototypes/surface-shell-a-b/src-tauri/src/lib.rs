@@ -35,6 +35,8 @@ mod chat_audio;
 mod canvas_snapshot;
 
 mod system_open;
+mod system_version;
+use system_version::operating_system;
 mod teacher_ai;
 mod approved_app;
 mod desktop_release;
@@ -418,23 +420,15 @@ fn restore_pan_cursor(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
-fn operating_system() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "macOS",
-        "windows" => "Windows",
-        "linux" => "Linux",
-        other => other,
-    }
-}
-
-fn feedback_email_url(version: &str) -> String {
-    let encoded: String = url::form_urlencoded::byte_serialize(version.as_bytes()).collect();
-    format!("mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20{encoded}%20({})", operating_system())
+fn feedback_email_url(version: &str, system: &str) -> String {
+    let subject = format!("Tafelraum Feedback {version} ({system})");
+    let encoded = url::form_urlencoded::byte_serialize(subject.as_bytes()).collect::<String>().replace('+', "%20");
+    format!("mailto:mail@jujies.app?subject={encoded}")
 }
 
 #[tauri::command]
 fn open_feedback_email(app: AppHandle) -> Result<(), String> {
-    let url = feedback_email_url(&app.package_info().version.to_string());
+    let url = feedback_email_url(&app.package_info().version.to_string(), operating_system());
     system_open::open(std::ffi::OsStr::new(&url))
 }
 
@@ -565,13 +559,13 @@ fn validate_external_web_url(url: &str) -> Result<Url, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{feedback_email_url, operating_system, validate_external_web_url};
+    use super::{feedback_email_url, validate_external_web_url};
 
     #[test]
     fn feedback_subject_preserves_build_metadata() {
         assert_eq!(
-            feedback_email_url("1.2.3-beta+42"),
-            format!("mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42%20({})", operating_system())
+            feedback_email_url("1.2.3-beta+42", "macOS 26.2"),
+            "mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42%20%28macOS%2026.2%29"
         );
     }
 

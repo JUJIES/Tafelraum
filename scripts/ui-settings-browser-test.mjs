@@ -264,7 +264,7 @@ try {
   const native=await browser.newContext({viewport:{width:1440,height:1000}});
   await native.addInitScript(updatesEnabled=>{
    window.isTauri=true;window.testHandlers={};window.testCommands=[];
-   window.testOverview={currentVersion:'settings-test',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled};
+   window.testOverview={currentVersion:'settings-test',operatingSystem:'macOS 26.2.1',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>fn,invoke:async(cmd,args)=>{
     window.testCommands.push(cmd);
     if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
@@ -308,7 +308,10 @@ try {
   }
   await nativePage.getByRole('button',{name:versionLabel,exact:true}).click();
   const nativeDialog=nativePage.getByRole('dialog',{name:versionLabel,exact:true});await nativeDialog.waitFor();
-  await nativeDialog.getByRole('link',{name:'Feedback',exact:true}).click();
+  await nativeDialog.getByText('Version settings-test · macOS 26.2.1',{exact:true}).waitFor();
+  const feedback=nativeDialog.getByRole('link',{name:'Feedback',exact:true});
+  assert.equal(decodeURIComponent(await feedback.getAttribute('href')),'mailto:mail@jujies.app?subject=Tafelraum Feedback settings-test (macOS 26.2.1)');
+  await feedback.click();
   await nativePage.waitForFunction(()=>window.testCommands.includes('open_feedback_email'));
   await nativeDialog.getByRole('link',{name:'GitHub',exact:true}).click();
   await nativePage.waitForFunction(()=>window.testCommands.includes('open_external_web_url'));

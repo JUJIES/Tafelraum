@@ -19,14 +19,14 @@ try {
    ['personal','colleagues',false],['qa-update','qa-update',true],
   ]) {
    const context=await browser.newContext({viewport:{width:1100,height:800}});
-   await context.addInitScript(delivery=>{window.testDelivery=delivery;}, {updateChannel,updatesEnabled,operatingSystem:'Windows'});
+   await context.addInitScript(delivery=>{window.testDelivery=delivery;}, {updateChannel,updatesEnabled,operatingSystem:'Windows Build 26100.1234'});
    const page=await context.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
    await page.goto(origin+'/src/desktop-update-prompt.browser.html');
    await page.waitForFunction(()=>window.setPresenting&&window.emitUpdate);
    const label='Über Tafelraum';
    await page.getByRole('button',{name:label,exact:true}).click();
    const dialog=page.getByRole('dialog',{name:label,exact:true});
-   await dialog.getByText('Version 0.1.45 · Windows',{exact:true}).waitFor();
+   await dialog.getByText('Version 0.1.45 · Windows Build 26100.1234',{exact:true}).waitFor();
    assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),updatesEnabled?1:0);
    await page.screenshot({path:new URL(name+'-'+mode+'.png',output).pathname});
    await page.keyboard.press('Escape');
@@ -38,9 +38,9 @@ try {
    if(updatesEnabled)await page.waitForFunction(()=>window.updateCheckRequests>0);
    await offer();
    await page.getByRole('button',{name:label,exact:true}).click();
-   await dialog.getByText('Version channel-test · Windows',{exact:true}).waitFor();
+   await dialog.getByText('Version channel-test · Windows Build 26100.1234',{exact:true}).waitFor();
    assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),
-    'mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20channel-test%20(Windows)','Feedback uses the running version, not the available update');
+    'mailto:mail@jujies.app?subject=Tafelraum%20Feedback%20channel-test%20(Windows%20Build%2026100.1234)','Feedback uses the running version, not the available update');
    assert.equal(await dialog.getByRole('button',{name:'Jetzt aktualisieren …',exact:true}).count(),updatesEnabled?1:0);
    assert.equal(await dialog.getByRole('button',{name:'Später',exact:true}).count(),updatesEnabled?1:0);
    assert.equal(await page.evaluate(()=>window.updateCheckRequests??0),updatesEnabled?1:0);

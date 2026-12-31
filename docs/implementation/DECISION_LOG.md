@@ -2,7 +2,7 @@
 
 ## 2026-12-31 · About Tafelraum
 
-Keep version, channel-specific update controls and project links in the existing settings dialog. Feedback opens a draft addressed to mail@jujies.app with the subject `Tafelraum Feedback <running version> (<OS>)` in both languages. The dialog and draft use the installed version and OS family on desktop. Browsers use the build version and omit the OS if unrecognised. GitHub opens the repository. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.
+Keep version, channel-specific update controls and project links in the existing settings dialog. Feedback opens a draft addressed to mail@jujies.app with the subject `Tafelraum Feedback <running version> (<OS>)` in both languages. The dialog and draft share the installed app version and a local OS label (macOS product version, Windows build and update revision, or Linux distribution release when available). Browsers use the app build version and only the recognised OS family. GitHub opens the repository. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.
 
 ## 2026-12-31 · Welcome follows the app language
 
