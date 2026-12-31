@@ -1,0 +1,7 @@
+{
+  "identifier": "teacher-feedback",
+  "windows": ["main"],
+  "local": false,
+  "remote": {"urls": ["http://127.0.0.1:49318/*", "http://127.0.0.1:5173/*"]},
+  "permissions": ["allow-open-feedback-email"]
+}

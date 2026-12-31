@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-31 · Teacher-only feedback drafts
+
+Give the main window a dedicated feedback capability on every desktop channel.
+Room retains its existing shared commands. Validate the window and delivery
+origin at build and startup, and check the caller again in the native command.
+See [desktop channel boundaries](65_DESKTOP_RELEASE_CHANNELS.md#fixed-boundaries).
+
 ## 2026-12-31 · Two fixed display themes
 
 Keep Warm for light and Graphite for dark. Ignore the retired variant preference

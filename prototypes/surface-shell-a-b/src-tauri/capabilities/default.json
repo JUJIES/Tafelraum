@@ -20,7 +20,6 @@
     "allow-request-desktop-update-check",
     "allow-print-desktop-webview",
     "allow-open-external-web-url",
-    "allow-open-feedback-email",
     "allow-restore-pan-cursor",
     "allow-room-display-inventory",
     "allow-room-display-transition", "allow-open-room-canvas",

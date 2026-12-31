@@ -420,15 +420,18 @@ fn restore_pan_cursor(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
-fn feedback_email_url(version: &str, system: &str) -> String {
+fn feedback_email_url(window: &str, version: &str, system: &str) -> Result<String, String> {
+    if window != "main" {
+        return Err("Nur die Lehreransicht kann eine Feedback-E-Mail öffnen.".into());
+    }
     let subject = format!("Tafelraum Feedback {version} ({system})");
     let encoded = url::form_urlencoded::byte_serialize(subject.as_bytes()).collect::<String>().replace('+', "%20");
-    format!("mailto:mail@jujies.app?subject={encoded}")
+    Ok(format!("mailto:mail@jujies.app?subject={encoded}"))
 }
 
 #[tauri::command]
-fn open_feedback_email(app: AppHandle) -> Result<(), String> {
-    let url = feedback_email_url(&app.package_info().version.to_string(), operating_system());
+fn open_feedback_email(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
+    let url = feedback_email_url(window.label(), &app.package_info().version.to_string(), operating_system())?;
     system_open::open(std::ffi::OsStr::new(&url))
 }
 
@@ -564,11 +567,18 @@ mod tests {
     #[test]
     fn feedback_subject_preserves_build_metadata() {
         assert_eq!(
-            feedback_email_url("1.2.3-beta+42", "macOS 26.2"),
+            feedback_email_url("main", "1.2.3-beta+42", "macOS 26.2").unwrap(),
             "mailto:mail@jujies.app?subject=Tafelraum%20Feedback%201.2.3-beta%2B42%20%28macOS%2026.2%29"
         );
     }
 
+
+    #[test]
+    fn feedback_rejects_room_and_unknown_windows() {
+        for label in ["room-canvas", "other", "main-copy"] {
+            assert!(feedback_email_url(label, "1.2.3", "macOS").is_err());
+        }
+    }
 
     #[test]
     fn teacher_approval_only_evaluates_bounded_ids_and_hashes() {

@@ -40,12 +40,18 @@ impl DesktopRelease {
     fn validate(profile: &str, config: &Value) -> Result<Self, String> {
         let release = Self::select_delivery(profile, config)?;
         let capabilities = &config["app"]["security"]["capabilities"];
+        let default: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        if default["permissions"].as_array().unwrap().iter().any(|entry| entry == "allow-open-feedback-email") {
+            return Err("Room cannot open feedback".into());
+        }
         let ai_override = matches!(release.channel, "colleagues" | "development");
         let requires_override = release.channel.starts_with("qa")
             || (profile == "public" && (ai_override || cfg!(windows)));
         if !requires_override && (capabilities.is_null() || capabilities == &serde_json::json!([])) {
             let ai: Value = serde_json::from_str(include_str!("../capabilities/teacher-ai.json")).unwrap();
             Self::validate_ai_capability(&ai, 49318)?;
+            let feedback: Value = serde_json::from_str(include_str!("../capabilities/teacher-feedback.json")).unwrap();
+            Self::validate_feedback(&feedback, &serde_json::json!(["http://127.0.0.1:49318/*", "http://127.0.0.1:5173/*"]))?;
             return Ok(release);
         }
         let origin = format!("http://127.0.0.1:{}/*", release.port);
@@ -53,14 +59,25 @@ impl DesktopRelease {
         if release.channel == "qa-lesson-chat" {
             origins.push(format!("http://127.0.0.1:{LESSON_CHAT_LIVE_PORT}/*"));
         }
-        if capabilities.as_array().map(Vec::len) != Some(if ai_override { 2 } else { 1 })
+        if capabilities.as_array().map(Vec::len) != Some(if ai_override { 3 } else { 2 })
             || capabilities[0]["remote"]["urls"] != serde_json::json!(origins)
         {
             return Err("Desktop capability does not match its channel origin".into());
         }
-        Self::validate_capability(&capabilities[0])?;
+        Self::validate_capability(&capabilities[0], &default)?;
+        Self::validate_feedback(&capabilities[if ai_override { 2 } else { 1 }], &capabilities[0]["remote"]["urls"])?;
         if ai_override { Self::validate_ai_capability(&capabilities[1], release.port)?; }
         Ok(release)
+    }
+
+    fn validate_feedback(cap: &Value, urls: &Value) -> Result<(), String> {
+        if cap["windows"] != serde_json::json!(["main"]) || cap["local"] != false
+            || cap["remote"]["urls"] != *urls || !cap["platforms"].is_null()
+            || cap["permissions"] != serde_json::json!(["allow-open-feedback-email"])
+            || cap.get("webviews").is_some_and(|v| v != &serde_json::json!([])) {
+            return Err("Invalid teacher feedback capability or origin".into());
+        }
+        Ok(())
     }
 
     fn validate_ai_capability(cap: &Value, port: u16) -> Result<(), String> {
@@ -75,15 +92,13 @@ impl DesktopRelease {
         Ok(())
     }
 
-    fn validate_capability(capability: &Value) -> Result<(), String> {
+    fn validate_capability(capability: &Value, default: &Value) -> Result<(), String> {
         fn exact_entries(actual: &Value, expected: &[Value]) -> bool {
             actual.as_array().is_some_and(|entries| {
                 entries.len() == expected.len() && expected.iter().all(|entry| entries.contains(entry))
             })
         }
 
-        let default: Value = serde_json::from_str(include_str!("../capabilities/default.json"))
-            .expect("Invalid default desktop capability");
         if !exact_entries(&capability["windows"], default["windows"].as_array().unwrap()) {
             return Err("Desktop capability does not match the main and Room Canvas windows".into());
         }
@@ -344,7 +359,9 @@ mod tests {
             assert_eq!(DesktopRelease::validate("public", &public).unwrap().channel, "manual");
             let mut capability: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
             capability["remote"]["urls"] = serde_json::json!(["http://127.0.0.1:49318/*"]);
-            public["app"]["security"]["capabilities"] = serde_json::json!([capability]);
+            let mut feedback: Value = serde_json::from_str(include_str!("../capabilities/teacher-feedback.json")).unwrap();
+            feedback["remote"] = capability["remote"].clone();
+            public["app"]["security"]["capabilities"] = serde_json::json!([capability, feedback]);
         }
         assert_capability_contract("manual", &public);
         let official: Value = serde_json::from_str(include_str!("../tauri.public-release.conf.json")).unwrap();
@@ -356,6 +373,10 @@ mod tests {
         use serde_json::json;
 
         assert_eq!(DesktopRelease::validate("public", config).unwrap().channel, channel);
+        let mut room_feedback = config.clone();
+        let feedback = room_feedback["app"]["security"]["capabilities"].as_array_mut().unwrap().last_mut().unwrap();
+        feedback["windows"] = json!(["main", "room-canvas"]);
+        assert!(DesktopRelease::validate("public", &room_feedback).unwrap_err().contains("feedback"));
         let capability = "/app/security/capabilities/0";
         for (field, value, error) in [
             ("windows", json!(["elsewhere"]), "windows"),

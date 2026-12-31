@@ -33,6 +33,13 @@
             "allow-confirm-desktop-persistence",
             "allow-set-ui-language"
           ]
+        },
+        {
+          "identifier": "teacher-feedback-channel",
+          "windows": ["main"],
+          "local": false,
+          "remote": {"urls": ["http://127.0.0.1:49319/*"]},
+          "permissions": ["allow-open-feedback-email"]
         }
       ]
     }

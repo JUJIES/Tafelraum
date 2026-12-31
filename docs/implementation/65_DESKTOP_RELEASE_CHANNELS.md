@@ -35,6 +35,14 @@ window capabilities at startup. Native overview IPC supplies both channel
 identity and whether updates are enabled. Browser source use remains
 `npm start` with manual source updates.
 
+Feedback belongs to the teacher window (`main`). Keep `allow-open-feedback-email`
+out of the shared Room capability. Public Mac uses `capabilities/teacher-feedback.json`
+for the Public and local development origins. Each explicit Tauri override appends
+a separate feedback capability for its own loopback URLs after the shared and
+optional teacher AI capabilities. Check the same scope in `desktop-release-config.mjs`
+and `desktop_release.rs`. The native command also verifies the calling window
+before opening a draft in the system mail application.
+
 Each identity retains its archive, browser drafts, credentials and service
 configuration. On supported Mac desktop builds, the approved sentence and translation
 checks use the Keychain entry for that identity. Public 0.1.88 used the older
