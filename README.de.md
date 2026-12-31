@@ -88,4 +88,8 @@ Mit `npm start` läuft die Browserfassung ohne den integrierten Unterrichtsassis
 
 [Fehler melden oder eine Idee vorschlagen](https://github.com/JUJIES/Tafelraum/issues). Verwende nur Beispiele, die öffentlich sichtbar sein dürfen.
 
-Quellcode einsehbar unter der [MIT-Lizenz mit Commons Clause 1.0](LICENSE) · [Lizenzen Dritter](THIRD_PARTY_NOTICES.md)
+### Lizenz
+
+Copyright © 2026 JUJIES und Mitwirkende. Du darfst Tafelraum unter der [GNU GPL Version 3 oder einer späteren Version](LICENSE) (`GPL-3.0-or-later`) nutzen, verändern und weitergeben. Tafelraum wird ohne Gewähr bereitgestellt.
+
+[Geltungsbereich](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md) · [Lizenzen Dritter](THIRD_PARTY_NOTICES.md) · [Mitentwickeln](CONTRIBUTING.md)

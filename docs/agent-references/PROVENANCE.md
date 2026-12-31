@@ -13,7 +13,7 @@ Madeiraillustrationen mit ImageGen erstellt, keine Filmaufnahmen. Opioide und
 Drug Harm verwenden eigene Texte und dokumentierte Quellen, keine fremde
 Lancet-Originalgrafik. Historische Quellenangaben sind keine Aktualitätsgarantie.
 
-Eigene Projektanteile folgen der Projektlizenz MIT mit Commons Clause 1.0.
+Eigene Projektanteile folgen der Projektlizenz GPL-3.0-or-later.
 Ausnahmen für Fremdassets bleiben ausdrücklich erhalten:
 
 - Ottomotor-Bauteile: Wapcaplet/Shizhao, CC BY-SA 4.0. Nachweis und Volltext im

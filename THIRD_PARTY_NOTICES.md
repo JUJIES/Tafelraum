@@ -1,6 +1,6 @@
 # Third-party notices
 
-Tafelraum’s own code and assets are covered by the [project licence](LICENSE). Dependencies, fonts and third-party illustrations retain their own terms. The table lists direct app dependencies as recorded in the public source inventory. Consult the [app lockfile](prototypes/surface-shell-a-b/package-lock.json) for resolved packages and the original notices for their terms.
+Tafelraum’s own contributions use [GPL-3.0-or-later](LICENSE) within the [project scope](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md). Dependencies, fonts and third-party illustrations retain their own terms. The table lists direct app dependencies as recorded in the public source inventory. Consult the [app lockfile](prototypes/surface-shell-a-b/package-lock.json) for resolved packages and the original notices for their terms.
 
 | Package | Recorded version | Package licence | Use |
 | --- | --- | --- | --- |

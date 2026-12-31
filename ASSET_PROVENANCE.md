@@ -22,20 +22,30 @@ The [project licence](LICENSE) applies to the project’s own assets where right
 
 ## Tutorial and Agent Kit media
 
-The five welcome sound effects have a [documented assessment](#welcome-sound-effects).
-For the other groups, confirm the applicable terms and permissions for sharing
-the files in source and packaged form, including downstream reuse and attribution.
-Replace or exclude files whose rights cannot be established.
+On 2026-12-31 the maintainer confirmed that Tafelraum was developed
+independently, without a school commission, that the project images
+and teaching materials are original or AI-assisted, and that all tutorial
+and example voices were generated via the OpenAI API. This records the
+maintainer’s account of the files listed below. Third-party credits in
+[reference provenance](docs/agent-references/PROVENANCE.md) still apply.
+
+The [OpenAI Services Agreement, section 4.1](https://openai.com/policies/services-agreement/)
+assigns output rights to the customer as between the parties to the extent
+permitted by law. These recordings are separate from ChatGPT voice
+conversations. Keep the AI voice disclosure with the tutorial and dialogue.
+The [project grant](docs/implementation/55_PROJECT_LICENSE_AND_PUBLIC_IDENTITY.md)
+covers the rights held by contributors. It does not imply that every generated
+element has exclusive copyright.
 
 Paths for the first four groups are relative to [tutorials](prototypes/surface-shell-a-b/pilot/tutorials/).
 
-| Files | Evidence and remaining questions |
+| Files | Provenance and distribution |
 | --- | --- |
-| `welcome/audio/` (35 MP3s) | The [pilot guide](prototypes/surface-shell-a-b/pilot/README.md#voice) identifies the German narration as GPT-Live with the Flitz AI voice. The [voice profile](scripts/voiceover/welcome-flitz.json) and [script](prototypes/surface-shell-a-b/pilot/tutorials/welcome/narration.json) document direction and text. Confirm which speech output terms applied to the recorded takes. |
+| `welcome/audio/` (35 MP3s) | The [pilot guide](prototypes/surface-shell-a-b/pilot/README.md#voice) identifies the German narration as GPT-Live with the Flitz AI voice. The [voice profile](scripts/voiceover/welcome-flitz.json) and [script](prototypes/surface-shell-a-b/pilot/tutorials/welcome/narration.json) document direction and text. The lesson picker identifies AI narration before playback. |
 | `welcome/effects/` (5 MP3s) | The maintainer confirmed that all five effects were generated with Sound in ChatGPT. [Review of redistribution terms](#welcome-sound-effects). |
-| `welcome/assets/` (3 PNGs and 2 PDFs), `welcome/cover.png` | The [synthetic example](prototypes/surface-shell-a-b/pilot/tutorials/welcome/chat.json) illustrates an assistant workflow. The [seed](prototypes/surface-shell-a-b/pilot/tutorials/welcome/seed.mjs) uses `einstieg.png`, `beobachtung.png`, `glasbogen/blatt.png` and `loesungen.pdf`. [Staging](prototypes/surface-shell-a-b/pilot/samples.mjs) copies the whole assets folder, including `uebung.pdf`. The separate cover is outside that folder. Confirm authorship and source permissions for the files and embedded imagery, including the glass photo. The example conversation cannot establish ownership. |
-| `materials/audio/` (16 MP3s), `materials/assets/{Morgen,Nacht}.png` | The pilot guide identifies the authoring reference voice as OpenAI Marin via Realtime. Confirm speech output terms and the origin of both images. The standard web build excludes the reference lesson and its audio. Public sample staging selects Welcome only. |
-| [Agent Kit dialogue](docs/agent-examples/dialogue/README.md) (3 MP3s) | The editing history identifies Marin as Mia and Cedar as Ben in the fictional exchange. `change-of-plans.mp3` is the final dialogue. `ben-abc.mp3` and `mia-cde.mp3` compare takes. Confirm speech output terms for both the final recording and the edited comparisons. |
+| `welcome/assets/` (3 PNGs and 2 PDFs), `welcome/cover.png` | The [synthetic example](prototypes/surface-shell-a-b/pilot/tutorials/welcome/chat.json) illustrates an assistant workflow. The [seed](prototypes/surface-shell-a-b/pilot/tutorials/welcome/seed.mjs) uses `einstieg.png`, `beobachtung.png`, `glasbogen/blatt.png` and `loesungen.pdf`. [Staging](prototypes/surface-shell-a-b/pilot/samples.mjs) copies the whole assets folder, including `uebung.pdf`. The separate cover is outside that folder. The maintainer’s confirmation includes the glass imagery. |
+| `materials/audio/` (16 MP3s), `materials/assets/{Morgen,Nacht}.png` | The pilot guide identifies the authoring reference voice as OpenAI Marin via Realtime. The standard web build excludes the reference lesson and its audio. Public sample staging selects Welcome only. |
+| [Agent Kit dialogue](docs/agent-examples/dialogue/README.md) (3 MP3s) | The editing history identifies Marin as Mia and Cedar as Ben in the fictional exchange. `change-of-plans.mp3` is the final dialogue. `ben-abc.mp3` and `mia-cde.mp3` compare takes. The API origin applies to the final dialogue and the comparison clips. |
 
 ### Welcome sound effects
 

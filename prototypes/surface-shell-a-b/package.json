@@ -1,7 +1,7 @@
 {
   "name": "@tafelraum/surface-shell-a-b",
   "private": true,
-  "license": "SEE LICENSE IN ../../LICENSE",
+  "license": "GPL-3.0-or-later",
   "author": {
     "name": "JUJIES",
     "email": "mail@jujies.app",
