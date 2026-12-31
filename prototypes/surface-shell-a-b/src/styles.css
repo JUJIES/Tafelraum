@@ -82,6 +82,54 @@ button {
 
 .topbar:has(.desktop-update-popover, .settings-popover, .live-host-panel) { z-index: 32; }
 
+.header-wordmark {
+  --folder-blue: #5586a1;
+  --folder-gold: #ddaa5b;
+  --folder-green: #428475;
+  --folder-face: #205950;
+  --folder-edge: #fffdf8;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  width: max-content;
+  align-items: center;
+  gap: 6px;
+  color: #163939;
+  font: bold 18px/1 "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -.046em;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 110ms ease-out;
+}
+
+:root[data-theme="dark"] .header-wordmark {
+  --folder-blue: #719fb5;
+  --folder-gold: #e8b969;
+  --folder-green: #529c8a;
+  --folder-face: #9bd9c3;
+  --folder-edge: #383433;
+  color: #e2eee8;
+}
+
+.header-wordmark[data-fits] {
+  opacity: 1;
+  transition: opacity 150ms ease-out 60ms;
+}
+
+:root[data-archive="open"] .app-shell[data-sliding-archive] .header-wordmark[data-tight] {
+  opacity: 0;
+  transition: opacity 80ms ease-out;
+}
+
+.header-wordmark[data-overlap] { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .header-wordmark { transition: none !important; }
+}
+
 .topbar-leading {
   display: flex;
   min-width: 0;
@@ -91,7 +139,10 @@ button {
 
 }
 
+/* Measure the visible title rather than the full middle grid track. */
 .topbar-lesson-title {
+  justify-self: start;
+  min-width: 0;
   max-width: min(36vw, 620px);
   margin: 0;
   overflow: hidden;

@@ -1,5 +1,7 @@
 # Auslieferungsnachweise: Schriften, Laufzeiten und eigene Assets
 
+Aktuelle App-Icons siehe [Ordner · A](../../prototypes/surface-shell-a-b/src-tauri/APP_ICON.md). Die folgenden Herkunftsangaben zu früheren App-Icons gelten für den damaligen Stand.
+
 Stand 29.10.2026, D-321. Technische Fortsetzung von
 [Prüfstand51](51_LICENSE_EVIDENCE.md). Originaltexte und belegbare Herkunft
 ergänzen; keine Tafelraum-Lizenz einsetzen oder fremde Bestandteile umlizenzieren.

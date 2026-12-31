@@ -1,3 +1,4 @@
+import { HeaderWordmark } from "./HeaderWordmark";
 import { ShapeFillButtons } from "./canvas/ShapeFillButtons";
 import { restoreToolCursor } from "./tool-cursor";
 import { waitForPanelMotion } from "./panel-motion";
@@ -2031,6 +2032,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           )}
         </div>
         <h1 className="topbar-lesson-title" title={lessonTitle}>{lessonTitle}</h1>
+        <HeaderWordmark/>
         <div className="topbar-actions">
           <div className="presentation-actions" role="group" aria-label={t("Präsentationswerkzeuge")}>
             <LiveCanvasControls live={liveCanvas}/>

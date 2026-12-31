@@ -1,30 +1,71 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
-  <title id="title">Tafelraum</title>
-  <desc id="description">Eine offene helle Fläche mit einer freien blauen Linie und einem kleinen gelben Akzent.</desc>
-  <rect width="1024" height="1024" fill="#171B22"/>
-  <path
-    d="M316 250H700C759 250 806 297 806 356V668C806 735 751 790 684 790H378"
-    fill="none"
-    stroke="#F4F3EF"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    stroke-width="94"
-  />
-  <path
-    d="M262 362V430M262 594V678C262 740 312 790 374 790"
-    fill="none"
-    stroke="#F4F3EF"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    stroke-width="94"
-  />
-  <path
-    d="M366 594C431 560 451 431 526 431C607 431 591 574 670 574"
-    fill="none"
-    stroke="#4F8EF7"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    stroke-width="70"
-  />
-  <path d="M237 512H294" stroke="#F3B545" stroke-linecap="round" stroke-width="26"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" stroke-linejoin="round">
+<defs>
+<filter id="cast" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+<feDropShadow dx="0" dy="15" stdDeviation="16" flood-color="#001919" flood-opacity="0.24"/>
+</filter>
+<filter id="lift" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+<feDropShadow dx="-14" dy="22" stdDeviation="22" flood-color="#00101a" flood-opacity=".62"/>
+</filter>
+<filter id="pen" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+<feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#001919" flood-opacity="0.5"/>
+</filter>
+<linearGradient id="tile" x2="0.28" y2="1">
+<stop offset="0" stop-color="#225853"/>
+<stop offset="0.5" stop-color="#103333"/>
+<stop offset="1" stop-color="#061c21"/>
+</linearGradient>
+<linearGradient id="rim" x2="0" y2="1">
+<stop offset="0" stop-color="#ffffff"/>
+<stop offset="0.5" stop-color="#ffffff33"/>
+<stop offset="1" stop-color="#000e230f"/>
+</linearGradient>
+<filter id="fold" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+<feDropShadow dx="-24" dy="-20" stdDeviation="21" flood-color="#000e14" flood-opacity=".61"/>
+</filter>
+<linearGradient id="p0" gradientUnits="userSpaceOnUse" x1="-260" y1="272" x2="210" y2="-149">
+<stop offset=".55" stop-color="#477591"/>
+<stop offset="1" stop-color="#6494ac"/>
+</linearGradient>
+<linearGradient id="b0" gradientUnits="userSpaceOnUse" x1="-90" y1="-310" x2="10" y2="170">
+<stop offset="0" stop-color="#477991"/>
+<stop offset=".85" stop-color="#16384f"/>
+</linearGradient>
+<linearGradient id="p1" gradientUnits="userSpaceOnUse" x1="-260" y1="272" x2="210" y2="-149">
+<stop offset=".55" stop-color="#ce9343"/>
+<stop offset="1" stop-color="#e6b867"/>
+</linearGradient>
+<linearGradient id="b1" gradientUnits="userSpaceOnUse" x1="-90" y1="-310" x2="10" y2="170">
+<stop offset="0" stop-color="#d7a252"/>
+<stop offset=".85" stop-color="#795329"/>
+</linearGradient>
+<linearGradient id="p2" gradientUnits="userSpaceOnUse" x1="-260" y1="272" x2="210" y2="-149">
+<stop offset=".55" stop-color="#205950"/>
+<stop offset="1" stop-color="#347666"/>
+</linearGradient>
+<linearGradient id="b2" gradientUnits="userSpaceOnUse" x1="-90" y1="-310" x2="10" y2="170">
+<stop offset="0" stop-color="#36786b"/>
+<stop offset=".85" stop-color="#0c3636"/>
+</linearGradient>
+</defs>
+<path d="M512 100H625C748 100 807 104 865 159S924 276 924 399V625C924 748 920 807 865 865S748 924 625 924H399C276 924 217 920 159 865S100 748 100 625V399C100 276 104 217 159 159S276 100 399 100Z" fill="url(#tile)" filter="url(#cast)" stroke="url(#rim)" stroke-width="8"/>
+<g transform="translate(542 579) scale(.684) rotate(-6)">
+<g transform="translate(-62 -88) rotate(-13 335 248)" class="folder" filter="url(#lift)" stroke="#b2cede" stroke-width="13">
+<path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="url(#b0)"/>
+<path d="M-347 299C-300 282-278-102-180-102H306C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-340 308-347 299Z" fill="url(#p0)" filter="url(#fold)"/>
+<path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="none"/>
+</g>
+<g transform="translate(-16 -70) rotate(21.34 335 248)" class="folder" filter="url(#lift)" stroke="#f9dc97" stroke-width="13">
+<path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="url(#b1)"/>
+<path d="M-347 299C-300 282-278-102-180-102H306C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-340 308-347 299Z" fill="url(#p1)" filter="url(#fold)"/>
+<path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="none"/>
+</g>
+<g class="folder" filter="url(#lift)" stroke="#99cbbb" stroke-width="13">
+<path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="url(#b2)"/>
+<path d="M-347 299C-300 282-278-102-180-102H306C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-340 308-347 299Z" fill="url(#p2)" filter="url(#fold)"/>
+<path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="none"/>
+</g>
+<g id="pointer" transform="translate(184 -22) rotate(-22) scale(1)" filter="url(#pen)">
+<path fill="#fffdf3" stroke="#092f2e" stroke-width="15" d="M0 0L-91 206L-27 186L-27 267H27V186L91 206Z"/>
+</g>
+</g>
 </svg>

@@ -1,19 +1,15 @@
 # Tafelraum app icons
 
-macOS uses [B · Dock](app-icon-macos.svg), the layered cards and handwritten TR from the Tafelraum intro. The editable SVG is the source for `icons/icon.icns`. Other native platforms use [app-icon.png](app-icon.png). Web icons are independent.
+[Ordner · A](app-icon-macos.svg) is the source for the three folders and pointer from the intro. It replaces the TR cards and the separate startup artwork. Edit the SVG here and regenerate the whole set together.
 
-Tauri CLI 2.12.6 reproduces all ten extracted PNG sizes of the checked-in ICNS. Container order can vary. The current CLI 2.13.1 rasterizes edges differently. Compare the sizes with `iconutil -c iconset` before replacing the bundle icon.
-
-From `prototypes/surface-shell-a-b/`, generate a candidate in a temporary directory.
+From `prototypes/surface-shell-a-b/` on macOS with the locked dependencies and Playwright Chromium installed, run
 
 ```sh
-out=$(mktemp -d)
-node_modules/.bin/tauri icon src-tauri/app-icon-macos.svg -o "$out"
-iconutil -c iconset "$out/icon.icns" -o "$out/candidate.iconset"
-iconutil -c iconset src-tauri/icons/icon.icns -o "$out/current.iconset"
-diff -qr "$out/current.iconset" "$out/candidate.iconset"
+node generate-app-icons.mjs
 ```
 
-After review, use `cp "$out/icon.icns" src-tauri/icons/icon.icns` to accept the candidate. To refresh all native platforms, run `node_modules/.bin/tauri icon src-tauri/app-icon.png` and restore the approved macOS icon because Tauri writes every platform by default. When changing a source, update its SHA-256 in `public/licenses/tafelraum/provenance.json` and run `node scripts/check-project-license.mjs` from the repository root.
+The generator renders the SVG at ten macOS sizes and enlarges the pointer at 16 and 32 logical pixels. Apple’s iconutil packages the ICNS. Tauri generates the remaining platform sizes from the 1024 px PNG before the generator installs the approved Mac and small browser sizes. Running Tauri icon alone overwrites them.
 
-The Vite browserIcons plugin uses the generated PNG sizes for browser tabs, home screens and the web manifest. Updating only the macOS ICNS leaves those sizes unchanged.
+The startup page uses `desktop-shell/icon.png` before the web app loads. Vite’s browserIcons plugin serves native sizes for tabs and the web manifest. The generator also refreshes the static SVG and PNGs in `public/`.
+
+Review the artwork in `desktop-shell/index.html` and extract the Mac sizes into a fresh directory with `iconutil -c iconset src-tauri/icons/icon.icns -o "$(mktemp -d)/preview.iconset"`. Update the reviewed hashes in `public/licenses/tafelraum/provenance.json` and run `npm run build` to check the source and packaged notices.

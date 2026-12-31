@@ -64,6 +64,8 @@ Run `npm run test:browser:archive-guard` in the app directory to exercise a succ
 ## Integration checks on the development server
 
 - `npm run test:canvas-formatting-browser` includes [selection and widget controls](canvas-formatting-controls.mjs) and the marker worker failure test. Check list edits, native text metrics, reload and a drag starting on an annotated shape’s text. The marker fixture also checks fast erasure through a queued move and release in the same frame, including a return sweep and single Undo.
+  - While drawing, wait for the canvas to apply the new scroll position before calling `flushPersistence()`. Read the archive immediately after the flush so a later autosave cannot mask a failed write.
+  - For the long text box, wait for the selection frame to enclose the rendered text before measuring the corner. The first font load can move the handle after the toolbar appears. Check the font size after dragging and again after recoloring.
 - `npm run test:html-state-browser` checks entry from the exact viewport edge, covering and zoom on the teacher and logical Room surfaces. `npm run test:room-presentation-browser` delays a returning worksheet to check readiness and the restored scroll position.
 - Run `npm run test:storage-material-browser` and `npm run test:hardening-browser` together for delayed board reads, recovery decisions, the failed editor, retry and navigation. The latter uses a synthetic desktop close request and checks retry at 960 × 640 with a long error path.
 
