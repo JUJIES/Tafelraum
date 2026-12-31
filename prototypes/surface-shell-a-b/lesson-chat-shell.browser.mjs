@@ -807,8 +807,11 @@ try {
           const before = measure();
           document.querySelector('.toolbar-visibility-button').click();
           await new Promise(requestAnimationFrame);
-          const slide = workspace.getAnimations().find(animation => animation.transitionProperty === '--dock-' + edge);
-          if (!slide) throw Error('Missing dock transition at ' + edge);
+          // The dock animates a number. CSS resolves the length once at the current page zoom.
+          const property = `--dock-${edge}-px`;
+          const animations = workspace.getAnimations();
+          const slide = animations.find(animation => animation.transitionProperty === property);
+          if (!slide) throw Error(`Missing ${property} transition. Active: ${animations.map(a => a.transitionProperty).join(', ') || 'none'}`);
           slide.pause();
           slide.currentTime = slide.effect.getTiming().duration / 2;
           const during = measure();
