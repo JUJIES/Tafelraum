@@ -545,8 +545,28 @@ try {
       assert.equal(await chooser.getAttribute('aria-describedby'), 'chat-login-privacy');
       const privacy = chooser.locator('#chat-login-privacy');
       assert.ok(await privacy.isVisible());
-      assert.match(await privacy.innerText(), /private.*ChatGPT.*Erinnerungen.*Unterrichtsinhalte.*OpenAI/);
+      assert.match(await privacy.innerText(), /private.*ChatGPT.*Erinnerungen.*Unterrichtsinhalte.*OpenAI/s);
       assert.equal(await chooser.locator('svg').count(), 2);
+      async function checkPrivacyLink(dialog, name, file) {
+        const link = dialog.getByRole('link', {name, exact: true});
+        const url = 'https://github.com/JUJIES/Tafelraum/blob/main/docs/' + file;
+        assert.equal(await link.getAttribute('href'), url);
+        assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await link.getAttribute('target'), '_blank');
+        await page.evaluate(() => {
+          window.__TAURI_INTERNALS__ = {invoke: async (command, args) => { window.externalLink = [command, args]; }};
+        });
+        try {
+          await link.click();
+          await page.waitForFunction(() => window.externalLink);
+          assert.deepEqual(await page.evaluate(() => window.externalLink), ['open_external_web_url', {url}]);
+          assert.ok(await dialog.isVisible());
+          assert.deepEqual(calls, []);
+        } finally {
+          await page.evaluate(() => { delete window.__TAURI_INTERNALS__; delete window.externalLink; });
+        }
+      }
+      await checkPrivacyLink(chooser, 'Mehr zum Datenschutz', 'CHATGPT.de.md');
       if (evidence) await chooser.screenshot({path: join(evidence, 'Anmeldung-' + engine.name() + '.png')});
       await chooser.getByRole('button', {name: 'Abbrechen'}).click();
       await chooser.waitFor({state: 'hidden'});
@@ -555,7 +575,8 @@ try {
       await toggle.press('Enter');
       const english = page.getByRole('dialog', {name: 'Connect to ChatGPT'});
       await english.waitFor();
-      assert.match(await english.locator('#chat-login-privacy').innerText(), /private ChatGPT chats or memories.*lesson content.*OpenAI/);
+      assert.match(await english.locator('#chat-login-privacy').innerText(), /private ChatGPT chats or memories.*lesson content.*OpenAI/s);
+      await checkPrivacyLink(english, 'More about privacy', 'CHATGPT.md');
       if (evidence) await english.screenshot({path: join(evidence, 'Login-' + engine.name() + '.png')});
       await page.keyboard.press('Escape');
       await english.waitFor({state: 'hidden'});

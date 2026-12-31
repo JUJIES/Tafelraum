@@ -1673,7 +1673,7 @@ residue. Normal shutdown retains the login and expires connection-scoped
 automation. Explicit disconnect or disabling the service removes the local
 binding and requests `account/logout`. Codex attempts token revocation on a
 best-effort basis. RPC success cannot confirm remote revocation. See the
-[account guide](../../docs/CHATGPT.md#technical-evidence).
+[account guide](../../docs/CHATGPT.md).
 
 Each conversation gets a fresh scratch directory. Start and resume specify
 `tafelraum_lesson` and verify the effective workspace and network restriction.

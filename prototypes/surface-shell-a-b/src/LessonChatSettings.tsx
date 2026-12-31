@@ -3,7 +3,7 @@ import {ChevronDown, ChevronRight, Globe, Smartphone, Trash2} from 'lucide-react
 import QRCode from 'qrcode';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {chatAction, lessonChatMode, useLessonChat, type LessonChat} from './lesson-chat-client';
-import {t} from './i18n';
+import {t, useUiLocale} from './i18n';
 import {openExternalWebUrl} from './canvas/external-link';
 
 function DeviceLoginQr({url}: {url: string}) {
@@ -21,6 +21,8 @@ function DeviceLoginQr({url}: {url: string}) {
 export function LessonChatSettings({chat, onAgentRights}: {
   chat: LessonChat; onAgentRights?(trigger: HTMLButtonElement): void;
 }) {
+  const locale = useUiLocale();
+  const privacyUrl = 'https://github.com/JUJIES/Tafelraum/blob/main/docs/' + (locale === 'de' ? 'CHATGPT.de.md' : 'CHATGPT.md');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -71,6 +73,12 @@ export function LessonChatSettings({chat, onAgentRights}: {
     finally { setWorking(false); chat.refresh(); }
   }
 
+  function openLoginLink(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    event.preventDefault();
+    void openExternalWebUrl(event.currentTarget.href).catch(reason => setError(reason.message));
+  }
+
   function cancel() {
     if (working) return;
     if (pending && chat.status?.attemptId) void change('cancel');
@@ -95,16 +103,18 @@ export function LessonChatSettings({chat, onAgentRights}: {
       {device ? <div className="lesson-chat-device" role="status">
         <DeviceLoginQr key={device.verificationUrl} url={device.verificationUrl}/>
         <span>{t('Scanne den QR-Code oder öffne den Link. Gib dort den Gerätecode ein.')}</span>
-        <a href={device.verificationUrl} target="_blank" rel="noopener noreferrer" onClick={event => {
-          if (!('__TAURI_INTERNALS__' in window)) return;
-          event.preventDefault();
-          void openExternalWebUrl(device.verificationUrl).catch(reason => setError(reason.message));
-        }}>{device.verificationUrl}</a>
+        <a href={device.verificationUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>{device.verificationUrl}</a>
         <code>{device.userCode}</code>
         <small>{t('Teile den Code mit niemandem.')}</small>
       </div> : pending || phase === 'verifying' ? <p role="status">{status}</p> :
         <div className="chat-login-options">
-          <p id="chat-login-privacy">{t('Tafelraum ruft deine privaten ChatGPT-Chats und Erinnerungen nicht ab. Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}</p>
+          <div className="chat-login-notice">
+            <p id="chat-login-privacy">
+              <strong>{t('Tafelraum ruft deine privaten ChatGPT-Chats und Erinnerungen nicht ab.')}</strong>{' '}
+              {t('Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}
+            </p>
+            <a href={privacyUrl} target="_blank" rel="noopener noreferrer" onClick={openLoginLink}>{t('Mehr zum Datenschutz')}</a>
+          </div>
           <button type="button" disabled={blocked} onClick={() => void change('connect')}>
             <Globe size={32} aria-hidden="true"/>
             <strong>{t('Im Browser anmelden')}</strong>
