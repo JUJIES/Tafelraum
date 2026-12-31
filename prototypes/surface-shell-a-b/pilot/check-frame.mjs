@@ -33,11 +33,13 @@ async function verify(engine, url) {
           color: getComputedStyle(button.querySelector('svg.primary-art')).color,
           edge: getComputedStyle(marker).backgroundColor,
           size: [rect.width, rect.height],
+          gap: rect.top - document.querySelector('.workspace').getBoundingClientRect().bottom,
           offset: Math.abs(rect.left + rect.width / 2 - target.left - target.width / 2),
         };
       });
       assert.equal(style.color, dark ? 'rgb(101, 198, 159)' : 'rgb(45, 139, 103)');
       assert.deepEqual(style.size, [22, 3]);
+      assert.ok(Math.abs(style.gap - 6) < 0.1, 'Keep the tool marker inside the bottom dock');
       assert.notEqual(style.edge, 'rgba(0, 0, 0, 0)');
       assert.ok(style.offset < 1);
     };
@@ -71,21 +73,23 @@ async function verify(engine, url) {
         const el = document.querySelector('.pil[data-beat="'+beat+'"] .guide-spot[data-panel]');
         if (!el) return false;
         const panel = getComputedStyle(el);
+        const rim = getComputedStyle(el,'::before');
         const pulse = getComputedStyle(el,'::after');
+        const sides = style => ['Top', 'Right', 'Bottom', 'Left'].map(side => style['border' + side]);
         if (Number(panel.opacity) < .95 || Number(pulse.opacity) < .85) return false;
         return {
-          rim: panel.boxShadow, pulse: pulse.boxShadow, opacity: Number(panel.opacity),
-          edges: [pulse.top, pulse.right, pulse.bottom, pulse.left],
-          wash: pulse.backgroundImage, radius: [panel.borderRadius, pulse.borderRadius],
+          rim: sides(rim), pulse: sides(pulse), opacity: Number(panel.opacity),
+          edges: [rim, pulse].flatMap(s => [s.top, s.right, s.bottom, s.left]),
+          wash: pulse.backgroundImage, radius: [panel.borderRadius, rim.borderRadius, pulse.borderRadius],
         };
       }, beat);
       const style = await sample.jsonValue();
-      assert.match(style.rim, /inset/);
-      assert.match(style.rim, /0px 0px 0px 1px/);
-      assert.equal(style.pulse, style.rim);
-      assert.deepEqual(style.edges, Array(4).fill('0px'));
+      assert.match(style.rim[0], /^1px solid rgba?\(/);
+      assert.deepEqual(style.rim, Array(4).fill(style.rim[0]));
+      assert.deepEqual(style.pulse, style.rim);
+      assert.deepEqual(style.edges, Array(8).fill('0px'));
       assert.equal(style.wash, 'none');
-      assert.equal(style.radius[0], style.radius[1]);
+      assert.deepEqual(style.radius, Array(3).fill(style.radius[0]));
       assert.ok(style.opacity > .5);
       await screen(beat);
       if (beat === 'archive') {

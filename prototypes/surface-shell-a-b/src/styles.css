@@ -553,7 +553,8 @@ button {
 
 /* Only the teacher reserves a dock. Canvas hit testing and fit use this same box. */
 .lesson-chat-teacher-shell {
-  --dock-size: 60px;
+  --dock-size-px: 60;
+  --dock-size: calc(var(--dock-size-px) * 1px);
   --canvas-right: var(--lesson-chat-width, 0px);
 }
 [data-dock="left"] { --dock-left: var(--dock-size); }

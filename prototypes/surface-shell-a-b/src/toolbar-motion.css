@@ -1,9 +1,9 @@
 /* Each slot owns the space it consumes on the teacher canvas. The teacher
    wrapper uses display: contents, so interpolate on the workspace itself. */
-@property --dock-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --dock-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --dock-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --dock-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --dock-left-px { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --dock-right-px { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --dock-top-px { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --dock-bottom-px { syntax: "<number>"; inherits: false; initial-value: 0; }
 @property --shared-strip { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 /* An independent fold moves just 12 px. When the rail is shared,
@@ -16,19 +16,25 @@
   --tool-motion: var(--panel-motion);
 }
 .app-shell .lesson-chat-teacher-shell > .workspace {
-  transition: --dock-left var(--tool-motion), --dock-right var(--tool-motion),
-    --dock-top var(--tool-motion), --dock-bottom var(--tool-motion), background-color 180ms ease;
+  /* WebKit scales registered lengths twice at non-default page zoom.
+     Animate numbers and resolve CSS pixels once, just like the toolbar. */
+  --dock-left: calc(var(--dock-left-px) * 1px);
+  --dock-right: calc(var(--dock-right-px) * 1px);
+  --dock-top: calc(var(--dock-top-px) * 1px);
+  --dock-bottom: calc(var(--dock-bottom-px) * 1px);
+  transition: --dock-left-px var(--tool-motion), --dock-right-px var(--tool-motion),
+    --dock-top-px var(--tool-motion), --dock-bottom-px var(--tool-motion), background-color 180ms ease;
 }
-[data-dock="left"] > .workspace { --dock-left: var(--dock-size); }
-[data-dock="right"] > .workspace { --dock-right: var(--dock-size); }
-[data-dock="top"] > .workspace { --dock-top: var(--dock-size); }
-[data-dock="bottom"] > .workspace { --dock-bottom: var(--dock-size); }
-[data-folded-dock="left"] > .workspace { --dock-left: 48px; }
-[data-folded-dock="right"] > .workspace { --dock-right: 48px; }
-[data-folded-dock="top"] > .workspace { --dock-top: 48px; }
-[data-folded-dock="bottom"] > .workspace { --dock-bottom: 48px; }
-:root[data-archive="closed"] [data-folded-dock="left"] > .workspace { --dock-left: 0px; }
-[data-lesson-chat="closed"] [data-folded-dock="right"] > .workspace { --dock-right: 0px; }
+[data-dock="left"] > .workspace { --dock-left-px: var(--dock-size-px); }
+[data-dock="right"] > .workspace { --dock-right-px: var(--dock-size-px); }
+[data-dock="top"] > .workspace { --dock-top-px: var(--dock-size-px); }
+[data-dock="bottom"] > .workspace { --dock-bottom-px: var(--dock-size-px); }
+[data-folded-dock="left"] > .workspace { --dock-left-px: 48; }
+[data-folded-dock="right"] > .workspace { --dock-right-px: 48; }
+[data-folded-dock="top"] > .workspace { --dock-top-px: 48; }
+[data-folded-dock="bottom"] > .workspace { --dock-bottom-px: 48; }
+:root[data-archive="closed"] [data-folded-dock="left"] > .workspace { --dock-left-px: 0; }
+[data-lesson-chat="closed"] [data-folded-dock="right"] > .workspace { --dock-right-px: 0; }
 
 /* With stops at 0 (shared rail), 48px and --dock-size, the smaller
    remainder is the distance from the lower stop. The workspace moves

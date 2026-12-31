@@ -63,14 +63,24 @@ body:has(.pil[data-canvas]) .workspace::before {
   opacity: var(--guide-canvas-light, 1);
   animation: guide-light var(--guide-pulse-duration) ease-in-out 2 both;
 }
-/* Keep the thin rim visible between pulses. Both paints stay inside the
-   measured panel, including edges shared with another dock or the viewport. */
+/* Thin inset shadows can lose one side at fractional WebKit page zoom.
+   Keep the rim inside the measured panel without moving the pulse. */
 .guide-spot[data-panel] {
-  box-shadow: inset 0 0 0 1px var(--guide-line);
+  box-shadow: none;
+}
+.guide-spot[data-panel]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.guide-spot[data-panel]::before,
+.guide-spot[data-panel]::after {
+  border: 1px solid var(--guide-line);
 }
 .guide-spot[data-panel]::after {
   background: color-mix(in srgb, var(--guide-wash) 10%, transparent);
-  box-shadow: inset 0 0 0 1px var(--guide-line);
+  box-shadow: none;
 }
 .pil[data-pulse='once'] .guide-spot::after,
 body:has(.pil[data-canvas][data-pulse='once']) .workspace::before {
