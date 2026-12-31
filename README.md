@@ -13,15 +13,15 @@ With your ChatGPT account, you can create worksheets, answer keys, presentations
 
 <p align="center">
   <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-en.svg" alt="Try the lesson"></a>
-  <a href="https://youtu.be/WEj4NcAyuJ8"><img src="docs/media/buttons/video-en.svg" alt="Watch the video"></a>
+  <a href="https://youtu.be/_4mNDGkZZxQ"><img src="docs/media/buttons/video-en.svg" alt="Watch the video"></a>
   <a href="#download-tafelraum"><img src="docs/media/buttons/mac-en.svg" alt="Download for Mac"></a>
   <a href="#under-the-hood"><img src="docs/media/buttons/developers-en.svg" alt="For developers"></a>
 </p>
 <p align="center"><em>Browser demo in German · Read-only sample chat · Reload to reset the lesson.</em></p>
 
-[![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/product-en.png)](https://youtu.be/WEj4NcAyuJ8)
+[![Watch the video. The teacher sees the lesson archive, board, worksheet and teaching assistant. The class sees only the selected slide about water in three states.](docs/media/product-en.png)](https://youtu.be/_4mNDGkZZxQ)
 
-*Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
+*Digitales Whiteboard meets ChatGPT · 7:14 · German narration · [German transcript](docs/welcome.de.md)*
 
 ## Why I built Tafelraum
 

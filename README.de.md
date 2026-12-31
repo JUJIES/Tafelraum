@@ -13,15 +13,15 @@ Mit deinem ChatGPT-Konto kannst du in der Mac-App Arbeitsblätter, Lösungen, Pr
 
 <p align="center">
   <a href="https://tafelraum-demo.jujies.app/?lesson=kondensation"><img src="docs/media/buttons/lesson-de.svg" alt="Stunde ausprobieren"></a>
-  <a href="https://youtu.be/WEj4NcAyuJ8"><img src="docs/media/buttons/video-de.svg" alt="Video ansehen"></a>
+  <a href="https://youtu.be/_4mNDGkZZxQ"><img src="docs/media/buttons/video-de.svg" alt="Video ansehen"></a>
   <a href="#tafelraum-für-mac"><img src="docs/media/buttons/mac-de.svg" alt="Für Mac laden"></a>
   <a href="#wie-tafelraum-funktioniert"><img src="docs/media/buttons/developers-de.svg" alt="Für Entwickler"></a>
 </p>
 <p align="center"><em>Browserdemo auf Deutsch · Beispielchat zum Mitlesen · Beim Neuladen beginnt die Stunde von vorn.</em></p>
 
-[![Video ansehen. Auf der Tafel der Lehrkraft sind Archiv, Unterrichtsmaterial und Unterrichtsassistent zu sehen. Die Klasse sieht nur die ausgewählte Folie über Wasser in drei Zuständen.](docs/media/product-de.png)](https://youtu.be/WEj4NcAyuJ8)
+[![Video ansehen. Auf der Tafel der Lehrkraft sind Archiv, Unterrichtsmaterial und Unterrichtsassistent zu sehen. Die Klasse sieht nur die ausgewählte Folie über Wasser in drei Zuständen.](docs/media/product-de.png)](https://youtu.be/_4mNDGkZZxQ)
 
-*Whiteboard meets ChatGPT · 7:14 Minuten · Deutsch · [Zum Mitlesen](docs/welcome.de.md)*
+*Digitales Whiteboard meets ChatGPT · 7:14 Minuten · Deutsch · [Zum Mitlesen](docs/welcome.de.md)*
 
 ## Warum ich Tafelraum entwickelt habe
 
