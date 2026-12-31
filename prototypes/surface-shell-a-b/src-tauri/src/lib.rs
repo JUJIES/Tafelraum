@@ -417,6 +417,11 @@ fn restore_pan_cursor(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+fn open_feedback_email() -> Result<(), String> {
+    system_open::open(std::ffi::OsStr::new("mailto:mail@jujies.app"))
+}
+
+#[tauri::command]
 fn open_external_web_url(url: String) -> Result<(), String> {
     let parsed = validate_external_web_url(&url)?;
     system_open::open(std::ffi::OsStr::new(parsed.as_str()))?;
@@ -905,6 +910,7 @@ pub fn run() {
             canvas_snapshot::capture_teacher_canvas,
             restore_pan_cursor,
             open_external_web_url,
+            open_feedback_email,
             room_display_inventory,
             room_display_transition,
             open_room_canvas,

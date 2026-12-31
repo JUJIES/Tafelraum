@@ -3,12 +3,16 @@ import distribution from "../distribution.json" with {type:"json"};
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowLeft, ArrowUpRight, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Mail, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { shouldOpenAutomaticUpdatePrompt, type DesktopUpdatePhase } from "./desktop-update-prompt";
 import { AboutLicenses, type LicenseView } from "./AboutLicenses";
 import { openExternalWebUrl } from "./canvas/external-link";
+import githubMark from "./icons/GitHub_Invertocat_Black.svg";
 import folders from "./tafelraum-folders.svg";
+
+const repository = "https://github.com/JUJIES/Tafelraum";
+const feedbackEmail = "mailto:mail@jujies.app";
 
 type UpdateOverview = {
   currentVersion: string;
@@ -136,13 +140,15 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
   const available = updatesEnabled ? overview.availableVersion : null;
   const busy = overview.phase !== "idle";
   const dismiss = () => { close(); returnFocusRef.current?.focus(); };
-  const projectLink = (label: string, href: string) =>
-    <a href={href} target="_blank" rel="noopener noreferrer" onClick={event => {
-      if (!desktopApp) return;
-      event.preventDefault();
-      setLinkFailed(false);
-      void openExternalWebUrl(href).catch(() => setLinkFailed(true));
-    }}>{label}<ArrowUpRight size={14} aria-hidden="true"/></a>;
+  const openProjectLink = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!desktopApp) return;
+    event.preventDefault();
+    setLinkFailed(false);
+    const action = event.currentTarget.href === feedbackEmail
+      ? invoke("open_feedback_email")
+      : openExternalWebUrl(repository);
+    void action.catch(() => setLinkFailed(true));
+  };
   return <section ref={rootRef} className="desktop-update-popover" role="dialog" tabIndex={-1}
     aria-label={t(view ?? "Über Tafelraum")}>
   <button type="button" className="desktop-update-close" aria-label={t("Schließen")} onClick={dismiss}><X aria-hidden="true"/></button>
@@ -183,7 +189,14 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
     </button>
   )}
   <footer className="about-footer">
-    <div>{projectLink("GitHub", "https://github.com/JUJIES/Tafelraum")} · {projectLink("Feedback", "https://github.com/JUJIES/Tafelraum/issues/new/choose")}</div>
+    <div>
+      <a href={repository} target="_blank" rel="noopener noreferrer" onClick={openProjectLink}>
+        <img src={githubMark} width="16" height="16" alt=""/>GitHub<ArrowUpRight size={14} aria-hidden="true"/>
+      </a> ·
+      <a href={feedbackEmail} onClick={openProjectLink}>
+        <Mail size={16} aria-hidden="true"/>Feedback
+      </a>
+    </div>
     {linkFailed && <p className="desktop-update-error" role="alert">{t("Dieser Link kann nicht geöffnet werden.")}</p>}
     <div>
       <button type="button" data-license="Lizenz" onClick={() => setView("Lizenz")}>{t("Lizenz")}</button> ·

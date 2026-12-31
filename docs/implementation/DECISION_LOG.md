@@ -2,7 +2,7 @@
 
 ## 2026-12-31 · About Tafelraum
 
-Keep version, channel-specific update controls and project links in the existing settings dialog. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.
+Keep version, channel-specific update controls and project links in the existing settings dialog. Feedback opens a draft addressed to mail@jujies.app through a fixed native command or a browser mailto link. GitHub opens the repository. Both languages read the same unmodified licence texts from the local web bundle. The native runtime notices remain accessible through the desktop menu.
 
 ## 2026-12-31 · Welcome follows the app language
 

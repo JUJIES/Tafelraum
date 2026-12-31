@@ -6,6 +6,7 @@ JUJIES maintains Tafelraum. Contact: mail@jujies.app.
 | --- | --- |
 | macOS app icon | [B · Dock](prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg) adapts the project intro’s handwritten TR and layered cards in SVG. [Tauri generates the ICNS](prototypes/surface-shell-a-b/src-tauri/APP_ICON.md) from this vector source. |
 | Other native app icons | The maintainer confirmed ImageGen as the source of `prototypes/surface-shell-a-b/src-tauri/app-icon.png`. Tauri generates the platform icon sizes under `src-tauri/icons/`. |
+| GitHub link in About | [GitHub Invertocat](prototypes/surface-shell-a-b/src/icons/GitHub_Invertocat_Black.svg) from the [GitHub Brand Toolkit](https://brand.github.com/foundations/logo). Used to identify the project repository. |
 | Web icons | The maintainer confirmed the project icon group, including `prototypes/surface-shell-a-b/public/tafelraum-icon.svg` and the PNGs under `public/icons/`. Earlier vectorisation steps were not reconstructed. |
 | Transport illustration | Created with ImageGen without a reference picture. The [asset note](prototypes/surface-shell-a-b/src/assets/demo/README.md) records the prompt and purpose. |
 | Worksheet references | The HTML references include local illustrations, icons and accompanying licence texts. Their [provenance record](docs/agent-references/PROVENANCE.md) distinguishes project originals from third-party material. |

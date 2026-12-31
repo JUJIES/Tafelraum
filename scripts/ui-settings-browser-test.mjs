@@ -200,6 +200,7 @@ try {
     await page.screenshot({path:path.join(output,`${name}-english-compact-settings.png`),animations:'disabled'});
     await page.getByRole('button',{name:'About Tafelraum',exact:true}).press('Enter');
     const about=page.getByRole('dialog',{name:'About Tafelraum'});
+    assert.equal(await about.getByRole('link',{name:'Feedback',exact:true}).getAttribute('href'),'mailto:mail@jujies.app');
     await about.getByText('© 2026 JUJIES and contributors').waitFor();
     await page.screenshot({path:path.join(output,`${name}-english-compact-about.png`),animations:'disabled'});
     await about.getByRole('button',{name:'License',exact:true}).click();
@@ -219,7 +220,7 @@ try {
    assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),distribution.officialUpdates?1:0);
    if(distribution.officialUpdates)assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).isDisabled(),true);
    await dialog.getByText('Open Source · GPLv3',{exact:true}).waitFor();
-   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum/issues/new/choose');
+   assert.equal(await dialog.getByRole('link',{name:'Feedback'}).getAttribute('href'),'mailto:mail@jujies.app');
    assert.equal(await dialog.getByRole('link',{name:'GitHub'}).getAttribute('href'),'https://github.com/JUJIES/Tafelraum');
    const rect=await dialog.boundingBox();assert.ok(rect.y+rect.height<=height);assert.ok(rect.x>=0&&rect.x+rect.width<=width);
    await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-version.png`),animations:'disabled'});
@@ -305,6 +306,10 @@ try {
   }
   await nativePage.getByRole('button',{name:versionLabel,exact:true}).click();
   const nativeDialog=nativePage.getByRole('dialog',{name:versionLabel,exact:true});await nativeDialog.waitFor();
+  await nativeDialog.getByRole('link',{name:'Feedback',exact:true}).click();
+  await nativePage.waitForFunction(()=>window.testCommands.includes('open_feedback_email'));
+  await nativeDialog.getByRole('link',{name:'GitHub',exact:true}).click();
+  await nativePage.waitForFunction(()=>window.testCommands.includes('open_external_web_url'));
   if(distribution.officialUpdates){
    const subscriptions=await nativePage.evaluate(()=>window.testCommands.filter(cmd=>cmd==='desktop_update_overview').length);assert.ok(subscriptions>=1);
    await nativePage.evaluate(()=>window.testUpdateError=true);
