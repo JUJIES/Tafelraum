@@ -143,6 +143,11 @@ in the feature stylesheet. Leave native system prompts and embedded content alon
 - Check both themes with `npm run test:button-states` and `npm run test:ui-settings`
   from the shell directory. Include a small window and keyboard dismissal.
 
+The text note editor shares its component with Room. Keep the classroom
+editor in [room-view.css](../../prototypes/surface-shell-a-b/src/live/room-view.css)
+with dark text and a dark caret on white paper in both themes. Room loads
+its own stylesheet independently of the teacher dialogs.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area

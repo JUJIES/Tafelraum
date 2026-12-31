@@ -2,6 +2,28 @@
 @import "../button-states.css";
 html,body,#root{margin:0;width:100%;height:100%;overflow:hidden}
 .room-view{position:fixed;inset:0;background:var(--canvas)}
+/* Room does not load teacher dialogs. Keep the writing surface light on dark boards too. */
+.room-view .text-note-dialog {
+  color-scheme:light;
+  color:#171717;
+  background:white;
+  border:1px solid #777;
+  border-radius:10px;
+  padding:16px;
+}
+.room-view .text-note-dialog textarea {
+  display:block;
+  box-sizing:border-box;
+  width:min(65vw,32rem);
+  min-height:6em;
+  margin:8px 0;
+  font:20px/1.4 sans-serif;
+  color:inherit;
+  caret-color:currentColor;
+  background:white;
+}
+.room-view .text-note-dialog footer {display:flex;flex-wrap:wrap;gap:8px}
+.room-view .text-note-dialog button {min-height:48px;padding-inline:16px}
 .room-view .live-view-canvas{pointer-events:none}
 .room-view.is-camera-independent .live-view-canvas{pointer-events:auto}
 /* Paint above the HTML frames but below opaque covers and the video layer. */
