@@ -89,6 +89,7 @@ export function LessonChatSettings({chat, onAgentRights}: {
       <span className="settings-option-switch" aria-hidden="true"><span/></span>
     </button>
     {personal && <dialog ref={dialog} className="lesson-chat-access chat-login" aria-labelledby="chat-login-title"
+      aria-describedby={!pending && phase !== 'verifying' ? 'chat-login-privacy' : undefined}
       onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); cancel(); }}>
       <h2 id="chat-login-title">{t('Mit ChatGPT verbinden')}</h2>
       {device ? <div className="lesson-chat-device" role="status">
@@ -103,6 +104,7 @@ export function LessonChatSettings({chat, onAgentRights}: {
         <small>{t('Teile den Code mit niemandem.')}</small>
       </div> : pending || phase === 'verifying' ? <p role="status">{status}</p> :
         <div className="chat-login-options">
+          <p id="chat-login-privacy">{t('Tafelraum ruft deine privaten ChatGPT-Chats und Erinnerungen nicht ab. Wenn du den Assistenten nutzt, können Nachrichten, Dateien und Unterrichtsinhalte an OpenAI gehen.')}</p>
           <button type="button" disabled={blocked} onClick={() => void change('connect')}>
             <Globe size={32} aria-hidden="true"/>
             <strong>{t('Im Browser anmelden')}</strong>

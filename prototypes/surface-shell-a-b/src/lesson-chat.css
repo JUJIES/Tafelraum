@@ -27,6 +27,7 @@
 }
 .chat-login #chat-login-title { padding: 0; color: var(--text); font-size: 19px; }
 .chat-login-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+.chat-login-options p { grid-column: 1 / -1; margin: 0 0 4px; text-align: start; line-height: 1.45; }
 .chat-login button { color: inherit; border-radius: 10px; cursor: pointer; }
 .chat-login-options button {
   display: flex;

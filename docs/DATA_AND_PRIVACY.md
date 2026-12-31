@@ -63,6 +63,8 @@ must not be treated as secret.
 
 ## Can an AI assistant read my data?
 
+[Private ChatGPT chats, sign-in and disconnecting](CHATGPT.md) · [Deutsch](CHATGPT.de.md)
+
 **External assistant in 0.1.98.** The starting prompt gives a separate tool
 local connection details. Check its permissions and provider policies.
 Standard canvas inspection excludes private notes. A tool with direct file
@@ -321,7 +323,9 @@ work mode again. Recheck permissions before using an older build, which
 reads only its own settings.
 
 Use **ChatGPT trennen** to remove the local binding and request logout.
-If the app cannot confirm revocation, check the ChatGPT account settings.
+Even a successful local logout does not confirm server-side revocation.
+[Active sessions](https://help.openai.com/en/articles/20001257-managing-active-sessions-in-chatgpt)
+excludes Codex CLI sessions.
 Disconnecting leaves local conversations and archived materials intact.
 Live QA uses a temporary sign-in with a synthetic archive. Offline tests
 use a local model fixture.

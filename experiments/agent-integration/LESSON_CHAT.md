@@ -1671,8 +1671,9 @@ an older journal lacks a birth time, move the private directory aside as
 `recovered-<uuid>` under the lock. Never load or automatically delete that
 residue. Normal shutdown retains the login and expires connection-scoped
 automation. Explicit disconnect or disabling the service removes the local
-binding and requests `account/logout`. If revocation cannot be confirmed,
-check the ChatGPT account settings.
+binding and requests `account/logout`. Codex attempts token revocation on a
+best-effort basis. RPC success cannot confirm remote revocation. See the
+[account guide](../../docs/CHATGPT.md#technical-evidence).
 
 Each conversation gets a fresh scratch directory. Start and resume specify
 `tafelraum_lesson` and verify the effective workspace and network restriction.
