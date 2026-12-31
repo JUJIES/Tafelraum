@@ -59,6 +59,19 @@ function identity({account, userId, workspaceRouting}) {
 
 const readAccount = rpc => rpc.request('account/read', {refreshToken: false});
 
+// Only expose the general Codex bucket. Other models and workspace credits
+// have independent limits. A missing duration or reset is not a zero.
+function quotaWindows(snapshot) {
+  if (snapshot?.limitId != null && snapshot.limitId !== 'codex') return [];
+  return [snapshot?.primary, snapshot?.secondary].flatMap(window => {
+    const {usedPercent, windowDurationMins, resetsAt} = window ?? {};
+    if (!Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100) return [];
+    const minutes = Number.isSafeInteger(windowDurationMins) && windowDurationMins > 0 ? windowDurationMins : null;
+    const reset = Number.isSafeInteger(resetsAt) && resetsAt > 0 && resetsAt <= 8640000000000 ? resetsAt * 1000 : null;
+    return reset && reset <= Date.now() ? [] : [{remaining: 100 - usedPercent, minutes, reset}];
+  });
+}
+
 // On macOS Codex derives its Keychain entry from the canonical CODEX_HOME.
 // Persist just a random directory name and the already scoped recipient hash.
 // Darwin's O_EXLOCK (not exported by Node) is released even on process death.
@@ -182,6 +195,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
     if (rpc) {
       rpc.events.off('closed', current.lost);
       rpc.events.off('rpc:account/updated', current.updated);
+      rpc.events.off('rpc:account/rateLimits/updated', current.limitsUpdated);
       rpc.events.off('rpc:account/login/completed', current.completed);
     }
     try {
@@ -246,14 +260,39 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
     function fail(message) {
       if (current === active) void disconnect(onExpired, message, false).catch(() => {});
     }
+    async function checkIdentity(rpc = current.rpc) {
+      if (current !== active || !current.recipient || rpc.stopped) throw Error(expired);
+      if (identity(await readAccount(rpc)).recipient !== current.recipient || current !== active) throw Error(expired);
+    }
     async function verifyAccount(rpc = current.rpc) {
-      if (current !== active || !current.recipient) throw Error(expired);
       try {
-        if (rpc.stopped || identity(await readAccount(rpc)).recipient !== current.recipient || current !== active) throw Error(expired);
+        await checkIdentity(rpc);
       } catch {
         fail(expired);
         throw Error(expired);
       }
+    }
+    // A notification can contain a partial snapshot. Invalidate the open
+    // settings view only, so no quota values enter regular chat state.
+    let lastUpdate;
+    current.limitsUpdated = event => {
+      const bucket = event?.rateLimits;
+      if (current !== active || state.phase !== 'connected' || !bucket ||
+          (bucket.limitId != null && bucket.limitId !== 'codex')) return;
+      const signature = JSON.stringify(quotaWindows(bucket));
+      if (signature === lastUpdate) return;
+      lastUpdate = signature;
+      state = {...state, quotaRevision: (state.quotaRevision ?? 0) + 1};
+    };
+    async function readQuota() {
+      // Fail closed on a changed identity without expiring a healthy session
+      // on a transient error in this optional read.
+      await checkIdentity();
+      const result = await current.rpc.request('account/rateLimits/read');
+      await checkIdentity();
+      const windows = quotaWindows(result.rateLimitsByLimitId?.codex ?? result.rateLimits);
+      lastUpdate = JSON.stringify(windows);
+      return windows;
     }
     current.lost = () => fail(expired);
     current.updated = event => {
@@ -286,7 +325,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
         await current.saving;
         if (current !== active) throw Error(expired);
       }
-      await connect({recipient, model, rpc: current.rpc, verifyAccount});
+      await connect({recipient, model, rpc: current.rpc, verifyAccount, readQuota});
       if (current !== active) return;
       state = {phase: 'connected', model, models, email};
     }
@@ -313,6 +352,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
       if (current !== active || rpc.stopped) throw Error(expired);
       rpc.events.on('closed', current.lost);
       rpc.events.on('rpc:account/updated', current.updated);
+      rpc.events.on('rpc:account/rateLimits/updated', current.limitsUpdated);
       rpc.events.on('rpc:account/login/completed', current.completed);
       const initial = await readAccount(rpc);
       if (current !== active) throw Error(expired);

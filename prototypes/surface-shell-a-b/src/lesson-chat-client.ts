@@ -119,7 +119,7 @@ type SendAttempt = {
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type WorkMode = 'draft' | 'confirm' | 'prepare';
 type ChatState = {
-  lessonId: string; status: {phase: string; attemptId?: string; device?: {verificationUrl: string; userCode: string}; detail?: string; model?: string; effort?: string; searchAvailable?: boolean; memoryEnabled?: boolean; memoryConfigured?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; email?: string; canDisconnect?: boolean}; busy: boolean;
+  lessonId: string; status: {phase: string; quotaRevision?: number; attemptId?: string; device?: {verificationUrl: string; userCode: string}; detail?: string; model?: string; effort?: string; searchAvailable?: boolean; memoryEnabled?: boolean; memoryConfigured?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; email?: string; canDisconnect?: boolean}; busy: boolean;
   chatVersion: number; suggestionTurnId?: string; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;

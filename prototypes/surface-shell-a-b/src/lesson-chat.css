@@ -17,6 +17,10 @@
 .lesson-chat-settings .settings-option svg { flex: 0 0 auto; }
 .lesson-chat-account > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .lesson-chat-settings .lesson-chat-account small { color: var(--text-muted); font-weight: 400; }
+.chat-quota { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 6px 12px; font-size: 14px; font-weight: 620; }
+.chat-quota [role="status"] > div { margin-top: 5px; font-size: 13px; font-weight: 500; }
+.chat-quota small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.chat-quota .settings-option { flex: 0 0 48px; width: 48px; justify-content: center; padding: 0; }
 .lesson-chat-account:disabled { cursor: default; }
 .lesson-chat-access.chat-login {
   width: min(516px, calc(100vw - 32px));

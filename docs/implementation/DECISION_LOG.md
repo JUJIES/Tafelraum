@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-31 · Private Codex usage limits
+
+Show only reported Codex windows in teacher settings. Read them through the
+verified ChatGPT session and pass only an invalidation counter in chat status.
+Keep quota failures independent of sign-in, turn execution and lesson data.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-31 · Shared teacher dialogs
 
 [Teacher dialog styles](../design/00_UI_UX_STYLEGUIDE.md#teacher-dialogs-and-popovers)

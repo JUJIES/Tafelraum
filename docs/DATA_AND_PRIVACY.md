@@ -293,6 +293,12 @@ Codex files are cleaned up separately. Credentials stay outside archive
 backups. Permissions and protected offers from the previous login system
 do not transfer automatically.
 
+Opening teacher settings while connected requests the general Codex usage
+limits for the verified ChatGPT account. The private view receives only
+remaining percentages, window lengths and reset times. Tafelraum keeps these
+in memory and excludes them from Room, lesson history, archives and exports.
+No model turn or media API key is needed.
+
 The brain button in the Mac assistant offers **Aus meiner Arbeit
 lernen**. It starts off. Opting in retains native conversations, tool results
 and derived memories in the private Tafelraum login profile outside the

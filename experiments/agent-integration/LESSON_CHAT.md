@@ -213,6 +213,15 @@ Disconnect before choosing another account in the sign-in window. After an
 interrupted restore the teacher can retry or explicitly disconnect.
 **Medien-API** manages the separate media API key where available.
 
+The private Mac settings view reads the general Codex bucket through the
+connection-bound `quota` action. `codex-session.mjs` checks the same user and
+workspace before and after `account/rateLimits/read`. Use the reported windows
+and local reset times independently of plan, context size and token totals.
+An `account/rateLimits/updated` notification invalidates the open view via
+`quotaRevision`. Opening settings, manual refresh and the next reset also
+trigger a read. Failed reads leave the chat and login alone. Test with
+`codex-session.test.mjs`, `chat-host.test.mjs` and `lesson-chat-ui.browser.mjs` (synthetic accounts).
+
 In the sidebar, the arrow beside the conversation title opens the overview.
 Select a row to return. Both lists highlight the requested row immediately.
 During a switch, only the matching snapshot can supply messages and the draft.

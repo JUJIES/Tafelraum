@@ -229,6 +229,7 @@ async function connectedFixture(page, origin, memoryEnabled) {
   let suggestionTurnId;
   let chatVersion = 0;
   let connectionId = 'alpha';
+  let quotaRevision = 0;
   const models = [{slug: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']}, {slug: 'gpt-6.1-sol', label: 'GPT-6.1 Sol'}];
   let model = models[0].slug;
   let searchAvailable = true;
@@ -292,7 +293,7 @@ async function connectedFixture(page, origin, memoryEnabled) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, memoryEnabled, email: connectionId + '@example.invalid'},
+        lessonId: 'lesson', status: {phase: 'connected', quotaRevision, model, effort, models, searchAvailable, memoryEnabled, email: connectionId + '@example.invalid'},
         busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages, context,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
@@ -317,6 +318,12 @@ async function connectedFixture(page, origin, memoryEnabled) {
       return route.fulfill({json: {ok: true}});
     }
     if (url.pathname.endsWith('/access')) return route.fulfill({json: {access:'synthetic'}});
+    if (url.pathname.endsWith('/quota')) {
+      assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
+      const weekly = {remaining: 40, minutes: 10080, reset: 2100000000000};
+      return route.fulfill({json: {windows: connectionId === 'beta' ? [] : quotaRevision ? [weekly]
+        : [{remaining: 72, minutes: 300, reset: null}, weekly]}});
+    }
     if (url.pathname.endsWith('/website-access')) {
       assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
       return route.fulfill({json:{origins: change.forget ? [] : ['https://school.invalid']}});
@@ -438,6 +445,7 @@ async function connectedFixture(page, origin, memoryEnabled) {
     disableSearchService() { searchAvailable = false; chatVersion++; },
     revokeSource() { suggestionTurnId = undefined; },
     replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
+    quotaChanged() { quotaRevision++; },
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
     setActivities(value, kinds = ['worksheet']) { activities = value; previewKinds = kinds; },
@@ -656,6 +664,25 @@ try {
       const {page: sites, issues: siteIssues, fixture: siteFixture} =
         await newConnectedPage(browser, origin, {width: 860, height: 800});
       await sites.goto(origin + '/?website&lang=' + lang);
+      const quota = sites.locator('.chat-quota');
+      await quota.getByText(de ? /5 Std\..*72/ : /5 hr.*72/).waitFor();
+      await quota.getByText(de ? /Wochenlimit.*40/ : /Weekly limit.*40/).waitFor();
+      await quota.getByText(de ? /Erneuerung am/ : /Resets on/).waitFor();
+      assert.ok(await quota.evaluate(el => el.scrollWidth <= el.clientWidth));
+      siteFixture.quotaChanged();
+      await quota.getByText(/72/).waitFor({state: 'detached'});
+      await quota.getByText(/40/).waitFor();
+      const refreshQuota = quota.getByRole('button', {name: de ? 'Codex-Kontingent aktualisieren' : 'Refresh Codex usage limits'});
+      const expiring = await holdChatRoute(sites, 'quota', () => refreshQuota.click());
+      await expiring.fulfill({json: {windows: [{remaining: 1, minutes: 300, reset: Date.now() + 1200}]}});
+      await quota.getByText(/5 (Std\.|hr)/).waitFor();
+      await quota.getByText(/40/).waitFor();
+      const heldQuota = await holdChatRoute(sites, 'quota', () => refreshQuota.click());
+      siteFixture.connectOtherAccount();
+      const unavailable = quota.getByText(de ? 'Derzeit nicht verfügbar' : 'Currently unavailable');
+      await unavailable.waitFor();
+      await heldQuota.fulfill({json: {windows: [{remaining: 90, minutes: 300, reset: null}]}});
+      await unavailable.waitFor();
       await sites.getByRole('button', {name: de ? 'Website-Zugänge' : 'Website logins'}).click();
       await sites.getByRole('button', {name: /school.invalid/}).click();
       await sites.locator('.lesson-chat-websites').getByRole('button', {name: de ? 'Entfernen' : 'Remove', exact: true}).click();

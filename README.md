@@ -46,7 +46,7 @@ Extract the ZIP, move **Tafelraum Public.app** to a permanent folder you can wri
 
 ## Teaching assistant
 
-In the Mac app, open **Settings → Teaching assistant → ChatGPT** and sign in with a ChatGPT account that includes Codex access. You can create worksheets, answer keys, presentations, interactive HTML exercises and simulations. Image generation depends on your account. Your account’s usage limits apply.
+In the Mac app, open **Settings → Teaching assistant → ChatGPT** and sign in with a ChatGPT account that includes Codex access. You can create worksheets, answer keys, presentations, interactive HTML exercises and simulations. Image generation depends on your account. Your account’s usage limits apply. Open the same settings to see the remaining Codex percentages and local reset times when available.
 
 Even drafts can send messages, attachments and lesson content to ChatGPT. Use only material you have permission to share.
 

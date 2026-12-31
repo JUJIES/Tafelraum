@@ -46,7 +46,7 @@ Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaf
 
 ## Unterrichtsassistent
 
-Du brauchst ein ChatGPT-Konto mit Codex-Zugang. Melde dich in der Mac-App unter **Einstellungen → Unterrichtsassistent → ChatGPT** an. Damit erstellst du Arbeitsblätter, Lösungen, Präsentationen, interaktive HTML-Übungen und Simulationen. Je nach Konto kannst du auch Bilder erzeugen. Es gelten die Nutzungslimits deines Kontos.
+Du brauchst ein ChatGPT-Konto mit Codex-Zugang. Melde dich in der Mac-App unter **Einstellungen → Unterrichtsassistent → ChatGPT** an. Damit erstellst du Arbeitsblätter, Lösungen, Präsentationen, interaktive HTML-Übungen und Simulationen. Je nach Konto kannst du auch Bilder erzeugen. Es gelten die Nutzungslimits deines Kontos. In denselben Einstellungen siehst du, wie viel Codex-Kontingent noch verfügbar ist und wann es sich erneuert, sofern ChatGPT diese Angaben liefert.
 
 Auch bei Entwürfen können Nachrichten, Anhänge und Inhalte der Stunde an ChatGPT gehen. Verwende nur Material, das du teilen darfst.
 
