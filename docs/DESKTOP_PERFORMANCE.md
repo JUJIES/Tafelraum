@@ -421,8 +421,10 @@ uses its native image loader. Only previews are scaled. Placement reads
 the original bytes and dimensions.
 
 PDF.js draws on the UI thread. Process one visible PDF thumbnail at a time
-and reuse its first-page canvas for display and pickup. Hover previews, chat
-attachments and placements bypass these queues. Skip unmounted rows before
+and reuse its first-page canvas for display and pickup. Pass its aspect ratio
+to the archived chat preview explicitly because a canvas does not emit an
+image load event. Hover previews, chat attachments and placements bypass
+these queues. Skip unmounted rows before
 starting queued work. Keep the last preview's ready time alongside frame
 intervals when tuning concurrency, since serial rendering can delay it.
 

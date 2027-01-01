@@ -43,7 +43,9 @@ function dragPoster(doc: Document, width: number, height: number) {
 }
 
 /** A passive, disposable archive view. It never joins the material state bridge. */
-export function LessonMaterialPreview({ lessonId, material, thumbnail = false }: { lessonId: string; material: LessonMaterial; thumbnail?: boolean }) {
+export function LessonMaterialPreview({ lessonId, material, thumbnail = false, onPdfRatio }: {
+  lessonId: string; material: LessonMaterial; thumbnail?: boolean; onPdfRatio?: (ratio: number) => void;
+}) {
   useUiLocale();
   const root = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -79,6 +81,8 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
         if (!response.ok) throw new Error(t("PDF nicht verfügbar"));
         const preview = await renderPdfPreviewCanvas(await response.arrayBuffer(), abort.signal);
         if (abort.signal.aborted) return;
+        // A rendered canvas has no image load event for the parent chat card.
+        onPdfRatio?.(preview.canvas.width / preview.canvas.height);
         setPdf(preview);
         setSize(preview);
       } else if (material.kind === "interactive") {
@@ -120,7 +124,7 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
     const pending = thumbnail && material.kind === "pdf" ? pdfQueue(abort.signal, load) : load();
     void pending.catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
-  }, [fileUrl, htmlHeight, htmlWidth, lessonId, material, thumbnail]);
+  }, [fileUrl, htmlHeight, htmlWidth, lessonId, material, thumbnail, onPdfRatio]);
 
   useEffect(() => {
     const measured = (event: MessageEvent) => {
@@ -196,7 +200,9 @@ function ImageThumbnail({url}: {url: string}) {
 }
 
 /** Mount passive documents only while their archive row is visible. */
-export function LessonMaterialThumbnail({ lessonId, material }: { lessonId: string; material: LessonMaterial }) {
+export function LessonMaterialThumbnail({ lessonId, material, onPdfRatio }: {
+  lessonId: string; material: LessonMaterial; onPdfRatio?: (ratio: number) => void;
+}) {
   const root = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -212,6 +218,6 @@ export function LessonMaterialThumbnail({ lessonId, material }: { lessonId: stri
   return <span ref={root} className="lesson-material-thumbnail" aria-hidden="true">
     {!visible ? (material.kind === "pdf" ? <FileText/> : <PanelsTopLeft/>)
       : material.kind === "image" ? <ImageThumbnail key={key} url={lessonMaterialFileUrl(lessonId, material.path)}/>
-      : <LessonMaterialPreview key={key} lessonId={lessonId} material={material} thumbnail/>}
+      : <LessonMaterialPreview key={key} lessonId={lessonId} material={material} thumbnail onPdfRatio={onPdfRatio}/>}
   </span>;
 }

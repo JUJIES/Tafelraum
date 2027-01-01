@@ -95,7 +95,7 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
   material?: WorkspaceMaterial;
   onCanvas?: boolean;
   title: string; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
-  follow?: () => void; children?: ReactNode;
+  follow?: () => void; children?: ReactNode | ((setRatio: (ratio: number) => void) => ReactNode);
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [measuredRatio, setPageRatio] = useState<number>();
@@ -167,7 +167,7 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
       }}>
       {onCanvas && <CanvasCheck/>}
       {placeholder && <ChatPreviewLoading kind={placeholder} animate={near} ready={!!src}/>}
-      {children ?? (src ? <img src={src} alt="" draggable={false}/> : placeholder ? null : label)}
+      {typeof children === 'function' ? children(setPageRatio) : children ?? (src ? <img src={src} alt="" draggable={false}/> : placeholder ? null : label)}
     </button>
     {failed && <small role="alert">{t(pdf ? 'PDF konnte nicht geöffnet werden.' : 'Link konnte nicht geöffnet werden.')}</small>}
     {!waitingForImage && !open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
@@ -241,7 +241,7 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
       <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
     </Preview>}
     {pdf && <Preview onCanvas={onCanvas} pdf title={title} follow={locate}>
-      {material?.kind === 'pdf' ? <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
+      {material?.kind === 'pdf' ? setRatio => <LessonMaterialThumbnail lessonId={lessonId} material={material} onPdfRatio={setRatio}/>
         : <FileText size={24} aria-hidden="true"/>}
     </Preview>}
     {!visual && onCanvas && <CanvasCheck/>}

@@ -139,11 +139,11 @@ const pdfOffers = Object.entries(pdfs).map(([id, {title}]) => ({id, title, kind:
 async function assertFirstPdfPage(button, scan) {
   const size = await button.boundingBox();
   assert.ok(size.width >= 48 && size.width <= 176 && size.height >= 48 && size.height <= 121);
-  const rendered = await button.locator('img').evaluate(async image => {
-    await image.decode();
+  const rendered = await button.locator('img, .lesson-material-raster canvas').evaluate(async image => {
+    if (image instanceof HTMLImageElement) await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+    canvas.width = image.naturalWidth || image.width;
+    canvas.height = image.naturalHeight || image.height;
     const context = canvas.getContext('2d');
     context.drawImage(image, 0, 0);
     const color = (x, y) => Array.from(context.getImageData(x * canvas.width, y * canvas.height, 1, 1).data).slice(0, 3);
@@ -878,8 +878,19 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
         await page.mouse.down();
         await page.mouse.move(240, 260, {steps: 16});
         const preview = page.locator('.material-flight');
-        await preview.locator(offer.id === 'cloud' ? 'canvas' : '.material-link bdi').waitFor();
-        if (offer.id === 'link') assert.equal(await preview.locator('.material-link bdi').textContent(), offer.title);
+        if (offer.id === 'cloud') {
+          // Pickup reuses the loaded inline PNG to avoid a synchronous WebKit canvas decode.
+          const image = preview.locator('.material-lift > img');
+          await image.waitFor();
+          assert.ok(await image.evaluate(async (node, png) => {
+            await node.decode();
+            return !node.draggable && node.naturalWidth > 0 && node.currentSrc === 'data:image/png;base64,' + png;
+          }, previews.cloud));
+        } else {
+          const label = preview.locator('.material-link bdi');
+          await label.waitFor();
+          assert.equal(await label.textContent(), offer.title);
+        }
         await page.mouse.up();
         await preview.waitFor({state: 'detached'});
       }
