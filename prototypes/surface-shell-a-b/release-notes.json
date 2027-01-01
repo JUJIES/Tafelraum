@@ -2,7 +2,8 @@
   "1.0.2": [
     "Mit „Raumansicht starten“ wählst du auf dem Mac den Bildschirm für die Klasse. Tafelraum merkt sich deine Wahl für diese Bildschirmkombination.",
     "Ohne zweiten Bildschirm kannst du die Raumansicht in einem eigenen Fenster öffnen. Wird der Bildschirm getrennt, bleibt die Präsentation im Fenster geöffnet.",
-    "Unter „Medien-API“ kannst du vor dem Speichern testen, ob dein OpenAI-Schlüssel auf die Modellliste zugreifen kann."
+    "Unter „Medien-API“ kannst du vor dem Speichern testen, ob dein OpenAI-Schlüssel auf die Modellliste zugreifen kann.",
+    "Das App-Symbol zeigt die drei Ordner ohne Pfeil. Bei eingeklappten Leisten hebt sich nur die Beschriftung hervor, wenn du mit der Maus darüberfährst."
   ],
   "1.0.1": [
     "Unter „Über Tafelraum“ findest du jetzt die Änderungen seit Version 1.0. Beim Senden von Feedback stehen App- und Systemversion schon im E-Mail-Betreff.",

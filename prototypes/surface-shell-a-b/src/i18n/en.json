@@ -2,6 +2,7 @@
   "Mit „Raumansicht starten“ wählst du auf dem Mac den Bildschirm für die Klasse. Tafelraum merkt sich deine Wahl für diese Bildschirmkombination.": "On Mac, select “Start room view” to choose the class display. Tafelraum remembers your choice for that set of displays.",
   "Ohne zweiten Bildschirm kannst du die Raumansicht in einem eigenen Fenster öffnen. Wird der Bildschirm getrennt, bleibt die Präsentation im Fenster geöffnet.": "Without a second display, you can open room view in a separate window. If the display disconnects, your presentation stays open in a window.",
   "Unter „Medien-API“ kannst du vor dem Speichern testen, ob dein OpenAI-Schlüssel auf die Modellliste zugreifen kann.": "Under “Media API”, you can check whether your OpenAI key can access the model list before saving it.",
+  "Das App-Symbol zeigt die drei Ordner ohne Pfeil. Bei eingeklappten Leisten hebt sich nur die Beschriftung hervor, wenn du mit der Maus darüberfährst.": "The app icon shows the three folders without the arrow. When you hover over a collapsed bar, only the label is highlighted.",
   "Kein zweiter Bildschirm erkannt": "No second display detected",
   "Als neues Fenster öffnen": "Open in a new window",
   "Lektionen": "Lessons",
