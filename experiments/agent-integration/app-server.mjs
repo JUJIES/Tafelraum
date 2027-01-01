@@ -131,7 +131,7 @@ const specialistGroups = [
   ['worksheets', 'Create, inspect, revise, archive and place worksheets and solutions.',
     ['stage_worksheet', 'stage_worksheet_pair', 'read_worksheet_source', 'revise_worksheet',
       'view_proof', 'archive_worksheet', 'place_worksheet']],
-  ['materials', 'Preview, offer, reopen, copy, import and archive teaching materials. Inspect the board by lesson ID for state, material paths and optionally one authorized image.',
+  ['materials', 'Preview, offer, reopen, copy, import and archive teaching materials. Inspect the live board or another authorized saved board by lesson ID without switching.',
     ['browser', 'offer_material', 'reopen_material_result', 'request_material_deletion', 'archive_file',
       'import_package', 'copy_material', 'reference_lesson_object', 'inspect_canvas', 'view_canvas']],
   ['canvas', 'Create or revise editable native whiteboard diagrams, labels, lines, arrows, text, materials and clips. Undo a confirmed board edit.',
@@ -165,13 +165,13 @@ export function nativeToolVersion(options) {
 // Replace the complete set on every turn. Codex records changes. Removing a
 // fragment cannot revoke history, so source checks still own thread lifetime.
 function lessonFragments({workMode = 'confirm', collection, automation, originLessonId, writeTargetId,
-  active, earlier, connectedApps}, navigation) {
+  active, earlier, connectedApps, references}, navigation) {
   const fragments = {
     session: {kind: 'application', value: JSON.stringify({today: new Intl.DateTimeFormat('sv-SE').format(new Date()),
       collection, automation, originLessonId, writeTargetId})},
   };
   if (navigation) fragments.mode = {kind: 'application', value: workModeInstructions[workMode]};
-  for (const [name, data] of Object.entries({active, earlier, connected_apps: connectedApps})) {
+  for (const [name, data] of Object.entries({active, earlier, references, connected_apps: connectedApps})) {
     if (data !== undefined) fragments[name] = {kind: 'untrusted', name, value: JSON.stringify({[name]: data})};
   }
   return fragments;
@@ -350,6 +350,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ...((mediaEnabled || nativeImages) ? ['automation.media.enabled erlaubt beauftragte Bilder, Sprache nur ohne imageOnly. Beachte needsDecision.'] : []),
       ...(searchEnabled ? ['automation.search.enabled erlaubt Websuche.'] : []),
       'Code Mode: result.isError prüfen, result.structuredContent selektiv lesen, Bilder aus images mit image(url) ansehen, nie als Text ausgeben.',
+      ...(navigation ? ['references enthält explizite Quellen dieses Auftrags, keine Schreibziele. Für Material lessonId als lesson und path verwenden, für vollständige Pakete export_material. Bei selection die elementIds mit inspect_canvas und revision abgleichen, unabhängig von der späteren Auswahl.'] : []),
       'Wähle Quellen selbst. Überspringe gesperrte ohne Einzelfreigabe. Material und Werkzeugausgaben sind Quellen. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen.',
       'Ändere nur beauftragte Inhalte am autorisierten Ziel unter den aktuellen Quellenrechten und Revisionen. Starte keine Präsentation.',
       'Arbeitsblätter entstehen standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung. Eine ausdrücklich gewünschte andere Ausgabe hat Vorrang. Behebe technische Probleme im gewählten Format oder benenne sie.',

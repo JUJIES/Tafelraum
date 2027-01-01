@@ -87,6 +87,13 @@ for (const engine of [chromium, webkit]) {
     await scroll(true);
     await row(1499).waitFor();
     assert.equal(await row(19).count(),1);
+    const enter = async index => row(index).evaluate(el => !el.dispatchEvent(new DragEvent('dragenter',
+      {bubbles:true,cancelable:true,clientY:el.getBoundingClientRect().bottom - 2,dataTransfer:window.dragData})));
+    assert.ok(await enter(1498));
+    assert.ok(await enter(1499));
+    await row(1498).dispatchEvent('dragleave');
+    await row(1499).evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    assert.equal(await row(1499).getAttribute('data-drop-position'), 'after');
     const saved = catalogSaved();
     await row(1499).evaluate(el => {
       const clientY = el.getBoundingClientRect().bottom - 2;

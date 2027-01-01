@@ -34,8 +34,10 @@ export function useChatMaterialDrop(zoom: () => number, canTransfer: (offer: Cha
     }
   }
 
+  const picked = useRef<LessonMaterial | undefined>(undefined);
   const traySize = useRef<Size | undefined>(undefined);
   function startTray(material: LessonMaterial, row: Element) {
+    picked.current = material;
     traySize.current = materialDropSize(material, row);
   }
   function showTray(event?: DropEvent) {
@@ -44,6 +46,7 @@ export function useChatMaterialDrop(zoom: () => number, canTransfer: (offer: Cha
       ? dropOutline(size, event, zoom()) : undefined);
   }
   function endTray() {
+    picked.current = undefined;
     traySize.current = undefined;
     setOutline();
   }
@@ -100,5 +103,5 @@ export function useChatMaterialDrop(zoom: () => number, canTransfer: (offer: Cha
     }
     return true;
   }
-  return {dragging, outline, startTray, showTray, endTray, onDrag, onTarget, onCanvas};
+  return {dragging, outline, picked, startTray, showTray, endTray, onDrag, onTarget, onCanvas};
 }

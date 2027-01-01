@@ -527,6 +527,15 @@ function flushFileCanvasFiles(lessonId: string) {
   return queueCanvasFileWrite(lessonId, () => writePendingCanvasFiles(lessonId));
 }
 
+// Large multi-page imports otherwise join the complete JSON string and
+// synchronously convert it again in fetch. Keep the same UTF-8 request bytes.
+function assetRequestBody(batch: {json: string}[], characters: number) {
+  const pages = batch.map(entry => entry.json);
+  if (characters < 1024 * 1024) return `{"files":[${pages.join(",")}]}`;
+  return new Blob(['{"files":[', ...pages.flatMap((page, i) => i ? [",", page] : [page]), "]}"],
+    {type: "application/json"});
+}
+
 async function writePendingCanvasFiles(lessonId: string) {
   const files = [...(pendingCanvasFiles.get(lessonId)?.values() ?? [])];
   if (files.length === 0) return;
@@ -544,7 +553,7 @@ async function writePendingCanvasFiles(lessonId: string) {
       }
       try {
         const result = await writeArchiveRequest(`/api/archive/lessons/${encodeURIComponent(lessonId)}/assets`, {
-          method: "PUT", body: `{"files":[${batch.map(entry => entry.json).join(",")}]}`,
+          method: "PUT", body: assetRequestBody(batch, characters),
         });
         if (!result) {
           failureState = "browser-only";

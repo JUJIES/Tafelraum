@@ -1,3 +1,4 @@
+import { materialRaster } from "../material-preview";
 import { audioPlayerHeight, audioPlayerWidth } from './audio-embed';
 import { videoPlayerHeight, videoPlayerWidth } from './video-embed';
 import { youtubePlayerHeight, youtubePlayerWidth } from './youtube-embed';
@@ -49,8 +50,8 @@ export function materialDropSize(source: LessonMaterial | Source, row: Element):
   }
   if (kind === 'interactive' && 'print' in source) return interactiveHtmlMaterialSize(source);
   const image = row.querySelector('img');
-  const pixels = image?.naturalWidth && image.naturalHeight
-    ? {width: image.naturalWidth, height: image.naturalHeight} : undefined;
+  const pixels = materialRaster(row) ?? (image?.naturalWidth && image.naturalHeight
+    ? {width: image.naturalWidth, height: image.naturalHeight} : undefined);
   if (kind === 'worksheet') return htmlPagePlacement(source.orientation ?? (pixels && pixels.width > pixels.height ? 'landscape' : 'portrait'));
   if (kind === 'interactive') {
     const viewport = source.defaultViewport ?? pixels;

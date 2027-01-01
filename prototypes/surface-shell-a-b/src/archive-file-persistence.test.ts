@@ -7,6 +7,20 @@ const snapshot = { schemaVersion: 1 as const, elements: [], viewport: { scrollX:
 const file = (id: string, data = "AA==") => ({ id: id as never, dataURL: `data:image/png;base64,${data}` as never, mimeType: "image/png" as const, created: 1 });
 const ok = (body: unknown = { saved: true, revision: '"r2"' }) => new Response(JSON.stringify(body));
 
+test("large asset requests preserve the JSON bytes, batch order and content type", async t => {
+  const archive = await freshArchive();
+  const files = [file("Seite ä", "AAAA".repeat(150000)), file("Seite 2", "BBBB".repeat(150000))];
+  const requests: Request[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    requests.push(new Request(new URL(url, "http://localhost"), init));
+    return ok();
+  });
+  await archive.saveFileCanvasFiles("source", files);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].headers.get("Content-Type"), "application/json");
+  assert.equal(await requests[0].text(), JSON.stringify({files}));
+});
+
 for (const failure of ["offline", "server"] as const) {
   test(`failed ${failure} asset writes reject and remain visible until their retry succeeds`, async t => {
     const archive = await freshArchive();

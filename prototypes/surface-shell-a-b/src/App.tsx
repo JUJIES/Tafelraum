@@ -1678,11 +1678,15 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       const kind = materialFileKind(file.name, file.type);
       if (input.files.length > 1 || input.archiveOnly || (kind !== 'image' && kind !== 'pdf')) {
         if (external) landing = externalLanding(external, file.name, kind ?? 'file');
+        else if (input.files.length > 1) flyMaterial(null, t('{0} Dateien', input.files.length), 'files', input.archiveOnly, point);
         else flyMaterial(null, file.name, kind ?? 'file', input.archiveOnly, point);
       }
     } else if ('url' in input) {
       flyMaterial(null, input.label?.trim() || (URL.canParse(input.url) ? new URL(input.url).hostname : 'Link'), 'link', false, point);
     }
+    // Placing an existing archive entry only changes canvas usage. A full
+    // inventory refresh would rebuild every PDF and HTML preview on landing.
+    let refreshMaterials = !("material" in input);
     // Reuse the importer's first decoded frame without opening a second PDF or image.
     const result = Promise.race([placeLessonMaterial(canvasPort, activeLesson.id, input, point, signal, pixels => {
       if (signal.aborted) return;
@@ -1700,6 +1704,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         setChatTransferNotice({message:t('Im Materialarchiv gespeichert')});
       }
     } catch (error) {
+      // A stale archive entry or a partial import may need reconciliation.
+      refreshMaterials = true;
       const fallback = "url" in input ? t("Link konnte nicht hinzugefügt werden.")
         : "material" in input ? t("Archivmaterial konnte nicht geöffnet werden.") : t("Material konnte nicht importiert werden.");
       console.error(fallback, error);
@@ -1710,7 +1716,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       landing?.finish();
       if (rejectOnAbort) signal.removeEventListener("abort", rejectOnAbort);
       activePlacement.current = null;
-      setMaterialRefreshRevision(revision => revision + 1);
+      if (refreshMaterials) setMaterialRefreshRevision(revision => revision + 1);
       setIsImportingMaterial(false);
     }
   };
@@ -1812,11 +1818,15 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     setIsMaterialDragActive(false);
   };
 
-  const handleMaterialDragEnter = (event: ReactDragEvent<HTMLElement>) => {
+  const handleMaterialDrag = (event: ReactDragEvent<HTMLElement>) => {
+    if (chatDrop.onCanvas(event)) return;
     if (!isTrayMaterialTransfer(event)) return;
+    chatDrop.showTray(event);
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+    if (event.type !== "dragenter") return;
     materialDragDepth.current += 1;
     setIsMaterialDragActive(true);
   };
@@ -2113,17 +2123,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           }
         }}
         onDragEndCapture={endMaterialDrag}
-        onDragEnterCapture={handleMaterialDragEnter}
+        onDragEnterCapture={handleMaterialDrag}
         onDragLeaveCapture={event => { if (!chatDrop.onCanvas(event)) handleMaterialDragLeave(event); }}
-        onDragOverCapture={(event) => {
-          if (chatDrop.onCanvas(event)) return;
-          if (!isTrayMaterialTransfer(event)) return;
-          chatDrop.showTray(event);
-          if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = "copy";
-        }}
+        onDragOverCapture={handleMaterialDrag}
         onDropCapture={handleMaterialDrop}
         onPointerMoveCapture={(event) => {
           if (!(event.target instanceof Element) || !event.target.closest(".canvas-engine")) return;
@@ -2548,7 +2550,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} pickedMaterial={chatDrop.picked}
+        selectionSource={chatViewLessonId && canvasPort && liveApi ? {port: canvasPort, api: liveApi} : undefined} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
         lessonName={chatLessonName}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}

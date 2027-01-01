@@ -56,6 +56,20 @@ out, turn off **ChatGPT**. Saved conversations and imported materials
 remain on the Mac. Review [what each permission shares](DATA_AND_PRIVACY.md#can-an-ai-assistant-read-my-data)
 before using real lessons.
 
+## Reference an existing source in the built-in chat (development branch)
+
+Keep the chat open and drag a material from the tray into the chat. For
+selected objects on the open board, choose **Add board selection**. Check
+the source labels above the message and remove any unwanted entries. Add
+an instruction before sending. If the board changed, select the objects again.
+
+With **Search the archive** enabled you can also stay in the destination
+lesson and ask “Read the saved board in my Tools lesson. Which quiz is next
+to the timeline? If there is more than one, ask me first.” A follow-up could
+be “Use that quiz as a template for the French Revolution. Keep its styling
+and scoring. Create a separate version in this lesson and keep the original.”
+Check the result and the destination before approving changes.
+
 ## What the agent can do
 
 The links below describe the current source. For work in an installed app,

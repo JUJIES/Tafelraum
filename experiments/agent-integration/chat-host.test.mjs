@@ -363,9 +363,14 @@ test('native model requests follow the host connection and current source rights
       revision: JSON.parse(await readFile(new URL('agent-kit.json', kitRoot), 'utf8')).revision};
     const lessons = {
       kit,
+      async readInventory(lesson) {
+        const response = await fetch(origin + '/api/archive/lessons/' + lesson.id + '/materials?readOnly=1');
+        assert.equal(response.status, 200);
+        return response.json();
+      },
       async inspectCanvas(id) {
         assert.equal(id, a.id);
-        return {state:{revision:'SYNTHETIC_OLD_CANVAS_REVISION', objects:[], clips:[]}};
+        return {state:{revision:'SYNTHETIC_OLD_CANVAS_REVISION', objects:[{id:'pinned-note'}], clips:[]}};
       },
       async context() { if (!active) throw Error('Keine Lehreransicht'); return {...active, ready: true}; },
       async archiveCommand(action, options) {
@@ -735,7 +740,19 @@ test('native model requests follow the host connection and current source rights
     active = a;
     let state = await get(a.id, conversationId);
     assert.equal((await post('collection', {granted:true}, state.connectionId)).status, 200);
-    assert.equal((await turn('inspect before restart')).status, 200);
+    const selection = {kind: 'selection', lessonId: a.id, revision: 'SYNTHETIC_OLD_CANVAS_REVISION', elementIds: ['pinned-note']};
+    assert.equal((await turn('stale pin', {inputReferences: [{...selection, revision: 'old'}]})).status, 409);
+    assert.ok(!requests.some(item => item.prompt === 'stale pin'));
+    const {materials} = await lessons.readInventory(a);
+    const {size, modifiedAt, name, displayName} = materials.find(item => item.path === htmlPath);
+    const material = {kind: 'material', lessonId: a.id, path: htmlPath, title: displayName ?? name};
+    const pin = {...material, archivePath: archivePath + '/' + htmlPath, size, modifiedAt, title: 'UNTRUSTED_LABEL'};
+    assert.equal((await turn('inspect before restart', {inputReferences: [selection, pin]})).status, 200);
+    const prompt = requests.find(item => item.prompt === 'inspect before restart').body;
+    assert.ok(prompt.includes(htmlPath));
+    assert.ok(!prompt.includes('UNTRUSTED_LABEL'));
+    assert.match(prompt, /pinned-note/);
+    assert.deepEqual((await get(a.id, conversationId)).messages.at(-1).inputReferences, [selection, material]);
     const canvasThread = await checkpoint(conversationId);
     assert.ok(canvasThread?.id);
     await chat.close();

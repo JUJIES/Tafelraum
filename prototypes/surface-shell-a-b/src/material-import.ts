@@ -58,15 +58,55 @@ export type ImportPixels = ImageBitmap | HTMLCanvasElement;
 // Borrowed pixels. Copy them synchronously if the preview outlives this call.
 export type ImportPreview = (pixels: ImportPixels) => void;
 
-async function imageFileToAsset(file: File, preview?: ImportPreview): Promise<CanvasImageAsset> {
-  const bitmap = await createImageBitmap(file);
-  const { width: pixelWidth, height: pixelHeight } = bitmap;
+// WebKit can block animation frames even while awaiting createImageBitmap.
+async function decodeImage(file: Blob, preview: "dimensions" | "placement" | "thumbnail") {
+  const worker = new Worker(new URL("./image-decode.worker.ts", import.meta.url), {type: "module"});
   try {
+    return await new Promise<ImageBitmap | {width: number; height: number} | null>(resolve => {
+      worker.onmessage = event => resolve(event.data);
+      worker.onerror = event => { event.preventDefault(); resolve(null); };
+      worker.onmessageerror = () => resolve(null);
+      worker.postMessage({file, preview});
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
+export async function decodeThumbnail(blob: Blob, signal: AbortSignal) {
+  const decoded = await decodeImage(blob, "thumbnail");
+  if (!decoded || !("close" in decoded)) throw new Error("No preview bitmap");
+  try {
+    signal.throwIfAborted();
+    const canvas = document.createElement("canvas");
+    canvas.width = decoded.width;
+    canvas.height = decoded.height;
+    const context = canvas.getContext("bitmaprenderer");
+    if (!context) throw new Error("No bitmap renderer");
+    context.transferFromImageBitmap(decoded);
+    return canvas;
+  } finally {
+    decoded.close();
+  }
+}
+
+async function imageSize(file: File, preview?: ImportPreview) {
+  // Worker creation, File cloning or ImageBitmap transfer may be unavailable.
+  const decoded = typeof Worker === "undefined" ? null : await decodeImage(file, preview ? "placement" : "dimensions").catch(() => null);
+  if (decoded && !("close" in decoded)) return decoded;
+  const bitmap = decoded ?? await createImageBitmap(file);
+  try {
+    const {width, height} = bitmap;
     preview?.(bitmap);
+    return {width, height};
   } finally {
     // The archive uses the original file. Release decoded pixels before FileReader runs.
     bitmap.close();
   }
+}
+
+async function imageFileToAsset(file: File, preview?: ImportPreview): Promise<CanvasImageAsset> {
+  const {width: pixelWidth, height: pixelHeight} = await imageSize(file, preview);
   return {
     id: assetId(),
     dataUrl: await blobToDataUrl(file),
@@ -151,9 +191,13 @@ async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) =>
     }
 
     const assets: CanvasImageAsset[] = [];
+    // Overlap one PNG encode with rendering the next page. The worker has
+    // one message slot. Drain it before submitting another page or exiting.
+    let pending: Promise<void> | undefined;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
+      let page: Awaited<ReturnType<typeof document.getPage>> | undefined;
       try {
+        page = await document.getPage(pageNumber);
         const viewport = page.getViewport({ scale: pdfRenderScale });
         const canvas = window.document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
@@ -165,22 +209,33 @@ async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) =>
         context.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas, canvasContext: context, viewport }).promise;
 
-        assets.push({
-          id: assetId(),
-          dataUrl: await encode(canvas),
-          mimeType: "image/png",
-          pixelHeight: canvas.height,
-          pixelWidth: canvas.width,
-          source: {
-            fileName: file.name,
-            kind: "pdf-page",
-            pageNumber,
-          },
+        await pending;
+        pending = encode(canvas).then(dataUrl => {
+          assets.push({
+            id: assetId(),
+            dataUrl,
+            mimeType: "image/png",
+            pixelHeight: canvas.height,
+            pixelWidth: canvas.width,
+            source: {
+              fileName: file.name,
+              kind: "pdf-page",
+              pageNumber,
+            },
+          });
         });
+        // Observe a rejection immediately while the next render is in flight.
+        // Awaiting pending still propagates the original error.
+        void pending.catch(() => {});
+        if (canvas.width * canvas.height > 4_000_000) await pending;
+      } catch (error) {
+        await pending;
+        throw error;
       } finally {
-        page.cleanup();
+        page?.cleanup();
       }
     }
+    await pending;
     return assets;
   });
 }
@@ -208,7 +263,7 @@ export async function materialFilesToCanvasImages(files: readonly File[], previe
 }
 
 /** First-page rendition for a transient material preview without importing canvas assets. */
-export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortSignal) {
+export async function renderPdfPreviewCanvas(data: ArrayBuffer, signal: AbortSignal) {
   return withPdfDocument(data, async (pdf) => {
     const page = await pdf.getPage(1);
     const original = page.getViewport({ scale: 1 });
@@ -220,6 +275,12 @@ export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortS
     if (!context) throw new MaterialImportError("PDF-Vorschau konnte nicht gerendert werden.");
     await page.render({ canvas, canvasContext: context, viewport }).promise;
     signal.throwIfAborted();
-    return { src: await canvasToPngDataUrl(canvas), width: original.width, height: original.height, pages: pdf.numPages };
+    return { canvas, width: original.width, height: original.height, pages: pdf.numPages };
   }, signal);
+}
+
+export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortSignal) {
+  const {canvas, ...info} = await renderPdfPreviewCanvas(data, signal);
+  signal.throwIfAborted();
+  return {...info, src: await canvasToPngDataUrl(canvas)};
 }

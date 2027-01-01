@@ -1,3 +1,5 @@
+import { isWebKitCanvas } from "./webkit";
+import { markOpeningImages } from "./opening-images";
 import { calculatorWidth, calculatorHeight } from "../widgets/calculator/runtime.ts";
 import { displaySize, interactiveHtmlMaterialSize } from "./material-drop-size";
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
@@ -100,6 +102,9 @@ export function canvasMaterialPlacement({
       signal?.throwIfAborted();
       const target = typeof point === "function" ? point() : point;
       const anchor = initialAnchor ?? placementAnchor(target);
+      // Share the renderer’s one-shot decode path with lesson opening. Large
+      // originals otherwise decode synchronously during the first drawImage.
+      if (isWebKitCanvas()) markOpeningImages(files);
       api.addFiles(files);
       const images = createImageElements(assets, anchor.x - displaySize(assets[0]).width / 2, anchor.y, true);
       api.updateScene({

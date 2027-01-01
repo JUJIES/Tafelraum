@@ -445,7 +445,7 @@ type LessonActions = {
   setRenamingLessonId(id: string | null): void;
   beginArchiveDrag(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem): void;
   updateArchiveDropTarget(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem): void;
-  clearDropTarget(event: ReactDragEvent<HTMLElement>): void;
+  clearDropTarget(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem): void;
   finishArchiveDrop(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem, siblings: readonly TestLesson[]): void;
   endArchiveDrag(): void;
   openContextMenuFromPointer(event: ReactMouseEvent<HTMLElement>, target: ArchiveMutableTarget): void;
@@ -554,8 +554,9 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
         finally { setOpening(false); }
       }}
       onDragStart={event => actions.current.beginArchiveDrag(event, item)}
+      onDragEnter={event => actions.current.updateArchiveDropTarget(event, item)}
       onDragOver={event => actions.current.updateArchiveDropTarget(event, item)}
-      onDragLeave={event => actions.current.clearDropTarget(event)}
+      onDragLeave={event => actions.current.clearDropTarget(event, item)}
       onDrop={event => actions.current.finishArchiveDrop(event, item, series.lessons)}
       onDragEnd={() => actions.current.endArchiveDrag()}
       onContextMenu={event => actions.current.openContextMenuFromPointer(event, { kind: "lesson", lesson })}
@@ -890,7 +891,8 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     event.dataTransfer.dropEffect = "move";
     const bounds = event.currentTarget.getBoundingClientRect();
     const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
-    setDropTarget({ ...target, position });
+    setDropTarget(current => current?.level === target.level && current.parentId === target.parentId &&
+      current.id === target.id && current.position === position ? current : { ...target, position });
   };
 
   const finishArchiveDrop = (event: ReactDragEvent<HTMLElement>, target: ArchiveDragItem, siblings: readonly { id: string }[]) => {
@@ -916,9 +918,11 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     setDropTarget(null);
   };
 
-  const clearDropTarget = (event: ReactDragEvent<HTMLElement>) => {
+  const clearDropTarget = (event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem) => {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-    setDropTarget(null);
+    // A previous row can receive dragleave after the next row's dragenter.
+    setDropTarget(current => current?.level === item.level && current.parentId === item.parentId &&
+      current.id === item.id ? null : current);
   };
 
   // Only event handlers read this ref. Use the latest committed canvas and
@@ -993,8 +997,9 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
                 data-selected={subjectSelected || undefined}
                 onClick={(event) => selectSubjectFromPointer(event, subject.id)}
                 onDragStart={(event) => beginArchiveDrag(event, subjectDragItem)}
+                onDragEnter={(event) => updateArchiveDropTarget(event, subjectDragItem)}
                 onDragOver={(event) => updateArchiveDropTarget(event, subjectDragItem)}
-                onDragLeave={clearDropTarget}
+                onDragLeave={event => clearDropTarget(event, subjectDragItem)}
                 onDrop={(event) => finishArchiveDrop(event, subjectDragItem, activeClass.subjects)}
                 onDragEnd={endArchiveDrag}
                 onContextMenu={(event) => openContextMenuFromPointer(event, { kind: "subject", lessonClass: activeClass, subject })}
@@ -1051,8 +1056,9 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
                         data-series-id={series.id}
                         data-drop-position={seriesDragState.dropPosition}
                         onDragStart={(event) => beginArchiveDrag(event, seriesDragItem)}
+                        onDragEnter={(event) => updateArchiveDropTarget(event, seriesDragItem)}
                         onDragOver={(event) => updateArchiveDropTarget(event, seriesDragItem)}
-                        onDragLeave={clearDropTarget}
+                        onDragLeave={event => clearDropTarget(event, seriesDragItem)}
                         onDrop={(event) => finishArchiveDrop(event, seriesDragItem, subject.series)}
                         onDragEnd={endArchiveDrag}
                         onContextMenu={(event) => openContextMenuFromPointer(event, {

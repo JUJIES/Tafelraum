@@ -396,7 +396,11 @@ after changing the renderer.
 ## First visits to image-heavy boards
 
 The build adapter above also passes restored files to `opening-images.ts`
-when Excalidraw first populates its image cache. PNG, JPEG and WebP
+when Excalidraw first populates its image cache. WebKit placements in
+`canvas-material-placement.ts` also register new files for on-demand
+decode before the first draw. Keep the original file and skip speculative
+batch work during a drop. Chromium uses its ordinary placement loader.
+PNG, JPEG and WebP
 data URLs from 64 KiB through 16 MiB of encoded characters qualify.
 Early work stays bounded to 12 images and 16 MiB total per opening.
 These limits do not bound decoded pixel memory. On WebKit, additional
@@ -406,6 +410,25 @@ budget. A failed decode falls back to the loaded image.
 A failed load still reaches the editor's error path. On upgrades verify
 file object identity, load errors and cache publication with
 `npm run build && node archive-restore.browser.mjs` in the app directory.
+
+### Material tray after a drop
+
+`LessonMaterialPreview.tsx` only mounts visible thumbnails. WebKit runs
+up to two image decodes in workers, with the same pixel bounds as drag
+cards in `material-preview.ts`. If decoding or bitmap transfer fails,
+the row can still display the original through an image element. Chromium
+uses its native image loader. Only previews are scaled. Placement reads
+the original bytes and dimensions.
+
+PDF.js draws on the UI thread. Process one visible PDF thumbnail at a time
+and reuse its first-page canvas for display and pickup. Hover previews, chat
+attachments and placements bypass these queues. Skip unmounted rows before
+starting queued work. Keep the last preview's ready time alongside frame
+intervals when tuning concurrency, since serial rendering can delay it.
+
+After a build, `node external-material.browser.mjs` checks mixed drops,
+four images, four PDFs, actual preview pixels and the worker fallback.
+Use `node material-motion.browser.mjs` to check subsequent drag and placement.
 
 ### Cold opens without a neighbor hit
 

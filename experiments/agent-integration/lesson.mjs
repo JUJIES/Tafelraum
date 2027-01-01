@@ -10,7 +10,7 @@ import {kitRoot,packaged,serverModule} from './host-layout.mjs';
 
 const {normalizeScheduledFor, teachingAgentPrefix, teachingAgentProtocol} = await import(serverModule('teaching-agent-protocol.mjs'));
 const {resolveLessonMaterialBasis} = await import(serverModule('archive-material-paths.mjs'));
-const {isSelectionOnly, readCanvasAgentCommand} = await import(serverModule('canvas-agent-protocol.mjs'));
+const {isSelectionOnly, readCanvasAgentCommand, canvasObjectFields, readClipFrames} = await import(serverModule('canvas-agent-protocol.mjs'));
 const exec = promisify(execFile);
 const untrackedMutation = effectRecorder();
 
@@ -424,7 +424,7 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
     return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: material.kind === 'interactive', signal, stagingRoot}, install);
   }
 
-  async function searchInventory(lesson, signal, stagingRoot) {
+  async function readInventory(lesson, signal) {
     await checkArchive();
     const response = await fetch(origin + '/api/archive/lessons/' + encodeURIComponent(lesson.id) + '/materials?readOnly=1',
       {headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error', signal});
@@ -434,6 +434,11 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
       throw Error('Die Materialquelle wurde gewechselt.');
     }
     await checkArchive();
+    return {lessonId, basis, materials};
+  }
+
+  async function searchInventory(lesson, signal, stagingRoot) {
+    const {basis, materials} = await readInventory(lesson, signal);
     return materials.map(material => {
       const {path, kind, mimeType} = material;
       const pdf = mimeType === 'application/pdf';
@@ -535,6 +540,37 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
     return resolveCanvas(active);
   }
 
+  // Only called with a resolved catalogue entry after the studio source check.
+  async function inspectSavedCanvas(lesson, signal) {
+    await checkArchive();
+    signal.throwIfAborted();
+    const {savedLessonScene} = await import(serverModule('archive-server.mjs'));
+    const scene = await savedLessonScene(archive, lesson).catch(() => {
+      // File errors and parser diagnostics can contain absolute paths or raw scene text.
+      throw Error('Gespeicherte Tafel nicht lesbar. Prüfe den Stand in der Quellstunde.');
+    });
+    await checkArchive();
+    signal.throwIfAborted();
+    if (!scene) throw Error('Für diese Stunde ist keine Tafel gespeichert.');
+    const {snapshot, revision} = scene;
+    if (!Array.isArray(snapshot?.elements)) throw Error('Ungültiger Tafelstand.');
+    const objects = snapshot.elements.filter(e => e && !e.isDeleted && e.customData?.role !== 'rich-text-rendition-v1')
+      .map(e => {
+        const item = canvasObjectFields(e);
+        // Saved scenes have not gone through the editor's element restoration.
+        if (typeof item.id !== 'string' || typeof item.type !== 'string'
+            || ![item.x, item.y, item.width, item.height].every(Number.isFinite)
+            || (item.groupIds != null && (!Array.isArray(item.groupIds) || item.groupIds.some(id => typeof id !== 'string')))
+            || Object.entries(item).some(([key, value]) => key !== 'groupIds' && value != null && typeof value === 'object')) {
+          throw Error('Ungültiges Tafelobjekt.');
+        }
+        return item;
+      });
+    const ids = new Set(objects.map(item => item.id));
+    const clips = readClipFrames(snapshot.clips).filter(clip => clip.kind !== 'material' || ids.has(clip.elementId));
+    return {revision, objects, clips};
+  }
+
   async function inspectCanvas(lesson) {
     return await canvas('inspect', await canvasSession(lesson));
   }
@@ -612,7 +648,7 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
   }
 
   const lessons = {kit, seed: fixture?.seed, context, previousMaterial: fixture?.previousMaterial, authoringContext, beginWork, place,
-    archiveCommand, readMaterial, searchInventory, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
+    archiveCommand, readMaterial, readInventory, searchInventory, copyMaterial, inspectCanvas, inspectSavedCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
   return {teaching, ...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
     const mutation = effectRecorder(recordEffect);
     return {...lessons, stagingRoot,

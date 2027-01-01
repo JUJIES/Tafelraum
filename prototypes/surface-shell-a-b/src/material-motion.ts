@@ -1,3 +1,4 @@
+import { materialPreviewScale, materialRaster } from "./material-preview";
 import type {CanvasViewportPoint, MaterialLanding} from './canvas/canvas-port';
 import type {ImportPixels} from './material-import';
 import type {DragEvent as ReactDragEvent} from 'react';
@@ -40,9 +41,10 @@ export function mountMaterialCard(source: Element | null, title: string, kind: s
   face.className = 'material-lift';
   const image = source?.querySelector('img');
   const video = source?.querySelector<HTMLVideoElement>('.lesson-material-thumbnail video');
-  const snapshot = pixels ?? (image?.complete ? image : video && video.readyState >= 2 ? video : undefined);
-  const width = pixels?.width ?? image?.naturalWidth ?? video?.videoWidth;
-  const height = pixels?.height ?? image?.naturalHeight ?? video?.videoHeight;
+  const raster = source && materialRaster(source);
+  const snapshot = pixels ?? raster ?? (image?.complete ? image : video && video.readyState >= 2 ? video : undefined);
+  const width = pixels?.width ?? raster?.width ?? image?.naturalWidth ?? video?.videoWidth;
+  const height = pixels?.height ?? raster?.height ?? image?.naturalHeight ?? video?.videoHeight;
   if (kind === 'audio') audioCard(face, source, title);
   else if (kind === 'link') {
     face.classList.add('material-link');
@@ -51,22 +53,36 @@ export function mountMaterialCard(source: Element | null, title: string, kind: s
     face.append(name);
   }
   else if (snapshot && width && height) {
-    const canvas = document.createElement('canvas');
-    // Keep a small CSS footprint but enough pixels for the final board size.
-    // Bound the backing store even for high-resolution PDF pages.
-    const scale = Math.min(1, 1280 / width, 1100 / height);
-    canvas.style.maxWidth = 'min(100%, ' + Math.round(Math.min(420, 380 * width / height)) + 'px)';
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext('2d');
-    if (context) {
-      context.drawImage(snapshot, 0, 0, canvas.width, canvas.height);
-      face.append(canvas);
+    const maxWidth = 'min(100%, ' + Math.round(Math.min(420, 380 * width / height)) + 'px)';
+    // Reuse the decoded chat thumbnail. Drawing it into a canvas can force
+    // a full software decode on the first frame. Never copy a URL or markup
+    // from an embedded document, a live player or an external resource.
+    if (image && snapshot === image && image.closest('.lesson-chat-panel')
+      && /^data:image\/(png|jpeg|webp);base64,/i.test(image.currentSrc)) {
+      const preview = new Image();
+      preview.alt = '';
+      preview.draggable = false;
+      preview.style.maxWidth = maxWidth;
+      preview.src = image.currentSrc;
+      face.append(preview);
+    } else {
+      const canvas = document.createElement('canvas');
+      // Keep a small CSS footprint but enough pixels for the final board size.
+      // Bound the backing store even for high-resolution PDF pages.
+      const scale = materialPreviewScale(width, height);
+      canvas.style.maxWidth = maxWidth;
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.drawImage(snapshot, 0, 0, canvas.width, canvas.height);
+        face.append(canvas);
+      }
     }
   }
   if (!face.childElementCount) {
     const badge = document.createElement('b');
-    badge.textContent = ({interactive: 'HTML', worksheet: '▤', image: 'IMG'} as Record<string,string>)[kind] ?? kind.toUpperCase();
+    badge.textContent = ({interactive: 'HTML', worksheet: '▤', files: '▤', image: 'IMG'} as Record<string,string>)[kind] ?? kind.toUpperCase();
     const label = document.createElement('span');
     label.textContent = title;
     face.append(badge, label);
@@ -83,8 +99,9 @@ function land(layer: HTMLElement) {
   const at = layer.style.transform;
   const end = layer.animate([
     {opacity: 1, transform: at + ' scale(1)'},
-    {opacity: 0, transform: at + ' scale(.74)'},
-  ], {duration: 155, easing: 'ease-out', fill: 'forwards'});
+    {opacity: .8, offset: .4},
+    {opacity: 0, transform: at + ' scale(.62)'},
+  ], {duration: 155, easing: 'cubic-bezier(.3,.2,.3,1)', fill: 'forwards'});
   end.onfinish = end.oncancel = () => {
     end.oncancel = null;
     end.cancel();
@@ -107,8 +124,8 @@ function swing(face: HTMLElement) {
     for (let i = 0; i < steps; i++) {
       const h = dt / steps;
       cruise += (velocity - cruise) * (1 - Math.exp(-h / .15));
-      const target = Math.max(-7, Math.min(7, -3 * velocity - 5 * (velocity - cruise)));
-      speed += (340 * (target - angle) - 24 * speed) * h;
+      const target = Math.max(-5, Math.min(5, -2.3 * velocity - 3.5 * (velocity - cruise)));
+      speed += (340 * (target - angle) - 30 * speed) * h;
       angle += speed * h;
     }
     const resting = !velocity && Math.abs(cruise) < .008 && Math.abs(angle) < .06 && Math.abs(speed) < 1;
@@ -156,6 +173,36 @@ export function canvasDrop(event: DragEvent, point: Point, place: (point: Canvas
   return place({...point, onPlaced: landing.placed}).finally(landing.finish);
 }
 
+// Consume only this native pickup. The draft updates immediately, then the
+// next frame can measure the actual reference even in a scrolled composer.
+export function referenceDrop(event: DragEvent, findReference?: () => HTMLElement | null) {
+  const pickup = drops.get(event);
+  if (!pickup) return;
+  drops.delete(event);
+  const {layer, origin} = pickup;
+  if (!findReference) return returnCard(layer, origin);
+  requestAnimationFrame(() => {
+    const row = findReference();
+    const list = row?.parentElement;
+    if (!row?.isConnected || !list) return returnCard(layer, origin);
+    const bounds = list.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+    else if (item.top < bounds.top) list.scrollTop -= bounds.top - item.top;
+    if (reduced() || layer.hidden) return layer.remove();
+    const to = position(center(row.querySelector('svg') ?? row));
+    // Keep the card legible until it is close to the reference.
+    const flight = layer.animate([
+      {transform: layer.style.transform, opacity: 1},
+      {opacity: .88, offset: .65},
+      {transform: to + ' scale(.15)', opacity: 0},
+    ], {duration: 250, easing: 'cubic-bezier(.28,.18,.25,1)'});
+    flight.onfinish = flight.oncancel = () => layer.remove();
+    row.animate([{backgroundColor: 'color-mix(in srgb, var(--accent) 18%, var(--surface))'},
+      {backgroundColor: 'var(--surface)'}], {delay: 120, duration: 300, easing: 'ease-out'});
+  });
+}
+
 export function externalLanding(point: Point, title: string, kind: string, pixels?: ImportPixels) {
   if (reduced()) return;
   const layer = mountMaterialCard(null, title, kind, document.body, pixels);
@@ -166,11 +213,13 @@ export function externalLanding(point: Point, title: string, kind: string, pixel
 function materialLanding(layer: HTMLElement, origin?: Point, outline?: DOMRect, momentum = 0) {
   const face = layer.firstElementChild as HTMLElement;
   let inserted: MaterialLanding | undefined;
+  let releaseFrame: (() => void) | undefined;
   let disposed = false;
   const controller = new AbortController();
   const options = {signal: controller.signal, capture: true};
   function clear() {
     disposed = true;
+    releaseFrame?.();
     controller.abort();
     layer.remove();
   }
@@ -181,26 +230,27 @@ function materialLanding(layer: HTMLElement, origin?: Point, outline?: DOMRect, 
   window.addEventListener('pagehide', clear, options);
   let targetScale = 0;
   function expand(width: number, height: number) {
-    const css = getComputedStyle(face.querySelector('canvas') ?? face);
-    const scale = Math.min(width / parseFloat(css.width), height / parseFloat(css.height));
+    const scale = Math.min(width / baseWidth, height / baseHeight);
     // Subpixel rounding in the outline must not restart a nearly finished landing.
     if (!Number.isFinite(scale) || scale <= 0 || Math.abs(scale - targetScale) < .003) return;
     targetScale = scale;
     face.style.transform = 'translate(-50%, -50%) rotate(0deg) scale(' + scale + ')';
   }
+  const workspace = document.querySelector('.lesson-chat-teacher-shell .workspace');
+  const box = workspace?.getBoundingClientRect();
   const current = getComputedStyle(face).transform;
   face.style.animation = 'none';
   face.style.transform = current;
   // The held card can cross panels. After release it belongs under the tray,
   // clipped to the board, with its viewport-space transform unchanged.
-  const workspace = document.querySelector('.lesson-chat-teacher-shell .workspace');
-  if (workspace) {
-    const box = workspace.getBoundingClientRect();
+  if (workspace && box) {
     workspace.append(layer);
     layer.style.left = -box.left + 'px';
     layer.style.top = -box.top + 'px';
   }
-  void face.offsetWidth;
+  // Commit the held pose and measure the unscaled face in one layout pass.
+  const css = getComputedStyle(face.querySelector('canvas, img') ?? face);
+  const baseWidth = parseFloat(css.width), baseHeight = parseFloat(css.height);
   face.classList.add('is-landing');
   if (outline) expand(outline.width, outline.height);
   else face.style.transform = 'translate(-50%, -50%) rotate(0deg)';
@@ -212,6 +262,26 @@ function materialLanding(layer: HTMLElement, origin?: Point, outline?: DOMRect, 
     if (disposed) return;
     inserted = info;
     expand(info.width, info.height);
+    // A live frame can mount at full size behind a still expanding thumbnail.
+    // Mark only the new overlay before paint. Loading continues in place.
+    if (info.waitFor && workspace && face.querySelector('canvas, img')) {
+      const selector = `[data-canvas-element-id="${CSS.escape(info.id)}"]`;
+      let frame: Element | null;
+      const observer = new MutationObserver(hold);
+      function hold() {
+        frame = workspace!.querySelector(selector);
+        if (!frame) return;
+        observer.disconnect();
+        frame.setAttribute('data-material-arriving', '');
+      }
+      observer.observe(workspace, {childList: true, subtree: true});
+      hold();
+      releaseFrame = () => {
+        observer.disconnect();
+        frame?.removeAttribute('data-material-arriving');
+        releaseFrame = undefined;
+      };
+    }
   }
   function finish() {
     if (disposed) return;
@@ -244,13 +314,16 @@ function materialLanding(layer: HTMLElement, origin?: Point, outline?: DOMRect, 
       flash.style.width = info.width + 'px';
       flash.style.height = info.height + 'px';
       layer.append(flash);
-      const fade = layer.animate([{opacity: 1}, {opacity: 0}], {duration: 118, easing:'ease-in-out'});
+      const fade = layer.animate([{opacity: 1}, {opacity: 0}], {duration: 115, easing: 'ease-in-out'});
       fade.onfinish = fade.oncancel = clear;
     }
     // Wait for the actual transform, including a late geometry correction.
     // This gates only the crossfade, never a scene write.
     const transitions = face.getAnimations().map(animation => animation.finished);
-    void Promise.allSettled(transitions).then(() => requestAnimationFrame(reveal));
+    void Promise.allSettled(transitions).then(() => {
+      releaseFrame?.();
+      requestAnimationFrame(reveal);
+    });
   }
   return {placed, finish};
 }
@@ -261,6 +334,8 @@ export function liftMaterial(event: ReactDragEvent<HTMLElement>, title: string, 
   // Scripted demonstrations own their cursor and its timing.
   if (!event.isTrusted || event.defaultPrevented) return;
   cancelDrag?.();
+  const source = event.currentTarget;
+  const origin = center(source.querySelector('.lesson-material-thumb') ?? source);
   // WebKit cancels a drag from non-image sources if the drag image
   // has no renderer. Keep the transparent pixel mounted through dragend.
   const blank = document.createElement('canvas');
@@ -270,45 +345,45 @@ export function liftMaterial(event: ReactDragEvent<HTMLElement>, title: string, 
   document.body.append(blank);
   event.dataTransfer.setDragImage(blank, 0, 0);
   const layer = mountMaterialCard(event.currentTarget, title, kind);
-  const source = event.currentTarget;
-  const origin = center(source.querySelector('.lesson-material-thumb') ?? source);
   const motion = reduced() ? undefined : swing(layer.firstElementChild as HTMLElement);
   let x = event.clientX;
   const controller = new AbortController();
   const options = {capture: true, passive: true, signal: controller.signal};
-  let frame = 0;
-  let next = position(event);
-  layer.style.transform = next;
+  let y = event.clientY;
+  layer.style.transform = position(event);
   function move(e: DragEvent) {
+    if (layer.hidden) layer.hidden = false;
+    if (x === e.clientX && y === e.clientY) return;
     motion?.move(e.clientX - x);
     x = e.clientX;
-    next = position(e);
-    layer.hidden = false;
-    if (!frame) frame = requestAnimationFrame(() => {
-      frame = 0;
-      layer.style.transform = next;
-    });
+    y = e.clientY;
+    layer.style.transform = position(e);
   }
   function finish(e?: DragEvent) {
     controller.abort();
-    blank.remove();
-    cancelAnimationFrame(frame);
     const momentum = motion?.stop() ?? 0;
     cancelDrag = undefined;
     if (e?.type === 'drop') {
-      layer.style.transform = position(e);
+      // Read the target before DOM changes invalidate its layout.
       const bounds = document.querySelector('.chat-material-drop-outline:not([hidden])')?.getBoundingClientRect();
+      if (x !== e.clientX || y !== e.clientY) layer.style.transform = position(e);
       const returned = e.target instanceof Node && source.contains(e.target);
       drops.set(e, {layer, origin, bounds, momentum});
       requestAnimationFrame(() => {
+        blank.remove();
         if (!drops.delete(e)) return;
         if (!returned && e.defaultPrevented) land(layer);
         else returnCard(layer, origin);
       });
-    } else if (e) returnCard(layer, origin);
-    else layer.remove();
+    } else {
+      blank.remove();
+      if (e) returnCard(layer, origin);
+      else layer.remove();
+    }
   }
   cancelDrag = finish;
+  // Crossing a child can deliver only dragenter before the next paint or release.
+  document.addEventListener('dragenter', move, options);
   document.addEventListener('dragover', move, options);
   document.addEventListener('dragleave', e => {
     if (!e.relatedTarget && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) layer.hidden = true;

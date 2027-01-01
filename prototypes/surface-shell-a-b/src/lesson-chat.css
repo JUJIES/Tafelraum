@@ -114,7 +114,29 @@
   font-size: 14px;
   line-height: 1.55;
 }
-.lesson-chat-panel[data-dragging] { box-shadow: inset 0 0 0 2px var(--text); }
+.lesson-chat-panel[data-dragging] .lesson-chat-composer {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+.chat-reference-target {
+  position: absolute;
+  inset: auto 0 calc(100% + 10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border-radius: 14px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-reference-target { animation: chat-reference-in 115ms ease-out; }
+  @keyframes chat-reference-in { from { opacity: 0; } }
+}
 .lesson-chat-teacher-shell { display: contents; }
 .lesson-chat-panel[data-workspace] {
   --chat-column: 960px;
@@ -447,6 +469,7 @@ div.chat-activity, .chat-activity summary {
 .lesson-chat-preview img { border-radius: var(--chat-preview-radius); max-width: 100%; max-height: 150px; object-fit: contain; }
 .lesson-chat-preview pre { margin-top: 0; }
 .lesson-chat-composer {
+  position: relative;
   --input-height: 48px;
   --input-padding: 16px;
   --input-margin: 8px;
@@ -456,6 +479,17 @@ div.chat-activity, .chat-activity summary {
   background: color-mix(in srgb, var(--toolbar-strong) 62%, var(--surface));
   border-radius: 20px;
 }
+.chat-source-list { max-height: 22vh; overflow-y: auto; margin: 4px; }
+.chat-input-source, .chat-question-source, .chat-add-selection {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+}
+.chat-input-source { padding: 3px 4px 3px 12px; background: var(--surface); border-radius: 12px; }
+.chat-input-source + .chat-input-source { margin-top: 4px; }
+.chat-input-source > span { flex: 1; min-width: 0; }
+.chat-input-source :is(strong, small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat-input-source small { color: var(--text-muted); }
+.chat-question-source { margin-bottom: 4px; overflow-wrap: anywhere; }
+.chat-add-selection { margin: 4px; }
 .lesson-chat-composer:has(textarea:focus-visible) { box-shadow: inset 0 0 0 1px var(--line); }
 .lesson-chat-composer textarea {
   field-sizing: content;
