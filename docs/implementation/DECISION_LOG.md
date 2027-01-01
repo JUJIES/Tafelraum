@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2027-01-02 · Basic shapes and editor R28
+
+Both shape palettes edit native stroke properties. New rectangles use an adaptive corner cap of 48 scene units. Existing scenes retain their saved geometry. Shadow cutouts include the stroke. Tafelraum enables [R28](../ENGINE_LAB.md) interpolation for upscaled basic shape caches without increasing bitmap sizes. Below 2 dppx both views use browser interpolation to preserve the existing supersampling.
+
 ## 2027-01-01 · Mac Room startup and recovery
 
 Use a single start button. The native picker owns the choice for a new

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shapeBackgroundColor, shapeTextColor } from "./shape-colors.ts";
+import { isPlainBasicShape } from "./canvas-double-click.ts";
+import { rememberImageCover } from "./image-cover.ts";
+import { shapeBackgroundColor, shapeBorderPatch, shapeTextColor, shapeStrokeColor } from "./shape-colors.ts";
 
 test("keeps empty shapes transparent", () => {
   assert.equal(shapeBackgroundColor("empty", "#5a9fc5"), "transparent");
@@ -22,4 +24,27 @@ test("uses dark text on the light canvas and on the standard solid shape colors"
 test("uses light text on dark canvas or a dark solid shape", () => {
   assert.equal(shapeTextColor("translucent", "#5a9fc5", "#1c222b"), "#fffdf8");
   assert.equal(shapeTextColor("solid", "#111111", "#f4f3ef"), "#fffdf8");
+});
+
+test("only explicit solid borders darken the base colour", () => {
+  assert.equal(shapeStrokeColor("empty", "#5b9878", 7), "#5b9878");
+  assert.equal(shapeStrokeColor("translucent", "#5b9878", 7), "#5b9878");
+  assert.equal(shapeStrokeColor("solid", "#5b9878"), "#5b9878");
+  assert.equal(shapeStrokeColor("solid", "#5b9878", 7), "#385e4a");
+});
+
+test("remembering a cover keeps ordinary shapes editable without admitting special materials", () => {
+  for (const type of ["rectangle", "diamond", "ellipse"]) {
+    const customData = rememberImageCover(undefined, { x: 0, y: 0, width: 1, height: 1 }, "left");
+    assert.ok(isPlainBasicShape({ type, customData }));
+    assert.ok(!isPlainBasicShape({ type, customData: { ...customData, role: "image-cover" } }));
+  }
+});
+
+test("width changes preserve custom colours and removing a border restores the fill tone", () => {
+  const shape = { strokeColor: "#223344", backgroundColor: "#fefefe" };
+  assert.deepEqual(shapeBorderPatch(shape, "solid", 4), { strokeColor: "#223344", strokeWidth: 4 });
+  assert.deepEqual(shapeBorderPatch(shape, "solid", undefined), { strokeColor: "#fefefe", strokeWidth: 2 });
+  assert.deepEqual(shapeBorderPatch({ ...shape, strokeColor: "#fefefe" }, "solid", 1),
+    { strokeColor: "#9d9d9d", strokeWidth: 1 });
 });

@@ -250,6 +250,8 @@ type CanvasSurfaceProps = {
   penStrokeWidth: number;
   shapeColor: string;
   shapeFill: ShapeFillMode;
+  shapeStrokeWidth?: number;
+  onShapeStrokeChange?(width: number | undefined): void;
   theme: CanvasTheme;
 };
 
@@ -326,7 +328,7 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
-export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, onInitialLoadError, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
+export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, onInitialLoadError, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onShapeStrokeChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, shapeStrokeWidth, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
@@ -1135,14 +1137,21 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     if (api && oneShotCreation.completed) {
       const completed = oneShotCreation.completed;
       queueMicrotask(() => {
-        const currentElement = api.getSceneElements().find((element) => (
+        const scene = api.getSceneElementsIncludingDeleted();
+        const currentElement = scene.find((element) => (
           element.id === completed.elementId && !element.isDeleted
         ));
         if (!currentElement) return;
 
         const editingGroupId = getCanvasAnnotationEditingGroupId(currentElement);
+        // Only newly drawn rectangles get the softer adaptive corner cap.
+        // Keep this in the creation transition, outside the per-drag render path.
+        const soften = completed.tool === "shape" && currentElement.type === "rectangle"
+          && currentElement.roundness?.type === 3 && currentElement.roundness.value === undefined;
         api.setActiveTool({ type: "selection" });
         api.updateScene({
+          ...(soften ? { elements: scene.map(element => element === currentElement
+            ? newElementWith(element, { roundness: { type: 3, value: 48 } }) : element) } : {}),
           appState: {
             editingGroupId,
             editingTextElement: null,
@@ -2289,8 +2298,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
 
   const toolContext = useMemo(() => ({
-    markerColor, markerStrokeWidth, penColor, penStrokeWidth, shape: activeShape, shapeColor, shapeFill, theme,
-  }), [activeShape, markerColor, markerStrokeWidth, penColor, penStrokeWidth, shapeColor, shapeFill, theme]);
+    markerColor, markerStrokeWidth, penColor, penStrokeWidth, shape: activeShape, shapeColor, shapeFill, shapeStrokeWidth, theme,
+  }), [activeShape, markerColor, markerStrokeWidth, penColor, penStrokeWidth, shapeColor, shapeFill, shapeStrokeWidth, theme]);
   useEffect(() => {
     toolCommands?.syncTool(activeTool, toolContext);
   }, [activeTool, toolCommands, toolContext]);
@@ -2487,6 +2496,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         context={shapeFormattingContext}
         onShapeColorChange={onShapeColorChange}
         onShapeFillChange={onShapeFillChange}
+        preferredStrokeWidth={shapeStrokeWidth}
+        onShapeStrokeChange={onShapeStrokeChange}
 
       />
       {contextMenu}

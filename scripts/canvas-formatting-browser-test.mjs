@@ -339,6 +339,9 @@ async function checkDrawingCursors(page) {
   await page.goto(origin + '/?dev=1');
   const tool = id => page.locator(`.toolbar [data-tool="${id}"]`);
   const surface = page.locator('canvas.excalidraw__canvas.interactive').first();
+  if (await page.evaluate(() => matchMedia("(resolution < 2dppx)").matches)) {
+    await expect(page.locator("canvas.excalidraw__canvas.static").first()).toHaveCSS("image-rendering", "auto");
+  }
   const settleContact = direction => surface.evaluate(async (canvas, direction) => {
     const animation = canvas.getAnimations().find(a => a.id === 'tool-contact');
     if (!animation) throw new Error('Missing tool contact motion');
@@ -424,12 +427,35 @@ async function checkDrawingCursors(page) {
   }
   assert.equal(distinct.size, 3, 'Each fill preview follows the chosen geometry');
   const expectedFillIcons = await outlines(page.locator('.shape-options'));
+  await page.locator('.shape-options .shape-stroke-trigger').click();
+  await page.getByRole('button', {name:'Breit', exact:true}).click();
   const diamond = await drag('shape', 640);
   const selectedShape = page.getByRole('toolbar', { name: 'Form formatieren' });
   await expect(selectedShape).toBeVisible();
+  await expect(selectedShape.getByRole('button', {name:'Rahmenstärke: Breit'})).toBeVisible();
   assert.deepEqual(await outlines(selectedShape), expectedFillIcons, 'Selection shows the same three diamond previews');
   assert.notEqual(diamond.ready, rectangle);
   assert.doesNotMatch(diamond.ready, /rotate\(/);
+
+  // The entire stroke belongs inside the shadow cutout, also after zoom.
+  await selectedShape.getByRole('button', {name:'Form deckend gefüllt'}).click();
+  const mask = page.locator('.shape-shadow-frame g[filter]');
+  await expect(mask).toHaveCount(1);
+  const scale = Number(await mask.getAttribute('stroke-width')) / 4;
+  assert.ok(scale > 1, 'The diamond mask includes the zoomed wide stroke');
+  await tool('shape').click();
+  await page.locator('.shape-option[aria-label="Rechteck"]').click();
+  await drag('shape', 260);
+  const box = page.locator('.material-shadow-frame');
+  await expect(box).toHaveCount(1);
+  const bounds = () => box.evaluate(node => [node.style.width, node.style.height, node.style.borderRadius].map(parseFloat));
+  const before = await bounds();
+  await selectedShape.locator('.shape-stroke-trigger').click();
+  await selectedShape.getByRole('button', {name:'Sehr breit', exact:true}).click();
+  await expect.poll(async () => {
+    const after = await bounds();
+    return [3, 3, 1.5].every((delta, i) => Math.abs(after[i] - before[i] - delta * scale) < 0.01);
+  }).toBe(true);
   await tool('text').click();
   await page.mouse.move(930, 390);
   const textCursor = await cursor();
@@ -2224,6 +2250,17 @@ try {
     const shape = window.clipFixture.api.getSceneElements().find(element => element.type === 'rectangle' && element.x === 100);
     return shape.strokeColor === '#5b9878' && shape.backgroundColor === shape.strokeColor;
   });
+  const border = palette.locator('.shape-stroke-trigger');
+  await border.click();
+  await palette.getByRole('button', {name:'Sehr breit', exact:true}).click();
+  const appearance = () => page.evaluate(() => {
+    const rect = window.clipFixture.api.getSceneElements().find(e => e.type === 'rectangle' && e.x === 100);
+    return [rect.strokeWidth, rect.strokeColor, rect.backgroundColor];
+  });
+  await expect.poll(appearance).toEqual([7, '#385e4a', '#5b9878']);
+  await border.click();
+  await palette.getByRole('button', {name:'Ohne Rahmen', exact:true}).click();
+  await expect.poll(appearance).toEqual([2, '#5b9878', '#5b9878']);
 
   await button('Stift').click();
   await page.mouse.move(surface.x + 700, surface.y + 650);

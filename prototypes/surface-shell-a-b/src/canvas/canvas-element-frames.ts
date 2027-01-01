@@ -3,6 +3,7 @@ import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { getImageCornerRadius } from "./material-appearance";
+import { diamondShadowPath, rectangleShadowRadius } from "./shape-geometry";
 import { getShapeFillMode, isBasicShapeElement } from "./shape-colors";
 import { intersectsShadowViewport, usesFullShadowRegion } from "./shape-shadow-region";
 import type { FocusFrameGeometry } from "./element-focus";
@@ -20,6 +21,8 @@ type ShadowFrame = ElementFocusFrame & {
 };
 
 export type ShapeShadowFrame = ShadowFrame & {
+  strokeWidth: number;
+  diamondPath?: string;
   shapeType: "rectangle" | "ellipse" | "diamond";
   retainOnly?: boolean;
 };
@@ -66,17 +69,24 @@ export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], app
   for (const element of elements) {
     if (!isBasicShapeElement(element) || element.isDeleted || element.link || element.opacity <= 0
       || getShapeFillMode(element) === "empty") continue;
-    const frame = getElementFocusFrame(element, appState, bounds, 0);
+    if (!element.width || !element.height) continue;
+    const zoom = appState.zoom.value;
+    const strokeWidth = element.strokeColor === "transparent" ? 0 : element.strokeWidth * zoom;
+    const frame = getElementFocusFrame(element, appState, bounds, strokeWidth / 2);
     if (frame.width <= 0 || frame.height <= 0) continue;
     const retainOnly = !intersectsShadowViewport(frame);
     if (retainOnly && (element.type !== "rectangle" || !intersectsShadowViewport(frame, true))) continue;
+    const width = Math.abs(element.width);
+    const height = Math.abs(element.height);
     frames.push({
       ...frame, origin, retainOnly,
       // Preserve the integer CSS pixels of clientWidth/clientHeight for SVG
       // filter clipping, without sampling a newer layout during React render.
       viewportWidth: Math.round(bounds.width),
       viewportHeight: Math.round(bounds.height),
-      cornerRadius: element.roundness ? Math.min(24 * appState.zoom.value, frame.width / 8, frame.height / 8) : 0,
+      strokeWidth,
+      diamondPath: element.type === "diamond" ? diamondShadowPath(width, height, element.roundness, zoom) : undefined,
+      cornerRadius: element.type === "rectangle" ? rectangleShadowRadius(width, height, element.roundness) * zoom + strokeWidth / 2 : 0,
       opacity: element.opacity / 100,
       shapeType: element.type as ShapeShadowFrame["shapeType"],
     });
@@ -132,6 +142,8 @@ export function sameImageAppearanceFrames(previous: readonly ImageAppearanceFram
 export function sameShapeShadowFrames(previous: readonly ShapeShadowFrame[], next: readonly ShapeShadowFrame[]) {
   return sameFrameGeometry(previous, next, false) && previous.every((frame, index) =>
     frame.shapeType === next[index].shapeType
+    && frame.strokeWidth === next[index].strokeWidth
+    && frame.diamondPath === next[index].diamondPath
     && Math.abs(frame.cornerRadius - next[index].cornerRadius) < 0.1
     && frame.opacity === next[index].opacity
     && (frame.shapeType === "rectangle"

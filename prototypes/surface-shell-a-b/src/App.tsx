@@ -1,4 +1,5 @@
 import { HeaderWordmark } from "./HeaderWordmark";
+import { ShapeStrokePicker } from "./canvas/ShapeStrokePicker";
 import { ShapeFillButtons } from "./canvas/ShapeFillButtons";
 import { restoreToolCursor } from "./tool-cursor";
 import { waitForPanelMotion } from "./panel-motion";
@@ -474,10 +475,12 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
   );
 }
 
-function ShapeOptions({ activeShape, color, fillMode, onColorSelect, onFillSelect, onSelect }: {
+function ShapeOptions({ activeShape, color, fillMode, strokeWidth, onStrokeSelect, onColorSelect, onFillSelect, onSelect }: {
   activeShape: BasicShape;
   color: ShapeColorId;
   fillMode: ShapeFillMode;
+  strokeWidth?: number;
+  onStrokeSelect(width: number | undefined): void;
   onColorSelect: (color: ShapeColorOption) => void;
   onFillSelect: (fillMode: ShapeFillMode) => void;
   onSelect: (shape: BasicShape) => void;
@@ -506,6 +509,7 @@ function ShapeOptions({ activeShape, color, fillMode, onColorSelect, onFillSelec
       ))}
       <span className="shape-options-divider" aria-hidden="true"/>
       <ShapeFillButtons className="shape-option" shape={activeShape} fillMode={fillMode} onSelect={onFillSelect}/>
+      <ShapeStrokePicker className="shape-option" solid={fillMode === "solid"} width={strokeWidth} onSelect={onStrokeSelect}/>
       <span className="shape-options-divider" aria-hidden="true"/>
       <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
         {shapeColorOptions.map((option) => (
@@ -628,6 +632,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [activeTool, setActiveTool] = useState<ToolId>("hand");
   const [temporaryHandActive, setTemporaryHandActive] = useState(false);
   const [activeShape, setActiveShape] = useState<BasicShape>("rectangle");
+  const [shapeStrokeWidth, setShapeStrokeWidth] = useState<number>();
   const [shapeFill, setShapeFill] = useState<ShapeFillMode>("empty");
   const [shapeColorId, setShapeColorId] = useState<ShapeColorId>("blue");
   const [penColorId, setPenColorId] = useState<ToolColorId>("neutral");
@@ -798,8 +803,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     shape: activeShape,
     shapeColor: shapeColor.value,
     shapeFill,
+    shapeStrokeWidth,
     theme,
-  }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor.value, shapeFill, theme]);
+  }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor.value, shapeFill, shapeStrokeWidth, theme]);
 
   const { toolbar, dragPoint, gripHandlers, chooser, menu: dockMenu, closeMenu: closeDockMenu, previewLabel, restore } =
     useToolbarDock(initialToolbar, toolbarVisible, () => {
@@ -2188,6 +2194,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             shapeFill={shapeFill}
             theme={theme}
             onShapeFillChange={setShapeFill}
+            shapeStrokeWidth={shapeStrokeWidth}
+            onShapeStrokeChange={setShapeStrokeWidth}
           />
         </div>}
         {pendingCanvasLink && (
@@ -2505,6 +2513,11 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             fillMode={shapeFill}
             onColorSelect={selectShapeColor}
             onFillSelect={selectShapeFill}
+            strokeWidth={shapeStrokeWidth}
+            onStrokeSelect={width => {
+              setShapeStrokeWidth(width);
+              canvasPort?.selectTool("shape", { ...toolContext, shapeStrokeWidth: width });
+            }}
             onSelect={selectShape}
           />
         )} 

@@ -25,6 +25,7 @@ export type CanvasToolContext = {
   shape: BasicShape;
   shapeColor: string;
   shapeFill: ShapeFillMode;
+  shapeStrokeWidth?: number;
   theme: CanvasTheme;
 };
 

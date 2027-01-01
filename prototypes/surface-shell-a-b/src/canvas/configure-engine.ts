@@ -1,3 +1,4 @@
+import "./engine-raster.css";
 import { isWebKitCanvas } from "./webkit";
 import { configureTafelraum, getFreeDrawCanvasPath } from "@excalidraw/excalidraw";
 import { openingInkPath } from "./opening-ink";
@@ -11,6 +12,7 @@ configureTafelraum({
   inkPath: element => openingInkPath(element, getFreeDrawCanvasPath),
   loadImage: loadOpeningImage,
   remoteLasers: false,
+  smoothCappedShapes: true,
   individualSelectionBorders: true,
   smallRasterReadback: globalThis.location?.pathname === "/room.html" && isWebKitCanvas(),
 });

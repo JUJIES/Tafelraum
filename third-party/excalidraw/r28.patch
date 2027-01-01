@@ -1,9 +1,9 @@
 diff --git a/TAFELRAUM.md b/TAFELRAUM.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..482a7851b329298c62ab201c4cb3bdf1134d9a95
+index 0000000000000000000000000000000000000000..4e44bbec2ebdff4cd622a166d6e4a3a04968ef1a
 --- /dev/null
 +++ b/TAFELRAUM.md
-@@ -0,0 +1,393 @@
+@@ -0,0 +1,402 @@
 +# Tafelraum engine lab
 +
 +Local fork of Excalidraw v0.18.1 (a2ec2889babf7d2295469c6d90ebe77fae57df84).
@@ -397,6 +397,15 @@ index 0000000000000000000000000000000000000000..482a7851b329298c62ab201c4cb3bdf1
 +## Revision 27 · Public package
 +
 +Build the editor without importing the hosted application environment. Keep tracking disabled in both builds.
++
++## Revision 28 · Capped shape bitmaps
++
++Enable smoothCappedShapes in the host to interpolate a cached rectangle,
++ellipse or diamond when cappedElementCanvasSize reduced its raster scale.
++Compare scale with the cache entry's requested zoomValue, independent of
++the current gesture. Preserve the existing zoom preview, rotation, export,
++context restoration and allocation limits. Run the tafelraumSmoothing tests
++when changing the bitmap cache or updating the renderer.
 diff --git a/packages/excalidraw/LICENSE b/packages/excalidraw/LICENSE
 new file mode 100644
 index 0000000000000000000000000000000000000000..8a844bc750a313db95d147bea9e4c9537b2cebc0
@@ -2212,7 +2221,7 @@ index b7733baedf42686d6cb70008bbdf8e9ffcb6f9f4..ef5237cce32adca178fee7754bc92ea7
    }
 
 diff --git a/packages/excalidraw/package.json b/packages/excalidraw/package.json
-index 83e5dd7bdfb74d344c2fcc8b768c872d3c74d20f..6b38d7d98a752840130a1e923f358a81447b9097 100644
+index 83e5dd7bdfb74d344c2fcc8b768c872d3c74d20f..7526805659d634cc4d9d1e6bbf3a2472f7a06002 100644
 --- a/packages/excalidraw/package.json
 +++ b/packages/excalidraw/package.json
 @@ -119,5 +119,7 @@
@@ -2222,7 +2231,7 @@ index 83e5dd7bdfb74d344c2fcc8b768c872d3c74d20f..6b38d7d98a752840130a1e923f358a81
 -  }
 +  },
 +  "private": true,
-+  "tafelraumRevision": 27
++  "tafelraumRevision": 28
  }
 diff --git a/packages/excalidraw/renderer/interactiveScene.ts b/packages/excalidraw/renderer/interactiveScene.ts
 index 9aa832770d8a4566e797919b7c02a8d0055d50d1..4ec727cca92d6ed0a4c99c427e562dd723f207bb 100644
@@ -2449,7 +2458,7 @@ index 0000000000000000000000000000000000000000..5373734b31140a8b2df84d10f4736ab3
 +  }
 +}
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
-index d93469c2d3b8fce8a4647d07406908c4bcad6358..857b25017b277d8b8363a1459cafc1f15c311f6f 100644
+index d93469c2d3b8fce8a4647d07406908c4bcad6358..6b0769a1eeec5308808b6c9eb443a7eb452cdb3f 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
 +++ b/packages/excalidraw/renderer/renderElement.ts
 @@ -1,3 +1,4 @@
@@ -2924,7 +2933,38 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..857b25017b277d8b8363a1459cafc1f1
          if (!elementWithCanvas) {
            return;
          }
-@@ -1005,8 +1228,9 @@ export const renderElement = (
+@@ -934,21 +1157,16 @@ export const renderElement = (
+           // do not disable smoothing during zoom as blurry shapes look better
+           // on low resolution (while still zooming in) than sharp ones
+           !appState?.shouldCacheIgnoreZoom &&
+-          // angle is 0 -> always disable smoothing
+-          (!element.angle ||
+-            // or check if angle is a right angle in which case we can still
+-            // disable smoothing without adversely affecting the result
+-            // We need less-than comparison because of FP artihmetic
+-            isRightAngleRads(element.angle))
++          (!element.angle || isRightAngleRads(element.angle))
+         ) {
+-          // Disabling smoothing makes output much sharper, especially for
+-          // text. Unless for non-right angles, where the aliasing is really
+-          // terrible on Chromium.
+-          //
+-          // Note that `context.imageSmoothingQuality="high"` has almost
+-          // zero effect.
+-          //
+-          context.imageSmoothingEnabled = false;
++          // A capped bitmap is stretched even after the zoom settles. Filter
++          // only those shape blits. Text and full-resolution rasters stay sharp.
++          context.imageSmoothingEnabled =
++            !!renderer?.smoothCappedShapes &&
++            elementWithCanvas.scale < elementWithCanvas.zoomValue &&
++            (element.type === "rectangle" ||
++              element.type === "ellipse" ||
++              element.type === "diamond");
+         }
+
+         if (
+@@ -1005,8 +1223,9 @@ export const renderElement = (
  export const pathsCache = new WeakMap<ExcalidrawFreeDrawElement, Path2D>([]);
 
  export function generateFreeDrawShape(element: ExcalidrawFreeDrawElement) {
@@ -2936,7 +2976,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..857b25017b277d8b8363a1459cafc1f1
    pathsCache.set(element, path);
    return path;
  }
-@@ -1015,7 +1239,55 @@ export function getFreeDrawPath2D(element: ExcalidrawFreeDrawElement) {
+@@ -1015,7 +1234,55 @@ export function getFreeDrawPath2D(element: ExcalidrawFreeDrawElement) {
    return pathsCache.get(element);
  }
 
@@ -2992,7 +3032,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..857b25017b277d8b8363a1459cafc1f1
    // If input points are empty (should they ever be?) return a dot
    const inputPoints = element.simulatePressure
      ? element.points
-@@ -1037,34 +1309,38 @@ export function getFreeDrawSvgPath(element: ExcalidrawFreeDrawElement) {
+@@ -1037,34 +1304,38 @@ export function getFreeDrawSvgPath(element: ExcalidrawFreeDrawElement) {
    return getSvgPathFromStroke(getStroke(inputPoints as number[][], options));
  }
 
@@ -3784,10 +3824,10 @@ index 1343347c4b21fe1103c68feef1ea261cf0dd2d1a..e16dd871dc1f72fc5fc39aad3133455c
          // Element was already commited, but the snapshot version is lower than current current local version
 diff --git a/packages/excalidraw/tafelraum.ts b/packages/excalidraw/tafelraum.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed99640704259c6bc4e89d65b4ebd673988076b6
+index 0000000000000000000000000000000000000000..0d1a3ba1a34ccb97f0d65ccac6e0f4ea921d5b3a
 --- /dev/null
 +++ b/packages/excalidraw/tafelraum.ts
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,26 @@
 +import type { ExcalidrawFreeDrawElement } from "./element/types";
 +import type { BinaryFileData, DataURL } from "./types";
 +
@@ -3805,6 +3845,8 @@ index 0000000000000000000000000000000000000000..ed99640704259c6bc4e89d65b4ebd673
 +  individualSelectionBorders?: boolean;
 +  /** Request readback-friendly contexts for small, repeatedly copied rasters. */
 +  smallRasterReadback?: boolean;
++  /** Interpolate upscaled shape bitmaps after the renderer hits its size cap. */
++  smoothCappedShapes?: boolean;
 +};
 +
 +export let renderer: Readonly<TafelraumRenderer> | undefined;
@@ -5502,6 +5544,73 @@ index 0000000000000000000000000000000000000000..03d2fe0d3377da4fa7c989b739834a90
 +    hasSharedSelectionBox({ ...state, editingGroupId: "g" }, [shape, note]),
 +  ).toBe(false);
 +});
+diff --git a/packages/excalidraw/tests/tafelraumSmoothing.test.tsx b/packages/excalidraw/tests/tafelraumSmoothing.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..38d1b2fa10e334f0911a248223cb730996a6054a
+--- /dev/null
++++ b/packages/excalidraw/tests/tafelraumSmoothing.test.tsx
+@@ -0,0 +1,61 @@
++import React from "react";
++import { vi } from "vitest";
++import { configureTafelraum, Excalidraw } from "../index";
++import { elementWithCanvasCache } from "../renderer/renderElement";
++import { API } from "./helpers/api";
++import { render } from "./test-utils";
++
++it.each([false, true])(
++  "interpolates only capped shape bitmaps (enabled: %s)",
++  async (enabled) => {
++    configureTafelraum({
++      inkPath: (element, outline) => new Path2D(outline(element)),
++      loadImage: (file, load) => load(file.dataURL),
++      remoteLasers: false,
++      smoothCappedShapes: enabled,
++    });
++    await render(<Excalidraw />);
++    API.setAppState({ width: 800, height: 600, scrollX: 0, scrollY: 0 });
++    const shapes = (["rectangle", "ellipse", "diamond"] as const).map((type) =>
++      API.createElement({ type, x: 10, y: 10, width: 6000, height: 6000 }),
++    );
++    const small = API.createElement({
++      type: "rectangle",
++      x: 10,
++      y: 10,
++      width: 100,
++      height: 100,
++    });
++    const label = API.createElement({
++      type: "text",
++      x: 10,
++      y: 10,
++      text: "Test",
++    });
++    const context = window.h.app.canvas.getContext("2d")!;
++    const samples = new Map<CanvasImageSource, boolean>();
++    const draw = vi.spyOn(context, "drawImage").mockImplementation((image) => {
++      samples.set(image, context.imageSmoothingEnabled);
++    });
++    try {
++      context.imageSmoothingEnabled = true;
++      API.updateScene({ elements: [...shapes, small, label] });
++      for (const shape of shapes) {
++        const entry = elementWithCanvasCache.get(shape)!;
++        expect(entry.scale).toBeLessThan(entry.zoomValue);
++        expect(entry.canvas.width * entry.canvas.height).toBeLessThanOrEqual(
++          16777216,
++        );
++        expect(samples.get(entry.canvas)).toBe(enabled);
++      }
++      for (const element of [small, label]) {
++        expect(samples.get(elementWithCanvasCache.get(element)!.canvas)).toBe(
++          false,
++        );
++      }
++      expect(context.imageSmoothingEnabled).toBe(true);
++    } finally {
++      draw.mockRestore();
++    }
++  },
++);
 diff --git a/packages/excalidraw/tests/tafelraumStaticEdits.test.tsx b/packages/excalidraw/tests/tafelraumStaticEdits.test.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..7543f87bc8e143db920db008ef908988b73cd0cb

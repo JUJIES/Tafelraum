@@ -2120,7 +2120,7 @@ button {
 }
 
 /* Nearest-neighbour sampling can skip entire one-pixel selection edges
-   when the display scales the overlay. Keep the scene bitmap independent. */
+   when the display scales the overlay, including on high-density screens. */
 .canvas-engine .excalidraw canvas.interactive {
   image-rendering: auto;
 }
@@ -4671,6 +4671,36 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   box-shadow: var(--shadow-soft);
 }
 
+.shape-stroke-trigger:is(.shape-option, .context-formatting-button) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.shape-stroke-trigger:is(.shape-option, .context-formatting-button) svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+
+.shape-stroke-palette {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--toolbar);
+  box-shadow: var(--shadow-soft);
+}
+
+.shape-stroke-palette:popover-open { display: flex; gap: 4px; }
+.shape-stroke-palette .tool-stroke-option svg.shape-no-stroke {
+  position: static;
+  color: currentColor;
+  width: 20px;
+  height: 20px;
+}
+
 .shape-options-divider {
   width: 1px;
   height: 28px;
@@ -4711,13 +4741,14 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
 }
 
 /* A second column keeps the colour choices inside the palette on short boards. */
-@media (max-height: 690px) {
+@media (max-height: 740px) {
   :root:is([data-toolbar="left"], [data-toolbar="right"]) .toolbar .shape-options {
     display: grid;
     grid-auto-flow: column;
     grid-template-rows: repeat(6, 48px);
   }
   .toolbar .shape-options-divider { display: none; }
+  :root:is([data-toolbar="left"], [data-toolbar="right"]) .shape-stroke-trigger { grid-column: 2; grid-row: 6; }
   .toolbar .shape-color-options { grid-column: 2; grid-row: 1 / span 5; }
 }
 

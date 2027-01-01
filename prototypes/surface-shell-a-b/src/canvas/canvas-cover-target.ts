@@ -1,3 +1,4 @@
+import { isBasicShapeType, isPlainBasicShape } from "./canvas-double-click.ts";
 import { interactiveHtmlCornerRadius, isInteractiveHtmlMaterialElement } from "./interactive-html-embed.ts";
 import { isImageCoverFull, type ImageCoverRect } from "./image-cover.ts";
 import { isShapeAnnotationGroupId, shapeAnnotationGroupPrefix } from "./image-annotation-selection.ts";
@@ -21,8 +22,6 @@ export type CanvasCoverShape = {
   type: "diamond" | "ellipse" | "rectangle";
 };
 
-const basicShapeTypes = new Set(["diamond", "ellipse", "rectangle"]);
-
 export function canvasCoverGroupId(targetId: string) {
   return `${canvasCoverGroupPrefix}${targetId}`;
 }
@@ -44,7 +43,7 @@ export function canvasCoverShapeForTarget(element: CanvasCoverElement): CanvasCo
  * antialiased corner pixels. Partial covers keep a narrow editable edge. */
 export function canvasCoverStrokeWidth(target: CanvasCoverElement, rect: ImageCoverRect): number {
   if ((target.type === "image" && target.roundness) || isInteractiveHtmlMaterialElement(target)) return 0;
-  return basicShapeTypes.has(target.type) && isImageCoverFull(rect)
+  return isBasicShapeType(target.type) && isImageCoverFull(rect)
     ? Math.max(3, (target.strokeWidth ?? 1) + 2)
     : 1;
 }
@@ -56,8 +55,7 @@ export function isCanvasCoverGroupId(groupId: string) {
 export function isPlainCanvasCoverTarget(element: CanvasCoverElement) {
   if (element.isDeleted) return false;
   if (element.type === "text") return !element.containerId && !element.customData?.role;
-  return basicShapeTypes.has(element.type)
-    && (!element.customData || Object.keys(element.customData).every(key=>key==="tafelraumImageCoverMemory"));
+  return isPlainBasicShape(element);
 }
 
 export function canvasCoverTargetMembers<T extends CanvasCoverElement>(
@@ -80,7 +78,6 @@ export function resolvePlainCanvasCoverTarget<T extends CanvasCoverElement>(
   selectedElementIds: readonly string[],
   selectedGroupIds: readonly string[] = [],
 ) : T | null {
-  if (!selectedElementIds.length && !selectedGroupIds.length) return null;
   const liveElements = new Map(elements.filter((element) => !element.isDeleted).map((element) => [element.id, element]));
   const coverGroupTargetId = selectedGroupIds
     .find(isCanvasCoverGroupId)

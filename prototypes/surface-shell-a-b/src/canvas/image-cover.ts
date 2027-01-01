@@ -1,7 +1,7 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
 export const imageCoverRole = "image-cover";
-const imageCoverMemoryKey = "tafelraumImageCoverMemory";
+export const imageCoverMemoryKey = "tafelraumImageCoverMemory";
 
 export type ImageGeometry = {
   angle: number;

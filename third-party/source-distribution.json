@@ -168,16 +168,16 @@
       ]
     },
     {
-      "id": "excalidraw-r27",
+      "id": "excalidraw-r28",
       "description": "Excalidraw 0.18.1 with the Tafelraum editor changes, MIT. See docs/ENGINE_LAB.md.",
       "files": [
         {
-          "file": "third-party/excalidraw/r27.tgz",
-          "sha256": "a02e545bfd6f53e8982216c25d5068d8a7a6f60fe24edc396dc32b2de7f20379"
+          "file": "third-party/excalidraw/r28.tgz",
+          "sha256": "d10d910e362967848306085ac02eecb6a19db661306cbda39a68f9df9c4f9789"
         },
         {
-          "file": "third-party/excalidraw/r27.patch",
-          "sha256": "b9bc8e2777d96f36be2859438e9275d9c30736ef3728dec6d79d86ee45f01f2d"
+          "file": "third-party/excalidraw/r28.patch",
+          "sha256": "0d05a3c4a26ff5a7aff382d177f526332e27d46ad6669c30850faabb7e869665"
         }
       ]
     }

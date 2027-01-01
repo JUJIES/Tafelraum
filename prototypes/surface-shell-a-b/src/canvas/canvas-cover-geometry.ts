@@ -1,3 +1,4 @@
+import { shapeRadius } from "./shape-geometry.ts";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed.ts";
 import { constrainImageCoverRect, sceneCoverToImageRect, type ImageCoverRect, type ImageGeometry } from "./image-cover.ts";
 import { canvasCoverShapeForTarget, isPlainCanvasCoverTarget, type CanvasCoverElement } from "./canvas-cover-target.ts";
@@ -39,9 +40,9 @@ function shapeOutline(target: ShapedTarget, outset: number): Point[] {
   }
   const minimum = Math.min(width, height);
   const roundness = shape.roundness;
-  const radius = !roundness ? 0 : roundness.type === 3
-    ? Math.min(minimum * (isInteractiveHtmlMaterialElement(target) ? 0.5 : 0.25), roundness.value ?? 32)
-    : minimum * 0.25;
+  const radius = roundness?.type === 3 && isInteractiveHtmlMaterialElement(target)
+    ? Math.min(minimum / 2, roundness.value ?? 32)
+    : shapeRadius(minimum, roundness);
   if (!radius) return [[-outset, -outset], [width + outset, -outset], [width + outset, height + outset], [-outset, height + outset]];
   if (target.type === "image" || isInteractiveHtmlMaterialElement(target)) {
     // Images and HTML viewports use circular corners; native shapes use

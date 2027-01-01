@@ -115,6 +115,7 @@
   color: var(--text);
 }
 
+.tool-stroke-option[aria-pressed="true"],
 .tool-stroke-option[aria-checked="true"] {
   color: var(--accent-strong);
   background: var(--accent-soft);

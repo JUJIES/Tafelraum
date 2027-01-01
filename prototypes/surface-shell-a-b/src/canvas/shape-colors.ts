@@ -1,5 +1,6 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { isBasicShapeType } from "./canvas-double-click.ts";
+import { defaultToolStrokeSizeId, toolStrokeWidth } from "./tool-stroke-widths.ts";
+import { isPlainBasicShape } from "./canvas-double-click.ts";
 import type { ShapeFillMode } from "./canvas-port";
 
 export type ShapeColorId = "blue" | "green" | "yellow" | "coral" | "neutral";
@@ -17,6 +18,30 @@ export const shapeColorOptions: readonly ShapeColorOption[] = [
   { id: "coral", label: "Koralle", value: "#c56f69" },
   { id: "neutral", label: "Neutral", value: "#7f8995" },
 ];
+
+export const defaultShapeWidth = toolStrokeWidth("pen", defaultToolStrokeSizeId);
+
+// Solid shapes historically have a same-colour edge. Only an explicit border
+// changes that tone. Both colours remain native and travel with the scene.
+export function shapeStrokeColor(fill: ShapeFillMode, color: string, width?: number) {
+  if (fill !== "solid" || width === undefined || !/^#[0-9a-f]{6}$/i.test(color)) return color;
+  return "#" + color.slice(1).replace(/../g, channel =>
+    Math.round(parseInt(channel, 16) * 0.62).toString(16).padStart(2, "0"));
+}
+
+/** Changing only the border preserves imported fills and custom outlines. */
+export function shapeBorderPatch(
+  element: Pick<ExcalidrawElement, "strokeColor" | "backgroundColor">,
+  fill: ShapeFillMode,
+  width?: number,
+) {
+  let strokeColor = element.strokeColor;
+  if (fill === "solid") {
+    if (width === undefined) strokeColor = element.backgroundColor;
+    else if (strokeColor === element.backgroundColor) strokeColor = shapeStrokeColor(fill, element.backgroundColor, width);
+  }
+  return { strokeWidth: width ?? defaultShapeWidth, strokeColor };
+}
 
 export function shapeBackgroundColor(fillMode: ShapeFillMode, color: string) {
   if (fillMode === "empty") return "transparent";
@@ -65,16 +90,15 @@ const legacyTranslucentShapeColor = "rgba(98, 177, 230, 0.24)";
 const legacySolidShapeColor = "#6aa6c5";
 
 export function isBasicShapeElement(element: ExcalidrawElement | null | undefined): element is ExcalidrawElement {
-  return Boolean(
-    element
-    && isBasicShapeType(element.type)
-    && (!element.customData || Object.keys(element.customData).length === 0),
-  );
+  return isPlainBasicShape(element);
 }
 
 export function getShapeColor(element: ExcalidrawElement) {
   if (element.backgroundColor === legacyTranslucentShapeColor || element.backgroundColor === legacySolidShapeColor) {
     return shapeColorOptions[0].value;
+  }
+  if (shapeStrokeColor("solid", element.backgroundColor, element.strokeWidth) === element.strokeColor) {
+    return element.backgroundColor;
   }
   return element.strokeColor;
 }

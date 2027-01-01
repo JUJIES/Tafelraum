@@ -1,0 +1,8 @@
+/* vite.config.ts renders at least two backing pixels per CSS pixel.
+   Average those samples when the display has fewer physical pixels.
+   Include the creation preview so release does not change the edge. */
+@media (resolution < 2dppx) {
+  .excalidraw canvas.excalidraw__canvas {
+    image-rendering: auto;
+  }
+}

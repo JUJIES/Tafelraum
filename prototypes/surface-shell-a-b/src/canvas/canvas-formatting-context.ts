@@ -31,6 +31,7 @@ export type ShapeFormattingContext = {
   color: string;
   elementId: ExcalidrawElement["id"];
   fillMode: ShapeFillMode;
+  strokeWidth?: number;
   placement: "above" | "below";
   x: number;
   y: number;
@@ -159,6 +160,7 @@ export function getShapeFormattingContext(
     color: getShapeColor(element),
     elementId: element.id,
     fillMode: getShapeFillMode(element),
+    strokeWidth: element.strokeColor === element.backgroundColor ? undefined : element.strokeWidth,
     ...position,
   };
 }
@@ -188,6 +190,7 @@ export function sameShapeFormattingContext(previous: ShapeFormattingContext | nu
   return previous.elementId === next.elementId
     && previous.shape === next.shape
     && previous.color === next.color
+    && previous.strokeWidth === next.strokeWidth
     && previous.fillMode === next.fillMode
     && previous.placement === next.placement
     && Math.abs(previous.x - next.x) < 0.1

@@ -176,12 +176,11 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
               <feComposite in="shadows" in2="SourceAlpha" operator="out" />
             </filter>
           </defs>
-          <g fill="black" filter={`url(#${filterId})`}>
+          <g fill="black" stroke="black" strokeWidth={frame.strokeWidth} strokeLinejoin="round" filter={`url(#${filterId})`}>
             {frame.shapeType === "ellipse"
-              ? <ellipse cx={frame.width / 2} cy={frame.height / 2} rx={frame.width / 2} ry={frame.height / 2} />
-              : frame.shapeType === "diamond"
-                ? <polygon points={`${frame.width / 2},0 ${frame.width},${frame.height / 2} ${frame.width / 2},${frame.height} 0,${frame.height / 2}`} />
-                : <rect width={frame.width} height={frame.height} rx={frame.cornerRadius} ry={frame.cornerRadius} />}
+              ? <ellipse cx={frame.width / 2} cy={frame.height / 2}
+                  rx={(frame.width - frame.strokeWidth) / 2} ry={(frame.height - frame.strokeWidth) / 2} />
+              : <path d={frame.diamondPath} transform={`translate(${frame.strokeWidth / 2} ${frame.strokeWidth / 2})`} />}
           </g>
         </svg>;
       })}

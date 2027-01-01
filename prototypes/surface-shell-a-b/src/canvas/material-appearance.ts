@@ -1,12 +1,11 @@
+import { shapeRadius } from "./shape-geometry.ts";
 import type { ExcalidrawElement, ExcalidrawImageElement } from '@excalidraw/excalidraw/element/types';
 import { interactiveHtmlCornerRadius } from './interactive-html-embed.ts';
 import { getVideoPlayerViewportScale } from './video-embed.ts';
 
 /** Match the native image clip, including adaptive roundness on small images. */
 export function getImageCornerRadius(image: Pick<ExcalidrawImageElement, 'width' | 'height' | 'roundness'>) {
-  const quarterEdge = Math.min(Math.abs(image.width), Math.abs(image.height)) / 4;
-  return !image.roundness ? 0 : image.roundness.type === 3
-    ? Math.min(image.roundness.value ?? 32, quarterEdge) : quarterEdge;
+  return shapeRadius(Math.min(Math.abs(image.width), Math.abs(image.height)), image.roundness);
 }
 
 /** CSS radius of the visible host material, in viewport pixels. */

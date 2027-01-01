@@ -1,5 +1,6 @@
 import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import { getCanvasAnnotationSelectionIntent, isShapeAnnotationGroupId } from "./image-annotation-selection.ts";
+import { imageCoverMemoryKey } from "./image-cover.ts";
 import type { BasicShape } from "./canvas-port";
 
 const basicShapeTypes = new Set(["rectangle", "ellipse", "diamond"]);
@@ -22,11 +23,11 @@ export function isBasicShapeType(type: string): type is BasicShape {
   return basicShapeTypes.has(type);
 }
 
-function isPlainBasicShape(target: CanvasDoubleClickTarget | null | undefined) {
+export function isPlainBasicShape(target: CanvasDoubleClickTarget | null | undefined) {
   return Boolean(
     target
     && isBasicShapeType(target.type)
-    && (!target.customData || Object.keys(target.customData).length === 0),
+    && (!target.customData || Object.keys(target.customData).every(key => key === imageCoverMemoryKey)),
   );
 }
 
