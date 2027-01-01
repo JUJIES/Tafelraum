@@ -61,6 +61,12 @@ a presentation projection of the board. A clip or an answer cover is not a
 confidentiality boundary; content outside the visible view or beneath a cover
 must not be treated as secret.
 
+On macOS, Room writes local display diagnostics to `tafelraum-room.log`
+in the app log directory, outside the archive. Entries contain a timestamp,
+a fixed event label and elapsed milliseconds. They omit lesson content,
+device identifiers and window titles. The file restarts at 64 KiB.
+Tafelraum does not upload this log.
+
 ## Can an AI assistant read my data?
 
 [Private ChatGPT chats, sign-in and disconnecting](CHATGPT.md) · [Deutsch](CHATGPT.de.md)

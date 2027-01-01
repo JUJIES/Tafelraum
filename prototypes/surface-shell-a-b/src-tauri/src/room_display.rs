@@ -23,15 +23,16 @@ struct Displays {
     topology_identity: u64,
 }
 extern "C" {
+    fn room_observe_displays();
     fn room_display_inventory(teacher: *mut c_void, changed: extern "C" fn()) -> *mut c_char;
-    fn room_prepare_selected(
+    fn room_prepare_start(
         teacher: *mut c_void,
-        choose: bool,
         question: *const c_char,
         cancel: *const c_char,
-        expected: *const c_char,
-        selected: *const c_char,
+        no_display: *const c_char,
+        open_window: *const c_char,
         displays: *mut Displays,
+        deadline: *mut f64,
     ) -> *mut c_char;
     fn room_choose_displays(
         teacher: *mut c_void,
@@ -47,7 +48,9 @@ extern "C" {
     fn room_connect_board(room: *mut c_void, target: u32, changed: extern "C" fn());
     fn room_board_permission_blocked(room: *mut c_void) -> bool;
     fn room_open_board_settings(room: *mut c_void) -> bool;
-    fn room_place_display(room: *mut c_void, displays: Displays) -> *mut c_char;
+    fn room_place_manual(room: *mut c_void) -> *mut c_char;
+    fn room_recover_window(room: *mut c_void) -> *mut c_char;
+    fn room_place_start(room: *mut c_void, displays: Displays, deadline: f64) -> *mut c_char;
     fn room_finish_fullscreen(room: *mut c_void);
     fn room_verify_displays(teacher: *mut c_void, room: *mut c_void, displays: Displays) -> bool;
     fn room_mirror_leader(displays: Displays) -> u32;
@@ -57,6 +60,29 @@ extern "C" {
     fn room_release_window(window: *mut c_void);
     fn free(memory: *mut c_void);
 }
+pub fn observe_displays() {
+    unsafe { room_observe_displays() };
+}
+
+// Fixed labels only. Never log window titles, device identifiers, channels or IPC errors.
+fn log_display(app: &AppHandle, event: &'static str, elapsed: Duration) {
+    if let Ok(dir) = app.path().app_log_dir() {
+        write_display_log(&dir, event, elapsed);
+    }
+}
+
+fn write_display_log(dir: &std::path::Path, event: &'static str, elapsed: Duration) {
+    use std::{fs, io::Write, time::SystemTime};
+    if fs::create_dir_all(dir).is_err() { return; }
+    let path = dir.join("tafelraum-room.log");
+    let reset = fs::metadata(&path).is_ok_and(|m| m.len() >= 64 * 1024);
+    if let Ok(mut file) = fs::File::options().create(true).write(true)
+        .append(!reset).truncate(reset).open(path) {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        let _ = writeln!(file, "{} {event} {}ms", now.as_secs(), elapsed.as_millis());
+    }
+}
+
 fn mirror_ids(route: Displays) -> [String; 2] {
     let leader = unsafe { room_mirror_leader(route) };
     let follower = if leader == route.source { route.target } else { route.source };
@@ -105,18 +131,77 @@ struct Lifetime {
     destroyed: bool,
     mirror_close_sent: bool,
 }
+#[derive(Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Starting,
+    StartingManual,
+    Ready,
+}
+
 #[derive(Default)]
 struct Session {
     channel: String,
     displays: Displays,
-    last_confirmed_pair: Displays,
     window: Option<Arc<(Mutex<Lifetime>, Condvar)>>,
-    confirmed: bool,
+    phase: Phase,
     closed_for_mirroring: bool,
 }
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 impl Session {
+    fn confirmed(&self) -> bool {
+        self.phase == Phase::Ready
+    }
+
+    fn paired(&self) -> bool {
+        self.confirmed() && self.displays.target != 0
+    }
+
+    fn recover(&mut self, missing: impl FnOnce(Displays) -> bool,
+               recover: impl FnOnce() -> Result<(), String>) -> Result<bool, String> {
+        // Inventory may be stale after a reconnect, a new choice or an earlier recovery.
+        if !self.paired() || !missing(self.displays) {
+            return Ok(false);
+        }
+        self.displays = Displays::default();
+        recover()?;
+        Ok(true)
+    }
+
+    // Keep the original route for Abort until the first frame arrives.
+    fn place_start(
+        &mut self,
+        target: u32,
+        placement: Result<(), String>,
+        manual: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let manual_start = target == 0 || placement.is_err();
+        if let Err(error) = placement {
+            eprintln!("Room: {error} – manuelle Platzierung");
+        }
+        if manual_start {
+            manual()?;
+            self.phase = Phase::StartingManual;
+        }
+        Ok(!manual_start)
+    }
+
+    fn finish_start(
+        &mut self,
+        verified: bool,
+        manual: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if self.phase == Phase::StartingManual || !verified {
+            if self.phase != Phase::StartingManual {
+                manual()?;
+            }
+            self.displays = Displays::default();
+        }
+        self.phase = Phase::Ready;
+        Ok(self.displays.target != 0)
+    }
+
     fn restore_start_displays(
         &mut self,
         restore: impl FnOnce(Displays) -> Result<(), String>,
@@ -192,6 +277,9 @@ fn open(app: &AppHandle, channel: &str, session: &mut Session) -> Result<Webview
     }
     let room = WebviewWindowBuilder::new(app, "room-canvas", WebviewUrl::External(url))
         .title("Room Canvas")
+        // AppKit reveals the window after placing it on the target or primary screen.
+        .visible(false)
+        .focused(false)
         .inner_size(1280.0, 800.0)
         .min_inner_size(640.0, 400.0)
         .build()
@@ -254,7 +342,7 @@ fn close(app: &AppHandle, session: &Session, mirror: bool) -> Result<bool, Strin
     }
     Ok(true)
 }
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Reserve,
@@ -262,6 +350,7 @@ pub enum Action {
     Start,
     Choose,
     BoardSettings,
+    Recover,
     Show,
     Confirm,
     Abort,
@@ -294,7 +383,7 @@ pub fn inventory(app: AppHandle) -> Result<serde_json::Value, String> {
     unsafe { free(p.cast()) };
     let mut result = result.map_err(|e| e.to_string())?;
     let slot = SESSION.lock().map_err(|_| "Room ist nicht verfügbar.")?;
-    if let Some(session) = slot.as_ref().filter(|s| s.confirmed && s.displays.target != 0) {
+    if let Some(session) = slot.as_ref().filter(|s| s.paired()) {
         if let Some(window) = app.get_webview_window("room-canvas") {
             let room = NativeWindow::get(&window)?;
             if unsafe { room_board_permission_blocked(room.0) } {
@@ -308,7 +397,7 @@ pub fn inventory(app: AppHandle) -> Result<serde_json::Value, String> {
     }
     if let Some(session) = slot
         .as_ref()
-        .filter(|s| s.confirmed && unsafe { room_pair_missing(s.last_confirmed_pair) })
+        .filter(|s| s.paired() && unsafe { room_pair_missing(s.displays) })
     {
         result["disconnectedChannel"] = serde_json::Value::String(session.channel.clone());
     }
@@ -321,13 +410,30 @@ pub fn transition(
     action: Action,
     selection: Option<[String; 2]>,
 ) -> Result<RoomDisplayReply, String> {
+    let started = std::time::Instant::now();
     if action != Action::Choose {
-        return transition_state(app, channel, action, selection).map(RoomDisplayReply::State);
+        let result = transition_state(app.clone(), channel, action, selection);
+        let event = match (&action, &result) {
+            (Action::Start, Ok(true)) => "start.fullscreen",
+            (Action::Start, Ok(false)) => "start.manual",
+            (Action::Start, Err(_)) => "start.cancelled_or_failed",
+            (Action::Confirm, Ok(true)) => "frame.fullscreen",
+            (Action::Confirm, Ok(false)) => "frame.manual",
+            (Action::Recover, Ok(true)) => "display.lost.manual",
+            (Action::CloseAndMirror, Ok(_)) => "mirror.confirmed",
+            (Action::CloseAndMirror, Err(_)) => "mirror.failed",
+            (Action::Close, Ok(_)) => "close.plain",
+            (Action::Abort, _) => "start.abort",
+            (_, Err(_)) => "transition.failed",
+            _ => return result.map(RoomDisplayReply::State),
+        };
+        log_display(&app, event, started.elapsed());
+        return result.map(RoomDisplayReply::State);
     }
     let mut slot = SESSION.lock().map_err(|_| "Room ist nicht verfügbar.")?;
     let session = slot
         .as_mut()
-        .filter(|s| s.channel == channel && s.confirmed)
+        .filter(|s| s.channel == channel && s.confirmed())
         .ok_or("Die Raumansicht ist nicht bereit.")?;
     // Keep the receiver's first-frame confirmation. Revoke the mirror pair
     // even if obtaining either window fails before the picker can open.
@@ -356,9 +462,9 @@ pub fn transition(
     };
     session.displays = pair;
     if pair.target != 0 {
-        session.last_confirmed_pair = pair;
         unsafe { room_connect_board(room.0, pair.target, screens_changed) };
     }
+    log_display(&app, if result.is_err() { "choice.failed" } else { "choice.finished" }, started.elapsed());
     Ok(RoomDisplayReply::Choice {
         paired: pair.target != 0,
         error: result.err(),
@@ -397,36 +503,49 @@ fn transition_state(
                 .ok_or("Das Lehrerfenster fehlt.")?;
             let teacher = NativeWindow::get(&teacher)?;
             session.channel = channel.clone();
-            session.confirmed = false;
+            session.phase = Phase::Starting;
             session.closed_for_mirroring = false;
             let mut pair = Displays::default();
             let question = picker_text(&app, "Wo soll die Klasse Room sehen?");
             let cancel = picker_text(&app, "Abbrechen");
+            let started = std::time::Instant::now();
+            let mut deadline = 0.0;
             let start = (|| {
-                unsafe {
-                    let [key, id] = selection.unwrap_or_default();
-                    let key =
-                        std::ffi::CString::new(key).map_err(|_| "Ungültige Bildschirmwahl.")?;
-                    let id = std::ffi::CString::new(id).map_err(|_| "Ungültige Bildschirmwahl.")?;
-                    check(room_prepare_selected(
+                let prepared = unsafe {
+                    let no_display = picker_text(&app, "Kein zweiter Bildschirm erkannt");
+                    let open_window = picker_text(&app, "Als neues Fenster öffnen");
+                    check(room_prepare_start(
                         teacher.0,
-                        false,
                         question.as_ptr(),
                         cancel.as_ptr(),
-                        key.as_ptr(),
-                        id.as_ptr(),
+                        no_display.as_ptr(),
+                        open_window.as_ptr(),
                         &mut pair,
-                    ))?;
+                        &mut deadline,
+                    ))
+                };
+                if pair.selection_cancelled {
+                    return Err(prepared.err().unwrap_or_else(|| "Bildschirmauswahl abgebrochen.".into()));
                 }
                 if cancelled.load(std::sync::atomic::Ordering::Acquire) {
                     return Err("Room-Start wurde beendet.".into());
                 }
+                let reason = if prepared.is_err() { "prepare.failed" }
+                    else if pair.target == 0 { "prepare.no_target" }
+                    else { "prepare.paired" };
+                log_display(&app, reason, started.elapsed());
                 let room = open(&app, &channel, session)?;
                 let window = NativeWindow::get(&room)?;
-                unsafe {
-                    check(room_place_display(window.0, pair))?;
-                }
-                Ok(pair.target != 0)
+                let placement = prepared.and_then(|_| {
+                    let result = unsafe { check(room_place_start(window.0, pair, deadline)) };
+                    if result.is_err() {
+                        log_display(&app, "placement.failed", started.elapsed());
+                    }
+                    result
+                });
+                session.place_start(pair.target, placement, || unsafe {
+                    check(room_place_manual(window.0))
+                })
             })();
             session.displays = pair;
             if let Err(error) = start {
@@ -436,6 +555,10 @@ fn transition_state(
             }
             start
         });
+    }
+    if matches!(action, Action::Confirm | Action::CloseAndMirror)
+        && !slot.as_ref().is_some_and(|s| s.channel == channel) {
+        return Err("Die Raumansicht ist nicht mehr aktiv.".into());
     }
     let Some(session) = slot.as_mut() else {
         return Ok(false);
@@ -451,7 +574,7 @@ fn transition_state(
                 .is_some_and(|w| !w.0.lock().unwrap().destroyed))
         }
         Action::BoardSettings => {
-            if !session.confirmed || session.displays.target == 0 {
+            if !session.paired() {
                 return Ok(false);
             }
             let Some(window) = app.get_webview_window("room-canvas") else {
@@ -459,6 +582,19 @@ fn transition_state(
             };
             let room = NativeWindow::get(&window)?;
             return Ok(unsafe { room_open_board_settings(room.0) });
+        }
+        Action::Recover => {
+            return session.recover(
+                |pair| unsafe { room_pair_missing(pair) },
+                || {
+                    let room = app.get_webview_window("room-canvas").ok_or("Das Raumfenster fehlt.")?;
+                    let window = NativeWindow::get(&room)?;
+                    unsafe {
+                        room_connect_board(window.0, 0, screens_changed);
+                        check(room_recover_window(window.0))
+                    }
+                },
+            );
         }
         Action::Show => {
             if let Some(room) = app.get_webview_window("room-canvas") {
@@ -469,35 +605,32 @@ fn transition_state(
             }
         }
         Action::Confirm => {
-            if let Some(window) = &session.window {
-                if window.0.lock().unwrap().destroyed {
-                    return Ok(false);
-                }
-                let main = app
-                    .get_webview_window("main")
-                    .ok_or("Das Lehrerfenster fehlt.")?;
-                let room = app
-                    .get_webview_window("room-canvas")
-                    .ok_or("Das Raumfenster wurde geschlossen.")?;
-                let main = NativeWindow::get(&main)?;
-                let room = NativeWindow::get(&room)?;
-                session.confirmed =
-                    unsafe { room_start_devices_unchanged(session.displays) && room_verify_displays(main.0, room.0, session.displays) };
-                if session.confirmed {
-                    session.last_confirmed_pair = session.displays;
-                    unsafe { room_remember_displays(session.displays) };
-                    unsafe { room_connect_board(room.0, session.displays.target, screens_changed) };
-                } else {
-                    return Err(
-                        "Die bestätigte Bildschirmzuordnung ist nicht mehr verfügbar.".into(),
-                    );
-                }
+            if session.confirmed() {
+                return Ok(session.paired());
             }
-            return Ok(session.confirmed);
+            if !session.window.as_ref().is_some_and(|w| !w.0.lock().unwrap().destroyed) {
+                return Err("Das Raumfenster wurde geschlossen.".into());
+            }
+            let main = NativeWindow::get(
+                &app.get_webview_window("main").ok_or("Das Lehrerfenster fehlt.")?,
+            )?;
+            let room = NativeWindow::get(
+                &app.get_webview_window("room-canvas").ok_or("Das Raumfenster wurde geschlossen.")?,
+            )?;
+            let verified = session.phase == Phase::Starting && unsafe {
+                room_start_devices_unchanged(session.displays)
+                    && room_verify_displays(main.0, room.0, session.displays)
+            };
+            let paired = session.finish_start(verified, || unsafe { check(room_recover_window(room.0)) })?;
+            if paired {
+                unsafe { room_remember_displays(session.displays) };
+                unsafe { room_connect_board(room.0, session.displays.target, screens_changed) };
+            }
+            return Ok(paired);
         }
         Action::Close | Action::Abort | Action::CloseAndMirror => {
             if action == Action::CloseAndMirror {
-                if !session.confirmed || session.displays.target == 0 {
+                if !session.paired() {
                     return Err("Es gibt kein bestätigtes Ziel für die Spiegelung.".into());
                 }
                 if !session.closed_for_mirroring {
@@ -522,7 +655,7 @@ fn transition_state(
                 }
             } else {
                 close(&app, session, false)?;
-                if action == Action::Abort && !session.confirmed {
+                if action == Action::Abort && !session.confirmed() {
                     session.restore_start_displays(|pair| unsafe {
                         check(room_restore_displays(pair))
                     })?;
@@ -542,6 +675,74 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
         Barrier,
     };
+
+    #[test]
+    fn local_diagnostics_restart_at_the_size_limit() {
+        let dir = std::env::temp_dir().join(format!("room-log-test-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("tafelraum-room.log");
+        write_display_log(&dir, "start.manual", Duration::from_millis(42));
+        let line = std::fs::read_to_string(&path).unwrap();
+        assert!(line.ends_with(" start.manual 42ms\n"));
+        assert_eq!(line.split_whitespace().count(), 3);
+        std::fs::write(&path, vec![0; 65536]).unwrap();
+        write_display_log(&dir, "frame.manual", Duration::ZERO);
+        assert!(std::fs::metadata(&path).unwrap().len() < 100);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn recovery_rechecks_the_current_pair_and_never_ends_the_session() {
+        let mut session = Session::default();
+        session.displays.target = 9;
+        assert!(!session.recover(|_| true, || panic!("still starting")).unwrap());
+        session.phase = Phase::Ready;
+        assert!(!session.recover(|_| false, || panic!("reconnected")).unwrap());
+        assert!(session.paired());
+        assert!(session.recover(|p| p.target == 9, || Ok(())).unwrap());
+        assert!(session.confirmed() && !session.paired());
+        assert!(!session.recover(|_| true, || panic!("already manual")).unwrap());
+        session.displays.target = 10;
+        assert!(session.recover(|_| true, || Err("fullscreen".into())).is_err());
+        assert!(session.confirmed() && !session.paired());
+    }
+
+    #[test]
+    fn manual_start_discards_route_only_after_successful_fallback() {
+        let mut session = Session::default();
+        session.displays.target = 7;
+        session.displays.changed_mirroring = true;
+        session.displays.remember_target = true;
+        assert!(session.finish_start(false, || Err("fullscreen".into())).is_err());
+        assert!(!session.confirmed());
+        assert!(session.displays.changed_mirroring);
+        assert!(!session.finish_start(false, || Ok(())).unwrap());
+        assert!(session.confirmed());
+        assert_eq!(session.displays.target, 0);
+        assert!(!session.displays.remember_target);
+    }
+
+    #[test]
+    fn start_places_once_and_only_confirms_a_verified_pair() {
+        let mut session = Session::default();
+        assert!(session.place_start(7, Ok(()), || panic!("automatic")).unwrap());
+        session.displays.target = 7;
+        assert!(session.finish_start(true, || panic!("verified")).unwrap());
+        assert_eq!(session.displays.target, 7);
+
+        for (target, result) in [(0, Ok(())), (8, Err("fullscreen".into()))] {
+            let mut placed = false;
+            assert!(!session.place_start(target, result, || {
+                placed = true;
+                Ok(())
+            }).unwrap());
+            assert!(placed);
+            session.displays.target = target;
+            assert!(!session.finish_start(false, || panic!("already placed")).unwrap());
+            assert!(!session.paired());
+        }
+    }
 
     #[test]
     fn cancelled_prepared_start_restores_mirroring_without_a_window() {

@@ -1,4 +1,6 @@
 {
+  "Kein zweiter Bildschirm erkannt": "No second display detected",
+  "Als neues Fenster öffnen": "Open in a new window",
   "Lektionen": "Lessons",
   "Lektion {0}": "Lesson {0}",
   "Lektionen schließen": "Close lessons",
@@ -171,9 +173,6 @@
   "Raumansicht bereit · Clip zum Zeigen anklicken": "Room view ready · Select a clip to show",
   "Tafelfläche live zeigen": "Show the canvas live",
   "Raumansicht": "Room view",
-  "Bildschirm für die Klasse": "Class display",
-  "Beim Start auswählen": "Choose on start",
-  "Im Fenster starten": "Start in a window",
   "Der Canvas wurde inzwischen verändert. Bitte erneut versuchen.": "The canvas has changed. Please try again.",
   "Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.": "A canvas action is still running. Please try again afterwards.",
   "Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.": "The draft could not be backed up. The lesson remains open.",

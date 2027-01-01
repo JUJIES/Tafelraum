@@ -9,7 +9,13 @@ typedef struct {
     bool selectionCancelled, rememberTarget;
     uint64_t topologyIdentity;
 } RoomDisplays;
+void room_observe_displays(void);
+char *room_prepare_start(NSWindow *teacher, const char *question, const char *cancel,
+                            const char *noDisplay, const char *openWindow, RoomDisplays *pair, double *deadline);
+char *room_place_start(NSWindow *room, RoomDisplays pair, double deadline);
+char *room_recover_window(NSWindow *room);
 char *room_prepare_displays(NSWindow *teacher, NSWindow *currentRoom, const char *question, const char *cancel, RoomDisplays *pair);
+char *room_place_manual(NSWindow *room);
 char *room_place_display(NSWindow *room, RoomDisplays pair);
 char *room_place_teacher(NSWindow *teacher, RoomDisplays pair, bool fullscreen);
 char *room_choose_displays(NSWindow *teacher, NSWindow *room, const char *question, const char *cancel, RoomDisplays *confirmed);

@@ -45,7 +45,7 @@ export type RoomPreview = {
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
 type CloseAction = 'close'|'closeAndMirror'|'abort';
-type DisplayAction = 'reserve'|'isOpen'|'start'|'choose'|'boardSettings'|'show'|'confirm'|'abort'|'close'|'closeAndMirror';
+type DisplayAction = 'reserve'|'isOpen'|'start'|'choose'|'recover'|'boardSettings'|'show'|'confirm'|'abort'|'close'|'closeAndMirror';
 type DisplayChoice = {paired:boolean; error:string|null};
 function displayTransition(channel:string, action:'choose'):Promise<DisplayChoice>;
 function displayTransition(channel:string, action:Exclude<DisplayAction,'choose'>,selection?:[string,string]|null):Promise<boolean>;
@@ -71,7 +71,6 @@ const roomStartupTimeoutMs = 8_000;
 export class RoomCanvasHost {
   readonly previewPointer=createHostPointerChannel();
   canMirror = false;
-  displaySelection:[string,string]|null=null;
   private displayChoiceError:string|null=null;
   private reservation:Promise<boolean>|null=null;
   private nativeClosedChannel='';
@@ -416,8 +415,9 @@ export class RoomCanvasHost {
           pendingShown = new MessageEvent('message',{data:message});
           if (placed && !confirming) {
             confirming=true;
-            void displayTransition(channelId,'confirm').then(confirmed=>{
-              if(this.channel!==channel || !confirmed)return;
+            void displayTransition(channelId,'confirm').then(paired=>{
+              if(this.channel!==channel || this.stopping)return;
+              this.canMirror=paired;
               nativeConfirmed=true;
               if(pendingShown)channel.dispatchEvent(pendingShown);
             }).catch(()=>{ /* The startup deadline handles failed native confirmation. */ });
@@ -502,11 +502,10 @@ export class RoomCanvasHost {
           this.reservation=displayTransition(channelId,'reserve');
           await this.reservation;
           if(this.channel!==channel || this.stopping)return;
-          const paired=await displayTransition(channelId,'start',this.displaySelection);
+          await displayTransition(channelId,'start');
           if(this.stopping)return;
           if(this.channel!==channel)return;
           if(closedDuringStart){await this.stop(false);return;}
-          this.canMirror=paired;
           placed=true;
           if(pendingShown)channel.dispatchEvent(pendingShown);
         }else{
@@ -543,7 +542,8 @@ export class RoomCanvasHost {
         if(this.channel!==channel || this.stopping)return;
         await this.stop(false);
       }
-      this.update({error:typeof error==='string'?error:error instanceof Error?error.message:'Fenster konnte nicht geöffnet werden.'});
+      const message=typeof error==='string'?error:error instanceof Error?error.message:'Fenster konnte nicht geöffnet werden.';
+      if(message!=='Bildschirmauswahl abgebrochen.')this.update({error:message});
     }
   }
 
@@ -560,17 +560,26 @@ export class RoomCanvasHost {
       .finally(()=>{this.openingNativeWindow=null;});
   }
 
-  stopDisconnected(channel:string){
-    if(channel!==this.channelId || !this.state.active || this.starting || this.stopping || this.failedClose)return;
-    this.canMirror=false;
-    this.displaySelection=null;
-    return this.stop();
+  recoverDisconnected(channel:string){
+    if(channel!==this.channelId || !this.state.active || !this.canMirror ||
+        this.starting || this.stopping || this.failedClose)return;
+    return this.trackStart(async()=>{
+      let failure:string|null=null;
+      try{
+        // Native code checks the target again after the disconnect grace period.
+        if(!await displayTransition(channel,'recover'))return;
+      }catch(error){failure=String(error);}
+      if(channel!==this.channelId || this.stopping || this.failedClose)return;
+      this.canMirror=false;
+      this.displayChoiceError=failure;
+      this.update({error:failure});
+    });
   }
 
   private mirrorSelection?:[string,string];
   endAndMirror(selection?:[string,string]){
     if(selection)this.mirrorSelection=selection;
-    if(!this.canMirror || (!this.state.ready && this.failedClose!=='closeAndMirror'))return Promise.resolve();
+    if(!this.canMirror)return Promise.resolve();
     return this.stopWithAction(true,'closeAndMirror');
   }
 

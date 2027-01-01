@@ -4,13 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import { t, useUiLocale } from "../i18n";
 import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget } from '../widgets/timer';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import { ClipGlyph } from "../ToolbarIcons";
 import { canBeMaterialClipElement, isMaterialClip, type ClipScrollAnchor, type ClipFrame, type PresentationClip } from "../canvas/clip-frames";
 import { StudentPreview } from "./StudentPreview";
-import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, Square, X } from "lucide-react";
+import { ArrowRightLeft, TriangleAlert, Eye, Monitor, MonitorUp, Square, X } from "lucide-react";
 import { nativeMacRoom, RoomCanvasHost } from './room-canvas-host';
 import { boundedCamera } from "./viewer-camera";
 import type { Viewport } from "../../../../shared/live-canvas/protocol";
@@ -131,9 +131,8 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  type Inventory={boardBlockedChannel?:string;disconnectedChannel?:string;pair:string;mirrorRoute?:[string,string];devices:{id:string;name:string;nativeID?:number}[];selected:string};
+  type Inventory={boardBlockedChannel?:string;disconnectedChannel?:string;mirrorRoute?:[string,string];devices:{name:string;nativeID:number}[]};
   const [inventory,setInventory]=useState<Inventory|null>(null);
-  const [choice,setChoice]=useState<{pair:string;id:string}|null>(null);
   useEffect(()=>{
     if(live.simulateRoom || !nativeMacRoom())return;
     let disposed=false, revision=0;
@@ -146,10 +145,9 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
         if(!disposed && revision===current && result){
           setInventory(result);
           if(result.disconnectedChannel){
-            if(result.disconnectedChannel===previousMissing)void room.stopDisconnected(previousMissing);
+            if(result.disconnectedChannel===previousMissing)void room.recoverDisconnected(previousMissing);
             else timer=setTimeout(()=>void refresh(result.disconnectedChannel),1500);
           }
-          setChoice(old=>old?.pair===result.pair ? old : null);
         }
       }catch{if(!disposed && current===revision)setInventory(null);}
     };
@@ -179,19 +177,36 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     if(opened)dialog.close();
     else setSettingsFailed(true);
   }
-  const selectedDisplay=choice?.pair===inventory?.pair && choice ? choice.id : inventory?.selected??'';
   const route=inventory?.mirrorRoute;
   const routeName=(id:string)=>inventory?.devices.find(device=>String(device.nativeID)===id)?.name;
-  const mirrorAvailable=room.canMirror && roomState.ready && !!route;
+  // Frame readiness changes on every clip. Only a verified display route
+  // determines whether closing also requests mirroring.
+  const mirrorAvailable=room.canMirror && !!route;
   const mirrorLabel=route && inventory?.devices.length===3
     ? t("Beenden und {0} auf {1} spiegeln",routeName(route[0])??'',routeName(route[1])??'')
     : t("Beenden und Monitor spiegeln");
+  const startButton = useRef<HTMLButtonElement>(null);
+  const startLeft = useRef<number | undefined>(undefined);
   const startRoom=()=>{
-    room.displaySelection=choice && choice.pair===inventory?.pair ? [choice.pair,choice.id] : null;
-    setChoice(null);
+    startLeft.current = startButton.current?.getBoundingClientRect().left;
     live.startRoom();
   };
-  const showPresentationMenu = live.presenting || Boolean(roomState.error) || roomState.startup === "failed" || (nativeMacRoom() && (!inventory || inventory.devices.length >= 2));
+  // Measure once across the button swap. The startup label can change width
+  // mid-slide, so animate the icon and title independently of the status.
+  useLayoutEffect(() => {
+    const button = triggerRef.current;
+    const left = startLeft.current;
+    startLeft.current = undefined;
+    if (!live.presenting || !button || left === undefined || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const distance = left - button.getBoundingClientRect().left;
+    if (distance <= 0) return;
+    const timing = { duration: 220, easing: "ease-out" };
+    button.querySelectorAll("svg, .live-host-title").forEach(element => {
+      element.animate([{ transform: `translateX(${distance}px)` }, { transform: "translateX(0)" }], timing);
+    });
+    button.querySelector(".live-host-mode")?.animate([{ opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1 }], timing);
+  }, [live.presenting]);
+  const showPresentationMenu = live.presenting || Boolean(roomState.error) || roomState.startup === "failed";
   const {target} = roomState;
   const targetLabel=target.kind==='clip' ? `Clip ${target.clip.number}`
     :target.kind==='material'?(target.number ? t("Clip {0} · {1}", target.number, target.title) : t("Material · {0}", target.title)):target.kind==='waiting'?t("Clip auswählen"):'Canvas';
@@ -203,6 +218,25 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   useEffect(()=>{
     if(roomState.active&&roomState.mediaError)live.setOpen(true);
   },[roomState.active,roomState.mediaError,live.setOpen]);
+  // A new frame or a failed display choice does not end the Room session.
+  const roomOn = live.presenting && roomState.startup === null;
+  const waitingForClip = roomOn && !blockedChannel && roomState.ready && !roomError && target.kind === "waiting";
+  // The menu button is replaced by the start button on close. Animate its
+  // screen only after a confirmed session, never on mount or a failed start.
+  const wasOn = useRef(false);
+  const idleScreen = useRef<SVGRectElement>(null);
+  useLayoutEffect(() => {
+    const powerDown = wasOn.current && !live.presenting;
+    wasOn.current = roomOn;
+    if (!powerDown || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    idleScreen.current?.setAttribute("data-power-down", "");
+  }, [live.presenting, roomOn]);
+  const monitor = <Monitor aria-hidden="true">
+    {(roomOn || !live.presenting) && <rect ref={roomOn ? undefined : idleScreen}
+      onAnimationEnd={event => event.currentTarget.removeAttribute("data-power-down")}
+      className={roomOn ? "live-host-screen" : "live-host-screen-off"}
+      x="4" y="5" width="16" height="10" rx="1" stroke="none"/>}
+  </Monitor>;
   const hasTarget=target.kind!=='waiting'&&(target.kind!=='canvas'||roomState.active);
   useEffect(() => {
     if (!live.open) return;
@@ -219,13 +253,17 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   }, [live.pendingLesson]);
   return <>
     {live.previewOpen && <RoomPreview room={room} screen={roomState.screen} onFocus={live.focusArea} onClose={()=>live.setPreviewOpen(false)}/>}
-    {!live.presenting&&<button type="button" data-ui="room-start" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
-      aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht starten")}</span></button>}
+    {!live.presenting&&<button ref={startButton} data-ui="room-start" type="button" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
+      aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}>{monitor}<span className="live-host-title">{t("Raumansicht starten")}</span></button>}
     {showPresentationMenu && <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
+      data-room-on={roomOn || undefined} data-waiting-for-clip={waitingForClip || undefined}
       aria-label={live.presenting ? `Room Canvas, ${blockedChannel ? roomLabel : roomStartupLabel??targetLabel}` : t("Präsentieren")}
       disabled={!live.ready}
       onClick={() => live.setOpen(!live.open)}>
-      {live.presenting ? <><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht")}</span></> : <ChevronDown aria-hidden="true"/>}
+      {live.presenting ? <>
+        {monitor}
+        <span className="live-host-title">{t("Raumansicht")}</span>
+      </> : <TriangleAlert aria-hidden="true"/>}
       {live.presenting && <span className="live-host-mode" data-mode={roomStartupLabel?'canvas':target.kind} data-empty={!!blockedChannel||roomState.startup==='failed'}>{roomLabel}</span>}
     </button>}
     {hasTarget&&<button type="button" className="live-target-clear" aria-label={t("Inhalt ausblenden")} title={t("Inhalt ausblenden")} onClick={()=>room.waitForClip()}><X aria-hidden="true"/></button>}
@@ -235,20 +273,12 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
         live.setOpen(false);
         boardDialog.current?.showModal();
       }}>{t("Touchboard freigeben")}</button>}
-      {!roomState.active&&nativeMacRoom()&&inventory && inventory.devices.length>=2&&
-        <label className="live-host-copy">{t("Bildschirm für die Klasse")}
-          <select value={selectedDisplay} onChange={event=>setChoice({pair:inventory.pair,id:event.target.value})}>
-            <option value="">{t("Beim Start auswählen")}</option>
-            {inventory.devices.map((device,i)=><option key={device.id} value={device.id}>{i+1} · {device.name}</option>)}
-          </select>
-        </label>}
       {roomState.ready&&nativeMacRoom()&&!room.canMirror&&<p className="live-host-muted" role="status">{t("Raumfenster manuell platzieren.")}</p>}
       {roomState.ready&&nativeMacRoom()&&<button className="live-host-copy live-host-recall" onClick={()=>void room.chooseDisplay()}><ArrowRightLeft aria-hidden="true"/>{t("Bildschirm wechseln")}</button>}
       {roomState.ready&&target.kind==='waiting'&&<p className="live-host-muted">{t("Raumansicht bereit · Clip zum Zeigen anklicken")}</p>}
       {roomState.ready&&target.kind!=='canvas'&&<button className="live-host-copy" onClick={()=>room.setCanvas()}>{t("Tafelfläche live zeigen")}</button>}
       {roomState.active&&<button className="live-host-copy live-host-recall" onClick={()=>void room.showWindow()}><MonitorUp aria-hidden="true"/>{t("Fenster anzeigen")}</button>}
       <div className="live-host-footer">
-        {!roomState.active&&<button className="live-host-primary live-host-session-action" disabled={!live.ready} onClick={startRoom}><Play aria-hidden="true"/>{t(nativeMacRoom()&&inventory&&!inventory.pair?"Im Fenster starten":"Starten")}</button>}
         {roomState.active&&<button className="live-host-end live-host-session-action" onClick={()=>{void (mirrorAvailable ? room.endAndMirror(route) : live.endRoom()).then(()=>{if(!room.state.error)live.setOpen(false);});}}><Square aria-hidden="true"/>{mirrorAvailable ? mirrorLabel : t("Beenden")}</button>}
         {roomState.active&&<button className="live-host-copy live-preview-toggle" aria-pressed={live.previewOpen} onClick={()=>{live.setPreviewOpen(!live.previewOpen);live.setOpen(false);}}><Eye/>{t("Raumvorschau")}</button>}
       </div>

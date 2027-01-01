@@ -8,6 +8,7 @@
 @property NSButton *start, *mirror;
 @property RoomDisplays pair;
 @property BOOL busy;
+@property NSInteger runs;
 @end
 
 @implementation Probe
@@ -29,6 +30,7 @@
     [title sizeToFit]; [title setFrameOrigin:NSMakePoint(24,240)]; [window.contentView addSubview:title];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
+    room_observe_displays();
     self.teacher = [self window:@"Room-Hub-Test" color:NSColor.systemIndigoColor];
     [self field:@"Monitor · Kreis ●" in:self.teacher];
     self.start = [self button:@"Starten" action:@selector(begin:) x:20 y:144 in:self.teacher];
@@ -38,7 +40,11 @@
     self.status.frame = NSMakeRect(20,25,515,95);
     [self.teacher.contentView addSubview:self.status]; [self.teacher makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
-    if ([NSProcessInfo.processInfo.arguments containsObject:@"--smoke"]) [self begin:nil];
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--smoke-recovery"]) {
+        // Test an already extended desktop only. Let the initial observation settle.
+        if (NSScreen.screens.count != 2) exit(2);
+        [self performSelector:@selector(begin:) withObject:nil afterDelay:2.1];
+    } else if ([NSProcessInfo.processInfo.arguments containsObject:@"--smoke"]) [self begin:nil];
 }
 - (void)begin:(id)sender {
     if (self.busy) return;
@@ -49,13 +55,42 @@
     [self button:@"Touchziel antippen" action:@selector(touch:) x:24 y:120 in:room];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         RoomDisplays pair;
-        char *error = room_prepare_displays(self.teacher, nil, "Wo soll die Klasse Room sehen?", "Abbrechen", &pair);
+        double deadline, start = NSProcessInfo.processInfo.systemUptime;
+        char *error = room_prepare_start(self.teacher, "Wo soll die Klasse Room sehen?", "Abbrechen", "Kein zweiter Bildschirm erkannt", "Als neues Fenster öffnen", &pair, &deadline);
         if (!error) {
-            dispatch_sync(dispatch_get_main_queue(), ^{ [room orderFront:nil]; });
-            error = room_place_display(room, pair);
+            // Match the native builder. Placement must reveal the hidden window.
+            if (!pair.target) error = room_place_manual(room);
+            else error = room_place_start(room, pair, deadline);
             if (!error && !room_verify_displays(self.teacher, room, pair))
                 error = strdup("Die bestätigte Bildschirmzuordnung ist nicht mehr verfügbar.");
             if (!error) room_remember_displays(pair);
+        }
+        if ([NSProcessInfo.processInfo.arguments containsObject:@"--smoke-recovery"]) {
+            if (error || !pair.target) { fprintf(stderr, "%s\n", error ?: "Missing target"); exit(1); }
+            double elapsed = NSProcessInfo.processInfo.systemUptime - start;
+            if (room_recover_window(room)) exit(3);
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                if (!room.visible || (room.styleMask & NSWindowStyleMaskFullScreen) ||
+                    room.screen != NSScreen.screens.firstObject) exit(4);
+                NSRect area = room.screen.visibleFrame;
+                [room setFrameOrigin:NSMakePoint(NSMinX(area)+32, NSMinY(area)+32)];
+                printf("Confirmed fullscreen %.3fs, recovered on primary, ", elapsed);
+            });
+            __block NSRect original;
+            dispatch_sync(dispatch_get_main_queue(), ^{ original = room.frame; });
+            if (room_recover_window(room)) exit(5);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!NSEqualRects(room.frame, original)) exit(6);
+                puts("manual position preserved."); fflush(stdout);
+                [room close]; self.busy = NO;
+                if (++self.runs < 3) {
+                    NSScreen *other = NSScreen.screens.lastObject;
+                    NSRect frame = other.visibleFrame;
+                    [self.teacher setFrameOrigin:NSMakePoint(NSMinX(frame)+40, NSMinY(frame)+40)];
+                    [self begin:nil];
+                } else [NSApp terminate:nil];
+            });
+            return;
         }
         __block BOOL current;
         dispatch_sync(dispatch_get_main_queue(), ^{ current = self.room == room; });

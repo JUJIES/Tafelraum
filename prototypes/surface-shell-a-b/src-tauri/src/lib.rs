@@ -535,10 +535,19 @@ async fn open_room_canvas(app: AppHandle, channel: String) -> Result<(), String>
         }
         room_fullscreen::install(&window)?;
     }
-    if target_monitor.is_some() {
-        // Placement is established before macOS creates the window's fullscreen Space.
-        if let Err(error) = window.set_fullscreen(true) {
-            eprintln!("Room Canvas konnte nicht automatisch in Vollbild wechseln: {error}");
+    // Only enter fullscreen on the intended display. A disconnected target
+    // or a rejected fullscreen request leaves Room movable on the primary.
+    let placed = target_monitor.as_ref().is_some_and(|target| {
+        window.current_monitor().ok().flatten().is_some_and(|current| {
+            current.position() == target.position() && window.set_fullscreen(true).is_ok()
+        })
+    });
+    if !placed {
+        if let Ok(Some(primary)) = window.primary_monitor() {
+            let origin = primary.work_area().position;
+            if let Err(error) = window.set_position(tauri::PhysicalPosition::new(origin.x + 48, origin.y + 48)) {
+                eprintln!("Room konnte nicht auf dem Hauptbildschirm platziert werden: {error}");
+            }
         }
     }
     Ok(())
@@ -951,6 +960,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 macos_termination::install(app.handle())?;
+                room_display::observe_displays();
                 install_chat_dictation(app)?;
             }
             install_menu(app)?;

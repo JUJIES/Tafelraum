@@ -46,8 +46,16 @@ try {
         }
         qa.display=2;return {paired:true,error:null};
       }
+      if(args.action==='confirm')return !qa.manual;
+      if(args.action==='recover'){
+        if(args.channel!==qa.disconnectedChannel)return false;
+        qa.disconnectedChannel=null;
+        if(qa.failRecovery)throw new Error('Das Vollbild konnte nicht verlassen werden.');
+        return true;
+      }
       if(args.action==='start'){
         qa.selection=args.selection;
+        if(qa.cancelStart){qa.cancelStart=false;throw 'Bildschirmauswahl abgebrochen.';}
         if(qa.blockEntry){qa.blockEntry=false;await new Promise(r=>qa.enter=r);}
         if(qa.reserved!==args.channel)throw new Error('Room-Start wurde beendet.');
         if(qa.fail){qa.fail=false;throw new Error('Zielbildschirm getrennt.');}
@@ -55,7 +63,7 @@ try {
         if(!frame){frame=document.createElement('iframe');frame.id='display-test-room';document.body.append(frame);}
         frame.src=qa.noContent ? 'about:blank' : '/room.html?channel='+args.channel;
         if(qa.delay)await new Promise(r=>qa.release=r);
-        return true;
+        return qa.manual!=='start';
       }
       if(args.action.startsWith('close')||args.action==='abort'){
         if(qa.reserved===args.channel)qa.reserved=null;
@@ -71,6 +79,10 @@ try {
   });
   await page.waitForFunction(()=>window.displayTest.release && window.clipFixture.room.state.screen);
   assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready),false);
+  const trigger=page.locator('.live-host-trigger.has-session');
+  const prompt=trigger.locator('.live-host-mode');
+  assert.equal(await trigger.locator('.live-host-screen').count(),0);
+  assert.equal(await trigger.getAttribute('data-waiting-for-clip'),null);
   await page.evaluate(()=>{window.displayTest.delay=false;window.displayTest.release();});
   await page.waitForFunction(()=>window.clipFixture.room.state.ready);
   await page.evaluate(async()=>{
@@ -86,12 +98,37 @@ try {
   await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
   const receiver=page.frameLocator('#display-test-room');
   await receiver.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  assert.equal(await trigger.locator('.live-host-screen').count(),1);
+  assert.equal(await prompt.innerText(),'Clip auswählen');
+  const screen=trigger.locator('.live-host-screen');
+  const powerUp=await screen.evaluate(node=>{
+    const style=getComputedStyle(node);
+    return [style.animationName.split(',')[0],style.animationDuration.split(',')[0],style.animationTimingFunction.split(',')[0]];
+  });
+  assert.equal(powerUp[0],'room-screen-on');
+  const waitingColor=await trigger.evaluate(node=>getComputedStyle(node).color);
+  assert.equal(await prompt.evaluate(node=>getComputedStyle(node).animationName),'room-clip-pulse');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await trigger.evaluate(node=>node.getAnimations({subtree:true}).length),0);
+  await page.emulateMedia({reducedMotion:'no-preference'});
   assert.equal(await receiver.locator('.live-view-canvas,.room-tools').count(),0);
-  await page.evaluate(()=>window.clipFixture.room.showClip({id:'first',number:1,x:0,y:0,width:400,height:300}));
+  // A new clip needs a frame acknowledgement, not a new display assignment.
+  const pendingLabel=await page.evaluate(async()=>{
+    const room=window.clipFixture.room;
+    room.showClip({id:'first',number:1,x:0,y:0,width:400,height:300});
+    await Promise.resolve();
+    return [room.canMirror,room.state.ready,document.querySelector('.live-host-end').innerText];
+  });
+  assert.deepEqual(pendingLabel,[true,false,'Beenden und Monitor spiegeln']);
   await page.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='clip');
+  await trigger.locator('[data-mode="clip"]').waitFor();
+  assert.equal(await trigger.locator('.live-host-screen').count(),1);
+  assert.equal(await prompt.evaluate(node=>getComputedStyle(node).animationName),'none');
+  assert.equal(await trigger.evaluate(node=>getComputedStyle(node).color),waitingColor);
   await page.getByRole('button',{name:'Inhalt ausblenden',exact:true}).click();
   await receiver.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
   await page.waitForFunction(()=>window.clipFixture.room.getPreviewSnapshot()?.roomWaiting===true);
+  await page.locator('.live-host-trigger[data-waiting-for-clip]').waitFor();
   assert.equal(await page.evaluate(()=>window.clipFixture.room.getPreviewSnapshot().scene.elements.length),0);
   await page.getByRole('button',{name:/^Room Canvas,/}).click();
   // Keep the receiver document and its confirmed clip across both picker outcomes.
@@ -141,19 +178,50 @@ try {
   await mirror.waitFor();
   assert.equal(await page.evaluate(()=>window.clipFixture.room.state.target.clip.id),'review-clip');
   // A timeout before destruction preserves the session and lets the same intent retry.
-  await page.evaluate(()=>window.displayTest.failClose=true);
-  await page.getByRole('button',{name:'Beenden und Monitor spiegeln',exact:true}).click();
+  await page.evaluate(async()=>{
+    window.displayTest.failClose=true;
+    const room=window.clipFixture.room;
+    room.showClip({id:'review-clip',number:2,x:40,y:50,width:400,height:300});
+    await Promise.resolve();
+    document.querySelector('.live-host-end').click();
+  });
   await page.getByRole('alert').getByText(/Schließen des Raumfensters/).waitFor();
   assert.equal(await page.getByRole('button',{name:'Starten',exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready &&
     document.querySelector('#display-test-room').contentDocument===window.displayTest.receiver),true);
-  await page.evaluate(()=>window.displayTest.failMirror=true);
+  await page.evaluate(()=>{
+    window.displayTest.failMirror=true;
+    // Capture the short transition at mount, even on a slow test runner.
+    const observer=new MutationObserver(()=>{
+      const screen=document.querySelector('.live-host-screen-off');
+      if(!screen)return;
+      observer.disconnect();
+      const style=getComputedStyle(screen);
+      window.displayTest.powerDown=[style.animationName,style.animationDuration,style.animationTimingFunction,style.animationDirection];
+    });
+    observer.observe(document.body,{childList:true,subtree:true});
+  });
   await page.getByRole('alert').getByRole('button',{name:'Beenden und Monitor spiegeln',exact:true}).click();
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);
+  await page.locator('.live-host-trigger .live-host-screen').waitFor({state:'detached'});
+  const idleScreen=page.locator('.live-host-screen-off');
+  await idleScreen.waitFor({state:'attached'});
+  assert.deepEqual(await page.evaluate(()=>window.displayTest.powerDown),[...powerUp,'reverse']);
+  await idleScreen.evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished)));
+  assert.equal(await idleScreen.evaluate(node=>getComputedStyle(node).opacity),'0');
   await page.getByRole('alert').getByRole('button',{name:'Beenden und Monitor spiegeln'}).click();
   await page.waitForFunction(()=>!window.clipFixture.room.canRetryMirroring);
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);
   assert.equal(await page.evaluate(()=>window.displayTest.actions.at(-1)),'closeAndMirror');
+  for(const manual of ['start','confirm']){
+    await page.evaluate(stage=>{window.displayTest.manual=stage;return window.clipFixture.room.start();},manual);
+    await page.waitForFunction(()=>window.clipFixture.room.state.ready);
+    assert.equal(await page.evaluate(()=>window.clipFixture.room.canMirror),false);
+    assert.equal(await page.locator('#display-test-room').count(),1);
+    await page.evaluate(()=>window.clipFixture.room.stop());
+    assert.equal(await page.evaluate(()=>window.displayTest.actions.at(-1)),'close');
+  }
+  await page.evaluate(()=>{window.displayTest.manual=null;});
   await page.evaluate(async()=>{window.displayTest.fail=true;await window.clipFixture.room.start();});
   assert.match(await page.evaluate(()=>window.clipFixture.room.state.error),/getrennt/);
   await page.evaluate(()=>window.clipFixture.room.retry());
@@ -224,13 +292,18 @@ try {
   await page.getByRole('button',{name:'Beenden',exact:true}).click();
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);
   assert.equal(await page.evaluate(()=>window.displayTest.actions.at(-1)),'close');
-  await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
-  const select=page.getByRole('combobox',{name:'Bildschirm für die Klasse'});
-  await select.selectOption('beamer');
-  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.active),false);
-  await page.getByRole('button',{name:'Starten',exact:true}).click();
+  const startButton=page.getByRole('button',{name:'Raumansicht starten',exact:true});
+  assert.equal(await page.locator('.live-host-trigger').count(),1);
+  await page.evaluate(()=>window.displayTest.cancelStart=true);
+  await startButton.click();
+  await page.waitForFunction(()=>!window.displayTest.cancelStart && !window.clipFixture.room.state.active);
+  assert.equal(await page.evaluate(()=>Boolean(window.clipFixture.room.state.error)),false);
+  assert.equal(await page.locator('.live-host-trigger').count(),1);
+  await startButton.click();
   await page.waitForFunction(()=>window.clipFixture.room.state.ready);
-  assert.deepEqual(await page.evaluate(()=>window.displayTest.selection),['pair-a','beamer']);
+  assert.equal(await page.evaluate(()=>window.displayTest.selection),undefined);
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  assert.equal(await page.getByRole('combobox',{name:'Bildschirm für die Klasse'}).count(),0);
   // A short loss followed by the same pair must keep the original receiver alive.
   await page.evaluate(async()=>{
     const qa=window.displayTest;
@@ -242,22 +315,41 @@ try {
   await page.evaluate(async()=>{window.displayTest.disconnectedChannel=null;await window.displayTest.notifyDisplays();});
   await page.waitForTimeout(1750);
   assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready),true);
-  // Even with the panel closed, replacing the pair ends the old channel without mirroring.
+  // Losing the display preserves the same receiver, clip and session, even with the panel closed.
+  await page.evaluate(()=>{
+    window.clipFixture.room.showClip({id:'recover-clip',number:1,x:40,y:50,width:400,height:300});
+    window.displayTest.receiver=document.querySelector('#display-test-room').contentDocument;
+  });
+  await page.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='clip');
   await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
   await page.evaluate(async()=>{
     const qa=window.displayTest;qa.currentPair='pair-b';qa.disconnectedChannel=qa.oldRoom;
     await qa.notifyDisplays();
   });
-  await page.waitForFunction(()=>!window.clipFixture.room.state.active);
-  assert.deepEqual(await page.evaluate(()=>window.displayTest.actions.slice(window.displayTest.beforeChange)),['close']);
-  assert.equal(await page.locator('#display-test-room').count(),0);
-  await page.evaluate(()=>{window.displayTest.disconnectedChannel=null;});
+  await page.waitForFunction(()=>!window.clipFixture.room.canMirror);
+  assert.deepEqual(await page.evaluate(()=>window.displayTest.actions.slice(window.displayTest.beforeChange)),['recover']);
+  assert.equal(await page.evaluate(()=>{
+    const qa=window.displayTest,room=window.clipFixture.room;
+    return room.state.ready && room.state.target.clip.id==='recover-clip' && qa.channel===qa.oldRoom &&
+      document.querySelector('#display-test-room').contentDocument===qa.receiver;
+  }),true);
+  await page.evaluate(()=>window.displayTest.notifyDisplays());
   await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
-  await page.getByRole('button',{name:'Starten',exact:true}).click();
+  await page.getByText('Raumfenster manuell platzieren.').waitFor();
+  await page.getByRole('button',{name:'Bildschirm wechseln',exact:true}).click();
+  await page.waitForFunction(()=>window.clipFixture.room.canMirror);
+  await page.evaluate(async()=>{
+    const qa=window.displayTest,room=window.clipFixture.room;
+    qa.failRecovery=true;qa.disconnectedChannel=qa.oldRoom;
+    await room.recoverDisconnected(qa.oldRoom);
+  });
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready && !window.clipFixture.room.canMirror),true);
+  await page.evaluate(()=>window.clipFixture.room.stop());
+  await page.evaluate(()=>window.clipFixture.room.start());
   await page.waitForFunction(()=>window.clipFixture.room.state.ready);
-  await page.evaluate(async()=>{const qa=window.displayTest;await window.clipFixture.room.stopDisconnected(qa.oldRoom);});
-  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready),true);
-  assert.equal(await page.evaluate(()=>window.displayTest.selection),null); // Automatic target is resolved after native discovery.
+  await page.evaluate(async()=>{const qa=window.displayTest;await window.clipFixture.room.recoverDisconnected(qa.oldRoom);});
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready && window.clipFixture.room.canMirror),true);
+  assert.equal(await page.evaluate(()=>window.displayTest.selection),undefined);
   await page.evaluate(async()=>{window.displayTest.triple=true;await window.displayTest.notifyDisplays();});
   await page.getByRole('button',{name:'Beenden und MacBook auf LED Monitor spiegeln',exact:true}).click();
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);
@@ -272,6 +364,8 @@ try {
   assert.equal(await settings.count(),0);
   await page.evaluate(async()=>{const qa=window.displayTest;qa.blocked=qa.channel;await qa.notifyDisplays();});
   await settings.waitFor({timeout:5000});
+  assert.equal(await prompt.innerText(),'Touchboard gesperrt');
+  assert.equal(await trigger.getAttribute('data-waiting-for-clip'),null);
   assert.equal(await page.frameLocator('#display-test-room').getByText('Touchboard gesperrt').count(),0);
   assert.ok(await boardDialog.evaluate(el=>el.matches(':modal') && el.contains(document.activeElement)));
   await page.mouse.click(5,5);

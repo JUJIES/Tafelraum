@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2027-01-01 · Mac Room startup and recovery
+
+Use a single start button. The native picker owns the choice for a new
+display set. Remember it only after successful placement and first frame.
+On display loss recheck the route, disconnect board input and recover the
+session in a movable window. Only a verified pair allows explicit mirroring,
+including during a clip change. Keep rehearsal inside the welcome lesson.
+See the [display checks](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#room-am-mac-hub).
+
 ## 2027-01-01 · Optional Mac media connection test
 
 Only an explicit request in the native dialog sends the entered key to

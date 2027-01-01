@@ -153,11 +153,93 @@ D-233 ist im signierten und veröffentlichten App-Paket 0.1.36 enthalten. Releas
 
 ## Room am Mac-Hub
 
+**Spiegelung nach dem Beenden (31.12.2026).** Bei bestätigter Zuordnung
+bleibt der Spiegelbefehl während einer ausstehenden Clipbestätigung erhalten.
+Der native Adapter prüft Sitzung und Richtung vor dem Schließen. Er bestätigt
+die Spiegelung nach 240 ms stabiler Zuordnung. Fällt die angeforderte Richtung
+währenddessen auf den erweiterten Desktop zurück, ist bei unveränderten
+Geräten ein zweiter Versuch innerhalb derselben drei Sekunden möglich.
+Die lokale Diagnose unterscheidet `close.plain`, `mirror.confirmed` und
+`mirror.failed`.
+
+Mit MacBook und Philips PHL 275E1 bestätigte Quartz in sieben von sieben
+Durchläufen die ursprüngliche Spiegelrichtung. Eine frische Wahl, sechs
+automatische Starts und zweimal Beenden während des Clipwechsels wurden
+mit einem synthetischen Archiv geprüft. Der ursprüngliche Aussetzer war
+auf der Hardware nicht reproduzierbar. Den Rückfall unmittelbar nach der
+ersten positiven Abfrage deckt der synthetische Displaytest ab.
+
+**Gerätewahl beim Start (31.12.2026).** Der Startknopf übergibt keine
+Vorauswahl. AppKit prüft die stabil erkannten Geräte. Nur eine gespeicherte
+Wahl für genau diese Kombination aus zwei oder drei Geräten gilt. Der
+native Dialog fragt für jede neue Kombination nach. Erst das bestätigte
+erste Bild speichert die Wahl. Bei weniger als zwei Anzeigen kann man
+ein verschiebbares Fenster öffnen oder abbrechen. Beide Wege speichern
+keine Zuordnung.
+
+**Fensterstart bei Platzierungsproblemen (31.12.2026).** Scheitern
+Erkennung, Platzierung oder Vollbildbestätigung beim Start,
+öffnet Room auf dem Hauptbildschirm als verschiebbares Fenster. Bei später
+fehlgeschlagener Bestätigung bleibt derselbe Empfänger erhalten. Für getrennte
+Ansichten den Desktop erweitern, Room auf die Klassenanzeige ziehen und dort
+Vollbild einschalten. Eine bestehende Systemspiegelung zeigt beide Ansichten
+auf beiden Geräten, bis die Spiegelung aufgehoben ist.
+
+Auf dem Mac meldet `confirm` nach dem ersten Bild mit `false` eine laufende
+manuelle Sitzung ohne Spiegelberechtigung. Ein ungültiger Kanal oder ein
+geschlossenes Fenster lehnt die Bestätigung ab. Ein Abbruch der Auswahl
+bleibt ein Abbruch. Die Rücknahme einer gelösten Spiegelung bleibt bis zur
+Bildbestätigung möglich. Der laufende Bildschirmwechsel behält seine eigenen
+Rücknahmeregeln. Unter Windows prüft der Fensterbefehl den Zielmonitor vor
+dem Vollbild und versucht bei Fehlern die Platzierung auf der Hauptanzeige.
+
 Entwicklungsstand für beide Mac-Fassungen, 02.12.2026. Die Host-Sitzung bindet Start, ersten Inhaltsnachweis und Fensterende an denselben Kanal. Im nativen Mac-Adapter laufen Displaywechsel nacheinander. Quartz stellt die Displays für die Anmeldesitzung um. AppKit prüft das tatsächliche Lehrerfenster, Raumfenster und Vollbild. Eine bekannte Zuordnung liegt gerätelokal in den App-Voreinstellungen. Stundenarchiv und Projektion enthalten keine Displaykennung. Ein fehlgeschlagener Start nimmt seine eigene Änderung bei geeignetem, identischem Gerätepaar zurück. Gewöhnlicher Fensterschluss, Reload und App-Ende geben keinen Spiegelauftrag.
 
 Beim Abbruch nach dem Lösen der Spiegelung versucht der native Startworker die Rücknahme auch dann, wenn noch kein Raumfenster gebaut wurde. Bei vorhandenem Raumfenster wartet die Rücknahme auf dessen bestätigte Zerstörung. Die native Prüfung der Geräteidentität gilt weiterhin. Auf dem Mac bricht ein Klick auf `Beenden` während der Startphase den noch unbestätigten Start ab und nutzt dieselbe Rücknahme.
 
+### Laufende Sitzung bei Geräteverlust (31.12.2026)
+
+- macOS beobachtet die Anzeigen ab App-Start. Die vorhandene Stabilitätsprüfung
+  für gestaffelt erkannte Docks bleibt erhalten. Erkennung und automatische
+  Platzierung teilen acht Sekunden Wartebudget. Die manuelle Auswahl pausiert
+  das Budget. Das Verlassen des Vollbilds zur Rettung und das Warten auf das
+  erste Bild haben eigene Fristen.
+- Nach zwei Verlustmeldungen im Abstand von 1,5 Sekunden prüft `recover`
+  unter derselben Sitzungssperre erneut das aktuelle Ziel. Ist es wieder da,
+  geschieht nichts. Sonst erlischt die Spiegelberechtigung. Room bleibt mit
+  demselben Kanal und Clip offen. Ein erreichbares Fenster oder ein minimiertes
+  Fenster bleibt an seinem Ort. Sonst wechselt Room zum Hauptbildschirm.
+  Wiederanschließen verschiebt Room nicht. Für die automatische Platzierung
+  erneut „Bildschirm wechseln“ verwenden.
+- `Phase` in `room_display.rs` trennt Start, manuellen Start und bestätigtes
+  erstes Bild. Nur eine bestätigte Sitzung mit Ziel und aktuell geprüftem
+  Fensterpaar darf spiegeln. Die letzte Gerätepräferenz bleibt bei Verlust erhalten.
+- `tafelraum-room.log` im App-Logordner zeigt Unixzeit, feste Ereignisnamen
+  und Dauer in Millisekunden. `prepare.failed` und `placement.failed` grenzen
+  die Fehlerphase ein. `frame.manual` bestätigt das erste Bild im Fenstermodus.
+
+### Verzögerter Vollbildstart beim Wiederöffnen (31.12.2026)
+
+Beim schnellen Neustart blieb im AppKit-Protokoll ein sichtbares Raumfenster
+nach dem ersten Vollbildaufruf ohne Vollbildkennzeichen. Nach 5,004 Sekunden
+lief die Wartefrist ab. Erst der zweite Versuch erhielt die Bestätigung.
+`toggleFullscreen` prüft jetzt bei fehlendem Kennzeichen nach 350 ms auf dem
+Hauptthread, ob macOS den Eintritt angekündigt oder begonnen hat. Fehlen beide
+Signale, darf der bestehende zweite Versuch früher starten. Die Zielprüfung,
+der Rückfall bei Geräteverlust und die Fristen für laufende Übergänge bleiben
+erhalten. `display-regression.m` prüft den wirkungslosen Aufruf sowie verzögerte
+Bestätigungen mit jeweils nur einem Startsignal.
+
 ### Isolierte Prüfung
+
+- Auf dem erweiterten Mac mit genau zwei Anzeigen startet
+  `output/room-display-probe/Room-Hub-Test.app/Contents/MacOS/probe --smoke-recovery`
+  drei Durchläufe. Das Testprogramm prüft Vollbild, Rückkehr zum Hauptbildschirm
+  und Erhalt einer verschobenen Fensterposition. Es ruft die Wiederherstellung
+  direkt auf. Den Geräteverlust selbst simulieren Quartz- und Hosttests.
+  Am 31.12. gelangen sechs native Durchläufe mit internem und externem Display.
+  Nach stabiler Erkennung dauerte die native Platzierung 0,586–0,664 Sekunden.
+  Die Messung enthält weder App-Start noch Inhaltstransfer.
 
 - Im Prototypverzeichnis führt `npm run test:room-displays` die synthetischen Quartz- und Chromium-Regressionen aus. Geprüft werden Richtung, verzögerte Bestätigung, Gerätewechsel, Fehler und Wiederholung sowie Fokus, alter Schließkanal, schneller Neustart, ausbleibender erster Inhalt und die ausdrücklich beschriftete Spiegelaktion.
 - Aus der Repositorywurzel baut `bash scripts/room-display-probe/build.sh` eine separate native App unter `output/room-display-probe/Room-Hub-Test.app`. Sie nutzt denselben Displayadapter, eigene Appkennung und zwei synthetische Testflächen. Das Lehrertestbild zeigt einen Kreis, der Raum ein Quadrat mit antippbarem Touchziel. Die Test-App greift auf kein Unterrichtsarchiv zu.
@@ -219,7 +301,7 @@ Lehrerkamera ausdrücklich frei. Bei einem Stundenwechsel räumt ein neutrales
 Bild die alte Ausgabe ab. Sobald die neue Tafel angebunden ist, wird der
 Wartezustand der neuen Stunde regulär bestätigt.
 
-**Mac-Gerätewahl.** Das Menü zeigt eine Vorauswahl. Nur eine ausdrücklich
+**Mac-Gerätewahl (historisch, durch den Stand vom 31.12.2026 ersetzt).** Das Menü zeigt eine Vorauswahl. Nur eine ausdrücklich
 geänderte Wahl bindet den Start vorab an die angezeigte Gerätekombination. Die
 native Freigabe wartet auf einen stabilen Gerätesatz und bestätigt die
 Platzierung beim ersten Bild. Drei Anzeigen verwenden bevorzugt ihre eigene

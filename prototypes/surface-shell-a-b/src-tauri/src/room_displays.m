@@ -2,6 +2,9 @@
 #import <ColorSync/ColorSync.h>
 #import <IOKit/IOKitLib.h>
 
+// Weak, main-thread-only reference for refreshing the live mirror route.
+static __weak NSWindow *observedRoom;
+
 static void onMain(dispatch_block_t action) {
     if (NSThread.isMainThread) action(); else dispatch_sync(dispatch_get_main_queue(), action);
 }
@@ -26,14 +29,7 @@ static NSString *identity(CGDirectDisplayID display) {
     return value;
 }
 
-static NSString *preferenceKey(NSString *a, NSString *b) {
-    if (!a || !b || [a isEqual:b]) return nil;
-    NSArray *keys = [@[a,b] sortedArrayUsingSelector:@selector(compare:)];
-    return [@"RoomDisplay." stringByAppendingString:[keys componentsJoinedByString:@"."]];
-}
-
-// Keep existing two-device keys. A three-device preference takes precedence over
-// a uniquely matching preference from a connected pair.
+// Keep existing keys. Only the exact set of devices owns a saved choice.
 static NSString *topologyKey(NSArray<NSNumber *> *ids) {
     if (ids.count != 2 && ids.count != 3) return nil;
     NSMutableSet *keys = [NSMutableSet set];
@@ -50,17 +46,7 @@ static CGDirectDisplayID knownTarget(NSArray<NSNumber *> *ids, NSString *key) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSString *saved = [defaults stringForKey:key];
     for (NSNumber *n in ids) if ([saved isEqual:identity(n.unsignedIntValue)]) return n.unsignedIntValue;
-    if (ids.count != 3) return 0;
-    NSMutableSet *matches = [NSMutableSet set];
-    for (NSUInteger i=0;i<ids.count;i++) for (NSUInteger j=i+1;j<ids.count;j++) {
-        NSString *a=identity(ids[i].unsignedIntValue), *b=identity(ids[j].unsignedIntValue);
-        NSString *pairKey=preferenceKey(a,b);
-        if (!pairKey) continue;
-        NSString *choice=[defaults stringForKey:pairKey];
-        if ([choice isEqual:a]) [matches addObject:ids[i]];
-        if ([choice isEqual:b]) [matches addObject:ids[j]];
-    }
-    return matches.count==1 ? [matches.anyObject unsignedIntValue] : 0;
+    return 0;
 }
 
 static CGDirectDisplayID screenID(NSScreen *screen) {
@@ -144,10 +130,20 @@ static NSArray<NSNumber *> *observedDisplays(NSTimeInterval *age) {
     }
 }
 
-static NSArray<NSNumber *> *settledStartDisplays(void) {
+void room_observe_displays(void) { observedDisplays(NULL); }
+
+// Only automatic placement shares this monotonic deadline. Explicit display
+// changes, rollback and exiting fullscreen to recover remain independent.
+static double remaining(double deadline, double limit) {
+    if (!deadline) return limit;
+    double left = deadline - NSProcessInfo.processInfo.systemUptime;
+    return MAX(0, MIN(limit, left));
+}
+
+static NSArray<NSNumber *> *settledStartDisplays(double deadline) {
     __block NSArray *ids;
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
-    bool settled=waitForDisplays(6, ^bool{
+    bool settled=waitForDisplays(remaining(deadline, 6), ^bool{
         NSTimeInterval age;
         ids=observedDisplays(&age);
         if (ids.count < 2 && NSProcessInfo.processInfo.systemUptime-start < 2) return false;
@@ -172,15 +168,45 @@ static char *configure(CGDirectDisplayID follower, CGDirectDisplayID leader) {
 static char *mirror(RoomDisplays p, CGDirectDisplayID follower) {
     if (!samePair(p)) return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
     CGDirectDisplayID leader = follower == p.target ? p.source : p.target;
-    if (CGDisplayMirrorsDisplay(follower) == leader) return NULL;
-    if (CGDisplayIsInMirrorSet(p.source) || CGDisplayIsInMirrorSet(p.target))
-        return strdup("Die Spiegelrichtung wurde zwischenzeitlich geändert.");
-    NSSet *before = [NSSet setWithArray:connected()];
-    char *error = configure(follower, leader);
-    if (error) return error;
-    if (!waitForDisplays(3, ^bool{ return samePair(p) && [before isEqualToSet:[NSSet setWithArray:connected()]] && CGDisplayMirrorsDisplay(follower) == leader; }))
-        return strdup("Die Spiegelung wurde nicht bestätigt.");
-    return NULL;
+    NSString *devices = topologyKey(connected());
+    if (!devices) return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
+    // Quartz can briefly publish the desired route before reverting to extended
+    // mode. Only retry a witnessed rollback, never a conflicting mirror group.
+    double deadline = NSProcessInfo.processInfo.systemUptime + 3;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (!samePair(p) || ![devices isEqual:topologyKey(connected())])
+            return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
+        if (CGDisplayMirrorsDisplay(follower) != leader) {
+            if (CGDisplayIsInMirrorSet(p.source) || CGDisplayIsInMirrorSet(p.target))
+                return strdup("Die Spiegelrichtung wurde zwischenzeitlich geändert.");
+            char *error = configure(follower, leader);
+            if (error) return error;
+        }
+        __block double stableSince = 0;
+        __block bool rolledBack = false, changed = false;
+        bool settled = waitForDisplays(remaining(deadline, 3), ^bool{
+            if (!samePair(p) || ![devices isEqual:topologyKey(connected())]) {
+                changed = true;
+                return true;
+            }
+            if (CGDisplayMirrorsDisplay(follower) == leader) {
+                double now = NSProcessInfo.processInfo.systemUptime;
+                if (!stableSince) stableSince = now;
+                return now - stableSince >= 0.24;
+            }
+            if (stableSince && !CGDisplayIsInMirrorSet(p.source) && !CGDisplayIsInMirrorSet(p.target)) {
+                rolledBack = true;
+                return true;
+            }
+            stableSince = 0;
+            return false;
+        });
+        if (changed) return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
+        if (!settled) break;
+        if (!rolledBack) return NULL;
+        if (remaining(deadline, 3) < 0.24) break;
+    }
+    return strdup("Die Spiegelung wurde nicht bestätigt.");
 }
 
 CGDirectDisplayID room_mirror_leader(RoomDisplays p) {
@@ -205,12 +231,14 @@ static void positionWindow(NSWindow *window, NSScreen *screen) {
 }
 
 // A fullscreen request starts an asynchronous Spaces transition.
-static bool toggleFullscreen(NSWindow *window, bool enter, CGDirectDisplayID retryTarget) {
+static bool toggleFullscreen(NSWindow *window, bool enter, CGDirectDisplayID retryTarget, double deadline) {
+    if (!remaining(deadline, 5)) return false;
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
-    __block id observer, spaceObserver;
+    __block id observer, spaceObserver, willEnterObserver;
     __block NSNotificationCenter *workspaceNotifications;
-    __block bool didComplete = false, startedEntering = false;
+    __block bool didComplete = false, startedEntering = false, willEnter = false;
     onMain(^{
+        if (!remaining(deadline, 5)) return;
         if (retryTarget && (!window.visible || (window.styleMask & NSWindowStyleMaskFullScreen) ||
                 screenID(window.screen) != retryTarget || !screenFor(retryTarget))) return;
         NSString *name = enter ? NSWindowDidEnterFullScreenNotification : NSWindowDidExitFullScreenNotification;
@@ -220,6 +248,11 @@ static bool toggleFullscreen(NSWindow *window, bool enter, CGDirectDisplayID ret
                 dispatch_semaphore_signal(finished);
             }];
         if (enter) {
+            if (!retryTarget) {
+                willEnterObserver = [NSNotificationCenter.defaultCenter
+                    addObserverForName:NSWindowWillEnterFullScreenNotification object:window queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *event) { willEnter = true; }];
+            }
             workspaceNotifications = NSWorkspace.sharedWorkspace.notificationCenter;
             spaceObserver = [workspaceNotifications addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
                 object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *event) {
@@ -233,20 +266,34 @@ static bool toggleFullscreen(NSWindow *window, bool enter, CGDirectDisplayID ret
         startedEntering = enter && (window.styleMask & NSWindowStyleMaskFullScreen);
     });
     if (!observer) return false;
-    bool signalled = dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 5*NSEC_PER_SEC)) == 0;
+    dispatch_time_t end = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(remaining(deadline, 5)*NSEC_PER_SEC));
+    // AppKit sometimes ignores the first toggle on a rapid reopen. Only
+    // advance the guarded retry if no transition has even started. A slow
+    // animation, the retry itself and fullscreen exit keep their full wait.
+    if (willEnterObserver && !startedEntering) {
+        dispatch_time_t probe = dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC);
+        if (dispatch_semaphore_wait(finished, MIN(probe, end)) != 0) {
+            __block bool pending;
+            onMain(^{ pending = willEnter || (window.styleMask & NSWindowStyleMaskFullScreen); });
+            if (pending) dispatch_semaphore_wait(finished, end);
+        }
+    } else {
+        dispatch_semaphore_wait(finished, end);
+    }
     __block bool confirmed;
     onMain(^{
         confirmed = didComplete;
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         if (spaceObserver) [workspaceNotifications removeObserver:spaceObserver];
+        if (willEnterObserver) [NSNotificationCenter.defaultCenter removeObserver:willEnterObserver];
     });
-    return signalled && confirmed;
+    return confirmed;
 }
 
 void room_finish_fullscreen(NSWindow *room) {
     __block bool active;
     onMain(^{ active = room.visible && (room.styleMask & NSWindowStyleMaskFullScreen); });
-    if (active) toggleFullscreen(room, false, kCGNullDirectDisplay);
+    if (active) toggleFullscreen(room, false, kCGNullDirectDisplay, 0);
 }
 
 // macOS can reserve the camera housing even in a native fullscreen Space.
@@ -276,7 +323,8 @@ bool room_verify_displays(NSWindow *teacher, NSWindow *room, RoomDisplays p) {
     return valid;
 }
 
-static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscreen) {
+static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscreen, double deadline) {
+    if (!remaining(deadline, 1)) return strdup("Zeit für die Bildschirmplatzierung abgelaufen.");
     __block bool onTarget, inFull, ready;
     void (^read)(void) = ^{
         ready = screenFor(target) != nil;
@@ -286,7 +334,7 @@ static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscr
     onMain(read);
     if (!ready) return strdup("Der Zielbildschirm ist nicht mehr verfügbar.");
     if (!onTarget && inFull) {
-        if (!toggleFullscreen(window, false, kCGNullDirectDisplay))
+        if (!toggleFullscreen(window, false, kCGNullDirectDisplay, deadline))
             return strdup("Das Vollbild konnte nicht verlassen werden.");
     }
     onMain(^{
@@ -296,16 +344,16 @@ static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscr
         if (fullscreen) [window makeKeyAndOrderFront:nil];
         else [window orderFront:nil];
     });
-    if (!waitUntil(3, ^bool{ onMain(read); return ready && onTarget; }))
+    if (!waitUntil(remaining(deadline, 3), ^bool{ onMain(read); return ready && onTarget; }))
         return strdup("Das Fenster wurde auf dem Zielbildschirm nicht bestätigt.");
     if (fullscreen && !inFull) {
         // Window destruction and Space removal are separate AppKit transitions.
         // On a rapid restart macOS can roll back the first request. Retry
         // once, rechecking the target and window on Main before toggling.
-        if (!toggleFullscreen(window, true, kCGNullDirectDisplay))
-            toggleFullscreen(window, true, target);
+        if (!toggleFullscreen(window, true, kCGNullDirectDisplay, deadline))
+            toggleFullscreen(window, true, target, deadline);
     }
-    if (fullscreen && !waitUntil(5, ^bool{
+    if (fullscreen && !waitUntil(remaining(deadline, 5), ^bool{
         __block bool fits;
         onMain(^{ read(); fits = fillsScreen(window); });
         return ready && onTarget && inFull && fits;
@@ -313,10 +361,47 @@ static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscr
     return NULL;
 }
 
+char *room_place_manual(NSWindow *room) {
+    if (room_is_fullscreen(room) && !toggleFullscreen(room, false, kCGNullDirectDisplay, 0)
+        && room_is_fullscreen(room)) return strdup("Das Vollbild konnte nicht verlassen werden.");
+    onMain(^{
+        observedRoom = room;
+        // The first screen owns the menu bar. mainScreen follows keyboard focus.
+        NSScreen *primary = NSScreen.screens.firstObject;
+        if (primary) positionWindow(room, primary);
+        if (room.isMiniaturized) [room deminiaturize:nil];
+        [room makeKeyAndOrderFront:nil];
+    });
+    return NULL;
+}
+
+// Do not take back a window the teacher has already placed. A reachable
+// title bar on any remaining screen is enough, even across two displays.
+char *room_recover_window(NSWindow *room) {
+    __block bool reachable = false;
+    onMain(^{
+        if (room.isMiniaturized) { reachable = true; return; }
+        if (!room.visible || (room.styleMask & NSWindowStyleMaskFullScreen)) return;
+        NSRect bar = room.frame;
+        bar.origin.y = NSMaxY(bar) - 24;
+        bar.size.height = 24;
+        for (NSScreen *screen in NSScreen.screens) {
+            NSRect overlap = NSIntersectionRect(bar, screen.visibleFrame);
+            if (overlap.size.width >= 80 && overlap.size.height >= 12) { reachable = true; break; }
+        }
+    });
+    return reachable ? NULL : room_place_manual(room);
+}
+
 char *room_place_display(NSWindow *room, RoomDisplays p) {
+    return room_place_start(room, p, 0);
+}
+
+char *room_place_start(NSWindow *room, RoomDisplays p, double deadline) {
+    onMain(^{ observedRoom = room; });
     if (!p.target) return NULL; // Explicit manual window mode.
     if (!samePair(p)) return strdup("Der Zielbildschirm wurde getrennt.");
-    return moveWindow(room, p.target, true);
+    return moveWindow(room, p.target, true, deadline);
 }
 
 bool room_is_fullscreen(NSWindow *window) {
@@ -325,10 +410,14 @@ bool room_is_fullscreen(NSWindow *window) {
     return fullscreen;
 }
 
-char *room_place_teacher(NSWindow *teacher, RoomDisplays p, bool fullscreen) {
+static char *placeTeacher(NSWindow *teacher, RoomDisplays p, bool fullscreen, double deadline) {
     if (!samePair(p) || CGDisplayIsInMirrorSet(p.source) || CGDisplayIsInMirrorSet(p.target))
         return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
-    return moveWindow(teacher, p.source, fullscreen);
+    return moveWindow(teacher, p.source, fullscreen, deadline);
+}
+
+char *room_place_teacher(NSWindow *teacher, RoomDisplays p, bool fullscreen) {
+    return placeTeacher(teacher, p, fullscreen, 0);
 }
 
 void room_remember_displays(RoomDisplays p) {
@@ -383,12 +472,6 @@ static CGDirectDisplayID pick(NSArray<NSNumber *> *ids, NSArray<NSNumber *> *all
     return index >= 0 && index < (NSInteger)ids.count ? ids[index].unsignedIntValue : 0;
 }
 
-static CGDirectDisplayID suggested(CGDirectDisplayID a, CGDirectDisplayID b, CGDirectDisplayID teacherID, bool mirrored) {
-    if (CGDisplayIsBuiltin(a) == CGDisplayIsBuiltin(b)) return 0;
-    if (!mirrored && (teacherID == a || teacherID == b)) return teacherID == a ? b : a;
-    return CGDisplayIsBuiltin(a) ? b : a;
-}
-
 static NSString *displayName(CGDirectDisplayID id) {
     NSString *name = screenFor(id).localizedName;
     if (name.length) return name;
@@ -423,54 +506,51 @@ char *room_display_inventory(NSWindow *teacher, void (*changed)(void)) {
     onMain(^{
         static dispatch_once_t once;
         dispatch_once(&once, ^{
-            [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidChangeScreenNotification object:teacher queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){ changed(); }];
+            for (NSString *name in @[NSWindowDidChangeScreenNotification,
+                                     NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification]) {
+                [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *note) {
+                        if (note.object == teacher || note.object == observedRoom) changed();
+                    }];
+            }
             [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
                 object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){ observedDisplays(NULL); changed(); }];
         });
         NSArray<NSNumber *> *ids = observedDisplays(NULL);
         NSMutableArray *devices = [NSMutableArray array];
         NSString *key = topologyKey(ids);
-        CGDirectDisplayID teacherID = screenID(teacher.screen), target = 0;
         if (key) {
             for (NSNumber *item in ids) {
-                [devices addObject:@{@"id":identity(item.unsignedIntValue), @"nativeID":item,
-                                     @"name":displayName(item.unsignedIntValue) ?: @"Bildschirm"}];
-            }
-            target = knownTarget(ids,key);
-            if (!target && ids.count == 2) {
-                CGDirectDisplayID a=ids[0].unsignedIntValue,b=ids[1].unsignedIntValue;
-                target=suggested(a,b,teacherID,CGDisplayIsInMirrorSet(a)||CGDisplayIsInMirrorSet(b));
+                [devices addObject:@{@"nativeID":item, @"name":displayName(item.unsignedIntValue) ?: @"Bildschirm"}];
             }
         }
-        data = [NSJSONSerialization dataWithJSONObject:@{@"pair":key ?: @"", @"devices":devices,
-            @"teacher":teacherID ? identity(teacherID) ?: @"" : @"", @"selected":target ? identity(target) ?: @"" : @""} options:0 error:NULL];
+        data = [NSJSONSerialization dataWithJSONObject:@{@"devices":devices} options:0 error:NULL];
     });
     return strndup(data.bytes,data.length);
 }
 
+static CGDirectDisplayID selectScreen(NSArray *choices, NSArray *ids, NSString *question, NSString *cancel,
+                                      NSWindow *room, double *deadline) {
+    __block CGDirectDisplayID selection;
+    double start = NSProcessInfo.processInfo.systemUptime;
+    onMain(^{ selection = pick(choices, ids, question, cancel, room); });
+    if (*deadline) *deadline += NSProcessInfo.processInfo.systemUptime - start;
+    return selection;
+}
+
 static char *prepare(NSWindow *teacher, NSWindow *currentRoom, bool choose, const char *question, const char *cancel,
-                            const char *expected, const char *selected, RoomDisplays *pair) {
-    *pair = (RoomDisplays){0};
-    NSArray<NSNumber *> *ids = choose ? connected() : settledStartDisplays();
-    if (!ids) return strdup("Die Bildschirme werden noch erkannt. Bitte erneut starten.");
+                            NSArray<NSNumber *> *ids, RoomDisplays *pair, double *deadline) {
     NSString *key = topologyKey(ids);
-    if (!key) return *expected ? strdup("Der Zielbildschirm ist nicht mehr verfügbar.") : NULL;
-    if (*expected && ![key isEqual:@(expected)]) return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
+    if (!key) return NULL;
     __block CGDirectDisplayID teacherID;
     onMain(^{ teacherID = screenID(teacher.screen); });
     CGDirectDisplayID a = ids[0].unsignedIntValue, b = ids[1].unsignedIntValue;
     CGDirectDisplayID target = knownTarget(ids,key);
-    if (*selected) {
-        target=0;
-        for (NSNumber *item in ids) if ([identity(item.unsignedIntValue) isEqual:@(selected)]) target=item.unsignedIntValue;
-        if (!target) return strdup("Der Zielbildschirm ist nicht mehr verfügbar.");
-    }
     bool triple = ids.count == 3;
     bool pickedTriple = false;
     if (triple) {
-        if (choose || !target || (*expected && !*selected)) {
-            __block CGDirectDisplayID selection;
-            onMain(^{ selection=pick(ids,ids,@(question),@(cancel),currentRoom); });
+        if (choose || !target) {
+            CGDirectDisplayID selection = selectScreen(ids,ids,@(question),@(cancel),currentRoom, deadline);
             if (!selection) { pair->selectionCancelled=true; return strdup("Bildschirmauswahl abgebrochen."); }
             target=selection; pickedTriple=true;
         }
@@ -481,8 +561,7 @@ static char *prepare(NSWindow *teacher, NSWindow *currentRoom, bool choose, cons
             if (!other) for (NSNumber *n in ids) if (CGDisplayMirrorsDisplay(n.unsignedIntValue)==b) other=n.unsignedIntValue;
             if (!other) {
                 NSMutableArray *choices=[ids mutableCopy]; [choices removeObject:@(b)];
-                __block CGDirectDisplayID selection;
-                onMain(^{ selection=pick(choices,ids,@"Wo soll die Lehreransicht bleiben?",@(cancel),nil); });
+                CGDirectDisplayID selection = selectScreen(choices,ids,@"Wo soll die Lehreransicht bleiben?",@(cancel),nil, deadline);
                 if (!selection) { pair->selectionCancelled=true; return strdup("Bildschirmauswahl abgebrochen."); }
                 other=selection;
             }
@@ -495,43 +574,62 @@ static char *prepare(NSWindow *teacher, NSWindow *currentRoom, bool choose, cons
     CGDirectDisplayID follower = CGDisplayMirrorsDisplay(a) == b ? a : CGDisplayMirrorsDisplay(b) == a ? b : 0;
     if (!follower && (CGDisplayIsInMirrorSet(a) || CGDisplayIsInMirrorSet(b)))
         return strdup("Die bestehende Spiegelgruppe lässt sich nicht eindeutig zuordnen.");
-    if (!triple && !target) target=suggested(a,b,teacherID,follower!=0);
-    if (!samePair((RoomDisplays){a,b,follower,ia.hash,ib.hash,false,false,false}))
+    if (!samePair((RoomDisplays){a,b,follower,ia.hash,ib.hash,false,false,false,0}))
         return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
-    *pair = (RoomDisplays){a,b,follower,ia.hash,ib.hash,false,false,false};
+    *pair = (RoomDisplays){a,b,follower,ia.hash,ib.hash,false,false,false,0};
     if (follower) {
         char *error = configure(follower, kCGNullDirectDisplay);
         if (error) return error;
         pair->changedMirroring = true;
     }
     RoomDisplays original = *pair;
-    if (!waitForDisplays(3, ^bool{
+    if (!waitForDisplays(remaining(*deadline, 3), ^bool{
         __block bool screens;
         onMain(^{ screens = screenFor(a) && screenFor(b); });
         return samePair(original) && !CGDisplayIsInMirrorSet(a) && !CGDisplayIsInMirrorSet(b) && screens;
     })) return strdup("Die erweiterten Bildschirme wurden nicht bestätigt.");
-    bool picked = !triple && (!target || choose || (*expected && !*selected));
+    bool picked = !triple && (!target || choose);
     if (picked) {
-        __block CGDirectDisplayID selection;
-        onMain(^{ selection = pick(ids, ids, @(question), @(cancel), currentRoom); });
+        CGDirectDisplayID selection = selectScreen(ids, ids, @(question), @(cancel), currentRoom, deadline);
         target = selection;
         if (!target) { pair->selectionCancelled = true; return strdup("Bildschirmauswahl abgebrochen."); }
     }
     if (!samePair(original)) return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
-    if (target == a) *pair = (RoomDisplays){b,a,follower,ib.hash,ia.hash,original.changedMirroring,false,false};
+    if (target == a) *pair = (RoomDisplays){b,a,follower,ib.hash,ia.hash,original.changedMirroring,false,false,0};
     if (![topologyKey(connected()) isEqual:key]) return strdup("Die angeschlossenen Bildschirme haben sich geändert.");
     pair->topologyIdentity=key.hash;
-    pair->rememberTarget = picked || pickedTriple || *selected;
-    return room_place_teacher(teacher, *pair, false);
+    pair->rememberTarget = picked || pickedTriple;
+    return placeTeacher(teacher, *pair, false, *deadline);
 }
 
-char *room_prepare_selected(NSWindow *teacher, bool choose, const char *question, const char *cancel,
-                            const char *expected, const char *selected, RoomDisplays *pair) {
-    return prepare(teacher,nil,choose,question,cancel,expected,selected,pair);
+char *room_prepare_start(NSWindow *teacher, const char *question, const char *cancel,
+                         const char *noDisplay, const char *openWindow, RoomDisplays *pair, double *deadline) {
+    *pair = (RoomDisplays){0};
+    *deadline = NSProcessInfo.processInfo.systemUptime + 8;
+    NSArray *ids = settledStartDisplays(*deadline);
+    if (!ids) return strdup("Die Bildschirme werden noch erkannt. Bitte erneut starten.");
+    if (ids.count < 2) {
+        __block BOOL open = NO;
+        onMain(^{
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = @(noDisplay);
+            [alert addButtonWithTitle:@(openWindow)];
+            [alert addButtonWithTitle:@(cancel)].keyEquivalent = @"\033";
+            open = [alert runModal] == NSAlertFirstButtonReturn;
+        });
+        if (!open) {
+            pair->selectionCancelled = true;
+            return strdup("Bildschirmauswahl abgebrochen.");
+        }
+        return NULL; // Explicit manual start. Never guess a display after the dialog.
+    }
+    return prepare(teacher,nil,false,question,cancel,ids,pair,deadline);
 }
 
 char *room_prepare_displays(NSWindow *teacher, NSWindow *currentRoom, const char *question, const char *cancel, RoomDisplays *pair) {
-    return prepare(teacher,currentRoom,currentRoom != nil,question,cancel,"","",pair);
+    *pair = (RoomDisplays){0};
+    double deadline = 0;
+    return prepare(teacher,currentRoom,true,question,cancel,connected(),pair,&deadline);
 }
 
 void *room_retain_window(void *window) { return (void *)CFRetain(window); }
