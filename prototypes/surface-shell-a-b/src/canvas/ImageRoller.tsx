@@ -1,105 +1,338 @@
-import { useRef, type CSSProperties, type PointerEvent } from "react";
-import { CaptureUpdateAction as Capture, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
+import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
+import { CaptureUpdateAction as Capture, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { t } from "../i18n";
 import { prepareBoundCover, prepareReveal } from "./canvas-cover-changes";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
-import { imageCoverRectToScene, imagePointToNormalized, rollerRect, type ImageCoverEdge } from "./image-cover";
+import { imageCoverRectToScene, rollerRect, type ImageCoverEdge } from "./image-cover";
+import { rig, pattern, createRoller, rollerSurfaces } from "./roller-render";
+import { rollerFinish, type RollerFinish } from "./roller-material";
+import { cordTravel, movingRollers, rollerAxis } from "./roller-motion";
+import { createCord } from "./roller-cord";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 
 type Pull = {
   id: number;
-  start: number;
   image: Element;
   cover: Element | null;
   mask?: Element;
+  start: number;
   length: number;
+  x: number;
+  y: number;
+  time: number;
+  grip: { x: number; y: number } | null;
   moved?: boolean;
+  canTug: boolean;
+  ready: boolean;
+  loadStart: number;
+  loadSide: number;
 };
 
-export function ImageRoller({ api, image, cover, edge, style, toggle }: {
+export function RollerPreview({
+  image,
+  edge,
+  style,
+  zoom,
+  finish,
+}: {
+  image: Element;
+  edge: ImageCoverEdge;
+  style: CSSProperties;
+  zoom: number;
+  finish: RollerFinish;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = node.current!;
+    createRoller(el)(image.width, image.height, edge, 0, finish);
+    return () => el.replaceChildren();
+  }, [image, edge, finish]);
+  return (
+    <div className="image-roller preview" data-edge={edge} style={style}>
+      <div ref={node} style={{ position: "absolute", inset: 0, transform: "scale(" + zoom + ")" }} />
+      <span>{t("Material bleibt sichtbar")}</span>
+    </div>
+  );
+}
+
+export function ImageRoller({
+  api,
+  image,
+  cover,
+  edge,
+  style,
+  toggle,
+  finish,
+  interactive,
+}: {
+  interactive: boolean;
   api: ExcalidrawImperativeAPI;
   image: Element;
   cover: Element | null;
   edge: ImageCoverEdge;
   style: CSSProperties;
   toggle: ToggleCanvasCover;
+  finish?: RollerFinish;
 }) {
   const removing = useRef(false);
   const pull = useRef<Pull | null>(null);
-  const vertical = edge === "top" || edge === "bottom";
-  const reverse = edge === "right" || edge === "bottom";
+  const animation = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+  const cord = useRef<ReturnType<typeof createCord> | null>(null);
+  const { hardware, turn, axle, span, across, horizontal } = rig(image.width, image.height, edge);
   const zoom = api.getAppState().zoom.value;
-  const length = cover ? (vertical ? cover.height / image.height : cover.width / image.width) : 0;
-  const offset = (reverse ? 1 - length : length) * 100 + "%";
-  function axis(e: PointerEvent) {
-    const p = imagePointToNormalized(image, viewportCoordsToSceneCoords(e, api.getAppState()));
-    return (vertical ? p.y : p.x) * (reverse ? -1 : 1);
+  const length = cover ? (horizontal ? cover.width : cover.height) : 0;
+  const previous = useRef({ length, angle: image.angle });
+  function elastic(extra: number) {
+    const value = extra + "px";
+    root.current?.style.setProperty("--extra", value);
+    rollerSurfaces
+      .get(api)
+      ?.get("roller:" + image.id)
+      ?.style.setProperty("--extra", value);
   }
-  function move(e: PointerEvent) {
-    const g = pull.current;
-    if (!g || g.id !== e.pointerId) return;
-    const delta = axis(e) - g.start;
-    const span = (vertical ? image.height : image.width) * zoom;
-    if (!g.moved && Math.abs(delta) * span < 4) return;
-    g.moved = true;
-    const next = Math.min(1, Math.max(0, g.length + delta));
-    if (next === length) return;
+  const axis = rollerAxis(edge, image.angle);
+  const material = pattern(rollerFinish(finish));
+  useLayoutEffect(() => {
+    const instance = createCord(root.current!);
+    cord.current = instance;
+    return () => {
+      elastic(0);
+      instance.stop();
+      cancelAnimationFrame(animation.current);
+      if (pull.current) movingRollers.delete(api);
+    };
+  }, [api]);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    const along = length - span / 2;
+    const x = horizontal ? (edge === "left" ? along : -along) : 0;
+    const y = horizontal ? across / 2 : edge === "top" ? along : -along;
+    const dx = x * (Math.cos(image.angle) - Math.cos(old.angle)) - y * (Math.sin(image.angle) - Math.sin(old.angle));
+    cord.current?.update(axis, hardware, length - old.length, dx);
+    previous.current = { length, angle: image.angle };
+  }, [length, axis.x, axis.y, hardware, image.angle, span, across, edge, horizontal]);
+
+  function show(g: Pull, next: number) {
+    next = Math.min(span, Math.max(0, next));
+    if (g.length === next) return;
     let scene: readonly Element[] = api.getSceneElements();
     if (!g.mask && !g.cover) scene = prepareBoundCover(g.image, false).apply(scene);
-    const mask = scene.find(el => el.customData?.imageId === image.id && el.customData.role === "image-cover");
+    const mask = scene.find((el) => el.customData?.imageId === image.id && el.customData.role === "image-cover");
     if (!mask) return;
-    // Keep a nonempty native rectangle until release, including a reversal at the stop.
-    const rect = rollerRect(edge, Math.max(next, Math.min(1, 1 / span)));
-    const updated = newElementWith(mask, { ...imageCoverRectToScene(g.image, rect), customData: { ...mask.customData, coverRect: rect } });
+    const rect = rollerRect(edge, Math.max(next / span, Math.min(1, 1 / (span * zoom))));
+    const updated = newElementWith(mask, {
+      ...imageCoverRectToScene(g.image, rect),
+      customData: { ...mask.customData, coverRect: rect },
+    });
     g.mask = updated;
-    api.updateScene({ elements: scene.map(el => el.id === mask.id ? updated : el), captureUpdate: Capture.EVENTUALLY });
+    g.length = next;
+    movingRollers.add(api);
+    api.updateScene({
+      elements: scene.map((el) => (el.id === mask.id ? updated : el)),
+      captureUpdate: Capture.EVENTUALLY,
+    });
   }
-  function finish(e: PointerEvent, cancel = false) {
-    const g = pull.current;
-    if (!g || g.id !== e.pointerId) return;
-    if (!cancel) move(e);
+
+  function commit(g: Pull, cancel = false) {
     pull.current = null;
+    animation.current = 0;
+    movingRollers.delete(api);
     const mask = g.mask;
-    if (!mask) {
-      if (!cancel && !g.moved) toggle(image.id);
-      return;
-    }
+    if (!mask) return;
     const before = [g.image, g.cover ?? newElementWith(mask, { isDeleted: true })];
     const scene = api.getSceneElements();
-    if (cancel) {
-      api.updateScene({ elements: scene.map(el => before.find(old => old.id === el.id) ?? el), captureUpdate: Capture.EVENTUALLY });
+    const open = g.length * zoom <= 2;
+    if (cancel || (open && !g.cover)) {
+      api.updateScene({
+        elements: scene.map((el) => before.find((old) => old.id === el.id) ?? el),
+        captureUpdate: Capture.EVENTUALLY,
+      });
       return;
     }
-    const open = (vertical ? mask.height : mask.width) * zoom <= 2;
-    commitCanvasGesture(api, before, open ? prepareReveal(g.image, mask, false).apply(scene) : scene,
-      { selectedElementIds: {}, selectedGroupIds: {} });
+    commitCanvasGesture(api, before, open ? prepareReveal(g.image, mask, false).apply(scene) : scene, {
+      selectedElementIds: {},
+      selectedGroupIds: {},
+    });
   }
-  return <div className="image-roller" style={{ ...style, "--zoom": zoom, "--gravity": -image.angle + "rad" } as CSSProperties}
-    data-edge={edge} data-cover-id={cover?.id ?? image.id}>
-    <div className="roller-shaft" tabIndex={-1}
-      onPointerEnter={e => { if (e.pointerType === "mouse") e.currentTarget.dataset.hover = ""; }}
-      onPointerLeave={e => { delete e.currentTarget.dataset.hover; }}
-      onPointerDown={e => { if (e.target === e.currentTarget) e.currentTarget.focus({ preventScroll: true }); }}>
-      <button aria-label={t("Abdeckung entfernen")} onPointerDown={() => { removing.current = true; }}
-        onPointerCancel={() => { removing.current = false; }}
-        onClick={e => {
-          // A touch-generated click can land on the newly mounted shaft.
-          if (!e.detail || removing.current) toggle(image.id, { discard: true });
-          removing.current = false;
-        }}>−</button>
+
+  function animate(g: Pull, to: number) {
+    const from = g.length,
+      start = performance.now();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const step = (now: number) => {
+      if (pull.current !== g) return;
+      const p = reduced.matches ? 1 : Math.max(0, Math.min(1, (now - start) / 330));
+      show(g, from + (to - from) * p * p * (3 - 2 * p));
+      if (p === 1) commit(g);
+      else animation.current = requestAnimationFrame(step);
+    };
+    animation.current = requestAnimationFrame(step);
+  }
+
+  function begin(e: PointerEvent) {
+    if (!e.isPrimary || e.button !== 0 || (pull.current && !animation.current)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (animation.current) {
+      cancelAnimationFrame(animation.current);
+      commit(pull.current!);
+    }
+    const grip = (e.target as HTMLElement).closest(".roller-cord") ? cord.current!.grab() : null;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pull.current = {
+      id: e.pointerId,
+      image,
+      cover,
+      start: length,
+      length,
+      x: e.clientX,
+      y: e.clientY,
+      time: e.timeStamp,
+      grip,
+      canTug: !!grip && length > 0,
+      ready: false,
+      loadStart: 0,
+      loadSide: 0,
+    };
+  }
+
+  function move(e: PointerEvent) {
+    const g = pull.current;
+    if (!g || g.id !== e.pointerId || animation.current) return;
+    const dx = (e.clientX - g.x) / zoom,
+      dy = (e.clientY - g.y) / zoom;
+    const down = axis.x * dx + axis.y * dy,
+      side = axis.y * dx - axis.x * dy;
+    if (!g.moved && Math.hypot(g.grip ? side : 0, down) * zoom < 3) return;
+    g.moved = true;
+    if (!g.grip) {
+      elastic(26 * Math.tanh(Math.max(0, g.start + down - span) / 30));
+      show(g, g.start + down);
+      return;
+    }
+    const hx = g.grip.x + dx,
+      hy = g.grip.y + dy;
+    const { travel, taut } = cordTravel(axis, 36 * hardware, hx, hy, g.length - g.start);
+    if (!taut) {
+      g.loadStart = down;
+      g.loadSide = side;
+    }
+    if (travel < -5 || (g.start < span && (travel > 48 || g.start + travel >= span))) g.canTug = false;
+    if (!g.canTug || !taut || travel <= 3) g.ready = false;
+    else if (travel >= 9 && down - g.loadStart > Math.abs(side - g.loadSide)) g.ready = true;
+    const extra =
+      g.start === span && g.canTug && taut
+        ? 6 * (1 - Math.exp(-Math.max(0, travel) / 5)) +
+          (g.ready ? 5 + 15 * Math.tanh(Math.max(0, travel - 9) / 33) : 0)
+        : 26 * Math.tanh(Math.max(0, g.start + travel - span) / 30);
+    root.current!.classList.toggle("ready", g.ready);
+    elastic(extra);
+    show(g, g.start + travel);
+    const rail = g.length - g.start + extra;
+    cord.current!.pull(hx - axis.x * rail, hy - axis.y * rail, Math.max(0.004, (e.timeStamp - g.time) / 1000));
+    g.time = e.timeStamp;
+  }
+  function finishPull(e: PointerEvent, cancel = false) {
+    const g = pull.current;
+    if (!g || g.id !== e.pointerId || animation.current) return;
+    if (!cancel && e.type === "pointerup") move(e);
+    root.current!.classList.remove("ready");
+    elastic(0);
+    if (g.grip) {
+      cord.current!.release(Math.max(0, e.timeStamp - g.time));
+      if (!cancel && (!g.moved || g.ready)) return animate(g, g.start > 0 ? 0 : span);
+    }
+    commit(g, cancel);
+  }
+  return (
+    <div
+      className="image-roller"
+      inert={!interactive}
+      style={style}
+      data-edge={edge}
+      data-cover-id={cover?.id ?? image.id}
+    >
+      <div
+        className="roller-body"
+        style={
+          {
+            width: across,
+            height: span,
+            transform: "translate(-50%,-50%) rotate(" + turn + "rad) scale(" + zoom + ")",
+            "--trim": material.trim,
+            "--hardware": hardware,
+            "--zoom": zoom,
+            "--angle": turn + image.angle + "rad",
+          } as CSSProperties
+        }
+      >
+        <div
+          className="roller-shaft"
+          style={{ bottom: "calc(100% + " + axle + "px)", height: 2 * axle }}
+          tabIndex={-1}
+          onPointerEnter={(e) => {
+            if (e.pointerType === "mouse") e.currentTarget.dataset.hover = "";
+          }}
+          onPointerLeave={(e) => {
+            delete e.currentTarget.dataset.hover;
+          }}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.focus({ preventScroll: true });
+          }}
+        >
+          <button
+            aria-label={t("Abdeckung entfernen")}
+            onPointerDown={() => {
+              removing.current = true;
+            }}
+            onPointerCancel={() => {
+              removing.current = false;
+            }}
+            onClick={(e) => {
+              if (!e.detail || removing.current) toggle(image.id, { discard: true });
+              removing.current = false;
+            }}
+          >
+            −
+          </button>
+        </div>
+        <div
+          className="roller-rail"
+          style={{ top: length }}
+          onPointerDown={begin}
+          onPointerMove={move}
+          onPointerUp={(e) => finishPull(e)}
+          onPointerCancel={(e) => finishPull(e, true)}
+          onLostPointerCapture={(e) => finishPull(e, true)}
+        >
+          <div
+            className="roller-cord"
+            ref={root}
+            style={{ left: horizontal ? (edge === "left" ? "0" : "100%") : "50%" }}
+          >
+            <svg width="1" height="1" aria-hidden="true">
+              <g fill="none" strokeLinecap="round">
+                <path stroke="#896337" strokeWidth={4.3 * hardware} />
+                <path stroke="#c6a575" strokeWidth={3.3 * hardware} />
+                <path stroke="#f4deb2" strokeWidth={2.8 * hardware} strokeDasharray="0.9 3.2" />
+              </g>
+              <circle r={3.7 * hardware} fill="var(--trim)" stroke="#bea16e" strokeWidth="1.5" />
+            </svg>
+            <button
+              className="roller-pull"
+              aria-label={cover ? t("Aufdecken") : t("Abdecken")}
+              onClick={(e) => {
+                if (!e.detail) toggle(image.id);
+              }}
+            >
+              <span />
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
-    <div className="roller-rail" style={vertical ? { top: offset } : { left: offset }}>
-      <button className="roller-pull" aria-label={cover ? t("Aufdecken") : t("Abdecken")}
-        onPointerDown={e => {
-          if (!e.isPrimary || e.button !== 0 || pull.current) return;
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          pull.current = { id: e.pointerId, start: axis(e), image, cover, length };
-        }}
-        onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)}
-        onLostPointerCapture={e => finish(e, true)} onClick={e => { if (!e.detail) toggle(image.id); }} />
-    </div>
-  </div>;
+  );
 }

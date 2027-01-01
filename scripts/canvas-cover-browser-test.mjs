@@ -230,6 +230,8 @@ try {
   });
   await select([]);
   await coverButton.click();
+  await page.getByRole("radio", { name: "Tafelblau", exact: true }).click();
+  await page.getByRole("radio", { name: "Segeltuch", exact: true }).click();
   const mount = await page.evaluate(async () => {
     const { sceneCoordsToViewportCoords } = await import("/@id/@excalidraw/excalidraw");
     const { api } = window.clipFixture;
@@ -243,6 +245,8 @@ try {
   const handle = await pull.boundingBox();
   await page.mouse.move(handle.x + 22, handle.y + 22);
   await page.mouse.down();
+  await page.mouse.move(handle.x + 22, handle.y + 12);
+  await expect(covers).toHaveCount(0);
   await page.mouse.move(handle.x + 150, handle.y + 22, { steps: 6 });
   await page.mouse.up();
   await expect(covers).toHaveCount(1);
@@ -256,7 +260,23 @@ try {
   await button("Auswahl").click();
   await expect(pull).toBeVisible();
   await expect(page.locator('.roller-cloth[data-direction="left"]')).toHaveCount(1);
+  await expect(covers.locator(".roller-drape")).toHaveCSS("background-color","rgb(51, 110, 148)");
+  const pin = await covers.locator(".roller-rod b").first().boundingBox();
+  const roll = await covers.locator(".roller-winding").boundingBox();
   await pull.tap();
+  await expect(covers).toHaveCount(0);
+  await pull.tap();
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>
+    e.customData?.roller===1 && e.customData.coverRect.width===1));
+  assert.ok((await covers.locator(".roller-winding").boundingBox()).width < roll.width);
+  assert.equal((await covers.locator(".roller-rod b").first().boundingBox()).width,pin.width);
+  await expect.poll(()=>pull.evaluate(el=>new DOMMatrix(el.style.transform).m41)).toBeCloseTo(0,1);
+  const closed = await pull.boundingBox();
+  await page.mouse.move(closed.x+22,closed.y+22);
+  await page.mouse.down();
+  await page.mouse.move(closed.x+62,closed.y+22,{steps:5});
+  await expect(page.locator(".roller-cord.ready")).toHaveCount(1);
+  await page.mouse.up();
   await expect(covers).toHaveCount(0);
   await page.locator(".roller-shaft").hover();
   await page.locator(".roller-shaft button").click();

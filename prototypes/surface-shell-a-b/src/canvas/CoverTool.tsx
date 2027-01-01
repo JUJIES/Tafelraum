@@ -1,4 +1,4 @@
-import { ImageRoller } from "./ImageRoller";
+import { ImageRoller, RollerPreview } from "./ImageRoller";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 import { createCanvasElementLookup } from "./canvas-element-lookup";
 import { coverRectForTarget } from "./canvas-cover-geometry";
@@ -245,7 +245,7 @@ export function CoverTool({
       near?.classList.remove("near");
     };
   });
-  const masks = active && !armed ? all.filter((e) => e.customData?.role === "image-cover") : [];
+  const masks = all.filter((e) => e.customData?.role === "image-cover");
   const rollerMasks = new Map(masks.filter(m => m.customData?.roller === 1).map(m => [m.customData!.imageId, m]));
   function hidden(id: string, r: ImageGeometry, edge: string, text: boolean) {
     const offset = text ? (matchMedia("(pointer:coarse)").matches ? 20 : 14) / z : 0;
@@ -477,12 +477,12 @@ export function CoverTool({
         if (existing) toggle(existing);
         else if (g.target.type === "image") {
           const customData = rememberImageCover(g.target.customData, initialImageCoverRect,
-            rollerEdge(g.target, g.start), initialImageCoverRect, 1);
+            rollerEdge(g.target, g.start), initialImageCoverRect, 1, controls.finishStyle);
           change(g.target, newElementWith(g.target, { customData }));
         } else toggleCanvasCover(g.target.id);
       } else return;
       focus(null);
-      done(true, g.moved);
+      done(true, g.moved || g.target?.type === "image");
     } else if (g.original) {
       if (!g.moved && !g.handle) toggle(g.original);
       else if (g.snap) toggleCanvasCover(g.original.id, { reveal: true, snapStart: g.original });
@@ -558,10 +558,7 @@ export function CoverTool({
       onPointerLeave={() => focus(null)}
     >
       {armed && candidate?.type === "image" && !recallImageCover(candidate) ? (
-        <div className="image-roller preview" data-edge={edge} style={{ ...position(candidate), "--zoom": z } as CSSProperties}>
-          <div className="roller-shaft" />
-          <span>{t("Material bleibt sichtbar")}</span>
-        </div>
+        <RollerPreview image={candidate} edge={edge} style={position(candidate)} zoom={z} finish={controls.finishStyle}/>
       ) : armed && candidate && (
         <div
           ref={targetPreview}
@@ -572,17 +569,15 @@ export function CoverTool({
         />
       )}
       {armed && <div className="cover-draft" ref={preview} hidden />}
-      {active &&
-        !armed &&
-        all.map((e) => {
+      {all.map((e) => {
           const d = e.customData;
           const mem = recallImageCover(e);
           if (e.type === "image") {
             const mask = rollerMasks.get(e.id);
-            if (mem?.roller || mask) return <ImageRoller key={e.id} api={api} image={e} cover={mask ?? null}
-              edge={mem?.edge ?? mask!.customData!.coverEdge} style={position(e)} toggle={toggleCanvasCover} />;
+            if (mem?.roller || mask) return <ImageRoller interactive={active && !armed} key={e.id} api={api} image={e} cover={mask ?? null}
+              edge={mem?.edge ?? mask!.customData!.coverEdge} style={position(e)} finish={mem?.finish ?? mask?.customData?.finish} toggle={toggleCanvasCover} />;
           }
-          if (d?.roller === 1) return null;
+          if (!active || armed || d?.roller === 1) return null;
           if (mem || d?.role === "free-tab") {
             const textTab = mem && e.type === "text";
             const r = textTab

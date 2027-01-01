@@ -1,3 +1,4 @@
+import { rollerFinish, type RollerFinish } from "./roller-material.ts";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
 export const imageCoverRole = "image-cover";
@@ -33,6 +34,7 @@ export type ImageCoverEdge = "left" | "right" | "top" | "bottom";
 
 export type ImageCoverMemory = {
   roller?: 1;
+  finish?: RollerFinish;
   closedRect?: ImageCoverRect;
   edge: ImageCoverEdge;
   rect: ImageCoverRect;
@@ -78,6 +80,7 @@ export function rememberImageCover(
   edge: ImageCoverEdge,
   closedRect?: ImageCoverRect,
   roller?: 1,
+  finish?: RollerFinish,
 ) {
   return {
     ...customData,
@@ -85,7 +88,7 @@ export function rememberImageCover(
       ...(closedRect?{closedRect}:{}),edge,
       rect: constrainImageCoverRect(rect),
       version: 1,
-      ...(roller === 1 ? { roller } : {}),
+      ...(roller === 1 ? { roller, finish: rollerFinish(finish) } : {}),
     },
   };
 }
@@ -93,7 +96,7 @@ export function rememberImageCover(
 export function recallImageCover(element: { customData?: Record<string, unknown> }): ImageCoverMemory | null {
   const stored = element.customData?.[imageCoverMemoryKey];
   if (!stored || typeof stored !== "object") return null;
-  const candidate = stored as { roller?: unknown; closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
+  const candidate = stored as { finish?: RollerFinish; roller?: unknown; closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
   if (candidate.version !== 1 || !isImageCoverEdge(candidate.edge) || !candidate.rect || typeof candidate.rect !== "object") {
     return null;
   }
@@ -103,7 +106,7 @@ export function recallImageCover(element: { customData?: Record<string, unknown>
   }
   return {
     ...(candidate.closedRect&&[candidate.closedRect.x,candidate.closedRect.y,candidate.closedRect.width,candidate.closedRect.height].every(isFiniteNumber)?{closedRect:constrainImageCoverRect(candidate.closedRect)}:{}),
-    ...(candidate.roller === 1 ? { roller: 1 as const } : {}),
+    ...(candidate.roller === 1 ? { roller: 1 as const, finish: rollerFinish(candidate.finish) } : {}),
     edge: candidate.edge,
     rect: constrainImageCoverRect(rect as ImageCoverRect),
   };

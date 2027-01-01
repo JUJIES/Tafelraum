@@ -1,3 +1,4 @@
+import { movingRollers } from "../canvas/roller-motion.ts";
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
 import type { WheelState } from '../widgets/wheel/runtime.ts';
 import type { JadeScene } from "./public-projection";
@@ -1043,14 +1044,15 @@ export class RoomCanvasHost {
       if(!this.cameraInspection||defer)return;
       this.cancelInspection();
     }
-    const interval=defer?200:33;
+    const moving = !defer && movingRollers.has(this.api);
+    const interval=defer?200:moving?16:33;
     const elapsed=this.lastInspectionAt===null?0:Math.max(0,Date.now()-this.lastInspectionAt);
     this.cameraInspection=defer;
     this.inspectionTimer=setTimeout(()=>{
       this.inspectionTimer=undefined;
       this.cameraInspection=false;
       this.lastInspectionAt=Date.now();
-      this.inspectChanged();
+      this.inspectChanged(moving ? 0 : undefined);
     },Math.max(0,interval-elapsed));
   }
   private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[]) {

@@ -1,3 +1,4 @@
+import { rollerFinish } from "./roller-material.ts";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { coverPolygonBounds } from "./cover-sweep-geometry.ts";
 export function jadeAnchor(e: ExcalidrawElement, scene: readonly ExcalidrawElement[], knownTarget?: ExcalidrawElement) {
@@ -18,7 +19,7 @@ export function jadeAnchor(e: ExcalidrawElement, scene: readonly ExcalidrawEleme
   const variant = Math.floor((value - Math.floor(value)) * 65536);
   return {
     variant,
-    ...(e.customData!.roller === 1 ? { roller: true } : {}),
+    ...(e.customData!.roller === 1 ? { roller: true, finish: rollerFinish(e.customData!.finish) } : {}),
     free: !!e.customData!.freeFrame,
     shape,
     full,

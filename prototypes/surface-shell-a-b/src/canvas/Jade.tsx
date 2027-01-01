@@ -1,3 +1,5 @@
+import { createRoller, rollerSurfaces } from "./roller-render";
+import { recallImageCover } from "./image-cover";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { CoverSweepGeometry } from "./cover-sweep-geometry";
@@ -249,6 +251,8 @@ export function JadeLayer({
   useLayoutEffect(() => {
     const layer = root.current!,
       nodes = new Map<string, HTMLElement>();
+    if (!projected) rollerSurfaces.set(api,nodes);
+    const rollers = new Map<string, ReturnType<typeof createRoller>>();
     const observer = new IntersectionObserver((entries) =>
       entries.forEach((e) => e.target.classList.toggle("offstage", !e.isIntersecting)),
     );
@@ -259,7 +263,7 @@ export function JadeLayer({
       // Empty boards and ordinary ink need neither layout nor a scene index.
       // Keep the removal pass for the last cover (including its reveal).
       if (!nodes.size && !scene.some(e => !e.isDeleted && e.opacity !== 0
-        && (projected ? projected[e.id] : e.customData?.role === "image-cover"))) return;
+        && (projected ? projected[e.id] : e.customData?.role === "image-cover" || recallImageCover(e)?.roller))) return;
       const state = api.getAppState(), z = state.zoom.value;
       const seen = new Set<string>();
       // Like CoverTool, the mask occupies the same inset as the engine.
@@ -270,6 +274,39 @@ export function JadeLayer({
       for (const e of scene) {
         if (e.isDeleted || e.opacity === 0) continue;
         let a = projected?.[e.id];
+        const memory = !projected && e.type === "image" ? recallImageCover(e) : null;
+        const roller = projected ? a?.roller : e.customData?.roller === 1 && e.customData.role === "image-cover";
+        if (roller || memory?.roller) {
+          const anchor = projected ? a : roller ? jadeAnchor(e, scene, indexed?.get(e.customData?.imageId)) : undefined;
+          const edge = memory?.edge ?? anchor?.direction;
+          const finish = memory?.finish ?? anchor?.finish;
+          if (!edge || !finish) continue;
+          const width = anchor?.width ?? e.width, height = anchor?.height ?? e.height;
+          // A new projected anchor can arrive one paint before the matching
+          // native rectangle. Derive the mount from the displayed edge.
+          const dx = (width-e.width)/2 * (edge==="right"?-1:1);
+          const dy = (height-e.height)/2 * (edge==="bottom"?-1:1);
+          const centre = sceneCoordsToViewportCoords({
+            sceneX: e.x + e.width/2 + dx*Math.cos(e.angle) - dy*Math.sin(e.angle),
+            sceneY: e.y + e.height/2 + dx*Math.sin(e.angle) + dy*Math.cos(e.angle),
+          },state);
+          const id = projected ? e.id : "roller:" + (memory ? e.id : e.customData?.imageId);
+          seen.add(id);
+          let node = nodes.get(id);
+          if (!node) {
+            node = document.createElement("div");
+            nodes.set(id,node);
+            rollers.set(id,createRoller(node));
+            layer.append(node);
+          }
+          const kind = memory ? "roller-open" : "jade-mask roller-cloth";
+          if (node.className !== kind) node.className = kind;
+          if(node.dataset.direction!==edge) node.dataset.direction = edge;
+          Object.assign(node.style,{position:"absolute",left:"0",top:"0",width:width+"px",height:height+"px",
+            transform:"translate("+(centre.x-state.offsetLeft)+"px,"+(centre.y-state.offsetTop)+"px) translate(-50%,-50%) rotate("+e.angle+"rad) scale("+z+")"});
+          rollers.get(id)!(width,height,edge,memory ? 0 : edge==="left"||edge==="right"?e.width:e.height,finish);
+          continue;
+        }
         if (!projected) {
           if (e.customData?.role !== "image-cover") continue;
           const target = indexed?.get(e.customData.imageId);
@@ -335,7 +372,6 @@ export function JadeLayer({
           a.shape,
           a.full,
           a.direction,
-          a.roller,
           a.left,
           a.top,
           a.width,
@@ -348,12 +384,12 @@ export function JadeLayer({
         contour(el, geometry, a, z);
         position(el.firstElementChild as HTMLElement, a);
         el.dataset.direction = a.direction;
-        el.classList.toggle("roller-cloth", !!a.roller);
       }
       for (const [id, el] of nodes)
         if (!seen.has(id)) {
           layout.delete(id);
           nodes.delete(id);
+          rollers.delete(id);
           observer.unobserve(el);
           if (
             !el.classList.contains("roller-cloth") &&
@@ -386,6 +422,7 @@ export function JadeLayer({
     render();
     return () => {
       changed();
+      if (rollerSurfaces.get(api)===nodes) rollerSurfaces.delete(api);
       observer.disconnect();
       layer.replaceChildren();
     };

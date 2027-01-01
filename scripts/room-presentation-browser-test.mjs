@@ -339,6 +339,8 @@ try {
     window.clipFixture.api.updateScene({appState:{selectedElementIds:{},selectedGroupIds:{}}});
   });
   await host.locator('.cover-tool').click();
+  await host.getByRole('radio',{name:'Sand',exact:true}).click();
+  await host.getByRole('radio',{name:'Segeltuch',exact:true}).click();
   const point = await host.evaluate(async () => {
     const {sceneCoordsToViewportCoords} = await import('/@id/@excalidraw/excalidraw');
     const {api} = window.clipFixture;
@@ -360,6 +362,43 @@ try {
   await room.locator('.roller-cloth[data-direction="top"]').waitFor();
   await host.waitForFunction(()=>Object.values(window.clipFixture.room.getPreviewSnapshot().scene.jade).some(a=>a.roller));
   await expect.poll(centrePixel).not.toEqual([18,168,100]);
+  const rail = room.locator('.roller-cloth .roller-hem');
+  const railPosition = locator => locator.evaluate(el => new DOMMatrix(el.style.transform).m42);
+  await expect(rail).toHaveCSS('background-color','rgb(110, 95, 72)');
+  await expect(room.locator('.roller-cloth .roller-winding canvas')).toHaveCount(1);
+  await room.evaluate(()=>{
+    window.railSamples=[];
+    const el=document.querySelector('.roller-cloth .roller-hem');
+    const sample=()=>{
+      if(!window.railSamples)return;
+      window.railSamples.push([performance.now(),new DOMMatrix(el.style.transform).m42]);
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  const control = await host.locator('.roller-rail').boundingBox();
+  const x = control.x + control.width*.25, y = control.y + control.height/2;
+  await host.mouse.move(x,y);
+  await host.mouse.down();
+  let startY=y;
+  for(const fraction of [.85,.25,.65]) {
+    const endY=frameBox.y+frameBox.height*fraction;
+    for(let i=1;i<=12;i++){
+      await host.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+      await host.mouse.move(x,startY+(endY-startY)*i/12);
+    }
+    startY=endY;
+  }
+  await host.mouse.up();
+  const finalLength=await host.evaluate(()=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.roller===1).height);
+  await expect.poll(()=>railPosition(rail)).toBeCloseTo(finalLength,2);
+  await expect.poll(()=>railPosition(host.locator('.student-preview-screen .roller-cloth .roller-hem'))).toBeCloseTo(finalLength,2);
+  const samples = await room.evaluate(()=>{const list=window.railSamples;window.railSamples=null;return list;});
+  const changes = samples.filter(([,v],i)=>i&&samples[i-1][1]!==v);
+  console.log('Room rail',changes.length,'updates in',Math.round(samples.at(-1)[0]-samples[0][0]),'ms across',samples.length,'frames');
+  assert.ok(changes.some(([,v])=>v>finalLength) && changes.some(([,v])=>v<finalLength),
+    "Room follows both directions before settling at the committed length");
+  assert.equal((await imageURL()).length,1);
   await room.reload();
   await room.locator('.roller-cloth[data-direction="top"]').waitFor();
   await expect.poll(centrePixel).not.toEqual([18,168,100]);
@@ -369,11 +408,7 @@ try {
   await host.locator(".roller-shaft").hover();
   await host.locator('.roller-shaft button').click();
   await rollerGrip.waitFor({state:'detached'});
-  await host.evaluate(() => {
-    const {api} = window.clipFixture;
-    const image = api.getSceneElements().find(e => e.type === 'image');
-    api.updateScene({appState:{selectedElementIds:{[image.id]:true},selectedGroupIds:{}}});
-  });
+  await host.mouse.click(point.x,point.y+80);
   await expect(host.locator('.cover-tool')).toHaveAttribute('data-hint','Abdecken');
   await button(host, 'Abdecken').click();
   const jade = room.locator('.jade-layer .jade-mask:not(.leaving)');

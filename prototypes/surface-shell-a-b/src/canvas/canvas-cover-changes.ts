@@ -1,3 +1,4 @@
+import { rollerColors } from "./roller-material";
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry";
@@ -75,7 +76,7 @@ export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElemen
       if (element.id === target.id) {
         customData = discard
           ? forgetImageCover(customData)
-          : rememberImageCover(customData, rect, direction, cover.customData?.closedRect, roller);
+          : rememberImageCover(customData, rect, direction, cover.customData?.closedRect, roller, cover.customData?.finish);
       }
       return newElementWith(element, {
         customData,
@@ -112,7 +113,8 @@ export function prepareBoundCover(target: ExcalidrawElement, reset: boolean) {
   const cover = createCover(target, rect, memory?.roller);
   const preview = newElementWith(cover, {
     groupIds: [coverBundleGroupId(target)],
-    customData: { ...cover.customData, ...(memory?.roller ? { roller: 1 } : {}), coverEdge: direction, coverRect: rect, closedRect: memory?.closedRect ?? rect },
+    ...(memory?.roller ? { backgroundColor: rollerColors[memory.finish!.color], strokeColor: "transparent" } : {}),
+    customData: { ...cover.customData, ...(memory?.roller ? { roller: 1, finish: memory.finish } : {}), coverEdge: direction, coverRect: rect, closedRect: memory?.closedRect ?? rect },
   });
 
   // The target may have moved or disappeared while the sweep was playing.
