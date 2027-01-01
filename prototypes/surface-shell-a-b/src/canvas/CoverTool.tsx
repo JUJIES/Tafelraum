@@ -1,3 +1,4 @@
+import { ImageRoller } from "./ImageRoller";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 import { createCanvasElementLookup } from "./canvas-element-lookup";
 import { coverRectForTarget } from "./canvas-cover-geometry";
@@ -33,6 +34,7 @@ import {
   recallImageCover,
   initialImageCoverRect,
   nearestImageCoverEdge,
+  rollerEdge, rememberImageCover, type ImageCoverEdge,
   type ImageCoverHandle,
   type ImageGeometry,
 } from "./image-cover";
@@ -172,6 +174,7 @@ export function CoverTool({
   const gesture = useRef<Gesture | null>(null);
   const [, refresh] = useState(0);
   const [picked, pick] = useState<string | null>(null);
+  const [edge, setEdge] = useState<ImageCoverEdge>("top");
   const [candidate, focus] = useState<Element | null>(null);
   useLayoutEffect(() => {
     if (!armed) focus(null);
@@ -243,6 +246,7 @@ export function CoverTool({
     };
   });
   const masks = active && !armed ? all.filter((e) => e.customData?.role === "image-cover") : [];
+  const rollerMasks = new Map(masks.filter(m => m.customData?.roller === 1).map(m => [m.customData!.imageId, m]));
   function hidden(id: string, r: ImageGeometry, edge: string, text: boolean) {
     const offset = text ? (matchMedia("(pointer:coarse)").matches ? 20 : 14) / z : 0;
     const dx = edge === "right" ? r.width / 2 : edge === "left" ? -r.width / 2 : 0;
@@ -383,6 +387,7 @@ export function CoverTool({
     if (!g) {
       if (armed) {
         const hit = targetAt(pt);
+        if (hit?.type === "image") setEdge(rollerEdge(hit, pt));
         // A second texture over a closed mask would change its pattern on hover.
         focus(hit?.customData?.role === "image-cover" || (hit && getImageCover(all, hit.id)) ? null : hit);
       }
@@ -470,7 +475,11 @@ export function CoverTool({
       } else if (g.target) {
         const existing = coverFor(g.target);
         if (existing) toggle(existing);
-        else toggleCanvasCover(g.target.id);
+        else if (g.target.type === "image") {
+          const customData = rememberImageCover(g.target.customData, initialImageCoverRect,
+            rollerEdge(g.target, g.start), initialImageCoverRect, 1);
+          change(g.target, newElementWith(g.target, { customData }));
+        } else toggleCanvasCover(g.target.id);
       } else return;
       focus(null);
       done(true, g.moved);
@@ -548,7 +557,12 @@ export function CoverTool({
       }}
       onPointerLeave={() => focus(null)}
     >
-      {armed && candidate && (
+      {armed && candidate?.type === "image" && !recallImageCover(candidate) ? (
+        <div className="image-roller preview" data-edge={edge} style={{ ...position(candidate), "--zoom": z } as CSSProperties}>
+          <div className="roller-shaft" />
+          <span>{t("Material bleibt sichtbar")}</span>
+        </div>
+      ) : armed && candidate && (
         <div
           ref={targetPreview}
           className={"cover-target " + candidate.type}
@@ -563,6 +577,12 @@ export function CoverTool({
         all.map((e) => {
           const d = e.customData;
           const mem = recallImageCover(e);
+          if (e.type === "image") {
+            const mask = rollerMasks.get(e.id);
+            if (mem?.roller || mask) return <ImageRoller key={e.id} api={api} image={e} cover={mask ?? null}
+              edge={mem?.edge ?? mask!.customData!.coverEdge} style={position(e)} toggle={toggleCanvasCover} />;
+          }
+          if (d?.roller === 1) return null;
           if (mem || d?.role === "free-tab") {
             const textTab = mem && e.type === "text";
             const r = textTab

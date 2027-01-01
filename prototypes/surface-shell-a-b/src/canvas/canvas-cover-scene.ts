@@ -67,7 +67,7 @@ export function reconcileCanvasCoverContours(elements: readonly ExcalidrawElemen
     const target = typeof targetId === "string" ? targets.get(targetId) : null;
     if (!target) return element;
     const rect = coverRectForTarget(target, element);
-    if (isShapedCoverTarget(target)) {
+    if (element.customData?.roller !== 1 && isShapedCoverTarget(target)) {
       const geometry = shapedCoverGeometry(target, rect, canvasCoverStrokeWidth(target, rect) / 2);
       if (element.type === "line"
         && Math.abs(element.x - geometry.x) < 0.000001 && Math.abs(element.y - geometry.y) < 0.000001
@@ -113,7 +113,7 @@ export function getImageCoverEdge(element: ExcalidrawElement, rect: ImageCoverRe
   const fallback = storedEdge === "left" || storedEdge === "right" || storedEdge === "top" || storedEdge === "bottom"
     ? storedEdge
     : "right";
-  return nearestImageCoverEdge(rect, fallback);
+  return element.customData?.roller === 1 ? fallback : nearestImageCoverEdge(rect, fallback);
 }
 
 export function isVideoMaterialElement(element: ExcalidrawElement | null | undefined): element is ExcalidrawElement {

@@ -1,3 +1,4 @@
+import { freeCoverContains, freeCoverIntersection } from "../canvas/canvas-cover-geometry.ts";
 import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
@@ -10,7 +11,7 @@ import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidra
 import { createInteractiveMaterialSource, type LiveMaterialStateChange } from "../canvas/interactive-html-live";
 import { imageAnnotationGroupId } from "../canvas/image-annotation-selection";
 import { isErasableInk, withoutTemporaryEraserState } from "../canvas/eraser-policy";
-import { imageCoverBelongsTo } from "../canvas/image-cover";
+import { imageCoverBelongsTo, initialImageCoverRect } from "../canvas/image-cover";
 import { restorePenProfile } from "../canvas/pen-stroke";
 import { LIMITS, parseViewport, sanitizeElement, type CoverTransition, type JsonValue, type PublicElement } from "../../../../shared/live-canvas/protocol";
 import {
@@ -92,9 +93,24 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       const material = materialId ? source.find(element => element.id === materialId && !element.isDeleted) : null;
       if (materialId && !material) throw new Error("Das gezeigte Material ist nicht mehr auf der Fläche.");
       const groupId = material ? imageAnnotationGroupId(material.id) : null;
-      const candidates = material ? source.filter(element => element.id === material.id
+      const free = (e: ExcalidrawElement) => e.customData?.role === "image-cover" && !!e.customData.freeFrame;
+      const candidates = material ? source.filter(element => element.id === material.id || free(element)
         || element.groupIds.includes(groupId!) || imageCoverBelongsTo(element,material.id)) : source;
       const plan = planPublicProjection(candidates);
+      if (material) {
+        plan.elements = plan.elements.flatMap((element): ExcalidrawElement[] => {
+          if (!free(element) || element.type !== "rectangle") return [element];
+          const { empty, ...geometry } = freeCoverIntersection(element, material);
+          if (empty) return [];
+          if (!material.angle && !element.angle) {
+            return [{ ...element, x: Math.max(element.x, material.x), y: Math.max(element.y, material.y),
+              width: geometry.width, height: geometry.height, strokeWidth: 0 }];
+          }
+          return [{ ...element, ...geometry, type: "line", strokeWidth: 0, strokeColor: "transparent",
+            roundness: null, startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null,
+          } as unknown as ExcalidrawElement];
+        });
+      }
       // Keep local hit targets, locks and edit versions in the same snapshot as
       // the pixels, including objects rendered separately by the media layer.
       const selected = structuredClone(plan.elements);
@@ -103,7 +119,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       // annotations from the same source snapshot. Keep the public canvas
       // empty here so no placeholder or duplicate ink obscures the player.
       plan.elements = material && ['audio', 'video', 'youtube'].includes(String(material.customData?.materialKind))
-        ? selected.filter(element => imageCoverBelongsTo(element, material.id)) : selected;
+        ? selected.filter(element => free(element) || imageCoverBelongsTo(element, material.id)) : selected;
       const currentCovers = new Map(plan.elements.filter(element => element.customData?.role === "image-cover")
         .map(element => [element.id, publicCoverFrame(element)!]));
       const coverTransition = previousCovers === undefined
@@ -135,6 +151,14 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       }
       const { convertToExcalidrawElements, exportToBlob, getCommonBounds } = await import("@excalidraw/excalidraw");
       const htmlProjection = await html.read(plan.elements,id=>publicId('element',id));
+      // Fully covered HTML must also leave keyboard navigation. Multiple partial
+      // rectangles stay independent so a gap between them remains interactive.
+      if (htmlProjection.materials.length) {
+        const cloths = source.filter(e => free(e) && !e.isDeleted && e.type === "rectangle");
+        for (const sheet of htmlProjection.materials) {
+          if (cloths.some(mask => freeCoverContains(mask, sheet))) sheet.cover = initialImageCoverRect;
+        }
+      }
       const usedCacheKeys = new Set<string>();
       const usedSourceIds = new Set<string>();
       const assets: PublicProjection["assets"] = [];

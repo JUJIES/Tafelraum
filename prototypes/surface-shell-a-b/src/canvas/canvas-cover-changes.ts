@@ -22,7 +22,7 @@ export function prepareCoverReset(elements: Scene, cover: ExcalidrawElement): Co
   if (!base || !rect) return null;
   return (scene) => scene.map((element) => {
     if (element.id !== cover.id) return element;
-    if (!data.freeFrame && isShapedCoverTarget(base)) return shapedCoverElement(base, rect, element);
+    if (!data.freeFrame && data.roller !== 1 && isShapedCoverTarget(base)) return shapedCoverElement(base, rect, element);
     return newElementWith(element, {
       ...imageCoverRectToScene(base, rect),
       customData: { ...data, coverRect: rect },
@@ -61,7 +61,8 @@ function plainMembers(scene: Scene, target: ExcalidrawElement) {
 }
 
 export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElement, discard: boolean, snapStart?: ExcalidrawElement) {
-  const rect = coverRectForTarget(target, snapStart ?? cover);
+  const roller = cover.customData?.roller === 1 ? 1 : undefined;
+  const rect = roller ? initialImageCoverRect : coverRectForTarget(target, snapStart ?? cover);
   const direction = getImageCoverEdge(cover, rect);
   const groupId = coverBundleGroupId(target);
   const apply: CoverChange = (scene) => {
@@ -74,7 +75,7 @@ export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElemen
       if (element.id === target.id) {
         customData = discard
           ? forgetImageCover(customData)
-          : rememberImageCover(customData, rect, direction, cover.customData?.closedRect);
+          : rememberImageCover(customData, rect, direction, cover.customData?.closedRect, roller);
       }
       return newElementWith(element, {
         customData,
@@ -85,8 +86,8 @@ export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElemen
   return { preview: cover, direction, apply };
 }
 
-function createCover(target: ExcalidrawElement, rect: ImageCoverRect) {
-  if (isShapedCoverTarget(target)) return shapedCoverElement(target, rect);
+function createCover(target: ExcalidrawElement, rect: ImageCoverRect, roller?: 1) {
+  if (!roller && isShapedCoverTarget(target)) return shapedCoverElement(target, rect);
   const shape = isPlainCanvasCoverTarget(target)
     ? canvasCoverShapeForTarget(target)
     : { roundness: null, type: "rectangle" as const };
@@ -108,10 +109,10 @@ export function prepareBoundCover(target: ExcalidrawElement, reset: boolean) {
   const memory = recallImageCover(target);
   const rect = (reset ? memory?.closedRect : undefined) ?? memory?.rect ?? initialImageCoverRect;
   const direction = memory?.edge ?? initialImageCoverEdge;
-  const cover = createCover(target, rect);
+  const cover = createCover(target, rect, memory?.roller);
   const preview = newElementWith(cover, {
     groupIds: [coverBundleGroupId(target)],
-    customData: { ...cover.customData, coverEdge: direction, coverRect: rect, closedRect: memory?.closedRect ?? rect },
+    customData: { ...cover.customData, ...(memory?.roller ? { roller: 1 } : {}), coverEdge: direction, coverRect: rect, closedRect: memory?.closedRect ?? rect },
   });
 
   // The target may have moved or disappeared while the sweep was playing.
@@ -120,7 +121,7 @@ export function prepareBoundCover(target: ExcalidrawElement, reset: boolean) {
     if (!current || !isCoverTarget(current) || getImageCover(scene, target.id)) return scene;
     const groupId = coverBundleGroupId(current);
     const members = plainMembers(scene, current);
-    const restored = isShapedCoverTarget(current)
+    const restored = !memory?.roller && isShapedCoverTarget(current)
       ? shapedCoverElement(current, rect, preview)
       : newElementWith(preview, {
           ...imageCoverRectToScene(current, rect),

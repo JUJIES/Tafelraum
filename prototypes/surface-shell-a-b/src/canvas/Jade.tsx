@@ -309,6 +309,7 @@ export function JadeLayer({
           el = document.createElement("div");
           el.className = "jade-mask";
           if (a.free) el.style.zIndex = "2";
+          if (projected && a.free) el.style.pointerEvents = "auto";
           nodes.set(e.id, el);
           decorate(el);
           layer.append(el);
@@ -323,7 +324,7 @@ export function JadeLayer({
           }
         }
         const signature = [
-          e.type === "line" ? e.version : 0,
+          e.type === "line" ? (projected && a.free ? e.points.join(";") : e.version) : 0,
           e.width,
           e.height,
           e.angle,
@@ -334,6 +335,7 @@ export function JadeLayer({
           a.shape,
           a.full,
           a.direction,
+          a.roller,
           a.left,
           a.top,
           a.width,
@@ -346,6 +348,7 @@ export function JadeLayer({
         contour(el, geometry, a, z);
         position(el.firstElementChild as HTMLElement, a);
         el.dataset.direction = a.direction;
+        el.classList.toggle("roller-cloth", !!a.roller);
       }
       for (const [id, el] of nodes)
         if (!seen.has(id)) {
@@ -353,6 +356,7 @@ export function JadeLayer({
           nodes.delete(id);
           observer.unobserve(el);
           if (
+            !el.classList.contains("roller-cloth") &&
             ((projected && reveal) ||
               (!projected && scene.some((item) => item.id === id && item.customData?.role === "free-tab"))) &&
             !matchMedia("(prefers-reduced-motion: reduce)").matches

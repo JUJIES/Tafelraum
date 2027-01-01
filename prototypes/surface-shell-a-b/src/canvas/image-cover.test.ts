@@ -12,7 +12,7 @@ import {
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
-  nearestImageCoverEdge,
+  rollerEdge, rollerRect, nearestImageCoverEdge,
   recallImageCover,
   rememberImageCover,
   sceneCoverToImageRect,
@@ -212,4 +212,19 @@ test("batch cover changes retain live selection and attach only covers of select
   assert.deepEqual(selectionAfterCoverChange(elements, selected, ["sheet"], true), {});
   assert.deepEqual(selectionAfterCoverChange(elements, selected, "sheet", false), {});
   assert.deepEqual(selectionAfterCoverChange(elements, { other: true }, ["sheet"], false), {});
+});
+
+test("rollers keep their mounted edge on rotated images and when reopened from JSON", () => {
+  for (const edge of ["top", "bottom", "left", "right"] as const) {
+    const rect = rollerRect(edge, .25);
+    const frame = imageCoverRectToScene(image, rect);
+    assert.equal(rollerEdge(image, { x: frame.x + frame.width/2, y: frame.y + frame.height/2 }), edge);
+    assert.deepEqual(rollerRect(edge, 2), initialImageCoverRect);
+    const customData = rememberImageCover({}, initialImageCoverRect, edge, initialImageCoverRect, 1);
+    const saved = JSON.parse(JSON.stringify({ customData }));
+    assert.equal(recallImageCover(saved)?.roller, 1);
+    assert.equal(recallImageCover(saved)?.edge, edge);
+    saved.customData.tafelraumImageCoverMemory.roller = 2;
+    assert.equal(recallImageCover(saved)?.roller, undefined);
+  }
 });

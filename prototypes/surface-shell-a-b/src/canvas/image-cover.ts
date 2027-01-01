@@ -32,6 +32,7 @@ export type ImageCoverHandle =
 export type ImageCoverEdge = "left" | "right" | "top" | "bottom";
 
 export type ImageCoverMemory = {
+  roller?: 1;
   closedRect?: ImageCoverRect;
   edge: ImageCoverEdge;
   rect: ImageCoverRect;
@@ -76,6 +77,7 @@ export function rememberImageCover(
   rect: ImageCoverRect,
   edge: ImageCoverEdge,
   closedRect?: ImageCoverRect,
+  roller?: 1,
 ) {
   return {
     ...customData,
@@ -83,6 +85,7 @@ export function rememberImageCover(
       ...(closedRect?{closedRect}:{}),edge,
       rect: constrainImageCoverRect(rect),
       version: 1,
+      ...(roller === 1 ? { roller } : {}),
     },
   };
 }
@@ -90,7 +93,7 @@ export function rememberImageCover(
 export function recallImageCover(element: { customData?: Record<string, unknown> }): ImageCoverMemory | null {
   const stored = element.customData?.[imageCoverMemoryKey];
   if (!stored || typeof stored !== "object") return null;
-  const candidate = stored as { closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
+  const candidate = stored as { roller?: unknown; closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
   if (candidate.version !== 1 || !isImageCoverEdge(candidate.edge) || !candidate.rect || typeof candidate.rect !== "object") {
     return null;
   }
@@ -100,6 +103,7 @@ export function recallImageCover(element: { customData?: Record<string, unknown>
   }
   return {
     ...(candidate.closedRect&&[candidate.closedRect.x,candidate.closedRect.y,candidate.closedRect.width,candidate.closedRect.height].every(isFiniteNumber)?{closedRect:constrainImageCoverRect(candidate.closedRect)}:{}),
+    ...(candidate.roller === 1 ? { roller: 1 as const } : {}),
     edge: candidate.edge,
     rect: constrainImageCoverRect(rect as ImageCoverRect),
   };
@@ -299,4 +303,19 @@ export function selectionAfterCoverChange(
     if (selected[element.id] || (target !== undefined && selected[target])) ids[element.id] = true;
   }
   return ids;
+}
+
+export function rollerEdge(image: ImageGeometry, point: { x: number; y: number }): ImageCoverEdge {
+  const { x, y } = imagePointToNormalized(image, point);
+  const horizontal = Math.min(x, 1 - x) * image.width;
+  const vertical = Math.min(y, 1 - y) * image.height;
+  if (vertical <= horizontal) return y <= 0.5 ? "top" : "bottom";
+  return x <= 0.5 ? "left" : "right";
+}
+
+export function rollerRect(edge: ImageCoverEdge, fraction: number): ImageCoverRect {
+  const length = clamp(fraction, 0, 1);
+  return edge === "top" || edge === "bottom"
+    ? { x: 0, y: edge === "top" ? 0 : 1 - length, width: 1, height: length }
+    : { x: edge === "left" ? 0 : 1 - length, y: 0, width: length, height: 1 };
 }

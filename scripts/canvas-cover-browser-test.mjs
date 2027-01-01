@@ -228,7 +228,43 @@ try {
       { clientX: 440, clientY: 460 },
     );
   });
-  await select([0]);
+  await select([]);
+  await coverButton.click();
+  const mount = await page.evaluate(async () => {
+    const { sceneCoordsToViewportCoords } = await import("/@id/@excalidraw/excalidraw");
+    const { api } = window.clipFixture;
+    const image = api.getSceneElements()[0];
+    return sceneCoordsToViewportCoords({ sceneX: image.x + 5, sceneY: image.y + image.height / 2 }, api.getAppState());
+  });
+  await page.touchscreen.tap(mount.x, mount.y);
+  const pull = page.locator('.image-roller[data-edge="left"] .roller-pull');
+  await expect(pull).toBeVisible();
+  await expect(covers).toHaveCount(0);
+  const handle = await pull.boundingBox();
+  await page.mouse.move(handle.x + 22, handle.y + 22);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 150, handle.y + 22, { steps: 6 });
+  await page.mouse.up();
+  await expect(covers).toHaveCount(1);
+  await page.evaluate(() => window.clipFixture.port.undo());
+  await expect(covers).toHaveCount(0);
+  await expect(pull).toBeVisible();
+  await page.evaluate(() => window.clipFixture.port.redo());
+  await expect(covers).toHaveCount(1);
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await page.reload();
+  await button("Auswahl").click();
+  await expect(pull).toBeVisible();
+  await expect(page.locator('.roller-cloth[data-direction="left"]')).toHaveCount(1);
+  await pull.tap();
+  await expect(covers).toHaveCount(0);
+  await page.locator(".roller-shaft").hover();
+  await page.locator(".roller-shaft button").click();
+  await expect(pull).toHaveCount(0);
+  console.log("Touch mounting, partial pull, undo/redo and PDF roller reload passed");
+  // Reselect the exposed sheet through the canvas after the archive reload.
+  await page.mouse.click(mount.x + 120, mount.y);
+  await expect(coverButton).toHaveAttribute("data-hint", "Abdecken");
   await coverButton.click();
   await expect(covers).toHaveCount(1);
   await page.locator(".cover-face").click();

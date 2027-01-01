@@ -18,6 +18,7 @@ export function jadeAnchor(e: ExcalidrawElement, scene: readonly ExcalidrawEleme
   const variant = Math.floor((value - Math.floor(value)) * 65536);
   return {
     variant,
+    ...(e.customData!.roller === 1 ? { roller: true } : {}),
     free: !!e.customData!.freeFrame,
     shape,
     full,

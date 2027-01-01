@@ -252,3 +252,77 @@
   color: var(--text);
   font: 600 11px/14px system-ui;
 }
+
+.image-roller {
+  position: absolute;
+  pointer-events: none;
+  --size: calc(12px * var(--zoom));
+  --axis: to bottom;
+}
+.image-roller.preview span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  font: 500 13px system-ui;
+  background: #193e38ed;
+  border-radius: 12px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.roller-rail, .roller-shaft {
+  position: absolute;
+  width: 100%;
+  height: var(--size);
+  border-radius: 999px;
+  background: linear-gradient(var(--axis), #153f36, #69a899 27%, #255e54 60%, #10342e);
+  box-shadow: 0 2px 5px #142b2544;
+}
+.roller-shaft { bottom: 100%; pointer-events: auto; }
+.preview .roller-shaft { pointer-events: none; }
+.roller-rail { height: calc(var(--size) * .5); transform: translateY(-50%); }
+.image-roller[data-edge="bottom"] .roller-shaft { top: 100%; }
+.image-roller:is([data-edge="left"],[data-edge="right"]) {
+  --axis: to right;
+}
+.image-roller:is([data-edge="left"],[data-edge="right"]) .roller-shaft {
+  height: 100%; width: var(--size); bottom: auto; right: 100%;
+}
+.image-roller[data-edge="right"] .roller-shaft { left: 100%; }
+.image-roller:is([data-edge="left"],[data-edge="right"]) .roller-rail {
+  height: 100%; width: calc(var(--size) * .5); transform: translateX(-50%);
+}
+.cover-input .roller-shaft button {
+  position: absolute;
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 24px; height: 24px; border-radius: 50%;
+  background: white; color: #233d35; box-shadow: 0 2px 6px #0003;
+  opacity: 0; cursor: pointer; pointer-events: none;
+}
+.roller-shaft:is(:hover, :focus-within, [data-hover]) button { opacity: 1; pointer-events: auto; }
+.cover-input .roller-pull {
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 44px; height: 44px;
+  transform: translate(-50%, -50%) rotate(var(--gravity)) translateY(calc(24px * var(--zoom)));
+  pointer-events: auto;
+  cursor: grab;
+}
+.roller-pull:active { cursor: grabbing; }
+.roller-pull::before, .roller-pull::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%,-50%) scale(var(--zoom));
+  box-shadow: 0 2px 4px #0004;
+}
+.roller-pull::before {
+  width: 3px; height: 24px; background: #c6a363;
+  transform-origin: bottom; transform: translate(-50%,-100%) scale(var(--zoom));
+}
+.roller-pull::after {
+  width: 33px; height: 13px;
+  border-radius: 7px; border: 1px solid #d5b87d;
+  background: linear-gradient(#426b61,#173932);
+}

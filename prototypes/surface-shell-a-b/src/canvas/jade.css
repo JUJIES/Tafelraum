@@ -106,3 +106,18 @@
     inset 0 0 0 var(--rim) #89eed0bf,
     inset 0 0 5px #84ffdb70;
 }
+
+.jade-mask.roller-cloth::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: repeating-linear-gradient(90deg, #fff1 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(#001e1814 0 1px, transparent 1px 3px);
+  box-shadow: inset 0 0 10px #092d27aa;
+  pointer-events: none;
+}
+.jade-mask.roller-cloth[data-direction="top"]::before { border-top: 5px solid #194a40; }
+.jade-mask.roller-cloth[data-direction="bottom"]::before { border-bottom: 5px solid #194a40; }
+.jade-mask.roller-cloth[data-direction="left"]::before { border-left: 5px solid #194a40; }
+.jade-mask.roller-cloth[data-direction="right"]::before { border-right: 5px solid #194a40; }

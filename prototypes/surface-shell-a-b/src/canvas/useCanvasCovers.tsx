@@ -105,7 +105,7 @@ export function useCanvasCovers(
           ? prepareReveal(image, existingCover, discard, snapStart)
           : prepareBoundCover(image, reset);
         changes.push(change.apply);
-        if (reduceMotion) continue;
+        if (reduceMotion || change.preview.customData?.roller === 1) continue;
         const frame = getImageCoverFrame(image, change.preview, api.getAppState(), rootRef.current, true);
         if (frame) {
           (existingCover ? reveals : feedbacks).push({

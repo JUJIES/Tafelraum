@@ -174,6 +174,55 @@ try {
   };
   await expect.poll(centrePixel).toEqual([255,0,255]);
 
+  // A free mask is clipped to the selected material without becoming its annotation.
+  await host.evaluate(async () => {
+    const {api} = window.clipFixture;
+    const {convertToExcalidrawElements} = await import('/@id/@excalidraw/excalidraw');
+    const material = api.getSceneElements().find(e => e.customData?.materialKind === 'interactive-html');
+    const {x,y,width,height} = material;
+    const frame = {x:x-width/4,y,width,height,angle:0};
+    const [mask] = convertToExcalidrawElements([{type:'rectangle',...frame,roughness:0,roundness:null,
+      strokeWidth:1,strokeColor:'#255e54',backgroundColor:'#255e54',fillStyle:'solid',
+      customData:{role:'image-cover',freeFrame:frame,coverRect:{x:0,y:0,width:1,height:1},coverEdge:'top'}}]);
+    api.updateScene({elements:[...api.getSceneElements(),mask]});
+  });
+  const freeMask = room.locator('.jade-mask:not(.leaving)');
+  await freeMask.waitFor();
+  await host.evaluate(() => {
+    const {api,room} = window.clipFixture;
+    room.showMaterial(api.getSceneElements().find(e => e.customData?.materialKind === "interactive-html").id,'Synthetic worksheet');
+  });
+  await host.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='material');
+  await expect.poll(async()=> (await freeMask.boundingBox())?.width / (await iframe.boundingBox()).width).toBeCloseTo(.75,1);
+  await expect.poll(centrePixel).not.toEqual([255,0,255]);
+  const content = iframe.contentFrame().locator('main');
+  await content.evaluate(el => document.addEventListener('pointerdown',()=>el.dataset.hit='yes',true));
+  await room.mouse.click(720,500);
+  assert.equal(await content.getAttribute('data-hit'),null);
+  const surface = await iframe.boundingBox();
+  await room.mouse.click(surface.x + surface.width * .9, surface.y + surface.height / 2);
+  await expect(content).toHaveAttribute('data-hit','yes');
+  await host.evaluate(async () => {
+    const {api} = window.clipFixture;
+    const {newElementWith} = await import('/@id/@excalidraw/excalidraw');
+    api.updateScene({elements:api.getSceneElements().map(e => {
+      if (!e.customData?.freeFrame) return e;
+      const frame = {...e.customData.freeFrame,x:e.x+e.width/4};
+      return newElementWith(e,{x:frame.x,customData:{...e.customData,freeFrame:frame}});
+    })});
+  });
+  await expect(worksheet).toHaveAttribute('inert','');
+  await expect(iframe).toBeHidden();
+  await host.evaluate(() => {
+    const {api,room} = window.clipFixture;
+    const material = api.getSceneElements().find(e => e.customData?.materialKind === "interactive-html");
+    const {x,y,width,height} = material;
+    api.updateScene({elements:api.getSceneElements().filter(e => !e.customData?.freeFrame),appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{}}});
+    room.showClip({id:'html-cover',number:8,x,y,width,height});
+  });
+  await freeMask.waitFor({state:'detached'});
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+
   await button(host, 'Abdecken').click();
   await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
   assert.equal(await iframe.isVisible(), false);
@@ -243,7 +292,7 @@ try {
   await expect.poll(() => iframe.contentFrame().locator('main').evaluate(() => window.scrollY)).toBe(380);
   console.log(engine.name()+': returning to a worksheet waits for its new document and restores the clip offset.');
 
-  await room.evaluate(() => {
+  const trackRoomRasters = () => {
     const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
     window.roomRasterURLs = new Set();
     URL.createObjectURL = blob => {
@@ -255,7 +304,9 @@ try {
       revoke(url);
       window.roomRasterURLs.delete(url);
     };
-  });
+  };
+  await room.addInitScript(trackRoomRasters);
+  await room.evaluate(trackRoomRasters);
   const raster = await host.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -285,10 +336,45 @@ try {
   const imageURL = () => room.evaluate(() => [...window.roomRasterURLs]);
   await expect.poll(centrePixel).toEqual([18,168,100]);
   await host.evaluate(() => {
+    window.clipFixture.api.updateScene({appState:{selectedElementIds:{},selectedGroupIds:{}}});
+  });
+  await host.locator('.cover-tool').click();
+  const point = await host.evaluate(async () => {
+    const {sceneCoordsToViewportCoords} = await import('/@id/@excalidraw/excalidraw');
+    const {api} = window.clipFixture;
+    const image = api.getSceneElements()[0];
+    return sceneCoordsToViewportCoords({sceneX:image.x+image.width/2,sceneY:image.y+4},api.getAppState());
+  });
+  await host.mouse.move(point.x,point.y);
+  await host.locator('.image-roller.preview[data-edge="top"]').waitFor();
+  await host.mouse.click(point.x,point.y);
+  const rollerGrip = host.locator('.roller-pull');
+  await rollerGrip.waitFor();
+  await expect(room.locator('.roller-cloth')).toHaveCount(0);
+  const rollerGripBox = await rollerGrip.boundingBox();
+  const frameBox = await host.locator('.image-roller').boundingBox();
+  await host.mouse.move(rollerGripBox.x+22,rollerGripBox.y+22);
+  await host.mouse.down();
+  await host.mouse.move(rollerGripBox.x+22,rollerGripBox.y+22+frameBox.height*.55,{steps:8});
+  await host.mouse.up();
+  await room.locator('.roller-cloth[data-direction="top"]').waitFor();
+  await host.waitForFunction(()=>Object.values(window.clipFixture.room.getPreviewSnapshot().scene.jade).some(a=>a.roller));
+  await expect.poll(centrePixel).not.toEqual([18,168,100]);
+  await room.reload();
+  await room.locator('.roller-cloth[data-direction="top"]').waitFor();
+  await expect.poll(centrePixel).not.toEqual([18,168,100]);
+  await rollerGrip.tap();
+  await room.locator('.roller-cloth').waitFor({state:'detached'});
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  await host.locator(".roller-shaft").hover();
+  await host.locator('.roller-shaft button').click();
+  await rollerGrip.waitFor({state:'detached'});
+  await host.evaluate(() => {
     const {api} = window.clipFixture;
     const image = api.getSceneElements().find(e => e.type === 'image');
     api.updateScene({appState:{selectedElementIds:{[image.id]:true},selectedGroupIds:{}}});
   });
+  await expect(host.locator('.cover-tool')).toHaveAttribute('data-hint','Abdecken');
   await button(host, 'Abdecken').click();
   const jade = room.locator('.jade-layer .jade-mask:not(.leaving)');
   await jade.waitFor();

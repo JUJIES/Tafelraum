@@ -1,5 +1,5 @@
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed.ts";
-import { constrainImageCoverRect, sceneCoverToImageRect, type ImageCoverRect, type ImageGeometry } from "./image-cover.ts";
+import { imagePointToNormalized, constrainImageCoverRect, sceneCoverToImageRect, type ImageCoverRect, type ImageGeometry } from "./image-cover.ts";
 import { canvasCoverShapeForTarget, isPlainCanvasCoverTarget, type CanvasCoverElement } from "./canvas-cover-target.ts";
 
 type Point = readonly [number, number];
@@ -103,7 +103,33 @@ export function shapedCoverGeometry(target: ShapedTarget, rect: ImageCoverRect, 
   const right = aperture.x + aperture.width === 1 ? width + outset : (aperture.x + aperture.width) * width;
   const top = aperture.y === 0 ? -outset : aperture.y * height;
   const bottom = aperture.y + aperture.height === 1 ? height + outset : (aperture.y + aperture.height) * height;
-  let polygon = shapeOutline(target, outset);
+  return clippedContour(target, shapeOutline(target, outset), left, right, top, bottom);
+}
+
+function materialCornersInCover(cover: ImageGeometry, material: ImageGeometry) {
+  const cos = Math.cos(material.angle), sin = Math.sin(material.angle);
+  return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v]): Point => {
+    const dx = u * material.width / 2, dy = v * material.height / 2;
+    const point = imagePointToNormalized(cover, {
+      x: material.x + material.width / 2 + dx * cos - dy * sin,
+      y: material.y + material.height / 2 + dx * sin + dy * cos,
+    });
+    return [point.x * cover.width, point.y * cover.height];
+  });
+}
+
+export function freeCoverContains(cover: ImageGeometry, material: ImageGeometry) {
+  return materialCornersInCover(cover, material).every(([x,y]) =>
+    x >= -1e-6 && y >= -1e-6 && x <= cover.width + 1e-6 && y <= cover.height + 1e-6);
+}
+
+/** Clip just the visible cloth in its own coordinate system. Never attach it to the material. */
+export function freeCoverIntersection(cover: ImageGeometry, material: ImageGeometry) {
+  return clippedContour(cover, materialCornersInCover(cover, material), 0, cover.width, 0, cover.height);
+}
+
+function clippedContour(target: ImageGeometry, polygon: Point[], left: number, right: number, top: number, bottom: number) {
+  const width = Math.abs(target.width), height = Math.abs(target.height);
   polygon = clipHalfPlane(polygon, 0, left, true);
   polygon = clipHalfPlane(polygon, 0, right, false);
   polygon = clipHalfPlane(polygon, 1, top, true);
