@@ -3,7 +3,7 @@ import { EyeOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { CoverEye } from "../ToolbarIcons";
+import { RollerGlyph } from "../ToolbarIcons";
 import { t, useUiLocale } from "../i18n";
 import { desktopCoverShortcutDecision } from "../tool-shortcuts";
 import type { CanvasTool } from "./canvas-port";
@@ -158,7 +158,7 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
           });
         }}
       >
-        <CoverEye closed={!reveal} />
+        <RollerGlyph raised={!!reveal} />
         {count > 1 && <span className="cover-count" aria-hidden="true">{count}</span>}
       </button>
       {c.menu &&

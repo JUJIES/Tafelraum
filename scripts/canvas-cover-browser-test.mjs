@@ -47,7 +47,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
-  const eye = page.locator(".cover-tool");
+  const coverButton = page.locator(".cover-tool");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const covers = page.locator(".jade-layer .jade-mask:not(.leaving)");
   const key = (type) =>
@@ -61,15 +61,29 @@ try {
     await key("keyup");
   };
   await page.goto(origin + "/?dev=1");
-  await expect(eye).toBeEnabled();
-  const icon = eye.locator("svg.cover-eye");
+  await expect(coverButton).toBeEnabled();
+  const group = page.locator(".toolbar .tool-group");
+  await expect(group.locator('[data-tool="shape"] + .laser-tool-wrap + .cover-tool + .live-clip-tool')).toHaveCount(1);
+  // Moving the camera between groups must preserve the centre of its animated lens.
+  await expect(group.locator(".camera circle").first()).toHaveCSS("transform-box", "fill-box");
+  const icon = coverButton.locator("svg.roller-gesture");
   await expect(icon).toBeVisible();
-  const slash = icon.locator(".slash");
-  await expect(slash).toHaveAttribute("opacity", "1");
+  await expect(icon).toHaveAttribute("data-raised", "false");
+  await icon.hover();
+  await expect.poll(() => icon.evaluate(svg =>
+    svg.getAnimations({ subtree: true }).map(animation => animation.effect.target.dataset.part).sort(),
+  )).toEqual(["bar", "handle", "sheet", "sleeve", "wrap"]);
+  await page.mouse.move(440, 300);
+  await expect.poll(() => icon.evaluate(svg => svg.getAnimations({ subtree: true }).length)).toBe(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await icon.hover();
+  await page.waitForTimeout(210);
+  assert.equal(await icon.evaluate(svg => svg.getAnimations({ subtree: true }).length), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await press();
-  await expect(eye).toHaveAttribute("aria-pressed", "true");
+  await expect(coverButton).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".toolbar-items [aria-pressed=true]")).toHaveCount(1);
-  await expect.poll(() => eye.evaluate(button => {
+  await expect.poll(() => coverButton.evaluate(button => {
     const strip = document.querySelector(".tool-indicator").getBoundingClientRect();
     const box = button.getBoundingClientRect();
     return strip.width > strip.height
@@ -81,8 +95,8 @@ try {
   await page.mouse.move(790, 480, { steps: 5 });
   await page.mouse.up();
   await expect(covers).toHaveCount(1);
-  await expect(eye).toHaveAccessibleName("Aufdecken");
-  await expect(slash).toHaveAttribute("opacity", "0");
+  await expect(coverButton).toHaveAccessibleName("Aufdecken");
+  await expect(icon).toHaveAttribute("data-raised", "true");
   // The mask extends slightly past the native stroke for antialiasing.
   // Its centre and the actual hit target must move together during the slide.
   for (const selector of [".archive-toggle", ".archive-edge"]) {
@@ -138,23 +152,23 @@ try {
       });
     }, indices);
   await select([0, 2]);
-  await expect(eye).toContainText("2");
+  await expect(coverButton).toContainText("2");
   await press();
   await expect(covers).toHaveCount(2);
-  await expect(eye).toHaveAttribute("aria-label", "Aufdecken");
+  await expect(coverButton).toHaveAttribute("aria-label", "Aufdecken");
   await press();
   await expect(covers).toHaveCount(0);
   await expect(page.locator(".cover-tab")).toHaveCount(2);
-  await eye.click({ button: "right" });
+  await coverButton.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Alle wieder abdecken" }).click();
   await expect(covers).toHaveCount(2);
   await select([]);
-  await expect(eye).toHaveAttribute("aria-label", "Abdecken");
+  await expect(coverButton).toHaveAttribute("aria-label", "Abdecken");
   const mask = covers.first();
   const box = await mask.boundingBox();
   const pane = await mask.locator(".jade-pane").elementHandle();
   await key("keydown");
-  await expect(eye).toHaveAttribute("aria-pressed", "true");
+  await expect(coverButton).toHaveAttribute("aria-pressed", "true");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
   await expect(page.locator(".cover-target")).toHaveCount(0);
   assert.ok(await pane.evaluate((el) => el.isConnected), "Hover preserves the original light animation");
@@ -163,7 +177,7 @@ try {
   await page.mouse.click(box.x + 50, box.y + 50);
   await key("keyup");
   await expect(covers).toHaveCount(2);
-  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await expect(coverButton).toHaveAttribute("aria-pressed", "false");
   await page.locator(".cover-face").first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Abdeckung entfernen" }).click();
   await expect(covers).toHaveCount(1);
@@ -175,7 +189,7 @@ try {
   );
   console.log("Batch reveal, reset, held shortcut, stable hover and removal passed");
   await button("Lange Textbox").click();
-  await eye.click();
+  await coverButton.click();
   await expect(covers).toHaveCount(1);
   await page.locator(".cover-face").click();
   await page.locator(".cover-tab.text-tab").click();
@@ -215,7 +229,7 @@ try {
     );
   });
   await select([0]);
-  await eye.click();
+  await coverButton.click();
   await expect(covers).toHaveCount(1);
   await page.locator(".cover-face").click();
   await expect(covers).toHaveCount(0);
@@ -231,7 +245,7 @@ try {
   const input = frame.frameLocator("iframe").getByLabel("Antwort");
   await input.fill("42");
   await select([0]);
-  await eye.click();
+  await coverButton.click();
   await expect(frame).toHaveClass(/is-fully-covered/);
   await expect(covers).toHaveCount(1);
   await page.locator(".cover-face").click();
@@ -258,7 +272,7 @@ try {
   });
   await expect(input).toBeVisible();
   await select([0]);
-  await eye.click();
+  await coverButton.click();
   await expect(frame).toHaveClass(/is-fully-covered/);
   await page.locator(".cover-face").click();
   await expect(input).toBeVisible();
@@ -272,14 +286,14 @@ try {
       .map((el, i) => ({ ...el, type: i ? "diamond" : "ellipse", roundness: null, version: el.version + 1 }));
     api.updateScene({ elements: shapes, appState: { selectedElementIds: { [shapes[0].id]: true } } });
   });
-  await eye.click();
+  await coverButton.click();
   await expect(covers).toHaveCount(1);
   await select([0, 1]);
-  await expect(eye).toContainText("2");
-  await eye.click();
+  await expect(coverButton).toContainText("2");
+  await coverButton.click();
   await expect(covers).toHaveCount(2);
   await expect(page.locator(".jade-layer .shaped")).toHaveCount(2);
-  await eye.click();
+  await coverButton.click();
   await expect(covers).toHaveCount(0);
   await page.evaluate(() => window.clipFixture.port.undo());
   await expect(covers).toHaveCount(2);

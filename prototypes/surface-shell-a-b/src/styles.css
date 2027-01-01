@@ -4186,7 +4186,7 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   flex: 1;
   min-width: 0;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior: contain;
@@ -4503,19 +4503,26 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   border-radius: 7px;
 }
 
-.toolbar .tool-group > :is(:nth-child(3), :nth-child(6)) { margin-left: 6px; }
-:root:is([data-toolbar="left"], [data-toolbar="right"]) .toolbar .tool-group > :is(:nth-child(3), :nth-child(6)) {
-  margin: 6px 0 0;
+/* Keep the icon and its gesture layer aligned. The active-state transform
+   remains independent of this scale and the 48px button stays fixed. */
+.toolbar :is(.toolbar-items button, .toolbar-visibility-button, .toolbar-overflow-button, .drag-handle)
+  > :is(svg, .fluent-toolbar-icon, .fluent-shape-icon, .tool-ink-icon) {
+  scale: 1.08;
+}
+
+.toolbar .tool-group > :is([data-tool="pen"], [data-tool="text"], .laser-tool-wrap) { margin-left: 10px; }
+:root:is([data-toolbar="left"], [data-toolbar="right"]) .toolbar .tool-group > :is([data-tool="pen"], [data-tool="text"], .laser-tool-wrap) {
+  margin: 10px 0 0;
 }
 /* Let the dividers share the remaining space before paging the strip. */
 @container teacher-dock (max-width: 914px) {
   .toolbar-items { gap: 0; }
-  .toolbar .tool-group > :is(:nth-child(3), :nth-child(6)) { margin-left: 0; }
+  .toolbar .tool-group > :is([data-tool="pen"], [data-tool="text"], .laser-tool-wrap) { margin-left: 0; }
 }
 
 @container teacher-side (max-height: 914px) {
   .toolbar-items { gap: 0; }
-  :root:is([data-toolbar="left"], [data-toolbar="right"]) .toolbar .tool-group > :is(:nth-child(3), :nth-child(6)) {
+  :root:is([data-toolbar="left"], [data-toolbar="right"]) .toolbar .tool-group > :is([data-tool="pen"], [data-tool="text"], .laser-tool-wrap) {
     margin-top: 0;
   }
 }

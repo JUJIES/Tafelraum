@@ -96,11 +96,10 @@ Diese Zustände werden nicht in die erste A/B-Frage gemischt.
 - sekundäres Unterrichtsdatum aus den Lesson-Metadaten in der Kopfzeile;
 - bei normaler Speicherung kein dauerhafter Speicherstatus; bei Verzögerung oder Problem die zustandsabhängige Archivmeldung;
 - dominante freie Arbeitsfläche;
-- Werkzeuggruppe mit Hand, Auswahl, Stift, Marker, Radierer, Text und Form;
+- Werkzeuggruppe mit Hand, Auswahl, Stift, Marker, Radierer, Text, Form, Zeiger, Abdecken und Clip aufnehmen;
 - ausschließlich die Tafelraum-Werkzeuggruppe; die native Excalidraw-Werkzeugleiste und deren responsive Varianten bleiben in jedem Viewport, Theme und Vollbildzustand unsichtbar;
-- Hand und Auswahl, Stift, Marker und Radierer, dann Text und Form
 - Material, optional Apps und Widgets als Einfügeaktionen
-- Zeiger und Clip aufnehmen, dann Inhalt finden, Stundennotizen, Rückgängig und Wiederholen
+- Inhalt finden, Stundennotizen, Rückgängig und Wiederholen
 - Vollbild als globale Aktion rechts in der Kopfzeile;
 - Transport-Illustration aus `test-materials/means-of-transport/assets/transport_set.png` als ein Bildobjekt;
 - vorbereitete Leitfrage `Which means of transport is best for a holiday?`;
@@ -251,9 +250,9 @@ Ein Klick zentriert das Bild unabhängig vom Fokuszustand mit einer ruhigen Kame
 
 ### Abdecken und Aufdecken mit Jade (V8)
 
-Das animierte Auge mit vier offenen Rahmenecken unterscheidet die Abdeckung vom Bildfokus. Durchgestrichen steht es für `Abdecken`, offen für `Aufdecken`. An allen Dockseiten zeigt der Tooltip auch Aktionsname und Tastenkürzel.
+Das Rollo-Symbol unterscheidet die Abdeckung vom Auge für den Bildfokus. Die lange Bahn steht für `Abdecken`, die kurze für `Aufdecken`. Die Achse bleibt fest. Beim Aufrollen wächst die Walze und die Stofffarbe läuft von oben über ihre Vorderseite. Der Griff pendelt kurz nach. Bei reduzierter Bewegung bleibt die jeweilige Stellung statisch. An allen Dockseiten zeigt der Tooltip auch Aktionsname und Tastenkürzel.
 
-Die zentrale Augenaktion in der Werkzeugleiste und `^` bedienen dieselbe Auswahl. Bei gemischter Auswahl werden zuerst alle geeigneten Objekte abgedeckt. Der nächste Aufruf deckt sie gemeinsam auf. Umschalt-Klick erweitert die Auswahl. Texteingaben und offene Dialoge behalten ihre Tastaturbedienung.
+Der Abdeckbutton in der Werkzeugleiste und `^` bedienen dieselbe Auswahl. Bei gemischter Auswahl werden zuerst alle geeigneten Objekte abgedeckt. Der nächste Aufruf deckt sie gemeinsam auf. Umschalt-Klick erweitert die Auswahl. Texteingaben und offene Dialoge behalten ihre Tastaturbedienung.
 
 Ohne Auswahl aktiviert die Aktion den Augencursor. Ein Klick bindet die Abdeckung ans Objekt. Ziehen erzeugt eine unabhängige rechteckige Fläche, auch über mehreren Materialien. Gedrücktes `^` erlaubt mehrere Aktionen. Escape beendet das Werkzeug. Im Auswahlmodus öffnet ein Klick auf Jade die Abdeckung. Eine kleine Lasche stellt sie wieder her. Überdeckte Laschen bleiben verborgen. Rechtsklick auf das Werkzeug bietet `Alle wieder abdecken`. Über das Kontextmenü einer gebundenen Abdeckung lässt sie sich dauerhaft entfernen. Eine freie Abdeckung lässt sich mit Entf löschen.
 
@@ -434,7 +433,7 @@ Die Abdeckung folgt der kreisförmigen Bildkontur einschließlich adaptivem Radi
 
 **Abdeckprüfung 10. Oktober 2026:** 276 allgemeine App-Tests, 85 Live-Tests und Typprüfung erfolgreich; drei zusätzliche Geometrietests sichern Kreisradius, gerade Aufdeckkante und adaptive Rundung kleiner Bilder. Browser-Kernflow über die tatsächliche Bildaktion: Vollabdeckung, Kante ziehen zur Teilabdeckung, Bildzuschnitt, Undo/Redo, Speichern, Reload und öffentliche Materialprojektion erfolgreich. Visuelle Evidenz: `output/image-appearance/rounded-cover.png`. Lokaler nativer Appbuild geprüft. Anschließend im getrennten ARM64-WKWebView-Bundle mit neutralem Profil über die echte Dateiauswahl ein Bild importiert, ausgewählt, vollständig abgedeckt und durch Ziehen der Kante teilweise aufgedeckt: gerundete Außenkante und gerade Aufdeckkante bestätigt. Prüfbeleg: `output/release-0.1.44/native-rounded-cover.png`. Seit 10. Oktober 2026 in Update 0.1.44 veröffentlicht; reale Touch-/Stifthardware bleibt praktische Abnahme.
 
-### Abdeckungsicon als wechselndes Auge (13. Oktober 2026)
+### Früheres Abdeckungsicon als wechselndes Auge (13. Oktober 2026, in der Lehrerleiste durch das Rollo ersetzt)
 
 Nach Vergleich mit einer Jalousie wählt der Nutzer Lucide `Eye` / `EyeOff` für sämtliche Abdeckungsaktionen bei Bild/PDF, lokalem HTML, Video, freiem Text und Formen. Das Symbol zeigt den Zustand: ohne Abdeckung offenes Auge, mit vorhandener Abdeckung durchgestrichenes Auge. Klick wechselt weiterhin zwischen `Abdeckung hinzufügen` und `Abdeckung entfernen`; Tooltip und zugänglicher Name benennen die nächste Aktion, `aria-pressed` den vorhandenen Abdeckungszustand. Auch bei Teilabdeckung gilt `EyeOff`, solange eine Abdeckung vorhanden ist. Formauswahl behält ihr Rechtecksymbol. Die beschrifteten Vorschauaktionen dürfen weiterhin `Eye` nutzen; Werkzeugleisten werden weiterhin über X geschlossen. Keine Änderung von Touchzielen, Abdeckungsgeometrie, Animation oder Speicherung. Prüffrage: Sind beide Zustände unmittelbar unterscheidbar und wechselt das Symbol nach Klick, Undo und Redo? Desktopprüfung bestätigt keine Board-Abnahme.
 
@@ -506,15 +505,9 @@ Seit dem 14.12.2026 ist die frühere schwebende Aktionsgruppe in die Lehrerleist
 
 ## D-314 – Kompakte Werkzeugleiste und Aktionsorte
 
-Stand 14.12.2026.
-Die dockbare Lehrerleiste enthält sieben Grundwerkzeuge und direkte Einstiege
-`Material`, `Apps`, `Widgets`; Material behält den zugänglichen Namen
-`Material hinzufügen`. Bei ausreichend Platz gliedern Abstände nach Auswahl und Radierer die Werkzeuge.
-Ein neutraler, zur Dockkante gerichteter Chevron blendet die Leiste aus.
-Bisheriger Wiederöffner und `^` bleiben. Die Room-Leiste ist nicht betroffen.
-
-Die Kopfzeile behält die Steuerung der Raumansicht. Die letzte Gruppe der Lehrerleiste beginnt
-mit `Zeiger` und `Clip aufnehmen`. Es folgen `Inhalt finden`, Notizen und Undo/Redo.
+Aktueller Stand der Lehrerleiste: Auf die sieben Grundwerkzeuge folgen Zeiger, Abdecken und Clip aufnehmen. Die Einfügegruppe enthält Material, optional Apps und Widgets. Die letzte Gruppe beginnt mit Inhalt finden, danach folgen Notizen, Rückgängig und Wiederholen.
+Die Symbole einschließlich ihrer Animationsebenen erscheinen mit 108 % der Grundgröße. Vor Stift, Text und Zeiger stehen je 10 px Zusatzabstand. Die Trennlinien erhalten je Seite mindestens 6 px plus den verfügbaren Freiraum. Auf schmalen Leisten entfallen diese Abstände vor dem Blättern.
+Der Chevron blendet die Leiste aus. Die Kopfzeile behält die Steuerung der Raumansicht. Die Room-Leiste bleibt unverändert.
 Die Palette für den Zeigerstil öffnet sich zur Canvasfläche hin.
 Dieselben Komponenten, Befehle, Tastenkürzel und Zustände bleiben maßgeblich.
 Kopfzeile und Canvasaktionen verwenden Lucide, die Werkzeuge Fluent.
@@ -634,4 +627,4 @@ Version only. No new toolbar button, channel switch or second settings flow.
 
 ## Entscheidung zur Abdeckung V8
 
-Die zentrale Augenaktion ersetzt die einzelnen Abdeckungsbuttons aus D-248. Der bisherige Tastaturkurzbefehl zum Ausblenden der Leiste steuert jetzt die Abdeckungen. Die Leiste behält ihre Bedienelemente zum Ein- und Ausblenden.
+Die zentrale Abdeckaktion ersetzt die einzelnen Abdeckungsbuttons aus D-248. Der bisherige Tastaturkurzbefehl zum Ausblenden der Leiste steuert jetzt die Abdeckungen. Die Leiste behält ihre Bedienelemente zum Ein- und Ausblenden.

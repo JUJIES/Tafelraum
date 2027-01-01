@@ -1,22 +1,114 @@
-export function CoverEye({ closed }: { closed: boolean }) {
+const raisedDrop = -4.5;
+const lift = 6.55;
+// SVG units in a 24×24 viewBox. Negative travel winds the fabric over
+// the top of a fixed axle. Keep the leading bar clear of the wound fabric.
+function rollerPose(y: number) {
+  const radius = Math.sqrt(1.95 ** 2 - y * 0.7344);
+  const drop = Math.max(4.75 + radius + 1.26, 14.75 + y) - 14.75;
+  const wrap = 0.685 * Math.min(1, Math.max(0, -y / lift)) ** 0.8;
+  return {
+    sleeve: "scaleY(" + radius / 1.95 + ")",
+    wrap: "scaleY(" + wrap + ")",
+    sheet: "scaleY(" + (1 + drop / 9.75) + ")",
+    bar: "translateY(" + drop + "px)",
+  };
+}
+
+export function RollerGlyph({ raised }: { raised: boolean }) {
+  const pose = rollerPose(raised ? raisedDrop : 0);
   return (
     <svg
-      className="cover-eye"
+      className="roller-gesture"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      data-raised={raised}
     >
-      <path d="M2.75 8V5Q2.75 2.75 5 2.75H8 M16 2.75H19Q21.25 2.75 21.25 5V8 M21.25 16V19Q21.25 21.25 19 21.25H16 M8 21.25H5Q2.75 21.25 2.75 19V16" />
-      <g className="lids">
-        <path d="M5 12Q12 2.2 19 12Q12 21.8 5 12Z" />
-        <circle cx="12" cy="12" r="2.35" />
+      <defs>
+        <linearGradient id="cover-highlight" x2="0" y2="1">
+          <stop stopColor="white" stopOpacity="0" />
+          <stop offset=".38" stopColor="white" stopOpacity=".24" />
+          <stop offset=".7" stopColor="white" stopOpacity="0" />
+          <stop offset="1" stopColor="black" stopOpacity=".14" />
+        </linearGradient>
+        <clipPath id="cover-cylinder">
+          <rect x="3.1" y="2.8" width="17.8" height="3.9" rx=".95" />
+        </clipPath>
+      </defs>
+      <path d="M1.9 4.75h20.2" />
+      <g data-part="sheet" style={{ transformOrigin: "12px 5px", transform: pose.sheet }}>
+        <rect x="4.25" y="5" width="15.5" height="9.75" stroke="none" fill="var(--cover-ink)" />
+        <path d="M4.25 5v9.75M19.75 5v9.75" />
       </g>
-      <path className="closed-lid" d="M5 12Q12 16 19 12" opacity="0" />
-      <path className="slash" d="M3 3L21 21" pathLength="1" opacity={closed ? 1 : 0} />
+      <g data-part="sleeve" style={{ transformOrigin: "12px 4.75px", transform: pose.sleeve }}>
+        <g clipPath="url(#cover-cylinder)" stroke="none">
+          <rect x="3.1" y="2.8" width="17.8" height="3.9" fill="#fffdf7" />
+          <rect
+            data-part="wrap"
+            x="3.1"
+            y="2.8"
+            width="17.8"
+            height="3.9"
+            fill="var(--cover-ink)"
+            style={{ transformOrigin: "12px 2.8px", transform: pose.wrap }}
+          />
+        </g>
+        <rect x="3.1" y="2.8" width="17.8" height="3.9" rx=".95" strokeWidth="1.15" fill="url(#cover-highlight)" />
+      </g>
+      <g data-part="bar" style={{ transform: pose.bar }}>
+        <path d="M3.25 14.75h17.5" />
+        <path data-part="handle" style={{ transformOrigin: "12px 14.75px" }} d="M12 14.75v5.5m-1.6 0h3.2" />
+      </g>
     </svg>
+  );
+}
+
+// Share the toolbar's animation list so settle(), interruption and cleanup
+// work exactly as for adjacent tools. No independent animation loop.
+function rollGesture(icon: Element, press: boolean, list: Animation[]) {
+  const raised = icon.getAttribute("data-raised") === "true";
+  const rest = raised ? raisedDrop : 0;
+  const direction = raised ? -1 : 1;
+  const pull = press ? 2.1 * 0.58 : 2.1;
+  const peak = rest - direction * (press ? (raised ? 5.5 : lift) : lift * 0.43);
+  const travel = [
+    [0, rest],
+    [0.11, rest + direction * pull],
+    [0.44, peak],
+    [0.515, peak + direction * 0.28],
+    [0.81, rest + direction * 0.73],
+    [0.91, rest - direction * 0.16],
+    [1, rest],
+  ];
+  const duration = 940;
+  const frames = travel.map(([offset, y]) => ({ offset, pose: rollerPose(y) }));
+  const animatePart = (part: string, keys: Keyframe[]) => {
+    const node = icon.querySelector('[data-part="' + part + '"]')!;
+    list.push(node.animate(keys, { duration }));
+  };
+  for (const part of ["sleeve", "wrap", "sheet", "bar"] as const) {
+    animatePart(
+      part,
+      frames.map(({ offset, pose }) => ({ offset, transform: pose[part], easing: "ease-in-out" })),
+    );
+  }
+  animatePart(
+    "handle",
+    [
+      [0, 0],
+      [0.21, -0.25],
+      [0.5, 1],
+      [0.7, -0.53],
+      [0.85, 0.22],
+      [1, 0],
+    ].map(([offset, a]) => ({
+      offset,
+      transform: "rotate(" + a * 17 * (press ? 1 : 0.68) * direction + "deg)",
+      easing: "ease-in-out",
+    })),
   );
 }
 
@@ -274,42 +366,7 @@ export function installGestures(
         [0.95, "translate(2px,-3px)", 0],
       ]);
     } else if (b.matches(".cover-tool")) {
-      animate(
-        icon.querySelector(".lids")!,
-        [
-          { transform: "scaleY(1)", opacity: 1 },
-          { transform: "translateY(1px) scaleY(.32)", opacity: 1, offset: 0.29 },
-          { transform: "translateY(1px) scaleY(.15)", opacity: 0, offset: 0.39 },
-          { transform: "translateY(1px) scaleY(.15)", opacity: 0, offset: 0.53 },
-          { transform: "translateY(1px) scaleY(.32)", opacity: 1, offset: 0.63 },
-          { transform: "scaleY(1)", opacity: 1 },
-        ],
-        365,
-      );
-      animate(
-        icon.querySelector(".closed-lid")!,
-        [
-          { opacity: 0 },
-          { opacity: 0, offset: 0.29 },
-          { opacity: 1, offset: 0.39 },
-          { opacity: 1, offset: 0.53 },
-          { opacity: 0, offset: 0.63 },
-          { opacity: 0 },
-        ],
-        365,
-      );
-      if (press) {
-        const on = icon.querySelector(".slash")?.getAttribute("opacity") === "1";
-        animate(
-          icon.querySelector(".slash")!,
-          [
-            { opacity: 1, strokeDashoffset: on ? 1 : 0 },
-            { opacity: 1, strokeDashoffset: on ? 0 : 1 },
-          ],
-          190,
-          on ? 129 : 0,
-        );
-      }
+      rollGesture(icon, press, list);
     } else if (icon.matches(".camera")) {
       const [, lens, shutter, light, flash] = Array.from(icon.children);
       cue(lens, [
