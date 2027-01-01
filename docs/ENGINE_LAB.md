@@ -1,12 +1,12 @@
 # Excalidraw editor dependency
 
-A normal checkout installs the [R28 package](../third-party/excalidraw/r28.tgz)
+A normal checkout installs the [R29 package](../third-party/excalidraw/r29.tgz)
 through the app's npm lockfile. No adjacent repository or GitHub token is required.
 The package retains the upstream version and MIT notice. Its private npm flag
 prevents accidental publishing. The fork revision is checked against the
 [web inventory](../prototypes/surface-shell-a-b/public/licenses/web-provenance.json).
 The [source manifest](../third-party/source-distribution.json) pins both the
-package and the [reviewable changes](../third-party/excalidraw/r28.patch).
+package and the [reviewable changes](../third-party/excalidraw/r29.patch).
 Keep the historical ignored engine-lab tarball out of new builds.
 
 | Source | Commit |
@@ -45,12 +45,43 @@ Keep the historical ignored engine-lab tarball out of new builds.
 | Revision 26, local font sources (tafelraum/offline-fonts) | 771faaf65227f6f2ba5cfe441d8a26927f17400c |
 | Revision 27, standalone editor configuration | 5abd26b55371d134001b60b99c64c09dcd28aeac |
 | Revision 28, capped shape smoothing | a46f731b759637cd107ef8bbed3d4d4e37bf19d3 |
+| Revision 29, optional direct shapes | 17dceb491489ee05bf736b5bb8e9ad51ca11f113 |
 
 The host opts into `smoothCappedShapes` in `configure-engine.ts`. Only enlarged rectangle, ellipse and diamond caches need interpolation on the settled, axis-aligned canvas. Preserve the raster budget and export path.
 The final display step is separate. Vite sets a minimum backing density of 2.
 Below 2 dppx, `engine-raster.css` lets the browser average those samples
 on both the teacher and Room canvases, including the drawing preview.
 Check the real Vite app at 1x and 2x when changing either step.
+
+## Direct shape prototype
+
+R29 keeps the R28 bitmap path by default. In a development window append
+`?dev=1&shapes=direct` to opt in or `?dev=1&shapes=bitmap` for the control.
+The flag is local to the current window. A normal release ignores it.
+`configure-engine.ts` registers the option once before mounting.
+The fork's `renderer/directShapes.ts` compiles the existing ShapeCache
+drawable into local Path2D fill and stroke parts. The weak cache key is the
+drawable itself. Camera changes reuse paths while edits replace them.
+Partial group opacity, erasure, sketch or pattern styles, role-based objects
+and exports retain the original renderer. The host still owns shadows.
+The comparison uses identical geometry, native selection and scene data.
+
+From the repo root, start the isolated production fixture, then run each
+browser sequentially in a second terminal without other build or test jobs.
+
+```sh
+VITE_TAFELRAUM_SHAPE_LAB=1 node scripts/ink-performance-production-server.mjs
+node scripts/canvas-shape-renderer.mjs webkit
+node scripts/canvas-shape-renderer.mjs chromium
+```
+
+Supply an optional second argument after the browser name for PNG crops.
+The script verifies the active path and alternates bitmap, direct, direct,
+bitmap. Compare 36 wheel inputs separately from 36 camera updates that
+request a fresh sharp render at every step. Frame intervals include waiting
+for display refresh. The settle time includes the editor's debounce.
+Pixel crops freeze the preview and settled states at 12x outside timed runs.
+These are canvas pixels before CSS shadows and display composition.
 
 ## Review or rebuild the fork
 
@@ -64,13 +95,13 @@ Reference environment is macOS with Node 22.18.0, npm 10.9.3 and Yarn Classic
 ```sh
 set -e
 node scripts/check-distribution.mjs public
-patch="$PWD/third-party/excalidraw/r28.patch"
+patch="$PWD/third-party/excalidraw/r29.patch"
 (
   cd ../excalidraw
   test "$(git rev-parse HEAD)" = a2ec2889babf7d2295469c6d90ebe77fae57df84
   test -z "$(git status --porcelain)"
   git apply --index "$patch"
-  test "$(git write-tree)" = 950a6ae859ac96d8a6352e32d5609ceab51c262f
+  test "$(git write-tree)" = 15e81e503f55b05689cf583737391565533e7ddc
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
   yarn vitest run --minWorkers=1 --maxWorkers=1 packages/excalidraw
@@ -106,7 +137,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host pins revision 28 and needs the
+and build their own tarball. This host pins revision 29 and needs the
 getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.

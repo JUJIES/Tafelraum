@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2027-01-02 · Direct shape experiment
+
+[Editor R29](../ENGINE_LAB.md#direct-shape-prototype) adds an opt-in display path for plain shapes. Compare it with the R28 bitmap path in a lab build. Retain the shipped default until real-device checks cover dense scenes, Room and long editing sessions.
+
 ## 2027-01-02 · Close-up shadow performance
 
 Even a clipped SVG blur stalled WebKit during camera motion near ellipses and diamonds. Use the existing viewport geometry with [bounded canvas shadows](../ENGINE_LAB.md#dense-zoom). Keep rectangle grouping, R28 smoothing, scene data, export and Room projection unchanged.

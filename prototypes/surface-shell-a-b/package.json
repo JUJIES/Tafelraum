@@ -59,7 +59,7 @@
   },
   "dependencies": {
     "@cortex-js/compute-engine": "0.27.0",
-    "@excalidraw/excalidraw": "file:../../third-party/excalidraw/r28.tgz",
+    "@excalidraw/excalidraw": "file:../../third-party/excalidraw/r29.tgz",
     "@fluentui/svg-icons": "1.1.348",
     "@tauri-apps/api": "2.13.0",
     "lucide-react": "1.96.0",
