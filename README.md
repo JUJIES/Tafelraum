@@ -46,6 +46,8 @@ Extract the ZIP, move **Tafelraum Public.app** to a permanent folder you can wri
 
 In the Mac app, open **Settings → Teaching assistant → ChatGPT** and sign in with a ChatGPT account that includes Codex access. You can create worksheets, answer keys, presentations, interactive HTML exercises and simulations. Image generation depends on your account. Your account’s usage limits apply. The bars show how much Codex usage remains. Expand the row to see local reset times when available or refresh the values.
 
+**Which model should I choose?** We recommend **Astra 6.3**, especially for creating listening exercises from a recording. You can choose another model in the chat. [What changes when I switch?](docs/CHATGPT.md#which-model-should-i-choose)
+
 [Can Tafelraum read my private ChatGPT chats?](docs/CHATGPT.md) See what signing in shares, what stays on your Mac and how to disconnect.
 
 Even drafts can send messages, attachments and lesson content to ChatGPT. Use only material you have permission to share.

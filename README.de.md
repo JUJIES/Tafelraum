@@ -46,6 +46,8 @@ Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaf
 
 Du brauchst ein ChatGPT-Konto mit Codex-Zugang. Melde dich in der Mac-App unter **Einstellungen → Unterrichtsassistent → ChatGPT** an. Damit erstellst du Arbeitsblätter, Lösungen, Präsentationen, interaktive HTML-Übungen und Simulationen. Je nach Konto kannst du auch Bilder erzeugen. Es gelten die Nutzungslimits deines Kontos. Die Balken zeigen das verbleibende Codex-Kontingent. Klappe die Zeile auf, um die gemeldeten Erneuerungszeiten zu sehen oder die Werte zu aktualisieren.
 
+**Welches Modell soll ich wählen?** Wir empfehlen **Astra 6.3**, besonders wenn du Aufgaben zu einer Höraufnahme erstellen möchtest. Du kannst im Chat auch ein anderes Modell wählen. [Was ändert sich beim Wechsel?](docs/CHATGPT.de.md#welches-modell-soll-ich-wählen)
+
 [Kann Tafelraum meine privaten ChatGPT-Chats lesen?](docs/CHATGPT.de.md) Hier erfährst du, welche Daten übertragen werden, was auf dem Mac bleibt und wie du die Verbindung trennst.
 
 Auch bei Entwürfen können Nachrichten, Anhänge und Inhalte der Stunde an ChatGPT gehen. Verwende nur Material, das du teilen darfst.

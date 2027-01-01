@@ -28,6 +28,12 @@ Under **Settings → Teaching assistant → ChatGPT**, choose the browser or a d
 
 Signing in and reconnecting can contact OpenAI to check your account, workspace and available models. The account response can include your email and plan. Your email may appear in Settings. This check does not upload your lesson archive.
 
+## Which model should I choose?
+
+We recommend **GPT-6.3-Astra** if your account offers it. Tafelraum is optimized for this model. Astra can listen to a recording and write comprehension questions about it. Some other models can measure the length of a recording but can’t understand the speech.
+
+Click the model name next to the message box to see your options. The choice is yours. When you switch, you keep the chat and saved materials. The new model starts with an empty workspace. If you want to keep working with a recording, you may need to attach it again.
+
 ## What can reach OpenAI while I work?
 
 - **Even with archive search off**, messages, attachments, class and lesson names, prior conversation context and content retrieved from the starting lesson can be sent to OpenAI. This includes boards and materials. The assistant uses a restricted working folder and tools. Signing in does not grant it general access to your Mac’s files.

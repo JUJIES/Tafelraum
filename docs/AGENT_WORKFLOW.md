@@ -5,9 +5,11 @@ a read-only sample chat in the German lesson. It does not connect to your accoun
 
 ## Built-in assistant on Mac
 
-These steps apply to the official 1.0.0 Mac download. If **ChatGPT** is
+These steps apply to the official Mac download. If **ChatGPT** is
 missing, check your version. Running the browser app from source does
 not install the desktop integration.
+
+If your account offers **Astra 6.3**, we recommend it for the built-in assistant, especially for listening exercises. [How to choose a model and what happens when you switch](CHATGPT.md#which-model-should-i-choose).
 
 1. Open a sample lesson with a photo of a cold glass. Use material cleared
    for sharing. Leave the projector off while preparing.

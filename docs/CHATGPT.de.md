@@ -28,6 +28,12 @@ Unter **Einstellungen → Unterrichtsassistent → ChatGPT** wählst du den Brow
 
 Bei der Anmeldung und beim Wiederverbinden kann Tafelraum OpenAI kontaktieren, um Konto, Arbeitsbereich und verfügbare Modelle zu prüfen. Die Kontoauskunft kann E-Mail-Adresse und Tarif enthalten. Die E-Mail kann in den Einstellungen erscheinen. Diese Prüfung lädt kein Unterrichtsarchiv hoch.
 
+## Welches Modell soll ich wählen?
+
+Wenn dein Konto **GPT-6.3-Astra** anbietet, empfehlen wir dir dieses Modell. Tafelraum ist darauf abgestimmt. Für eine Hörübung kann Astra die Aufnahme anhören und Fragen zum Inhalt erstellen. Manche andere Modelle können zwar die Dauer messen, aber den gesprochenen Text nicht verstehen.
+
+Klicke beim Eingabefeld auf den Modellnamen, um die verfügbaren Modelle zu sehen. Du entscheidest, welches du nutzt. Beim Wechsel bleiben der Chat und gespeicherte Materialien erhalten. Das neue Modell startet mit einem leeren Arbeitsbereich. Wenn du mit einer Aufnahme weiterarbeiten möchtest, hänge sie bei Bedarf erneut an.
+
 ## Was kann beim Arbeiten an OpenAI gehen?
 
 - **Schon ohne Archivsuche** können deine Nachricht, Anhänge, Klassen- und Stundennamen, bisheriger Gesprächskontext und abgerufene Inhalte der Ausgangsstunde wie Tafelbilder und Materialien an OpenAI gehen. Der Assistent arbeitet mit einem begrenzten Arbeitsordner und Werkzeugen. Die Anmeldung gibt ihm keinen allgemeinen Dateizugriff auf deinen Mac.
