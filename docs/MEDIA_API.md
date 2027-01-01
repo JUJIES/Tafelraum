@@ -16,7 +16,7 @@ You need an **OpenAI API key** to generate speech files or run direct sentence a
 
 In the Mac app, open **Settings → Teaching assistant → Media API**. Paste the key and select **Save**. Tafelraum stores it in macOS Keychain. Saving checks the format locally without contacting OpenAI.
 
-**Optional in development builds** · If you see **Test connection**, you can test the entered key before saving. Tafelraum requests the [OpenAI model list](https://developers.openai.com/api/reference/resources/models/methods/list) without sending lesson data or generating speech. This checks neither credit nor access to specific models. A restricted key may lack permission to list models.
+**Optional from version 1.0.2** · Select **Test connection** to check the entered key before saving. Tafelraum requests the [OpenAI model list](https://developers.openai.com/api/reference/resources/models/methods/list) without sending lesson data or generating speech. This checks neither credit nor access to specific models. A restricted key may lack permission to list models.
 
 The browser demo has no key field. If the field is missing on Mac, check your installed version. Signing in to ChatGPT is a separate step. An API key cannot enable sign-in in Public 0.1.98.
 

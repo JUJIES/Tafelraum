@@ -16,7 +16,7 @@ Einen **OpenAI-API-Schlüssel** brauchst du für Sprachdateien und für die dire
 
 Öffne in der Mac-App **Einstellungen → Unterrichtsassistent → Medien-API**. Füge den Schlüssel ein und wähle **Speichern**. Tafelraum speichert ihn im macOS-Schlüsselbund. Beim Speichern wird nur das Format geprüft. Es geht keine Anfrage an OpenAI.
 
-**Optional im Entwicklungsstand** · Falls **Verbindung testen** angezeigt wird, kannst du vor dem Speichern den eingegebenen Schlüssel prüfen. Tafelraum ruft damit die [Modellliste bei OpenAI](https://developers.openai.com/api/reference/resources/models/methods/list) ab. Es werden keine Unterrichtsdaten gesendet und keine Sprachdateien erzeugt. Der Test prüft weder Guthaben noch die Freigabe für einzelne Modelle. Ein eingeschränkter Schlüssel kann für diese Abfrage gesperrt sein.
+**Optional ab Version 1.0.2** · Mit **Verbindung testen** kannst du den eingegebenen Schlüssel vor dem Speichern prüfen. Tafelraum ruft damit die [Modellliste bei OpenAI](https://developers.openai.com/api/reference/resources/models/methods/list) ab. Es werden keine Unterrichtsdaten gesendet und keine Sprachdateien erzeugt. Der Test prüft weder Guthaben noch die Freigabe für einzelne Modelle. Ein eingeschränkter Schlüssel kann für diese Abfrage gesperrt sein.
 
 In der Browserdemo gibt es dieses Feld nicht. Fehlt es auf dem Mac, prüfe die installierte Version. Die Anmeldung bei ChatGPT bleibt ein eigener Schritt. Ein API-Schlüssel schaltet sie in Public 0.1.98 nicht frei.
 

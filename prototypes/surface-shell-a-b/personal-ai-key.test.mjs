@@ -86,3 +86,14 @@ for (const release of [
   assert.equal(code,0,errors);
   assert.equal(result.trim(),'DENIED');
 });
+
+test('Mac media dialog checks only typed keys against a simulated model list', {skip:process.platform!=='darwin',timeout:45000}, async t=>{
+  const root=await mkdtemp(path.join(tmpdir(),'media-key-dialog-'));
+  t.after(()=>rm(root,{force:true,recursive:true}));
+  const executable=path.join(root,'media-key-check');
+  const source=path.join(directory,'src-tauri/tests/media_key_check.m');
+  const build=spawn('xcrun',['clang','-fobjc-arc','-framework','AppKit','-framework','Security',source,'-o',executable],{stdio:'inherit'});
+  assert.equal((await once(build,'exit'))[0],0);
+  const check=spawn(executable,[],{stdio:'inherit'});
+  assert.equal((await once(check,'exit'))[0],0);
+});

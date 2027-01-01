@@ -7,6 +7,10 @@ Browser, Windows und Room bieten diese Aktion nicht an. Die [ChatGPT-Anmeldung](
 - Status anzeigen, Schlüssel hinterlegen, ersetzen oder entfernen. Der native
   Dialog verwaltet die sichere Eingabe und den macOS-Schlüsselbund je App-Identität.
   Die Weboberfläche erhält keinen Schlüssel. Keine Testanfrage beim Speichern.
+- Unter dem Eingabefeld stehen Anbieter, separate Abrechnung und Testzweck.
+  **Verbindung testen** fragt nur auf Klick mit dem eingegebenen Schlüssel
+  die OpenAI-Modellliste ab. Änderungen und Schließen verwerfen den Test.
+  Die Rückmeldung bestätigt weder Guthaben noch Modellzugriff.
 - Die Lehrkraft prüft und bestätigt jede freigegebene Satz- oder
   Übersetzungsanfrage in der Lehreransicht. Keine automatische Übertragung.
   [Datenfluss und Grenzen (Englisch)](../DATA_AND_PRIVACY.md).

@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2027-01-01 · Optional Mac media connection test
+
+Only an explicit request in the native dialog sends the entered key to
+OpenAI to list models. Saving stays local. Editing or closing cancels
+the check. The result says nothing about speech access or billing.
+
 ## 2026-12-31 · Shared welcome lesson and Room startup
 
 The guided session and [static demo](../../preview/README.md) share the

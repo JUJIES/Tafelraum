@@ -407,7 +407,13 @@ answer and the host's task context to OpenAI. The older Video Lab integration
 requires an explicit material declaration and a configured local companion.
 It uses the companion's own provider setup.
 
-**Media API** opens a native Mac dialog. The app keeps the key in the
+**Media API** opens a native Mac dialog. Saving checks the format locally.
+From version 1.0.2, only clicking **Test connection** sends the typed
+key to OpenAI to list models. This check reads no saved key and sends no
+lesson data. It does not follow redirects, save the response or generate speech.
+See [API key setup](MEDIA_API.md) for costs and revocation.
+
+The app keeps the key in the
 macOS Keychain for its app identity. The native process passes it through a
 private pipe to its own local server for an approved direct check. The same
 key can also authorise [paid speech generation](#files-recordings-and-generated-media)
