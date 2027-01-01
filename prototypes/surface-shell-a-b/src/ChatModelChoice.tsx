@@ -23,6 +23,7 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
   const [error, setError] = useState(false);
   const {model, effort, models = []} = chat.practiceModels ?? chat.status ?? {};
   const current = models.find(item => item.slug === model);
+  const recommended = models.find(item => item.slug === 'gpt-6.3-astra');
   const label = current?.label ?? model;
   const compact = label?.replace(/^gpt-(\d+\.\d+)[ -](astra|sol)$/i, (_, version, name) =>
     name[0].toUpperCase() + name.slice(1).toLowerCase() + ' ' + version);
@@ -76,9 +77,13 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
           {current.efforts.map(level => <option key={level} value={level}>{effortLabel(level)}</option>)}
         </select>
       </label>}
+      {recommended && models.length > 1 && <small>{t('Tafelraum ist für Astra 6.3 optimiert. Manche andere Modelle können zum Beispiel keine Tonaufnahmen anhören.')}</small>}
       {models.map(item => <button key={item.slug} type="button" className="action-button" disabled={locked}
         aria-pressed={model === item.slug} onClick={() => void choose(item.slug)}>
-        <bdi>{item.label}</bdi>{model === item.slug && <Check size={16} aria-hidden="true"/>}
+        <span><bdi>{item.label}</bdi>
+          {item === recommended && <span className="chat-model-recommended">{t('Empfohlen')}</span>}
+        </span>
+        {model === item.slug && <Check size={16} aria-hidden="true"/>}
       </button>)}
       <small>{t('Beim Wechsel bleibt der Chat erhalten. Das neue Modell startet mit einem leeren Arbeitsbereich.')}</small>
       {chat.automation?.search.enabled && <small>{t('Die automatische Websuche bleibt beim Modellwechsel freigegeben.')}</small>}

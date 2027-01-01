@@ -860,7 +860,12 @@ try {
       assert.ok(await modelChoice.locator('span').evaluate(node => node.scrollWidth <= node.clientWidth),
         'the compact model label fits alongside both controls');
       await modelChoice.click();
-      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.locator('.chat-model-list').screenshot({
+      const modelMenu = page.locator('.chat-model-list');
+      const recommended = modelMenu.getByRole('button', {name: de ? 'GPT-6.3-Astra Empfohlen' : 'GPT-6.3-Astra Recommended'});
+      assert.equal(await recommended.getAttribute('aria-pressed'), 'true');
+      assert.ok(await modelMenu.getByText(de ? /Tafelraum ist für Astra 6.3/ : /Tafelraum is optimized for Astra 6.3/).isVisible());
+      assert.ok(await modelMenu.evaluate(node => node.scrollWidth <= node.clientWidth));
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await modelMenu.screenshot({
         path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Modelle-' + lang + '.png')});
       await page.locator('.chat-model-effort select').selectOption('high');
       await page.locator('.chat-model-list').waitFor({state: 'hidden'});
@@ -873,6 +878,8 @@ try {
       assert.equal(await field.inputValue(), 'Warum beschlägt das Glas?');
       assert.equal(fixture.turns.length, 0);
       await modelChoice.click();
+      assert.equal(await recommended.getAttribute('aria-pressed'), 'false');
+      assert.equal(await modelMenu.locator('.chat-model-recommended').count(), 1);
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.chat-model-list').count(), 0);
       await field.fill('');

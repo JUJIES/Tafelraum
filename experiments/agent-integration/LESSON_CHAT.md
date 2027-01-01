@@ -33,6 +33,9 @@ Both live hosts ask the signed-in Codex App Server for the visible
 text models via paginated `model/list`. Each checks the returned model, provider,
 workspace and permissions at thread creation and resume. The existing model
 menu offers that model’s reasoning levels, preferring medium when available.
+When listed, GPT-6.3 Astra is labelled as recommended independently of the
+active selection. With alternatives present, a short note names listening as
+an example of a model difference. Switching remains a single action.
 An effort-only change keeps the thread and permission grants. The host
 validates each selection, rejects stale sends and supplies `turn/start.effort`.
 Changing the model

@@ -1269,6 +1269,8 @@
   "Websuche derzeit nicht verfügbar": "Web search currently unavailable",
   "Denkaufwand": "Reasoning effort",
   "Modell auswählen": "Choose model",
+  "Empfohlen": "Recommended",
+  "Tafelraum ist für Astra 6.3 optimiert. Manche andere Modelle können zum Beispiel keine Tonaufnahmen anhören.": "Tafelraum is optimized for Astra 6.3. Some other models can’t listen to audio recordings, for example.",
   "Beim Wechsel bleibt der Chat erhalten. Das neue Modell startet mit einem leeren Arbeitsbereich.": "The chat stays available. The new model starts with an empty workspace.",
   "Die automatische Websuche bleibt beim Modellwechsel freigegeben.": "Automatic web search stays authorized when you switch models.",
   "Modellwechsel fehlgeschlagen. Prüfe die Verbindung.": "Couldn’t switch models. Check the connection.",

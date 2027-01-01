@@ -554,7 +554,9 @@ async function verify(engine, previewUrl, teacherTitle) {
           if (beat === 'assistant') {
             const menu = frame.locator('[data-ui="model-list"]');
             await menu.waitFor();
-            assert.equal(await menu.locator('[aria-pressed="true"]').innerText(), 'GPT-6.3-Astra');
+            const selectedModel = menu.locator('[aria-pressed="true"]');
+            assert.equal(await selectedModel.locator('bdi').innerText(), 'GPT-6.3-Astra');
+            assert.equal(await selectedModel.locator('.chat-model-recommended').innerText(), 'Empfohlen');
             await checkComposer(frame);
             await frame.locator('.pil.settings[data-beat="modelEffort"]').waitFor();
             assert.equal(await menu.locator('select').inputValue(), 'high');

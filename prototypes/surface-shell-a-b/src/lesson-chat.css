@@ -619,6 +619,7 @@ div.chat-activity, .chat-activity summary {
 .chat-model-effort { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 12px; }
 .chat-model-effort select { min-width: 0; max-width: 50%; min-height: 32px; font: inherit; color: inherit; background: var(--surface); }
 .chat-model-list .action-button { width: 100%; justify-content: space-between; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.chat-model-recommended { display: block; font-size: 0.85em; font-weight: 500; color: var(--text-muted); }
 .chat-model-list small { display: block; padding: 5px 12px; line-height: 1.4; color: var(--text-muted); }
 .chat-model-list [role="alert"] { color: var(--danger); }
 .chat-model-trigger > svg:first-child { display: none; }
