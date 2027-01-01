@@ -314,7 +314,7 @@ Beim Ziehen eines Größenhandles an einer beschrifteten Form bleibt der Text du
 
 Der Radierer entfernt einzelne Annotationen, nicht das darunterliegende Bildmaterial oder die beschriftete Form. Das ist keine zusätzliche sichtbare Betriebsart: Der Canvas-Adapter schützt Rasterbilder und gebundene Formtexte während des Radierens und stellt den verbleibenden Annotationsverbund beim Werkzeugwechsel automatisch wieder her.
 
-Die Lehrerleiste reserviert 60 CSS-Pixel an der gesamten gewählten Kante zwischen Archiv und Unterrichtsassistent. Beim Ausblenden bleibt ein 48 Pixel breiter Streifen. Bei gemeinsamem Rand teilen sich die eingeklappten Leisten diesen Platz. Die Materialablage richtet sich nach der verbleibenden Arbeitsfläche. Verlauf und Notizen gehören zur Leiste.
+Die Lehrerleiste reserviert 60 CSS-Pixel an der gesamten gewählten Kante zwischen Archiv und Unterrichtsassistent. Beim Ausblenden bleibt ein 48 Pixel breiter Streifen. Bei Werkzeugleiste, Archiv und Unterrichtsassistent ist der ganze Streifen anklickbar. Hover und Tastaturfokus heben nur das mittige Beschriftungsfeld hervor. Bei gemeinsamem Rand teilen sich die eingeklappten Leisten diesen Platz. Die Materialablage richtet sich nach der verbleibenden Arbeitsfläche. Verlauf und Notizen gehören zur Leiste.
 
 Bei wenig Platz scrollt die Werkzeugspur entlang der Kante. Oben und unten bleibt der erste sichtbare Platz direkt am Griff. Beide Blätterpfeile folgen dort gemeinsam hinter der Spur, damit beim Öffnen und Schließen der Seitenleisten keine Werkzeuge seitlich nachrücken. Beide Blätterpfeile bleiben bei Überlauf sichtbar, die jeweils nicht verfügbare Richtung ist deaktiviert. Die Ziele bleiben 48 × 48 CSS-Pixel groß. Griff und Kontextmenüs liegen außerhalb der scrollenden Spur.
 

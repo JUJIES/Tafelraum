@@ -106,6 +106,27 @@ try {
   await page.goto(origin+'/?dev=1');
   const settings=page.getByRole('button',{name:'Einstellungen',exact:true});await settings.waitFor();
   assert.equal(await page.locator('.topbar-utility-group > .desktop-update-menu, .topbar-utility-group > .desktop-update-trigger').count(),0);
+  // Check the actual collapsed controls, including hover away from the label.
+  await page.locator('.toolbar-visibility-button').click();
+  const recall=page.locator('.toolbar-recall:not([inert])');
+  await recall.waitFor();
+  const railPaint=async rail=>{
+   await rail.hover({position:{x:12,y:12}});
+   return rail.evaluate(async el=>{
+    await Promise.allSettled(el.getAnimations().map(a=>a.finished));
+    const label=getComputedStyle(el,'::before');
+    return [getComputedStyle(el).backgroundColor,label.backgroundColor,label.blockSize,label.inlineSize];
+   });
+  };
+  await page.locator('.archive-toggle').click();
+  const archiveEdge=page.locator('.archive-edge:not([inert])');
+  const paint=await railPaint(archiveEdge);
+  assert.equal(paint[0],'rgba(0, 0, 0, 0)');
+  assert.notEqual(paint[1],paint[0]);
+  assert.deepEqual(await railPaint(recall),paint,'Only the label gets hover feedback');
+  await recall.screenshot({path:path.join(output,name+'-toolbar-hover.png')});
+  await archiveEdge.click();
+  await recall.click({position:{x:12,y:12}});
   const wordmark=page.locator('.header-wordmark');
   await page.waitForSelector('.header-wordmark[data-fits]');
   assert.equal(await wordmark.getAttribute('aria-hidden'),'true');
@@ -287,12 +308,25 @@ try {
    await settings.click();await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-settings.png`),animations:'disabled'});await page.keyboard.press('Escape');
   }
   await page.setViewportSize({width:1440,height:1000});
+  await page.locator('.toolbar .drag-handle').press('ArrowUp');
+  await page.locator('html[data-toolbar="top"]').waitFor();
   const popup=page.waitForEvent('popup');
   await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const room=await popup;
   room.on('pageerror',error=>errors.push(name+' Room: '+error.message));
   await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
   await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  // The presentation panel is available during a session, above the top dock.
+  const panel=page.locator('.live-host-panel');
+  await panel.locator('h2').waitFor();
+  const overlap=await panel.evaluate(el=>{
+   const bar=document.querySelector('.toolbar').getBoundingClientRect();
+   const heading=el.querySelector('h2').getBoundingClientRect();
+   const x=Math.max(bar.left,heading.left),right=Math.min(bar.right,heading.right);
+   const y=Math.max(bar.top,heading.top),bottom=Math.min(bar.bottom,heading.bottom);
+   return x<right && y<bottom && el.contains(document.elementFromPoint((x+right)/2,(y+bottom)/2));
+  });
+  assert.ok(overlap,'Presentation heading must be in front of the top toolbar');
   await page.getByRole('region',{name:'Präsentieren',exact:true})
     .getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
   await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
@@ -349,18 +383,8 @@ try {
    await nativePage.locator('.excalidraw canvas').first().waitFor();
    await nativePage.locator('.toolbar .drag-handle').press('ArrowUp');
    await nativePage.locator('html[data-toolbar="top"]').waitFor();
-   await nativePage.getByRole('button',{name:'Präsentieren',exact:true}).click();
-   const panel=nativePage.locator('.live-host-panel');
-   await panel.locator('select').waitFor();
-   const overlap=await panel.evaluate(el=>{
-    const bar=document.querySelector('.toolbar').getBoundingClientRect();
-    const heading=el.querySelector('h2').getBoundingClientRect();
-    const x=Math.max(bar.left,heading.left),right=Math.min(bar.right,heading.right);
-    const y=Math.max(bar.top,heading.top),bottom=Math.min(bar.bottom,heading.bottom);
-    return x<right && y<bottom && el.contains(document.elementFromPoint((x+right)/2,(y+bottom)/2));
-   });
-   assert.ok(overlap,'Presentation heading must be in front of the top toolbar');
-   await panel.getByRole('button',{name:'Schließen'}).click();
+   assert.equal(await nativePage.locator('.live-host-trigger').count(),1);
+   await nativePage.getByRole('button',{name:'Raumansicht starten',exact:true}).waitFor();
   }
   await nativeSettings.click();
   if(process.platform==='darwin'){

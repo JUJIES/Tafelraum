@@ -10,7 +10,7 @@ button:focus-visible {
 }
 :root :is(.action-button, .tool-button, .settings-option, .desktop-update-close,
     .archive-toggle, .toolbar-visibility-button, .toolbar-overflow-button,
-    .toolbar-recall, .lesson-notes-trigger, .room-tools button,
+    .lesson-notes-trigger, .room-tools button,
     .room-fullscreen, dialog header button, .class-picker button,
     .lesson-notes-popup button, .canvas-link-label-editor button,
     .canvas-history-actions > button, .embedded-app-popover button,
