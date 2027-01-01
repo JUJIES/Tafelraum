@@ -117,10 +117,10 @@ licences on every pin change. The Mac builder checks the actual Mach-O minimum
 against the declared app minimum; Node24's macOS13.5 requirement must not silently
 exclude existing Macs. Re-run native/material/save tests after a runtime change.
 
-Verify immutable GitHub assets before advancing the Beelink metadata. Check the
-Mac ZIP, update, signature, source tag and guide live. Confirm the colleagues
-manifest is unchanged. Record a publication receipt and open limits; retain
-rollback artifacts. Source push, successful build or draft upload alone is not
+Verify immutable GitHub assets, the source tag and both live GitHub feeds.
+Record the Public receipt and retain rollback artifacts. Track the optional
+Beelink page sync and legacy colleagues check separately. A page outage does
+not block a Public release. Source push, successful build or draft upload alone is not
 release completion.
 
 ## Deliberately independent states

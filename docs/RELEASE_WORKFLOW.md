@@ -17,7 +17,7 @@ Use the [local Mac development build](DEVELOPMENT_MAC.md) for contributor testin
 | Channel | Source | Distribution |
 | --- | --- | --- |
 | Existing school installations | Historical signed school bundle | Preserve Beelink feed and downloads |
-| Public | Clean, published commit of the same product source | Git source/tag + GitHub app/update files AND stable Beelink download page/metadata |
+| Public | Clean, published commit of the same product source | GitHub tag, release files and updater. The separate Beelink download page can follow later. |
 
 New school deployments use the same Public ZIP and its German school notes.
 Official Public packages use an English guide and the GitHub updater. Default
@@ -91,17 +91,26 @@ the candidate changes. The signed build and publisher only read frozen files.
 4. Upload the Mac ZIP, guide, download manifest, updater and signature,
    the Mac manifest as `latest-mac.json` and the frozen response as `latest.json`. Existing assets are
    immutable: a retry must match their GitHub SHA-256 digests and source commit.
-   Publish the GitHub release, then publish small metadata/guides on Beelink.
-   Public binary downloads use GitHub; historical Beelink binary links redirect
-   to the matching GitHub asset.
-5. Check the exact source ZIP link on GitHub and the public download page.
+   Publish on GitHub. Verify the latest tag, all seven public downloads and
+   both stable GitHub feeds. A cached redirect may briefly return the old
+   version. Retry verification with the same files if needed.
+5. Check the exact source ZIP link on GitHub.
    Match the full commit to the source links in the guide, update notes and
    the app's license folder. Download and rebuild that source before declaring
    the package verified. Use the same commit throughout, never a moving branch.
-   Verify the Mac download, guide, hashes, signature, source commit and
-   stable page. Record publication
-   receipts and confirm that the colleagues channel has not changed.
-   Neither a source push alone nor a successful app build completes this flow.
+   The publisher records GitHub success in `publication-proof.json`.
+   Public release and update checks work without SSH, Tailscale or Beelink.
+
+### Separate Public download page
+
+Keep the existing page and historical redirects. Run the same command with
+`--sync-page` instead of `--publish` to refresh it from the exact signed package
+of the current GitHub release. This checks the published tag, digests and feeds
+again, then transfers only the guide and two metadata files. It cannot publish
+a GitHub release. Verify the page and its source ZIP link and record
+`download-publication-proof.json`. Check the legacy school feed independently.
+If Beelink is offline the page can lag behind. Link to GitHub Releases until
+the sync succeeds.
 
 Official server/colleagues publishers remain in the maintainer workspace;
 public users need neither Beelink access nor signing credentials. Public source
@@ -121,10 +130,9 @@ scripts/beelink/Deploy-TafelraumDownloads.ps1 installs the static download pages
 and publisher. Changing those pages does not advance either version pointer.
 The pages use a fresh manifest request and refuse mismatched editions/versions.
 
-If publication stops between GitHub and Beelink, report it as incomplete and
-resume the same verified version. Do not invent another version or overwrite
-different files to hide the partial state. Preserve successful asset uploads.
-Each channel's completion requires a download-publication-proof.json receipt.
+Track GitHub publication and page sync separately. A failed page sync leaves
+the GitHub release intact. Retry the sync only for the current release.
+Preserve existing bytes, previous download links and the legacy MDM channel.
 
 ## Historical initial activation
 

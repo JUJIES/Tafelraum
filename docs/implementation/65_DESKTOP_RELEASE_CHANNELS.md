@@ -76,8 +76,8 @@ the target even when no update is due. Removing this response, adding a
 platform map or advancing its version could break old clients. Preserve it
 in every new latest release. Existing Mac users need one manual upgrade.
 
-Large
-public ZIP/update files are served by GitHub. Beelink holds stable landing pages,
+GitHub Releases alone serves Public downloads and updates. The optional page
+sync runs independently after publication. Beelink holds stable landing pages,
 small manifests/guides and fixed redirects for historical public file links.
 Public links must identify the exact repository/tag/filename: no open redirects.
 Keep the legacy colleagues updater and MDM download at their existing Beelink
@@ -113,7 +113,8 @@ and must not alter other products hosted on the same service.
 - Clean official public build: native overview, separate origin/archive, signed
   package and real update from a disposable previous-version probe.
 - After publication: exact Git commit/tag, asset digests, HTTPS ZIP/update/signature,
-  stable redirects and unchanged colleagues manifest. Record actual results in09.
+  stable GitHub feeds. Verify the separate download page and colleagues manifest
+  independently when the server is available.
 
 [Release workflow](../RELEASE_WORKFLOW.md) remains the delivery checklist.
 

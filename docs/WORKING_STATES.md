@@ -23,7 +23,7 @@ package receipt and commit when describing a release or installation.
 
 ## Release download contract
 
-Download the Mac app from [GitHub Releases](https://github.com/JUJIES/Tafelraum/releases/latest). Each official package corresponds to a published commit. Keep the existing download page and its metadata aligned with the release.
+Download the Mac app from [GitHub Releases](https://github.com/JUJIES/Tafelraum/releases/latest). Each official package corresponds to a published commit. Track the separate download page independently. Sync it to the latest verified GitHub release when available.
 New school deployments use the same Public ZIP and GitHub updater. Preserve the legacy Beelink updater and MDM ZIP for existing installations.
 Local builds do not advance these links. See [release workflow](RELEASE_WORKFLOW.md).
 
