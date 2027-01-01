@@ -43,7 +43,7 @@ const rect = {x: {type: 'number'}, y: {type: 'number'}, width: {type: 'number'},
 const canvasState = {type: 'object', properties: {revision: string, selectedIds: {type: 'array', items: string},
   layout: {type:'object', description:'Scene units. visible = teacher viewport, free = approximate clear rectangle if any, clipped = partly visible IDs, outside = offscreen count, textOverlaps = possible text collisions by ID pair. Bounded hints only.'},
   objects: rows({id: string, type: string, text: string, fontSize:{type:'number'}, containerId:string, groupIds:{type:'array',items:string}, materialPath: string, ...rect}),
-  clips: rows({id: string, number: {type: 'integer'}, ...rect})}};
+  clips: rows({id: string, kind: string, elementId: string, number: {type: 'integer'}, ...rect})}};
 // Keep operation discovery compact. The shared canvas protocol owns operation validation.
 const canvasCommand = {type: 'object', required: ['type', 'expectedRevision'], additionalProperties: false,
   properties: {
@@ -78,7 +78,7 @@ const outputs = new Map([
     truncated: {type: 'boolean'}, next: searchCursor}],
   ['archive_worksheet', {persisted: {type: 'boolean'}, lesson: string, worksheet: string,
     solution: string, canvasChanged: {type: 'boolean'}, statusNote: string}],
-  ['inspect_canvas', {state: canvasState, images, imageSource:{type:'object'}, materials:rows({path:string,name:string,kind:string,defaultViewport:{type:'object',properties:{width:rect.width,height:rect.height}}})}],
+  ['inspect_canvas', {lesson: string, saved: {type:'boolean'}, state: canvasState, images, imageSource:{type:'object'}, materials:rows({path:string,name:string,kind:string,defaultViewport:{type:'object',properties:{width:rect.width,height:rect.height}}})}],
   ['edit_canvas', {state: canvasState, commitRevision: string, persisted: {type: 'boolean'},
     created: {type:'object', additionalProperties:{type:'array',items:string}}, selectionOnly: {type:'boolean'}, replaced: {type:'object',additionalProperties:string}}],
   ['export_material', {source: {type: 'object'}, directory: string, file: string}],
@@ -204,7 +204,7 @@ export const studioTools = [
   }, ['lesson', 'path']),
   tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. All printable worksheets use the worksheet tools.', {lesson: string, directory: string}),
   tool('copy_material', 'On request import an existing listed material from another lesson into the target lesson. Use lesson IDs and the exact listed relative path. Check materials before copying.', {from: string, path: string, target: string}),
-  tool('inspect_canvas', 'Pass {lesson: current lesson ID}. Returns state with objects, layout, selection, clips, viewport, revision and persistence plus materials with paths for direct placement and defaultViewport for interactive materials when available. Optional imagePath reads one exact listed image with separate material access. Or use soleImage:true to include an image only if exactly one is listed. Show images[0] in the same Code Mode call. Confirmed edits already return state.', {lesson: {...string, description:'Required target ID. If unknown call lesson_status and use targetId.'}, imagePath:{...string,description:'Known relative PNG, JPEG or WebP path. Omit for placement alone.'}, soleImage:{type:'boolean',description:'Only when the task requests the sole image. If ambiguous, returns the listing without pixels.'}}, ['lesson']),
+  tool('inspect_canvas', 'Pass {lesson: lesson ID}. With archive access, another lesson ID reads its last saved board without switching (saved=true, no live selection, viewport, pixels or edit rights). Use read_material for images there. For the current target returns live state with objects, layout, selection, clips, viewport, revision and persistence plus materials with paths for direct placement and defaultViewport for interactive materials when available. Optional imagePath reads one exact listed image with separate material access. Or use soleImage:true to include an image only if exactly one is listed. Show images[0] in the same Code Mode call. Confirmed edits already return state.', {lesson: {...string, description:'Use a canonical lesson ID. For the open target call lesson_status.'}, imagePath:{...string,description:'Known relative PNG, JPEG or WebP path. Omit for placement alone.'}, soleImage:{type:'boolean',description:'Only when the task requests the sole image. If ambiguous, returns the listing without pixels.'}}, ['lesson']),
   tool('edit_canvas', 'Apply a canonical canvas command to the open lesson by ID. Pass command as an object with type apply or clip, expectedRevision from the current confirmed canvas state, and operations or clip target. Each successful batch appears immediately, with one undo step per scene change. You may send a ready section early. Keep dependent objects in one batch or use created IDs and the confirmed revision across batches. For select, give explicit elementIds once at the end; [] clears selection. Only select without viewport is transient. For remove, give explicit elementIds and mode erase for erasable ink or object for removable free objects or placement for placementRemovable material objects (archive files stay intact). A material operation can update a placementReplaceable object with replaceElementId and a listed path instead of x/y. When persisted and state.revision equals commitRevision, state includes the updated objects and clips for verification or the next edit. Reinspect on uncertainty. Never start presentation.', {lesson: string, command: canvasCommand}),
   tool('undo_canvas', 'Undo the most recent eligible confirmed agent canvas change in the open destination lesson. Use its lesson ID. The host checks ownership and revision. Archived materials are retained.', {lesson: string}),
 ];
@@ -396,7 +396,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
 
   async function targetLesson(selector, signal) {
     if (!lessons.targetId) throw Error('Öffne zuerst die ausdrücklich gewählte Zielstunde.');
-    const lesson = await resolveLesson(selector, signal);
+    return checkTarget(await resolveLesson(selector, signal), signal);
+  }
+
+  async function checkTarget(lesson, signal) {
     const active = await lessons.context({signal, navigationOnly: true});
     if (lesson.id !== lessons.targetId || !active.ready || active.id !== lesson.id) {
       throw Error('Öffne zuerst die ausdrücklich gewählte Zielstunde.');
@@ -940,9 +943,40 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     return {imageUrl, data};
   }
 
+  // Keep the live editor and its write binding untouched. A stored revision
+  // is never a live expectedRevision. Only expose paths from this listing.
+  async function savedCanvas(lesson, signal) {
+    return readResolved(lesson, 'canvas', signal, async id => {
+      const state = await lessons.inspectSavedCanvas(lesson, signal);
+      const {materials, basis} = await lessons.readInventory(lesson, signal);
+      const listed = new Map(materials.map(item => [basis.archivePath + '/' + item.path, item]));
+      const used = new Set();
+      for (const object of state.objects) {
+        if (!object.materialPath) continue;
+        const item = listed.get(object.materialPath);
+        if (!item) delete object.materialPath;
+        else {
+          object.materialPath = item.path;
+          used.add(item);
+        }
+      }
+      await trackMaterials(id, used);
+      return {lesson: id, saved: true, state, materials: [...used].map(item =>
+        ({path: item.path, kind: item.kind, name: item.displayName ?? item.name}))};
+    });
+  }
+
   async function inspectCanvas(args, signal) {
-    if (!args.lesson) throw Error('Wähle eine ausdrückliche Stunde. inspect_canvas benötigt {lesson: targetId} aus lesson_status.');
-    const target = await targetLesson(args.lesson, signal);
+    if (!args.lesson) throw Error('Wähle eine ausdrückliche Stunde. inspect_canvas benötigt eine eindeutige Stunden-ID als lesson.');
+    const source = await resolveLesson(args.lesson, signal);
+    if (source.id !== lessons.targetId && collection) {
+      if (args.imagePath !== undefined || args.soleImage) throw Error('Verwende read_material für ein Bild aus einer anderen Stunde.');
+      return input(await savedCanvas(source, signal));
+    }
+    if (source.id !== lessons.targetId && personal) {
+      throw new Declined('Tafel außerhalb des Archivzugriffs. Überspringe sie ohne Rückfrage.');
+    }
+    const target = await checkTarget(source, signal);
     // The own-canvas exemption never grants access to file contents.
     async function present(snapshot) {
       const sole = args.soleImage === true;
@@ -1186,8 +1220,9 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         const reference = await resolveReference(lessons, {kind: args.kind, lessonId: args.lesson, path: args.locator, clipId: args.locator},
           (lesson, type) => authorize(lesson, type, signal));
         if (reference.kind === 'clip') {
-          await targetLesson(reference.lessonId, signal);
-          const {state} = await lessons.inspectCanvas(reference.lessonId);
+          const {state} = collection && reference.lessonId !== lessons.targetId
+            ? await savedCanvas(await resolveLesson(reference.lessonId, signal), signal)
+            : await lessons.inspectCanvas((await targetLesson(reference.lessonId, signal)).id);
           const clip = state.clips.find(item => item.id === reference.clipId);
           if (!clip) throw Error('Wähle die ID eines vorhandenen Clips.');
           reference.title = 'Clip ' + clip.number;

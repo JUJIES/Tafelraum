@@ -21,7 +21,7 @@ import {websiteStore} from './website-store.mjs';
 import {connectedApps, createWebBrowser} from './web-browser.mjs';
 import {createSearchTurn} from './search-turn.mjs';
 import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
-import {installedReferences, resolveReference} from './lesson-references.mjs';
+import {checkedInputReferences, installedReferences, resolveInputReferences, resolveReference} from './lesson-references.mjs';
 import {createMaterialResults, materialAdoption, projectMaterialResult, recordMaterialAdoption, recoverableMaterial} from './material-results.mjs';
 import {
   completeExchange, eligibleCheckpoint, eligibleRecall, proofVersion, recalledQuestion, selectAutomaticRecall, validCollectionDependencies,
@@ -1648,17 +1648,21 @@ export async function createLessonChatHost({
       || recall.some(index => !Number.isSafeInteger(index) || index < 0)) {
       return {error: 'Die Auswahl früherer Gesprächsbeiträge ist ungültig.'};
     }
-    let uploads;
-    try { uploads = attachments.map(attachment); }
+    let uploads, inputReferences;
+    try {
+      inputReferences = checkedInputReferences(body.inputReferences);
+      if (inputReferences.length && (!navigation || action !== 'turn')) throw Error('Verweise sind hier nicht verfügbar.');
+      uploads = attachments.map(attachment);
+    }
     catch (error) { return {error: error.message}; }
     // Keep the fingerprint compatible with receipts saved by earlier hosts.
     const turnId = clientTurnId.toLowerCase();
     const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
       saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
       ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort]),
-      ...(teamwork ? [{teamwork}] : [])]);
+      ...(teamwork ? [{teamwork}] : []), ...(inputReferences.length ? [inputReferences] : [])]);
     return {conversationId, turnId, requestHash, text, teamwork, lessonId, contextLessonId, revision, recall,
-      legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep};
+      legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep, inputReferences};
   }
 
   async function saveTurnThread(current, completed) {
@@ -1689,7 +1693,7 @@ export async function createLessonChatHost({
     const request = parseTurnRequest(action, await readJson(req, 12 * 1024 * 1024));
     if (request.error) return json(400, request);
     const {conversationId, turnId, requestHash, text, teamwork, lessonId, contextLessonId, revision, recall,
-      legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep} = request;
+      legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep, inputReferences} = request;
     if (!startingLogin || !isCurrentAccount(startingLogin)) {
       return json(409, {error: 'Verbinde zuerst den Stundenchat.'});
     }
@@ -1841,6 +1845,15 @@ export async function createLessonChatHost({
         }
       }
       if (navigation && saved.length) trackContext(contextLessonId, saved);
+      let referenced;
+      if (inputReferences.length) {
+        try {
+          referenced = await resolveInputReferences(teacher, inputReferences, active.id, studioSources);
+        } catch (error) {
+          retire(current);
+          return respond(409, {error: error.message});
+        }
+      }
       if (current !== connection || (navigation && !await checkAccess(current))) {
         return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
       }
@@ -1853,6 +1866,7 @@ export async function createLessonChatHost({
         current.resumedNative = false;
       }
       exchange = {turnId, requestHash, status: 'running', question: text, answer: '',
+        ...(referenced && {inputReferences: referenced}),
         attachments: attached.map(file => file.name), recipient: current.login.recipient, destination: active.id,
         ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
       await chats.putTurn(conversationId, exchange);
@@ -2059,7 +2073,7 @@ export async function createLessonChatHost({
       const activeContext = personal && ready
         ? {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} : active;
       const permissions = personal ? automation?.status() : undefined;
-      const context = {active: activeContext,
+      const context = {active: activeContext, ...(referenced && {references: referenced}),
         ...(previousTextAttachments.length && {previousTextAttachments: previousTextAttachments.slice(0, 4)}),
         ...(current.login.browser ? {connectedApps: connectedApps(browserApps)} : {}), collection: current.collection, workMode, automation: permissions,
         ...(navigation ? {originLessonId: target.originId ?? null, writeTargetId: target.targetId ?? null} : {}), earlier, ...(recalled.length ? {recall: recalled} : {})};

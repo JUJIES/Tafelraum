@@ -546,6 +546,37 @@ it rechecks the approved target after recording the pending operation. If that
 check fails before dispatch, the host withdraws the pending receipt and the
 teacher can retry. A missing reply after dispatch still blocks a blind retry.
 
+## Chat source references
+
+Decision for the development branch: keep the current destination independent
+of a source. The chat accepts a local tray drag and an explicit board
+selection alongside ordinary file attachments. Up to eight references can
+share a draft. The open chat highlights the composer without moving the input.
+Tray drags indicate a reference and external files indicate an attachment. The existing lifted card lands on the reference
+after the draft update. The composer accepts both dragenter and dragover so
+a release on a newly entered child works in WebKit. Only drop changes
+the draft. Reduced motion skips the flight. Returning to the
+board restores its placement outline. Repeating a material refreshes it. A new selection replaces
+the previous selection for that lesson (up to 100 visible objects).
+
+`lesson-references.mjs` validates draft locators. On send the host checks
+material path, size and modification time against the read-only inventory
+and resolves the current title. This is a reference to live material, not
+a frozen copy. Selection IDs must still exist at the pinned live revision.
+A focus change alone is harmless. Resending after a board reload or edit
+requires a fresh selection. The host tracks dependencies before dispatch,
+stores resolved labels with the turn and supplies untrusted `references`
+through native additional context. Files, HTML packages and pixels still
+require their normal tools and rights.
+
+With collection access, `inspect_canvas` for a different visible lesson
+returns `saved: true`, the stored scene revision, objects, clips and listed
+material paths relative to that lesson. It uses no editor session, staging
+adoption, viewport, HTML runtime state, screenshot or live selection.
+A missing or unconfirmed scene is reported explicitly. The saved revision
+cannot be used for edits. Use `read_material` or `export_material` for
+contents and `inspect_canvas` on the live target before editing.
+
 ## Personal host boundaries
 
 The visible catalogue is searchable without an open lesson. Each returned
@@ -907,7 +938,7 @@ fallback once, then start a new native checkpoint.
 In Code Mode, `inspect_canvas` and `edit_canvas` share a state schema for
 objects and clips. A persisted edit with `state.revision === commitRevision`
 provides the confirmed geometry for verification and the next command.
-Refresh after uncertainty or a conflict. Studio checks the active lesson ID
+Refresh after uncertainty or a conflict. For live reads Studio checks the active lesson ID
 against the resolved target and revalidates the source after inspection.
 For `view_canvas`, inspect `result.structuredContent.revision`
 and display the snapshot with `image(result.structuredContent.images[0])`. Completed turn responses expose the answer separately from

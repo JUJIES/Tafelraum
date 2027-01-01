@@ -16,7 +16,7 @@
   overflow: hidden;
   border: 2px solid white;
   transform: translate(-50%, -50%) rotate(calc(-4deg + var(--swing, 0deg)));
-  animation: material-lift 260ms cubic-bezier(.18,.8,.24,1) both;
+  animation: material-lift 165ms cubic-bezier(.22,.48,.29,1) both;
 }
 .material-flight > .material-lift {
   display: grid;
@@ -24,7 +24,10 @@
   background: white;
   box-shadow: 0 8px 20px #0003, 0 2px 5px #0002;
 }
-.material-flight canvas { display: block; max-width: 100%; max-height: 28vh; }
+/* The browser snapshots the source before dragstart even though we supply
+   a transparent drag image. Skip the redundant decode in that snapshot only. */
+.lesson-chat-panel [draggable="true"]:-webkit-drag img { visibility: hidden; }
+.material-flight :is(canvas, img) { display: block; max-width: 100%; max-height: 28vh; }
 .material-flight .material-lift:has(b) {
   width: min(184px, 42vw);
   padding: 18px 12px;
@@ -122,14 +125,17 @@
   border-radius: 50%;
   background: var(--accent);
 }
+@media screen {
+  .workspace [data-material-arriving] { opacity: 0 !important; }
+}
 .workspace > .material-flight { position: absolute; z-index: 19; }
-.material-lift.is-landing:has(canvas) {
+.material-lift.is-landing:has(canvas, img) {
   border-radius: 0;
   border-color: transparent;
   background: transparent;
 }
 .material-lift.is-landing {
-  transition: transform 175ms cubic-bezier(.2,.82,.22,1), border-radius 120ms ease, border-color 110ms ease;
+  transition: transform 185ms cubic-bezier(.25,.27,.25,1), border-radius 120ms ease, border-color 110ms ease;
   box-shadow: none;
 }
 .material-arrived {
@@ -137,12 +143,12 @@
   inset: 0 auto auto 0;
   transform: translate(-50%, -50%);
   border-radius: 8px;
-  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 62%, transparent), inset 0 0 10px color-mix(in srgb, var(--accent) 14%, transparent);
   animation: material-arrival 55ms ease-out both;
 }
 @keyframes material-arrival { from { opacity: 0; } }
 @keyframes material-lift {
-  from { opacity: 0; transform: translate(-50%, -50%) scale(.35); }
+  from { opacity: .82; transform: translate(-50%, -50%) rotate(-1deg) scale(.76); }
 }
 @media (prefers-reduced-motion: reduce) {
   .material-lift { animation: none; transform: translate(-50%, -50%); }

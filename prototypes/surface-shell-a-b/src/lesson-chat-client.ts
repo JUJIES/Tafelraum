@@ -11,6 +11,10 @@ const endpoint = '/_agent-experiment/';
 export type ChatReference = {lessonId: string; title: string} & (
   {kind: 'lesson'} | {kind: 'material'; path: string; archivePath?: string; legacyFileName?: string} | {kind: 'clip'; clipId: string}
 );
+export type InputReference = Extract<ChatReference, {kind: 'material'}>
+  | {kind: 'selection'; lessonId: string; revision: string; elementIds: string[]};
+export type DraftReference = Exclude<InputReference, {kind: 'material'}>
+  | (Extract<InputReference, {kind: 'material'}> & {archivePath: string; size: number; modifiedAt: string});
 export type ContextFile = {id: string; name: string; type: string; size: number};
 export type PreviewFile = Pick<ContextFile, 'name' | 'type'> & {data: string};
 type Question = {id: string; question: string; isOther: boolean; options: {label: string; description: string}[] | null};
@@ -28,6 +32,7 @@ type ChatWebSource = {title: string; url: string; artifactId?: string};
 export type ChatExchange = {
   uploads?: (import('./ChatArtifacts').ChatArtifact & {index: number})[];
   turnId?: string; status?: 'running' | 'completed' | 'interrupted'; effects?: ChatEffect[];
+  inputReferences?: InputReference[];
   question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[]; steering?: ChatSteeringEntry[];
   webSources?: ChatWebSource[];
   artifacts?: import('./ChatArtifacts').ChatArtifact[];
@@ -72,6 +77,7 @@ export type Conversation = {
 };
 export type DraftFile = Omit<PreviewFile, 'type'> & {type?: string};
 export type ChatDraft = {
+  inputReferences?: DraftReference[];
   text: string; attachments: DraftFile[]; saved: string[]; keep: boolean; contextLessonId?: string; clientTurnId?: string;
 };
 export const emptyDraft: ChatDraft = {text: '', attachments: [], saved: [], keep: false};
@@ -99,6 +105,7 @@ function restoredDraft(draft?: ChatDraft | null) {
 
 function sameDraft(a: ChatDraft, b: ChatDraft) {
   return a.text === b.text && a.contextLessonId === b.contextLessonId && a.clientTurnId === b.clientTurnId
+    && JSON.stringify(a.inputReferences ?? []) === JSON.stringify(b.inputReferences ?? [])
     && a.saved.length === b.saved.length && a.saved.every((id, i) => id === b.saved[i])
     && a.attachments.length === b.attachments.length && a.attachments.every((file, i) => {
       const other = b.attachments[i];
@@ -432,7 +439,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
           item.typing = undefined;
         }
         const value = item.value;
-        const hasDraft = value.text || value.attachments.length || value.saved.length;
+        const hasDraft = value.inputReferences?.length || value.text || value.attachments.length || value.saved.length;
         const result = await postConversation({
           op: 'draft', conversationId: id, draftVersion: item.version, draft: hasDraft ? value : null,
         });
@@ -714,6 +721,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string, panelVisi
         ...(lessonChatMode === 'personal' && embeddedApps.length
           ? {browserApps: embeddedApps.map(({name, directUrl}) => ({name, directUrl}))} : {}),
         conversationId: id, text: text.trim(), clientTurnId, ...(attempt.teamwork && {teamwork: true}), ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
+        ...(turnDraft.inputReferences?.length && {inputReferences: turnDraft.inputReferences}),
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);

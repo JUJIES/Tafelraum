@@ -1,4 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
+import {checkedInputReferences} from './lesson-references.mjs';
 import {attachment} from './lesson-files.mjs';
 import {textSection} from './document-read.mjs';
 import {diagnosticTurnLimit} from './turn-diagnostics.mjs';
@@ -158,7 +159,8 @@ function checkedDraft(draft) {
       || (clientTurnId !== undefined && (typeof clientTurnId !== 'string' || !uuid.test(clientTurnId)))) {
     throw Error('Ungültiger Gesprächsentwurf.');
   }
-  return {text, attachments: attachments.map(file => {
+  const inputReferences = checkedInputReferences(draft.inputReferences);
+  return {text, ...(inputReferences.length && {inputReferences}), attachments: attachments.map(file => {
     const {name, type, data} = attachment(file);
     return {name, type, data};
   }), saved: [...saved], keep,

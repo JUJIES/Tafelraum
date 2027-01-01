@@ -44,9 +44,12 @@ export function useExternalMaterialDrop(importFiles: (files: File[], point: Canv
     const items = Array.from(data.items).filter(item => item.kind === 'file');
     const kind = (items.length === 1 && materialFileKind('', items[0].type)) || 'file';
     const x = event.clientX + 16;
-    const y = event.clientY + 68 < window.innerHeight ? event.clientY + 24 : event.clientY - 58;
-    position.current = `translate3d(min(${x}px, 100vw - 100% - 8px),${y}px,0)`;
-    if (badge.current) badge.current.style.transform = position.current;
+    const y = event.clientY + 24;
+    const next = `translate3d(clamp(8px, ${x}px, 100vw - 100% - 8px),clamp(8px, ${y}px, 100vh - 100% - 8px),0)`;
+    if (position.current !== next) {
+      position.current = next;
+      if (badge.current) badge.current.style.transform = next;
+    }
     if (hint?.kind !== kind || hint.archive !== archive) setHint({kind, archive});
   }
   const Icon = hint && icons[hint.kind];

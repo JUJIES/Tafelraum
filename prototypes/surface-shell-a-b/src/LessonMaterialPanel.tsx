@@ -10,7 +10,6 @@ import {
   reorderLessonMaterials,
   lessonMaterialDragMime,
   lessonMaterialArchivePath,
-  lessonMaterialFileUrl,
   lessonMaterialsWithUsage,
   loadLessonMaterials,
   type LessonMaterial,
@@ -241,11 +240,16 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
     }
   };
 
-  const clearSortDrag = () => { dragSource.current = null; setDropTarget(null); };
+  const edgeScroll = useRef<{frame: number; x: number; y: number} | null>(null);
+  const stopEdgeScroll = useCallback(() => {
+    if (edgeScroll.current) cancelAnimationFrame(edgeScroll.current.frame);
+    edgeScroll.current = null;
+  }, []);
+  const clearSortDrag = () => { stopEdgeScroll(); dragSource.current = null; setDropTarget(null); };
   useEffect(() => {
     orderRevision.current += 1; clearSortDrag();setOrderSaving(false);setOrderMessage("");
-    return () => { orderRevision.current += 1; dragSource.current = null; };
-  }, [lessonId, open]);
+    return () => { orderRevision.current += 1; stopEdgeScroll(); dragSource.current = null; };
+  }, [lessonId, open, stopEdgeScroll]);
   const saveOrder = async (source: string, target: string, position: "before" | "after", original: LessonMaterial[]) => {
     if (orderSaving) return;
     const next = moveLessonMaterial(original, source, target, position);
@@ -299,6 +303,50 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
   const placements = removeTarget?.request?.placements ?? removeTarget?.placements;
   const removalName = removeTarget ? lessonMaterialDisplayName(removeTarget.material) : "";
 
+  function orderAt(event: {target: EventTarget; clientY: number}) {
+    const row = (event.target as Element).closest<HTMLElement>(".lesson-material-item");
+    const target = row?.dataset.materialPath ?? collection?.materials.at(-1)?.path;
+    const bounds = row?.getBoundingClientRect();
+    const position = bounds && event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    return {target, position} as const;
+  }
+
+  function previewOrder(event: DragEvent<HTMLDivElement>) {
+    if (!dragSource.current || dragSource.current.lessonId !== lessonId || orderSaving) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    const {target, position} = orderAt(event);
+    if (target) markDrop(target, position);
+    // Native dragover frequency varies by engine and can fall when held still.
+    // Keep speed in pixels per second and re-evaluate the row under the pointer.
+    const list = event.currentTarget;
+    if (edgeScroll.current) {
+      edgeScroll.current.x = event.clientX;
+      edgeScroll.current.y = event.clientY;
+      return;
+    }
+    const pointer = {frame: 0, x: event.clientX, y: event.clientY};
+    let previous = performance.now();
+    function scroll(now: number) {
+      const {x, y} = pointer;
+      const box = list.getBoundingClientRect();
+      const depth = Math.max(0, y - box.bottom + 36) - Math.max(0, box.top + 36 - y);
+      const hit = document.elementFromPoint(x, y);
+      if (!depth || !hit || !list.contains(hit)) return stopEdgeScroll();
+      const {target, position} = orderAt({target: hit, clientY: y});
+      if (target) markDrop(target, position);
+      const elapsed = Math.min(32, Math.max(0, now - previous));
+      previous = now;
+      const top = list.scrollTop;
+      if (depth < 0 ? top <= 0 : top + list.clientHeight >= list.scrollHeight - 1) return stopEdgeScroll();
+      list.scrollTop = top + Math.sign(depth) * Math.max(1, Math.abs(depth) * elapsed / 75);
+      pointer.frame = requestAnimationFrame(scroll);
+    }
+    edgeScroll.current = pointer;
+    pointer.frame = requestAnimationFrame(scroll);
+  }
+
   return (
     <aside
       data-ui="materials"
@@ -342,26 +390,18 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
         lessonId={lessonId} material={previewMaterial}/>}
 
       <div className="lesson-material-list" role="list" aria-busy={loading || orderSaving}
-        onDragLeave={event => {if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);}}
-        onDragOver={event => {
-          if (!dragSource.current || dragSource.current.lessonId !== lessonId || orderSaving) return;
-          event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect = "move";
-          const list = event.currentTarget, bounds = list.getBoundingClientRect();
-          if (event.clientY < bounds.top + 36) list.scrollTop -= 16;
-          else if (event.clientY > bounds.bottom - 36) list.scrollTop += 16;
-          if (!(event.target as Element).closest(".lesson-material-item") && collection?.materials.length) {
-            markDrop(collection.materials.at(-1)!.path, "after");
-          }
+        onDragLeave={event => {
+          if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+          stopEdgeScroll();
+          setDropTarget(null);
         }}
+        onDragEnter={previewOrder} onDragOver={previewOrder}
         onDrop={event => {
           const source = dragSource.current;
           if (!source || source.lessonId !== lessonId) return;
           event.preventDefault();event.stopPropagation();
           // Resolve the actual drop point, not a possibly uncommitted dragover render.
-          const row = (event.target as Element).closest<HTMLElement>(".lesson-material-item");
-          const target = row?.dataset.materialPath ?? collection?.materials.at(-1)?.path;
-          const bounds = row?.getBoundingClientRect();
-          const position = bounds && event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+          const {target, position} = orderAt(event);
           clearSortDrag();
           if (target) void saveOrder(source.path, target, position, source.materials);
         }}>
@@ -395,12 +435,6 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
             }}
             onDragStart={(event) => startDrag(event, material)}
             onDragEnd={clearSortDrag}
-            onDragOver={event => {
-              if (!dragSource.current || dragSource.current.lessonId !== lessonId || orderSaving) return;
-              event.preventDefault();
-              const bounds = event.currentTarget.getBoundingClientRect();
-              markDrop(material.path, event.clientY < bounds.top + bounds.height / 2 ? "before" : "after");
-            }}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             onClick={(event) => {
               if (!used || !collection || importing || (event.target as Element).closest("button, input, form")) return;
@@ -425,9 +459,7 @@ function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemov
             }}
           >
             <span data-ui="material-thumb" className="lesson-material-thumb">
-              {material.kind === "image" ? (
-                <img src={lessonMaterialFileUrl(lessonId, material.path)} alt="" loading="lazy"/>
-              ) : material.kind === "audio" ? (
+              {material.kind === "audio" ? (
                 <AudioLines aria-hidden="true" strokeWidth={1.7}/>
               ) : material.kind === "link" ? (
                 material.provider === "youtube"

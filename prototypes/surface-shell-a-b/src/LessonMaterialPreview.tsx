@@ -2,8 +2,26 @@ import { t, useUiLocale } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { CirclePlay, FileAudio, FileText, Link2, PanelsTopLeft } from "lucide-react";
 import { lessonMaterialDisplayName, lessonInteractiveMaterialUrl, lessonMaterialFileUrl, type LessonMaterial } from "./lesson-materials";
-import { renderPdfMaterialPreview } from "./material-import";
+import { isWebKitCanvas } from "./canvas/webkit";
+import { decodeThumbnail, renderPdfPreviewCanvas } from "./material-import";
 import { prepareInteractiveHtmlStaticDocument } from "./canvas/interactive-html-print";
+
+// Limit worker creation when many rows become visible at once. A slow PDF
+// must not block photos, hover previews, chat attachments or actual placements.
+function thumbnailQueue(limit: number) {
+  const slots = Array.from({length: limit}, () => Promise.resolve());
+  return function enqueue<T>(signal: AbortSignal, load: () => Promise<T>) {
+    const next = slots.shift()!.then(() => {
+      signal.throwIfAborted();
+      return load();
+    });
+    slots.push(next.then(() => {}, () => {}));
+    return next;
+  };
+}
+const imageQueue = thumbnailQueue(2);
+// PDF.js still paints on the UI thread, so overlap only the image decoders.
+const pdfQueue = thumbnailQueue(1);
 
 type Dimensions = { width: number; height: number };
 
@@ -31,7 +49,7 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
   const frame = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState<Dimensions | null>(null);
   const [available, setAvailable] = useState<Dimensions>({ width: 320, height: 440 });
-  const [pdf, setPdf] = useState<{ src: string; pages: number } | null>(null);
+  const [pdf, setPdf] = useState<{canvas: HTMLCanvasElement; pages: number}>();
   const [poster, setPoster] = useState<string>();
   const [html, setHtml] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -59,7 +77,7 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
       if (material.kind === "pdf") {
         const response = await fetch(fileUrl, { signal: abort.signal });
         if (!response.ok) throw new Error(t("PDF nicht verfügbar"));
-        const preview = await renderPdfMaterialPreview(await response.arrayBuffer(), abort.signal);
+        const preview = await renderPdfPreviewCanvas(await response.arrayBuffer(), abort.signal);
         if (abort.signal.aborted) return;
         setPdf(preview);
         setSize(preview);
@@ -99,9 +117,10 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
         setHtml(`<!doctype html>${parsed.documentElement.outerHTML}`);
       }
     };
-    void load().catch(() => { if (!abort.signal.aborted) setFailed(true); });
+    const pending = thumbnail && material.kind === "pdf" ? pdfQueue(abort.signal, load) : load();
+    void pending.catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
-  }, [fileUrl, htmlHeight, htmlWidth, lessonId, material]);
+  }, [fileUrl, htmlHeight, htmlWidth, lessonId, material, thumbnail]);
 
   useEffect(() => {
     const measured = (event: MessageEvent) => {
@@ -125,10 +144,10 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
   return <div ref={root} className={thumbnail ? "lesson-material-thumbnail-preview" : "lesson-material-hover-preview"} aria-hidden="true" style={thumbnail ? undefined : { width: visualSize.width }}>
     {thumbnail && poster && <img style={{display: "none"}} draggable={false} src={poster} alt=""/>}
     <div className={`lesson-material-preview-content${card || failed ? " is-card" : ""}`} style={visualSize}>
-      {!failed && material.kind === "image" && <img src={fileUrl} alt="" onLoad={event => {
+      {!failed && material.kind === "image" && <img decoding="async" src={fileUrl} alt="" onLoad={event => {
         const image = event.currentTarget; setSize({ width: image.naturalWidth, height: image.naturalHeight });
       }} onError={() => setFailed(true)}/>}
-      {!failed && material.kind === "pdf" && pdf && <img src={pdf.src} alt=""/>}
+      {!failed && pdf && <Raster canvas={pdf.canvas}/>}
       {!failed && material.kind === "video" && <video src={fileUrl} muted playsInline preload="metadata" tabIndex={-1}
         onLoadedMetadata={event => { const video = event.currentTarget; setSize({ width: video.videoWidth, height: video.videoHeight }); video.currentTime = Math.min(.01, video.duration || 0); }}
         onError={() => setFailed(true)}/>}
@@ -146,6 +165,36 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
   </div>;
 }
 
+// The PDF renderer and the image worker already supply displayable pixels.
+// Keep the original backing store for pickup instead of encoding a second PNG.
+function Raster({canvas}: {canvas: HTMLCanvasElement}) {
+  return <div className="lesson-material-raster" ref={el => {
+    if (el && el.firstChild !== canvas) el.replaceChildren(canvas);
+  }}/>;
+}
+
+function ImageThumbnail({url}: {url: string}) {
+  const [canvas, setCanvas] = useState<HTMLCanvasElement>();
+  const [native, setNative] = useState(() => !isWebKitCanvas() || typeof Worker === "undefined");
+  useEffect(() => {
+    if (native) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    void imageQueue(signal, async () => {
+      const response = await fetch(url, {signal});
+      if (!response.ok) throw new Error("Image unavailable");
+      const blob = await response.blob();
+      signal.throwIfAborted();
+      return decodeThumbnail(blob, signal);
+    }).then(result => {
+      if (!signal.aborted) setCanvas(result);
+    }).catch(() => { if (!signal.aborted) setNative(true); });
+    return () => controller.abort();
+  }, [url, native]);
+  if (native) return <img decoding="async" src={url} alt=""/>;
+  return canvas ? <Raster canvas={canvas}/> : <PanelsTopLeft/>;
+}
+
 /** Mount passive documents only while their archive row is visible. */
 export function LessonMaterialThumbnail({ lessonId, material }: { lessonId: string; material: LessonMaterial }) {
   const root = useRef<HTMLSpanElement>(null);
@@ -159,8 +208,10 @@ export function LessonMaterialThumbnail({ lessonId, material }: { lessonId: stri
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const key = `${lessonId}:${material.path}:${material.modifiedAt}`;
   return <span ref={root} className="lesson-material-thumbnail" aria-hidden="true">
-    {visible ? <LessonMaterialPreview key={`${lessonId}:${material.path}:${material.modifiedAt}`} lessonId={lessonId} material={material} thumbnail/>
-      : material.kind === "pdf" ? <FileText/> : <PanelsTopLeft/>}
+    {!visible ? (material.kind === "pdf" ? <FileText/> : <PanelsTopLeft/>)
+      : material.kind === "image" ? <ImageThumbnail key={key} url={lessonMaterialFileUrl(lessonId, material.path)}/>
+      : <LessonMaterialPreview key={key} lessonId={lessonId} material={material} thumbnail/>}
   </span>;
 }

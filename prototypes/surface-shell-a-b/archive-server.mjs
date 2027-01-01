@@ -1911,6 +1911,24 @@ function rasterPixels(bytes, mime) {
   }
 }
 
+// Background agent reads never resolveCanvasRoot: opening a lesson may adopt
+// staging and update the editor's last validated revision. No viewport or assets.
+export async function savedLessonScene(archiveRoot, lesson) {
+  const directory = path.join(catalogLessonRoot(archiveRoot, lesson), 'board');
+  if (await exists(path.join(archiveRoot, '_unassigned', 'stunden', safeSegment(lesson.id)))) {
+    throw Error('Öffne diese Stunde zuerst, um den gespeicherten Stand zu bestätigen.');
+  }
+  if (!await archiveDirectoryAvailable(archiveRoot, directory)) return null;
+  const file = path.join(directory, 'scene.json');
+  const bytes = await checkedMetadata(file, false, (handle, stat) => {
+    if (stat.size > maxRequestBytes) throw Error('Ungültiger Tafelstand.');
+    return handle.readFile();
+  }).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (!bytes) return null;
+  const snapshot = pruneRemovedMaterials(JSON.parse(bytes.toString('utf8')), await readMaterialRemovals(archiveRoot), lesson.id);
+  return {snapshot, revision: contentRevision(bytes)};
+}
+
 async function prepareCanvasImages(archiveRoot, lesson, response) {
   const root = catalogLessonRoot(archiveRoot, lesson);
   if (!await archiveDirectoryAvailable(archiveRoot, path.join(root, "board"))) return [];

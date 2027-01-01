@@ -74,7 +74,7 @@ export function ChatConversationList({chat, runningLabel, canManage, onSelect, o
           data-drop-position={drop?.id === item.id ? drop.position : undefined}
           onDragEnter={markDrop} onDragOver={markDrop}
           onDragLeave={event => {
-            if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDrop(undefined);
+            if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDrop(current => current?.id === item.id ? undefined : current);
           }}
           onDrop={event => {
             if (!source.current) return;

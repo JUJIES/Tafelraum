@@ -3,7 +3,7 @@ import {flushSync} from 'react-dom';
 import {convertToExcalidrawElements,newElementWith,CaptureUpdateAction} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
-import {isSelectionOnly,readCanvasAgentCommand,type AgentCommand,type AgentReference} from '../../canvas-agent-protocol.mjs';
+import {canvasObjectFields,isSelectionOnly,readCanvasAgentCommand,type AgentCommand,type AgentReference} from '../../canvas-agent-protocol.mjs';
 import {connectorNode,layoutShapeLabel} from './native-connectors.ts';
 import {canvasLayout} from './agent-layout.ts';
 import {drawNative,editDrawingSet,styleNative} from './agent-drawing.ts';
@@ -246,7 +246,9 @@ export function createCanvasAgent(o:Options){
     const target=isMaterialClip(clip)?clip:resolveAreaClip(clip,elements,getInteractiveHtmlScroll);
     return target?[target]:[];
    }),
-   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,canSwap),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text,fontSize:e.fontSize,...(e.containerId?{containerId:e.containerId}:{})}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
+   objects:visible.map(e=>({...canvasObjectFields(e),erasable:rules.erasable(e),removable:rules.removable(e),
+    placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,canSwap),
+    annotationTargetIds:rules.annotationTargetIds(e)}))};
  };
  const guard=(command:Exclude<AgentCommand,{type:'inspect'}>,expiresAt:number)=>{
   if(Date.now()>expiresAt)throw new Error('Agentauftrag ist vor der Übernahme abgelaufen.');

@@ -7,6 +7,7 @@ import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createKitAuthoring} from './kit-authoring.mjs';
+import {checkedInputReferences, resolveInputReferences} from './lesson-references.mjs';
 import {lessonFixture} from './test-support/lesson-fixture.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
@@ -1716,4 +1717,66 @@ test('optional canvas image is explicit, version tracked and scoped to the curre
   allowed=true;
   change=()=>{active='b';};
   await assert.rejects(inspect('x.png'), /Zielstunde/);
+});
+
+test('pinned inputs and saved boards keep the active lesson and recheck sources', async t => {
+  const {archive, workspace, lessons, page} = await openStudio(t);
+  const {previousID: source, targetID: target} = lessons.seed;
+  const signal = AbortSignal.timeout(30000);
+  await lessons.context({open: true});
+  await lessons.archiveCommand('open', {lesson: source}, signal);
+  const {state} = await lessons.inspectCanvas(source);
+  const path = 'interaktiv/satzmuster';
+  const placed = await lessons.editCanvas(source, {type: 'apply', expectedRevision: state.revision, operations: [
+    {type: 'text', key: 'note', text: 'Station Kranich', x: 10, y: 30},
+    {type: 'material', key: 'card', path, x: 60, y: 120},
+  ]}, signal);
+  await lessons.editCanvas(source, {type: 'clip', number: 3, elementId: placed.created.card[0],
+    expectedRevision: placed.state.revision}, signal);
+  const selection = {kind: 'selection', lessonId: source, revision: placed.state.revision, elementIds: placed.created.note};
+  await assert.rejects(resolveInputReferences(lessons, [selection], source), /geändert/);
+  selection.revision = (await lessons.inspectCanvas(source)).state.revision;
+  assert.deepEqual(await resolveInputReferences(lessons, checkedInputReferences([selection]), source), [selection]);
+  await lessons.archiveCommand('open', {lesson: target}, signal);
+  const live = (await lessons.inspectCanvas(target)).state;
+  const bound = bindLesson(lessons, target);
+  const seen = [];
+  const sources = {authorizeSource(id) { assert.equal(id, source); }, trackMaterial(id, path) { seen.push([id, path]); }};
+  const inspect = collection => withStudioTools({}, bound, undefined, workspace, page,
+    {personal: true, collection, workMode: 'draft', ...sources}).call('inspect_canvas', {lesson: source}, signal);
+  assert.match((await inspect(false))[0].text, /Archivzugriff/);
+  assert.deepEqual(seen, []);
+  const {lesson} = await lessons.archiveCommand('resolve', {lesson: source}, signal);
+  const scene = join(archive, 'faecher', lesson.subjectId, 'reihen', lesson.seriesId, 'stunden', source, 'board/scene.json');
+  const bytes = await readFile(scene);
+  const [result] = await inspect(true);
+  const board = JSON.parse(result.text);
+  assert.equal(board.saved, true);
+  assert.ok(board.state.objects.some(o => o.text === 'Station Kranich'));
+  assert.ok(board.state.objects.some(o => o.materialPath === path));
+  assert.equal(board.state.clips[0].number, 3);
+  assert.deepEqual(seen, [[source, path]]);
+  assert.equal(bound.targetId, target);
+  assert.equal((await lessons.inspectCanvas(target)).state.revision, live.revision);
+  assert.deepEqual(await readFile(scene), bytes);
+  const {materials, basis} = await lessons.archiveCommand('materials', {lesson: source}, signal);
+  const {modifiedAt, size} = materials.find(item => item.path === path);
+  const [ref] = checkedInputReferences([{kind: 'material', lessonId: source, title: 'Untrusted', path,
+    archivePath: basis.archivePath + '/' + path, modifiedAt, size}]);
+  const [resolved] = await resolveInputReferences(lessons, [ref], target, sources);
+  assert.notEqual(resolved.title, ref.title);
+  assert.equal(resolved.path, path);
+  await assert.rejects(resolveInputReferences(lessons, [{...ref, size: size + 1}], target, sources), /geändert/);
+  await assert.rejects(resolveInputReferences(lessons, [selection], target, sources), /Öffne/);
+  const snapshot = JSON.parse(bytes);
+  snapshot.elements.push({id: 'deleted', isDeleted: true, text: 'SYNTHETIC_HIDDEN'});
+  snapshot.htmlState = 'SYNTHETIC_HIDDEN';
+  await writeFile(scene, JSON.stringify(snapshot));
+  assert.doesNotMatch((await inspect(true))[0].text, /SYNTHETIC_HIDDEN/);
+  await writeFile(scene, '{SYNTHETIC_HIDDEN');
+  await assert.rejects(inspect(true), /Gespeicherte Tafel nicht lesbar/);
+  await mkdir(join(archive, '_unassigned/stunden', source), {recursive: true});
+  await writeFile(scene, bytes);
+  await assert.rejects(inspect(true), /Gespeicherte Tafel nicht lesbar/);
+  assert.deepEqual(await readFile(scene), bytes);
 });

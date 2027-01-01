@@ -124,8 +124,11 @@ test('first-start creation, last selection, revisions, draft and status survive 
   const source = attachment({name: 'quelle.md', data: Buffer.from('Beobachtungen').toString('base64')});
   const {name, data, type} = source;
   const draft = {text: 'Ungefragte Notiz', attachments: [{name, data, type}], saved: [source.id], keep: true,
+    inputReferences: [{kind: 'selection', lessonId: 'lesson:bound', revision: 'v1', elementIds: ['box']}],
     contextLessonId: 'lesson:bound', recall: [0], clientTurnId: randomUUID()};
   const draftChange = {op: 'draft', conversationId: second, draftVersion: 0, draft};
+  await assert.rejects(chats.change({...draftChange, draft: {...draft,
+    inputReferences: Array(9).fill(draft.inputReferences[0])}}), /Verweis/);
   await chats.change(draftChange);
   assert.equal(chats.get(second).updatedAt, updatedAt);
   assert.equal(chats.get(second).revision, 0);

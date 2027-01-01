@@ -397,6 +397,12 @@ materials may still contain personal information. The assistant chooses
 which accessible sources to read without individual prompts. With archive
 access off, the start lesson's materials and board, visible catalogue,
 current chat, attachments and explicitly supplied context remain available.
+In the development source, a tray reference stores a lesson and material
+locator in the draft. A selection stores object IDs and a board revision.
+The assistant receives the resolved references with the message and can
+request authorised content separately. References grant no extra access.
+Archive search permits reading text, object geometry, material references
+and clips from other visible saved boards without opening them.
 Imported excerpts require explicit selection by the teacher and cannot be
 requested through an agent read prompt. Changes follow the work mode.
 Revoke access in the same control, including during a turn. Ending access blocks

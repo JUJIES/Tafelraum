@@ -179,6 +179,9 @@
 .chat-result-title[draggable="true"] { border-radius: 10px; min-height: 48px; align-items: center; }
 .chat-result-title[draggable="true"] > svg { align-self: center; }
 .chat-result > .chat-result-title[draggable="true"]:is(:hover, :focus-within) { background: var(--button-hover-bg); }
+/* Let the preview button receive the pointer. In WebKit, hitting the image
+   directly can stall native drags even with draggable=false on the image. */
+.chat-result-preview[draggable="true"] .chat-preview > img { pointer-events: none; }
 .chat-result-preview[draggable="true"] .chat-preview:is(:hover, :focus-visible) {
   outline: 2px solid var(--text-muted);
 }

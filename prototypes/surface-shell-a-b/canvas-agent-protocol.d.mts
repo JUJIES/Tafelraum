@@ -22,3 +22,9 @@ export type AgentCommand = {type:'inspect'}
  | {type:'undo';expectedRevision:string;undoId:string}
  | {type:'clip';expectedRevision:string;number:number;replace:boolean;elementId?:string;rect?:AgentRect};
 export function readCanvasAgentCommand(value:unknown):AgentCommand;
+
+export function readClipFrames(value: unknown): import('./src/canvas/clip-frames').PresentationClip[];
+export function canvasObjectFields(element: import('@excalidraw/excalidraw/element/types').ExcalidrawElement): {
+  id:string; type:string; x:number; y:number; width:number; height:number; angle:number; locked:boolean;
+  groupIds:readonly string[]; text?:string; fontSize?:number; containerId?:string; materialPath?:string;
+};

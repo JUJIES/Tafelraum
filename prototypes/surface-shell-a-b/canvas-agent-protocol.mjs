@@ -146,3 +146,47 @@ export function readCanvasAgentCommand(value) {
   requireValue(operations.length > 0 || viewport, 'Leerer Änderungsauftrag.');
   return {...base,type:'apply',operations,...(viewport ? {viewport} : {})};
 }
+
+// Common read projection. Never serialize the raw element, customData or HTML state.
+export function canvasObjectFields(e) {
+  const {id, x, y, width, height, angle, locked} = e;
+  return {id, type: e.customData?.materialKind ? String(e.customData.materialKind) : e.type,
+    x, y, width, height, angle, locked, groupIds: e.groupIds,
+    ...(e.type === 'text' && {text: e.originalText ?? e.text, fontSize: e.fontSize,
+      ...(e.containerId && {containerId: e.containerId})}),
+    ...(typeof e.customData?.archiveMaterialPath === 'string' && {materialPath: e.customData.archiveMaterialPath})};
+}
+
+export function readClipFrames(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 99) throw new Error('Ungültige Clip-Rahmen.');
+  const ids = new Set(), numbers = new Set();
+  const clips = value.map(v => {
+    if (!v || typeof v.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(v.id) || ids.has(v.id)
+      || !Number.isInteger(v.number) || v.number < 1 || v.number > 99 || numbers.has(v.number))
+      throw new Error('Ungültige Clips.');
+    ids.add(v.id); numbers.add(v.number);
+    if (v.kind === 'material') {
+      if (typeof v.elementId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(v.elementId))
+        throw new Error('Ungültiger Materialclip.');
+      return {id:v.id, number:v.number, kind:'material', elementId:v.elementId};
+    }
+    if (v.kind !== undefined || ![v.x,v.y,v.width,v.height].every(n => Number.isFinite(n) && Math.abs(n) <= 1_000_000)
+      || v.width < 20 || v.height < 20) throw new Error('Ungültige Clip-Rahmen.');
+    const anchor = v.pdfAnchor, html = v.htmlAnchor;
+    const validAnchor = (a) => typeof a.elementId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(a.elementId)
+      && [a.x,a.y].every(n => Number.isFinite(n) && Math.abs(n) <= 1_000_000);
+    if (anchor != null && !validAnchor(anchor)) throw new Error('Ungültige PDF-Clipbindung.');
+    if (html != null && (anchor != null || !validAnchor(html) || !html.scroll
+      || ![html.scroll.x,html.scroll.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1_000_000))) throw new Error('Ungültige HTML-Clipbindung.');
+    return {id:v.id, number:v.number, x:v.x, y:v.y, width:v.width, height:v.height,
+      ...(anchor === undefined ? {} : {pdfAnchor:anchor === null ? null : {elementId:anchor.elementId,x:anchor.x,y:anchor.y}}),
+      ...(html === undefined ? {} : {htmlAnchor:html === null ? null : {elementId:html.elementId,x:html.x,y:html.y,scroll:{x:html.scroll.x,y:html.scroll.y}}})};
+  });
+  // Older snapshots could assign several slots to one material. Keep the
+  // highest slot deterministically until the normalized list is next saved.
+  const materialNumbers = new Map();
+  for (const clip of clips) if ((clip.kind === 'material'))
+    materialNumbers.set(clip.elementId, Math.max(materialNumbers.get(clip.elementId) ?? 0, clip.number));
+  return clips.filter(clip => !(clip.kind === 'material') || materialNumbers.get(clip.elementId) === clip.number);
+}
