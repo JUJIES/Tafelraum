@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2027-01-02 · Close-up shadow performance
+
+Even a clipped SVG blur stalled WebKit during camera motion near ellipses and diamonds. Use the existing viewport geometry with [bounded canvas shadows](../ENGINE_LAB.md#dense-zoom). Keep rectangle grouping, R28 smoothing, scene data, export and Room projection unchanged.
+
 ## 2027-01-02 · Basic shapes and editor R28
 
 Both shape palettes edit native stroke properties. New rectangles use an adaptive corner cap of 48 scene units. Existing scenes retain their saved geometry. Shadow cutouts include the stroke. Tafelraum enables [R28](../ENGINE_LAB.md) interpolation for upscaled basic shape caches without increasing bitmap sizes. Below 2 dppx both views use browser interpolation to preserve the existing supersampling.

@@ -1,4 +1,4 @@
-/** SVG shadow lengths are screen pixels. Cover the visible viewport plus blur
+/** Shadow lengths are screen pixels. Cover the visible viewport plus blur
  * support, instead of allocating a bitmap proportional to the zoomed shape. */
 export function shapeShadowRegion(
   frame:{centerX:number;centerY:number;width:number;height:number;angle:number},
@@ -34,7 +34,7 @@ export function intersectsShadowViewport(frame: {
     && frame.centerY >= -halfHeight && frame.centerY <= frame.viewportHeight + halfHeight;
 }
 
-// A fully visible shape uses its complete filter including blur padding.
+// A fully visible shape uses its complete region including blur padding.
 // The half diagonal bounds every rotation. Be conservative near the edges.
 export function usesFullShadowRegion(frame: {
   centerX: number; centerY: number; width: number; height: number;
@@ -44,4 +44,11 @@ export function usesFullShadowRegion(frame: {
   return frame.centerX >= radius && frame.centerY >= radius
     && frame.centerX + radius <= frame.viewportWidth
     && frame.centerY + radius <= frame.viewportHeight;
+}
+
+// Blur only needs one sample per CSS pixel. Bound each backing store to
+// 16 MiB of RGBA even on rotated 4K boards. The element stays at CSS size.
+export function shadowRaster(width: number, height: number) {
+  const scale = Math.min(1, 2048 / Math.max(width, height));
+  return { width: Math.min(2048, Math.ceil(width * scale)), height: Math.min(2048, Math.ceil(height * scale)), scale };
 }

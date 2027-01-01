@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {intersectsShadowViewport, shapeShadowRegion, usesFullShadowRegion} from './shape-shadow-region.ts';
+import {shadowRaster, intersectsShadowViewport, shapeShadowRegion, usesFullShadowRegion} from './shape-shadow-region.ts';
 test('a huge zoomed shape has a viewport-sized filter, not a shape-sized bitmap',()=>{
  const r=shapeShadowRegion({centerX:700,centerY:450,width:30000,height:20000,angle:0},{width:1400,height:900});
  assert.equal(r.width,1496);assert.equal(r.height,996);
@@ -47,4 +47,12 @@ test('only reuse full shadow filters away from every viewport edge', () => {
     assert.deepEqual(shapeShadowRegion({...box, angle}, {width: 175, height: 175}),
       {x: -48, y: -48, width: 216, height: 186});
   }
+});
+
+test('shadow backing stores follow CSS pixels and stay bounded on large displays', () => {
+  assert.deepEqual(shadowRaster(1536, 996), {width:1536, height:996, scale:1});
+  assert.deepEqual(shadowRaster(4096, 2700), {width:2048, height:1350, scale:0.5});
+  const rotated = shadowRaster(5001, 6127);
+  assert.ok(rotated.width <= 2048 && rotated.height <= 2048);
+  assert.ok(Math.abs(rotated.width / rotated.height - 5001 / 6127) < 1 / 2048);
 });

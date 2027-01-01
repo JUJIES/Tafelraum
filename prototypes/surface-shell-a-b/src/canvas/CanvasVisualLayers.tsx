@@ -1,10 +1,10 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CanvasTheme } from "./canvas-port";
 import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame, ShapeShadows } from "./canvas-element-frames";
 import { getElementFocusDimPanels } from "./element-focus";
 import { canGroupRectangles, minRectangleGroupSize, rectangleShadowTransform } from "./rectangle-shadow-transform";
 import { isWebKitCanvas } from "./webkit";
-import { shapeShadowRegion } from "./shape-shadow-region";
+import { ShapeShadow } from "./ShapeShadow";
 
 const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows, originX, originY }: {
   originX: number;
@@ -103,7 +103,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   theme: CanvasTheme;
 }) {
   // Every frame in a group has the same camera offset. Leave fractional
-  // positions on the boxes and compute clipped SVGs in viewport coordinates.
+  // positions on the boxes and compute clipped shadows in viewport coordinates.
   const { frames: shapeShadowFrames, transform } = shapeShadows;
   // Chromium is faster with a single repaint. Only WebKit benefits from
   // splitting dense groups. Keep the same groups mounted throughout motion.
@@ -119,6 +119,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
     return () => window.clearTimeout(timer);
   }, [pan]);
 
+  const shadowMask = useRef<HTMLCanvasElement | null>(null);
   const first = materialShadowFrames[0] ?? shapeShadowFrames[0];
   if (!first) return null;
   const { x: originX, y: originY } = first.origin;
@@ -141,48 +142,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
         // Use the same native box-shadow path as image materials for boxes.
         // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
         if (frame.shapeType === "rectangle") return rectangleShadow(frame, originX, originY, theme);
-        const region = shapeShadowRegion(frame, {
-          width: frame.viewportWidth,
-          height: frame.viewportHeight,
-        });
-        if (!region.width || !region.height) return null;
-        const dx = region.x + region.width / 2 - frame.width / 2;
-        const dy = region.y + region.height / 2 - frame.height / 2;
-        const c = Math.cos(frame.angle), sn = Math.sin(frame.angle);
-        const filterId = `shape-shadow-filter-${frame.elementId}`;
-        return <svg
-          className="shape-shadow-frame"
-          height={region.height}
-          key={`shape-shadow-${frame.elementId}`}
-          style={{
-            left: frame.centerX - originX + dx * c - dy * sn,
-            opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
-            top: frame.centerY - originY + dx * sn + dy * c,
-            overflow: "hidden",
-            transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
-          }}
-          viewBox={`${region.x} ${region.y} ${region.width} ${region.height}`}
-          width={region.width}
-        >
-          <defs>
-            <filter id={filterId} filterUnits="userSpaceOnUse" x={region.x} y={region.y} width={region.width} height={region.height} colorInterpolationFilters="sRGB">
-              <feGaussianBlur in="SourceAlpha" stdDeviation="11" result="wide" />
-              <feOffset in="wide" dy="8" result="wideOffset" />
-              <feComponentTransfer in="wideOffset" result="wideAlpha"><feFuncA type="linear" slope="0.34" /></feComponentTransfer>
-              <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="close" />
-              <feOffset in="close" dy="2" result="closeOffset" />
-              <feComponentTransfer in="closeOffset" result="closeAlpha"><feFuncA type="linear" slope="0.24" /></feComponentTransfer>
-              <feMerge result="shadows"><feMergeNode in="wideAlpha" /><feMergeNode in="closeAlpha" /></feMerge>
-              <feComposite in="shadows" in2="SourceAlpha" operator="out" />
-            </filter>
-          </defs>
-          <g fill="black" stroke="black" strokeWidth={frame.strokeWidth} strokeLinejoin="round" filter={`url(#${filterId})`}>
-            {frame.shapeType === "ellipse"
-              ? <ellipse cx={frame.width / 2} cy={frame.height / 2}
-                  rx={(frame.width - frame.strokeWidth) / 2} ry={(frame.height - frame.strokeWidth) / 2} />
-              : <path d={frame.diamondPath} transform={`translate(${frame.strokeWidth / 2} ${frame.strokeWidth / 2})`} />}
-          </g>
-        </svg>;
+        return <ShapeShadow maskRef={shadowMask} key={frame.elementId} frame={frame} originX={originX} originY={originY} theme={theme}/>;
       })}
     </div>
   );

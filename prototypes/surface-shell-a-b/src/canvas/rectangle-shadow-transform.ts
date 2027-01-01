@@ -19,7 +19,7 @@ export function retainShadowGroup(previous: readonly ShapeShadowFrame[], next: S
 
 /** Derive motion from the old rendered boxes. A single CSS transform must
  * still put every box on its live geometry, including after camera rebasing.
- * Keep the original SVG clipping path for ellipses and diamonds. */
+ * Keep the individual clipping regions for ellipses and diamonds. */
 export function rectangleShadowTransform(
   base: readonly ShapeShadowFrame[], next: readonly ShapeShadowFrame[],
   motion: "zoom" | "pan" = "zoom",

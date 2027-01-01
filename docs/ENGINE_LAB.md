@@ -320,8 +320,14 @@ without a new transform, drop that hint and retain the exact positions.
 For WebKit groups of 320 or more rectangles, restore the exact CSS boxes
 in up to four batches. Recheck all boxes before reusing a group.
 An incompatible edit replaces its geometry in the same render. Cancel a
-pending frame on interruption or disposal. Other shapes and image shadows
-follow the existing paths.
+pending frame on interruption or disposal. Images keep CSS shadows. For ellipses and diamonds, `ShapeShadow.tsx`
+intersects the rotated viewport with the shape plus 48 CSS pixels of blur
+support. Draw the filled and stroked silhouette into one reusable mask per
+layer. Offset the source outside the destination, paint both shadows and
+subtract the mask. Only decorative buffers use the 2048 px per-axis cap.
+When profiling, pan and zoom near a visible edge at 100%, 600% and 2400%
+with shadows on in WebKit. Include a mixed board and compare against a
+shadow-free control. Check actual shadow pixels outside and inside the edge.
 
 Run the [camera checks](../scripts/BROWSER_TESTS.md#camera-stress-test).
 Read both the visible DOM geometry and the settled bitmap. A bitmap hash

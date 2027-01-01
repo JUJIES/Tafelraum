@@ -439,10 +439,32 @@ async function checkDrawingCursors(page) {
 
   // The entire stroke belongs inside the shadow cutout, also after zoom.
   await selectedShape.getByRole('button', {name:'Form deckend gefüllt'}).click();
-  const mask = page.locator('.shape-shadow-frame g[filter]');
+  const mask = page.locator('canvas.shape-shadow-frame');
   await expect(mask).toHaveCount(1);
-  const scale = Number(await mask.getAttribute('stroke-width')) / 4;
-  assert.ok(scale > 1, 'The diamond mask includes the zoomed wide stroke');
+  // Pointer moves can coalesce. Compare the mask to the saved geometry
+  // and exact camera zoom, independent of the requested drag distance.
+  const readScene = async () => {
+    const response = await page.request.get(origin + '/api/archive/lessons/lesson-start/board');
+    if (response.status() === 404) return {elements: []};
+    assert.ok(response.ok());
+    return response.json();
+  };
+  const findDiamond = scene => scene.elements.find(e => e.type === 'diamond' && !e.isDeleted);
+  await expect.poll(async () => findDiamond(await readScene())?.strokeWidth).toBe(4);
+  const scene = await readScene();
+  const scale = scene.viewport.zoom.value;
+  assert.ok(scale > 1);
+  const shadowWidth = await mask.evaluate(canvas => {
+    const {width, height} = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    const center = Math.floor(height / 2) * width + Math.floor(width / 2);
+    if (pixels[center * 4 + 3] !== 0 || !pixels.some((v, i) => i % 4 === 3 && v > 10)) {
+      throw new Error('Diamond shadow needs a transparent center and a visible outer blur');
+    }
+    return width;
+  });
+  assert.equal(shadowWidth, Math.ceil((findDiamond(scene).width + 4) * scale + 96),
+    'The cutout includes the zoomed wide stroke and blur margins');
   await tool('shape').click();
   await page.locator('.shape-option[aria-label="Rechteck"]').click();
   await drag('shape', 260);

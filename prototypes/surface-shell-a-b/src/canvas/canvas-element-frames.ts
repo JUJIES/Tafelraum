@@ -80,8 +80,8 @@ export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], app
     const height = Math.abs(element.height);
     frames.push({
       ...frame, origin, retainOnly,
-      // Preserve the integer CSS pixels of clientWidth/clientHeight for SVG
-      // filter clipping, without sampling a newer layout during React render.
+      // Preserve the integer CSS pixels of clientWidth/clientHeight for shadow
+      // clipping, without sampling a newer layout during React render.
       viewportWidth: Math.round(bounds.width),
       viewportHeight: Math.round(bounds.height),
       strokeWidth,
@@ -133,7 +133,7 @@ export function getImageAppearanceFrames(
 }
 
 export function sameImageAppearanceFrames(previous: readonly ImageAppearanceFrame[], next: readonly ImageAppearanceFrame[]) {
-  // Image boxes use local geometry only. Focus masks and clipped SVG shadows need the viewport.
+  // Image boxes use local geometry only. Focus masks and clipped shadows need the viewport.
   return sameFrameGeometry(previous, next, false) && previous.every((frame, index) => (
     Math.abs(frame.cornerRadius - next[index].cornerRadius) < 0.1 && frame.opacity === next[index].opacity
   ));
