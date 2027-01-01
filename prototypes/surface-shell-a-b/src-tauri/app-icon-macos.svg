@@ -6,9 +6,6 @@
 <filter id="lift" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
 <feDropShadow dx="-14" dy="22" stdDeviation="22" flood-color="#00101a" flood-opacity=".62"/>
 </filter>
-<filter id="pen" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
-<feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#001919" flood-opacity="0.5"/>
-</filter>
 <linearGradient id="tile" x2="0.28" y2="1">
 <stop offset="0" stop-color="#225853"/>
 <stop offset="0.5" stop-color="#103333"/>
@@ -63,9 +60,6 @@
 <path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="url(#b2)"/>
 <path d="M-347 299C-300 282-278-102-180-102H306C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-340 308-347 299Z" fill="url(#p2)" filter="url(#fold)"/>
 <path d="M-390 248V-248Q-390-308-330-308H-176C-103-308-114-212-39-212H246Q306-212 306-152V-102C375-102 402-52 386 3L319 248Q310 308 250 308H-330Q-390 308-390 248Z" fill="none"/>
-</g>
-<g id="pointer" transform="translate(184 -22) rotate(-22) scale(1)" filter="url(#pen)">
-<path fill="#fffdf3" stroke="#092f2e" stroke-width="15" d="M0 0L-91 206L-27 186L-27 267H27V186L91 206Z"/>
 </g>
 </g>
 </svg>

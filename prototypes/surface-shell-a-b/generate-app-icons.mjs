@@ -19,11 +19,9 @@ try {
       const file = join(set, 'icon_' + size + 'x' + size + (scale === 2 ? '@2x' : '') + '.png');
       const data = await page.evaluate(async ({ svg, size, scale }) => {
         const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-        // Keep the pointer legible at small logical sizes including Retina.
+        // Keep the folder outlines legible at small logical sizes including Retina.
         if (size <= 32) {
           doc.querySelectorAll('.folder').forEach(g => g.setAttribute('stroke-width', '36'));
-          doc.getElementById('pointer').setAttribute('transform', 'translate(128 -46) rotate(-22) scale(1.32)');
-          doc.querySelector('#pointer path').setAttribute('stroke-width', '24');
         }
         const img = new Image();
         img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc));

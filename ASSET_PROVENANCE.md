@@ -5,7 +5,7 @@ JUJIES maintains Tafelraum. Contact: mail@jujies.app.
 | Asset | Source and provenance |
 | --- | --- |
 | GitHub link in About | [GitHub Invertocat](prototypes/surface-shell-a-b/src/icons/GitHub_Invertocat_Black.svg) from the [GitHub Brand Toolkit](https://brand.github.com/foundations/logo). Used to identify the project repository. |
-| App, startup and web icons | [Ordner · A](prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg) adapts the folder paths and pointer from the Tafelraum intro. The [icon generator](prototypes/surface-shell-a-b/src-tauri/APP_ICON.md) renders the native icons, startup image and web sizes from this project vector. |
+| App, startup and web icons | [Ordner · A](prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg) adapts only the folder paths from the Tafelraum intro. The [icon generator](prototypes/surface-shell-a-b/src-tauri/APP_ICON.md) renders the native icons, startup image and web sizes from this project vector. |
 | Teacher header | [G0](prototypes/surface-shell-a-b/src/HeaderWordmark.tsx) uses the project intro’s three folder outlines with flat theme colors and a system-font wordmark. |
 | Transport illustration | Created with ImageGen without a reference picture. The [asset note](prototypes/surface-shell-a-b/src/assets/demo/README.md) records the prompt and purpose. |
 | Worksheet references | The HTML references include local illustrations, icons and accompanying licence texts. Their [provenance record](docs/agent-references/PROVENANCE.md) distinguishes project originals from third-party material. |

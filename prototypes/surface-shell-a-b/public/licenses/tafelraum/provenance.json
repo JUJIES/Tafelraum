@@ -25,57 +25,57 @@
     },
     {
       "source": "prototypes/surface-shell-a-b/src-tauri/app-icon-macos.svg",
-      "sha256": "288a98cfd94de1e9845178bb96da5f4feb6ffe8c28253645ca6e2adecc5be5de",
+      "sha256": "f69dc0551b8e2caa4d2c703ed77bbe64588a34d72e31094cbe984978037aabb2",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/src-tauri/app-icon.png",
-      "sha256": "5af886240d0e1611daade8737554a93112e2536eeccfebde74d1a9e947cde5f5",
+      "sha256": "02ac1659e58466af493d79ab9d1bb833e818a40540e9d763425ba33da35d2774",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/desktop-shell/icon.png",
-      "sha256": "61403247a7b1a4180ac25424c4738029e570dad1b118a4974384539bdc928190",
+      "sha256": "6e6cd99d0201caf9597a6af01137d5a0755a29edb575b106a13efedf2acc0759",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/src-tauri/icons/icon.icns",
-      "sha256": "7072d858ec76ade2cf95aeab52fb617dfc932d26d66af90b677b1774e80e39d4",
+      "sha256": "b21f3363186e3492b4d3b7e754d65392b2e8dd8eec97446b2466bbc3a5a50041",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/tafelraum-icon.svg",
-      "sha256": "288a98cfd94de1e9845178bb96da5f4feb6ffe8c28253645ca6e2adecc5be5de",
+      "sha256": "f69dc0551b8e2caa4d2c703ed77bbe64588a34d72e31094cbe984978037aabb2",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/apple-touch-icon.png",
-      "sha256": "dd9b24adca91371939922a43251c73d22a72efc13c472739057a9d66c04fca83",
+      "sha256": "4bb8442ec6ad90b1869ad22e50e84e8cfc0453cc37536dcc57dd8aa6b4c39a59",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-192.png",
-      "sha256": "e6068f60c0b7913625f9d230da61ad019b7b75e473b75d46896812c74fdda683",
+      "sha256": "a5831e86b30a8ed6cf7df8369cb0573f3ce4818b2cf314289e4e308d043f7b61",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-32.png",
-      "sha256": "d4b54994ae35996bd84b328a95056e0c5396e1f13ed24d88f47503f762a4ffda",
+      "sha256": "236ce3c614ba47146c8ee863b25e2aa2bac12265b900f31771fd013d82093382",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-512.png",
-      "sha256": "61403247a7b1a4180ac25424c4738029e570dad1b118a4974384539bdc928190",
+      "sha256": "6e6cd99d0201caf9597a6af01137d5a0755a29edb575b106a13efedf2acc0759",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-maskable-192.png",
-      "sha256": "e6068f60c0b7913625f9d230da61ad019b7b75e473b75d46896812c74fdda683",
+      "sha256": "a5831e86b30a8ed6cf7df8369cb0573f3ce4818b2cf314289e4e308d043f7b61",
       "provenance": "project-vector"
     },
     {
       "source": "prototypes/surface-shell-a-b/public/icons/tafelraum-maskable-512.png",
-      "sha256": "61403247a7b1a4180ac25424c4738029e570dad1b118a4974384539bdc928190",
+      "sha256": "6e6cd99d0201caf9597a6af01137d5a0755a29edb575b106a13efedf2acc0759",
       "provenance": "project-vector"
     },
     {
