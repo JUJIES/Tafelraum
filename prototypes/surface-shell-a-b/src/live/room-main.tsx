@@ -20,6 +20,7 @@ import { FluentHighlighterIcon, FluentToolbarIcon } from '../icons/FluentToolbar
 import { overlapsRoller, rollerShields } from "../canvas/roller-ink";
 import { getInteractiveHtmlAnnotationScrollTranslation, normalizeInteractiveHtmlContentZoom } from "../canvas/interactive-html-embed";
 import { htmlPageProjection } from "../canvas/interactive-html-pages";
+import { applyRollerPreview, type RollerPreview } from "./roller-preview";
 import type { RollerScene } from './public-projection';
 import CanvasViewer from './LiveViewerCanvas';
 import {discardCommittedInkPreviews} from './viewer-elements';
@@ -354,8 +355,17 @@ function RoomView() {
       teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
       setRoomReady(false);setHtmlInputReady(false);setTool('hand');setInkError(null);
     };
-    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:'calculator-state';channel:string;generation:number;revision:number;calculators:CalculatorWidget[]}|{type:'wheel-state';channel:string;generation:number;revision:number;wheels:WheelWidget[]}|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
+    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|RollerPreview|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:'calculator-state';channel:string;generation:number;revision:number;calculators:CalculatorWidget[]}|{type:'wheel-state';channel:string;generation:number;revision:number;wheels:WheelWidget[]}|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
       const message=event.data;if(!message||message.channel!==channelId)return;
+      if(message.type==='roller-preview'){
+        const next=sceneRef.current&&applyRollerPreview(sceneRef.current,message);
+        if(next){
+          sceneRef.current=next;
+          setScene(compose(next));
+          setRenderVersion(value=>value+1);
+        }
+        return;
+      }
       if(message.type==='media-lease'){if(message.generation===sceneRef.current?.generation&&message.id===mediaRef.current?.id)mediaLease.current=Date.now();return;}
       if(message.type==='html-playback-host'){playback.receive(message);return;}
       if(message.type==='input-ready'){

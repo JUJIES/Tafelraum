@@ -79,6 +79,8 @@ export function createRoller(parent: HTMLElement) {
   winding.append(band);
   rod.append(document.createElement("b"), document.createElement("b"));
   const ctx = band.getContext("2d");
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const rest = () => body.classList.remove("is-rolling");
   let signature = "",
     previous = -1;
   return (width: number, height: number, edge: ImageCoverEdge, length: number, finish: RollerFinish) => {
@@ -104,6 +106,11 @@ export function createRoller(parent: HTMLElement) {
       band.height = angles.length;
     }
     if (length === previous) return;
+    if (previous >= 0 || (length > 0 && length < span)) {
+      body.classList.add("is-rolling");
+      clearTimeout(idle);
+      idle = setTimeout(rest, 180);
+    }
     previous = length;
     drape.style.transform = "translateY(" + (length - span) + "px)";
     rail.style.transform = "translateY(" + length + "px)";
@@ -116,9 +123,17 @@ export function createRoller(parent: HTMLElement) {
       return;
     }
     const strip = windingStrip(material.tile, band.width, finish);
-    for (let row = 0; row < angles.length; row++) {
-      const source = ((Math.round(2 * (r * angles[row] - length)) % 360) + 360) % 360;
-      ctx.drawImage(strip, 0, source, band.width, 1, 0, row, band.width, 1);
+    // Neighbouring cylinder rows often sample the same texel. Draw a
+    // repeated row in one pass without blending into the adjacent thread.
+    ctx.imageSmoothingEnabled = false;
+    let first = 0;
+    let source = Math.round(2 * (r * angles[0] - length));
+    for (let row = 1; row <= angles.length; row++) {
+      const next = row === angles.length ? NaN : Math.round(2 * (r * angles[row] - length));
+      if (next === source) continue;
+      ctx.drawImage(strip, 0, ((source % 360) + 360) % 360, band.width, 1, 0, first, band.width, row-first);
+      source = next;
+      first = row;
     }
   };
 }

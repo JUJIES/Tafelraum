@@ -28,8 +28,9 @@ export class SceneChangeTracker {
   private samples: Sample[] = [];
   private background: string | undefined;
 
-  changed(elements: readonly ExcalidrawElement[], background: string) {
+  changed(elements: readonly ExcalidrawElement[], background: string, changes?: ExcalidrawElement[]) {
     let changed = this.background !== background || this.samples.length !== elements.length;
+    let stableLayout = !changed;
     this.background = background;
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i];
@@ -44,10 +45,13 @@ export class SceneChangeTracker {
         && previous.width === width && previous.height === height && previous.angle === angle
         && previous.imageKey === imageKey && sameNumbers(previous.pressures, pressures)
         && samePoints(previous.points, points)) continue;
+      if (previous?.id !== id || previous.isDeleted !== isDeleted || previous.angle !== angle) stableLayout = false;
+      if (stableLayout && changes) changes.push(element);
       this.samples[i] = { id, version, versionNonce, isDeleted, x, y, width, height, angle, imageKey,
         points: points?.map(point => [...point]), pressures: pressures && [...pressures] };
       changed = true;
     }
+    if (changes && !stableLayout) changes.length = 0;
     this.samples.length = elements.length;
     return changed;
   }

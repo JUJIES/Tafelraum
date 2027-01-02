@@ -1,6 +1,8 @@
+import { rollerFinish } from "../canvas/roller-material.ts";
 import { freeCoverIntersection } from "../canvas/canvas-cover-geometry.ts";
 import { isFreeCover, roomMaterialElements } from "./room-material-elements.ts";
 import { annotationScrollProjection } from "../canvas/annotation-move.ts";
+import { applyRollerPreview, type RollerPreview } from "./roller-preview.ts";
 import { movingRollers } from "../canvas/roller-motion.ts";
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
 import type { WheelState } from '../widgets/wheel/runtime.ts';
@@ -1087,16 +1089,44 @@ export class RoomCanvasHost {
       this.inspectChanged(moving ? 0 : undefined);
     },Math.max(0,interval-elapsed));
   }
-  private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[]) {
+  private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[],changes?:ExcalidrawElement[]) {
     const lastFiles=this.lastFiles;
     const fileEntries=Object.entries(api.getFiles());
     const filesChanged=lastFiles?.size!==fileEntries.length||fileEntries.some(([id,file])=>{
       const previous=lastFiles.get(id);
       return !previous||previous.version!==file.version||previous.dataURL!==file.dataURL;
     });
-    const sceneChanged=this.sceneTracker.changed(elements,api.getAppState().viewBackgroundColor);
+    const sceneChanged=this.sceneTracker.changed(elements,api.getAppState().viewBackgroundColor,filesChanged?undefined:changes);
     if(!sceneChanged&&!filesChanged)return false;
     this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
+    return true;
+  }
+  // Reuse the last published drawing only for an uninterrupted rail movement.
+  // Material clipping, HTML input gates and docked players require full frames.
+  private previewRollers(changes: ExcalidrawElement[]) {
+    const base=this.pendingPreview?.value;
+    if(!base || !changes.length || this.projecting || this.dirty || !this.state.ready ||
+      this.inkPreviewId || this.state.mediaId || this.state.mediaFullscreenId || this.missingTarget ||
+      base.scene.revision!==this.revision || base.scene.generation!==this.generation ||
+      base.scene.materials?.length || !base.scene.rollerAnchors || base.roomMedia) return false;
+    const positions:RollerPreview["positions"]=[];
+    for(const e of changes){
+      const d=e.customData;
+      if(e.type!=="rectangle" || e.isDeleted || d?.role!=="image-cover" || d.roller!==1 || e.opacity!==100)return false;
+      const id=this.projector.projectRollerId(e.id);
+      const anchor=base.scene.rollerAnchors[id];
+      if(!anchor || anchor.direction!==d.coverEdge || anchor.clippedLength!==undefined)return false;
+      const finish=rollerFinish(d.finish);
+      if(anchor.finish?.color!==finish.color || anchor.finish.fabric!==finish.fabric)return false;
+      positions.push({id,x:e.x,y:e.y,width:e.width,height:e.height});
+    }
+    const patch:RollerPreview={type:"roller-preview",channel:this.channelId,generation:this.generation,revision:this.revision,positions};
+    const scene=applyRollerPreview(base.scene,patch);
+    if(!scene)return false;
+    this.channel?.postMessage(patch);
+    const value={...base,scene,renderVersion:base.renderVersion+1};
+    this.pendingPreview={revision:this.revision,value};
+    if(this.preview?.scene.revision===this.revision)this.setPreview(value);
     return true;
   }
   // Group ordinary editor changes. For completed Room actions, publish on
@@ -1111,9 +1141,14 @@ export class RoomCanvasHost {
     if(currentTarget.kind==='material'&&!elements.some(element=>element.id===currentTarget.id&&!element.isDeleted)){
       this.missingTarget=true;this.update({ready:false,error:'Das gezeigte Material wurde entfernt.'});this.setPreview(null);
     }
-    if(!this.sampleProjectionSource(this.api,elements))return;
+    const changes=movingRollers.has(this.api)?[] as ExcalidrawElement[]:undefined;
+    // A drag can commit exactly the last sampled geometry. Still publish a
+    // complete revision once the gesture ends.
+    const settling=!changes && this.pendingPreview && this.pendingPreview.value.renderVersion!==this.pendingPreview.revision;
+    if(!this.sampleProjectionSource(this.api,elements,changes) && !settling)return;
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if(this.state.target.kind==='waiting')return;
+    if(changes && this.previewRollers(changes))return;
     this.schedule(delay);
   }
   private reportMaterialEditError(edit:RoomMaterialStateCommand,error:string) {

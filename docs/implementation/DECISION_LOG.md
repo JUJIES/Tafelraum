@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2027-01-02 · Room roller motion in WebKit
+
+During a pull, reuse the last complete public drawing. Send only public IDs
+and rectangle geometry for unchanged mounts. Reject the entire preview if
+any position fails validation. The viewer can reuse restored native elements
+while ink and assets are unchanged. A full projection settles the gesture,
+even when the last sampled position matches the commit. This changes neither
+archive data nor undo history. Draw identical winding rows together and keep
+compositing hints scoped to moving fabric.
+
 ## 2027-01-02 · Roller interaction and Room projection
 
 A moving roller finishes before a new gesture or history command. A retracted

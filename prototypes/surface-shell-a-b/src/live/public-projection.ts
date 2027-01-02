@@ -71,6 +71,7 @@ function sameFiles(left: BinaryFiles, right: BinaryFiles) {
  */
 export function createPublicProjector(onMaterialChange: (change:LiveMaterialStateChange) => void = () => {}): {
   project(api: ExcalidrawImperativeAPI, materialId?: string): Promise<PublicProjection>;
+  projectRollerId(id:string): string;
   projectInk(element:ExcalidrawElement):PublicElement;
   applyMaterialState(instanceId:string,state:JsonValue,edit:{editId:string;state:JsonValue}):Promise<boolean>;
   stop(): void;
@@ -87,6 +88,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       html.stop();
       cache.clear(); decodedSources.clear(); previousCovers = undefined;
     },
+    projectRollerId: id => publicId("element", id),
     projectInk: (element) => sanitizeElement(sanitizePublicElements([element],publicId)[0]),
     applyMaterialState: html.apply,
     async project(api, materialId) {

@@ -701,6 +701,18 @@ try {
     const strokes=Array.from({length:120},(_,i)=>penElement("#407080",2,penGeometry(
       Array.from({length:100},(_,j)=>[200+i%10*115+j,110+Math.floor(i/10)*63+8*Math.sin(.1*j+i)]))));
     api.updateScene({elements:[...strokes,...items],appState:{selectedElementIds:Object.fromEntries(items.map(e=>[e.id,true])),selectedGroupIds:{}}});
+    // Inspect the actual outgoing payload without cloning the drawing again.
+    const post=BroadcastChannel.prototype.postMessage;
+    const messages=[];
+    BroadcastChannel.prototype.postMessage=function(data){
+      if(data.type==="roller-preview"){
+        const valid=Object.keys(data).sort().join()==="channel,generation,positions,revision,type" &&
+          data.positions.every(p=>Object.keys(p).sort().join()==="height,id,width,x,y");
+        messages.push(valid?"positions":"invalid");
+      }else if(data.type==="frame") messages.push("frame");
+      return post.call(this,data);
+    };
+    window.stopMessages=()=>{BroadcastChannel.prototype.postMessage=post;return messages;};
     const fractions=[];
     const off=api.onChange(elements=>{
       const masks=elements.filter(e=>!e.isDeleted&&e.customData?.roller===1);
@@ -747,6 +759,10 @@ try {
     await expect(page.locator(".roller-open")).toHaveCount(16);
   }
   assert.ok(updates.some(n=>n>1),"Room must show motion, not only the endpoint");
+  const messages=await page.evaluate(()=>window.stopMessages());
+  assert.ok(messages.includes("positions")&&!messages.includes("invalid"),"Only public roller geometry during motion");
+  assert.equal(messages.at(-1),"frame","A complete projection settles the gesture");
+  await expect(page.locator(".roller-body.is-rolling")).toHaveCount(0);
   const samples=await page.evaluate(()=>window.stopSamples());
   assert.ok(samples.some(frame=>frame[0]>0&&frame[0]<1));
   assert.ok(samples.every(frame=>frame.every(f=>f===frame[0])));

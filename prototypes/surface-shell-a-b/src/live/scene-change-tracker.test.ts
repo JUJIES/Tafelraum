@@ -20,3 +20,20 @@ test('Room detects native mutations, ordering, deletion, image geometry and back
   assert.equal(tracker.changed(scene,'black'),true);
   assert.equal(tracker.changed(structuredClone(scene),'black'),false,'equivalent new references are not scene changes');
 });
+
+test('Room only collects isolated motion within a stable scene layout', () => {
+  const tracker = new SceneChangeTracker();
+  const scene = ['a','b'].map(id=>({id,x:0,angle:0,isDeleted:false})) as unknown as ExcalidrawElement[];
+  const changes: ExcalidrawElement[] = [];
+  tracker.changed(scene,'white',changes);
+  assert.deepEqual(changes,[]);
+  Object.assign(scene[0],{x:1});
+  tracker.changed(scene,'white',changes);
+  assert.deepEqual(changes,[scene[0]]);
+  changes.length=0;
+  tracker.changed(scene.reverse(),'white',changes);
+  assert.deepEqual(changes,[]);
+  Object.assign(scene[0],{angle:1});
+  tracker.changed(scene,'white',changes);
+  assert.deepEqual(changes,[]);
+});
