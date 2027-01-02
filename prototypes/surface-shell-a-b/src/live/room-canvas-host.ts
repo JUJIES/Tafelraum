@@ -1,10 +1,17 @@
+import { rollerFinish } from "../canvas/roller-material.ts";
+import { freeCoverIntersection } from "../canvas/canvas-cover-geometry.ts";
+import { isFreeCover, roomMaterialElements } from "./room-material-elements.ts";
+import { annotationScrollProjection } from "../canvas/annotation-move.ts";
+import { applyRollerPreview, type RollerPreview } from "./roller-preview.ts";
+import { movingRollers } from "../canvas/roller-motion.ts";
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
 import type { WheelState } from '../widgets/wheel/runtime.ts';
-import type { JadeScene } from "./public-projection";
+import type { RollerScene } from "./public-projection";
 import { canvasBackgrounds } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
+import { coveredInk, rollerShields, overlapsRoller } from "../canvas/roller-ink.ts";
 import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
@@ -39,7 +46,7 @@ import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playbac
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
 export type RoomPreview = {
-  roomWaiting?: boolean; scene: Scene & JadeScene; assets: {id:string;blob:Blob}[];
+  roomWaiting?: boolean; scene: Scene & RollerScene; assets: {id:string;blob:Blob}[];
   renderVersion:number; roomTimers?: TimerWidget[]; roomWheels?: WheelWidget[]; roomCalculators?: CalculatorWidget[]; roomMedia?: RoomMedia | null;
 };
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
@@ -112,6 +119,7 @@ export class RoomCanvasHost {
   private sceneTracker = new SceneChangeTracker();
   private lastFiles: Map<string,{version?:number;dataURL:string}> | null = null;
   private inspectionTimer:ReturnType<typeof setTimeout>|undefined;
+  private rollerFrameId:number|undefined;
   private cameraInspection=false;
   private lastInspectionAt:number|null=null;
   private markerDraft?:ExcalidrawElement;
@@ -735,26 +743,32 @@ export class RoomCanvasHost {
             throw new Error('Der gezeigte Ausschnitt hat sich geändert.');
           const visible=new Map(this.roomObjects.map(object=>[object.id,object]));
           const source=withoutTemporaryEraserState(api.getSceneElementsIncludingDeleted());
+          const htmlIds=new Set(this.roomObjects.map(object=>object.sourceId));
+          const scrollOffsets=new Map((command.htmlScroll??[]).map(entry=>{
+            if(!htmlIds.has(entry.materialId)||!source.some(element=>element.id===entry.materialId&&element.customData?.materialKind==='interactive-html'))
+              throw new Error('Das Arbeitsblatt ist nicht mehr sichtbar.');
+            return [entry.materialId,entry.offset] as const;
+          }));
+          const shields=rollerShields(roomMaterialElements(source,target.kind==="material"?target.id:undefined),undefined,false,scrollOffsets);
           const changes=command.objects.flatMap(({id,version})=>{
             const projected=visible.get(id);
             const original=projected&&source.find(element=>element.id===projected.sourceId&&!element.isDeleted);
             if(!projected||!original||original.version!==version||projected.version!==version)
               throw new Error('Das Objekt wurde inzwischen verändert. Bitte erneut auswählen.');
+            const delta=shields.length&&projected.annotation?.materialId
+              ?annotationScrollProjection(original,source,scrollOffsets).translation:null;
+            const displayed=delta?{...original,x:original.x+delta.x,y:original.y+delta.y}:original;
+            if(original.type==='text'&&overlapsRoller(shields,displayed))
+              throw new Error('Diese Textnotiz kann nicht bearbeitet werden.');
             if(command.action==='text'){
               if(original.type!=='text'||original.containerId||original.locked||!projected.textContent)
                 throw new Error('Diese Textnotiz kann nicht bearbeitet werden.');
               return [{original,updated:newElementWith(original,editedTextNote(original,command.text!))}];
             }
             if(command.action==='erase'){
-              if(!projected.erasable||!isErasableInk(original))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
+              if(!projected.erasable||!isErasableInk(original)||coveredInk(shields,displayed))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
               return [{original,updated:newElementWith(original,{isDeleted:true})}];
             }
-            const htmlIds=new Set(this.roomObjects.map(object=>object.sourceId));
-            const scrollOffsets=new Map((command.htmlScroll??[]).map(entry=>{
-              if(!htmlIds.has(entry.materialId)||!source.some(element=>element.id===entry.materialId&&element.customData?.materialKind==='interactive-html'))
-                throw new Error('Das Arbeitsblatt ist nicht mehr sichtbar.');
-              return [entry.materialId,entry.offset] as const;
-            }));
             const targets=source.filter(element=>!isMaterialAnnotationTarget(element)||htmlIds.has(element.id));
             return transformRoomAnnotation(original,source,command.geometry!,scrollOffsets,targets);
           });
@@ -800,6 +814,8 @@ export class RoomCanvasHost {
           // Attachment resolves the actual owner against the canonical scene.
           // Only that owner's entry can become the persisted scroll anchor.
           if(command.htmlScroll)scrollOffsets.set(command.htmlScroll.materialId,command.htmlScroll.offset);
+          if(coveredInk(rollerShields(roomMaterialElements(source,material?.id),undefined,false,scrollOffsets),element))
+            throw new Error('Der Strich liegt unter einem Rollo.');
           const next=attachNewAnnotationsToCanvasTargets([...source,element],new Set([element.id]),scrollOffsets).elements;
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.record(next.find(candidate=>candidate.id===element.id)!);
@@ -1028,6 +1044,8 @@ export class RoomCanvasHost {
   }
 
   private cancelInspection() {
+    if(this.rollerFrameId!==undefined)cancelAnimationFrame(this.rollerFrameId);
+    this.rollerFrameId=undefined;
     clearTimeout(this.inspectionTimer);
     this.inspectionTimer=undefined;
     this.cameraInspection=false;
@@ -1039,30 +1057,76 @@ export class RoomCanvasHost {
     // file bytes periodically, including after the final pan. An edit always
     // preempts a deferred check and a camera cannot delay a scheduled edit.
     const defer=cameraOnly && this.lastFiles!==null && !hasActiveCanvasEdit(this.api.getAppState());
+    // Coalesce a moving rail into one inspection per paint. Two chained
+    // timers can defer moving geometry beyond the next scene revision.
+    if(!defer && movingRollers.has(this.api) && !document.hidden){
+      if(this.rollerFrameId!==undefined)return;
+      this.cancelInspection();
+      this.rollerFrameId=requestAnimationFrame(()=>{
+        this.rollerFrameId=undefined;
+        this.lastInspectionAt=Date.now();
+        this.inspectChanged(0);
+        if(this.dirty){
+          clearTimeout(this.timer);
+          this.timer=undefined;
+          void this.publish();
+        }
+      });
+      return;
+    }
     if(this.inspectionTimer!==undefined){
       if(!this.cameraInspection||defer)return;
       this.cancelInspection();
     }
-    const interval=defer?200:33;
+    const moving = !defer && movingRollers.has(this.api);
+    const interval=defer?200:moving?16:33;
     const elapsed=this.lastInspectionAt===null?0:Math.max(0,Date.now()-this.lastInspectionAt);
     this.cameraInspection=defer;
     this.inspectionTimer=setTimeout(()=>{
       this.inspectionTimer=undefined;
       this.cameraInspection=false;
       this.lastInspectionAt=Date.now();
-      this.inspectChanged();
+      this.inspectChanged(moving ? 0 : undefined);
     },Math.max(0,interval-elapsed));
   }
-  private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[]) {
+  private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[],changes?:ExcalidrawElement[]) {
     const lastFiles=this.lastFiles;
     const fileEntries=Object.entries(api.getFiles());
     const filesChanged=lastFiles?.size!==fileEntries.length||fileEntries.some(([id,file])=>{
       const previous=lastFiles.get(id);
       return !previous||previous.version!==file.version||previous.dataURL!==file.dataURL;
     });
-    const sceneChanged=this.sceneTracker.changed(elements,api.getAppState().viewBackgroundColor);
+    const sceneChanged=this.sceneTracker.changed(elements,api.getAppState().viewBackgroundColor,filesChanged?undefined:changes);
     if(!sceneChanged&&!filesChanged)return false;
     this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
+    return true;
+  }
+  // Reuse the last published drawing only for an uninterrupted rail movement.
+  // Material clipping, HTML input gates and docked players require full frames.
+  private previewRollers(changes: ExcalidrawElement[]) {
+    const base=this.pendingPreview?.value;
+    if(!base || !changes.length || this.projecting || this.dirty || !this.state.ready ||
+      this.inkPreviewId || this.state.mediaId || this.state.mediaFullscreenId || this.missingTarget ||
+      base.scene.revision!==this.revision || base.scene.generation!==this.generation ||
+      base.scene.materials?.length || !base.scene.rollerAnchors || base.roomMedia) return false;
+    const positions:RollerPreview["positions"]=[];
+    for(const e of changes){
+      const d=e.customData;
+      if(e.type!=="rectangle" || e.isDeleted || d?.role!=="image-cover" || d.roller!==1 || e.opacity!==100)return false;
+      const id=this.projector.projectRollerId(e.id);
+      const anchor=base.scene.rollerAnchors[id];
+      if(!anchor || anchor.direction!==d.coverEdge || anchor.clippedLength!==undefined)return false;
+      const finish=rollerFinish(d.finish);
+      if(anchor.finish?.color!==finish.color || anchor.finish.fabric!==finish.fabric)return false;
+      positions.push({id,x:e.x,y:e.y,width:e.width,height:e.height});
+    }
+    const patch:RollerPreview={type:"roller-preview",channel:this.channelId,generation:this.generation,revision:this.revision,positions};
+    const scene=applyRollerPreview(base.scene,patch);
+    if(!scene)return false;
+    this.channel?.postMessage(patch);
+    const value={...base,scene,renderVersion:base.renderVersion+1};
+    this.pendingPreview={revision:this.revision,value};
+    if(this.preview?.scene.revision===this.revision)this.setPreview(value);
     return true;
   }
   // Group ordinary editor changes. For completed Room actions, publish on
@@ -1077,9 +1141,14 @@ export class RoomCanvasHost {
     if(currentTarget.kind==='material'&&!elements.some(element=>element.id===currentTarget.id&&!element.isDeleted)){
       this.missingTarget=true;this.update({ready:false,error:'Das gezeigte Material wurde entfernt.'});this.setPreview(null);
     }
-    if(!this.sampleProjectionSource(this.api,elements))return;
+    const changes=movingRollers.has(this.api)?[] as ExcalidrawElement[]:undefined;
+    // A drag can commit exactly the last sampled geometry. Still publish a
+    // complete revision once the gesture ends.
+    const settling=!changes && this.pendingPreview && this.pendingPreview.value.renderVersion!==this.pendingPreview.revision;
+    if(!this.sampleProjectionSource(this.api,elements,changes) && !settling)return;
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if(this.state.target.kind==='waiting')return;
+    if(changes && this.previewRollers(changes))return;
     this.schedule(delay);
   }
   private reportMaterialEditError(edit:RoomMaterialStateCommand,error:string) {
@@ -1217,7 +1286,9 @@ export class RoomCanvasHost {
         &&(target.kind!=='canvas'||currentMedia?.kind==='youtube'));
       // A docked YouTube embed must stay visible. Do not reveal an intentional
       // cover just to move the player into the dock.
-      const canShowMedia=currentMedia&&!(outsideTarget&&currentMedia.kind==='youtube'&&currentMedia.cover);
+      const hiddenDock=outsideTarget&&currentMedia?.kind==='youtube'&&
+        (currentMedia.cover||elements.some(e=>!e.isDeleted&&isFreeCover(e)&&!freeCoverIntersection(e,currentMedia).empty));
+      const canShowMedia=currentMedia&&!hiddenDock;
       const media=canShowMedia?{...currentMedia,attempt:this.mediaAttempt,outsideTarget}:null;
       this.selectMedia(media?.id??null);
       if(selected && ['audio','video','youtube'].includes(String(selected.customData?.materialKind)) && media?.id!==selected.id)
@@ -1225,7 +1296,7 @@ export class RoomCanvasHost {
       const bounds:Viewport=target.kind==='clip'?target.clip:selected
         ? {x:selected.x,y:selected.y,width:selected.width,height:selected.height}:getPublicViewport(api);
       const revision=++this.revision;
-      const scene:Scene & JadeScene={jade:projection.jade,jadeReveal:projection.coverTransition?.type==="reveal",
+      const scene:Scene & RollerScene={rollerAnchors:projection.rollerAnchors,
         generation:this.generation,revision,elements:projection.elements as unknown as Scene['elements'],
         assetIds:projection.assetIds,viewport:bounds,background:projection.background,materials:projection.materials,
         presentation:target.kind==='canvas'?{mode:'free',clip:null,revision,reset:revision}

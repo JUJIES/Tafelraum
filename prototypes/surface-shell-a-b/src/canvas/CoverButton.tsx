@@ -1,9 +1,12 @@
+import { rollerColors, type RollerFinish } from "./roller-material";
+import { pattern } from "./roller-render";
+import "../tool-ink-options.css";
 import { restoreToolCursor } from "../tool-cursor";
-import { EyeOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, EyeOff } from "lucide-react";
+import { useLayoutEffect, type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { CoverEye } from "../ToolbarIcons";
+import { RollerGlyph } from "../ToolbarIcons";
 import { t, useUiLocale } from "../i18n";
 import { desktopCoverShortcutDecision } from "../tool-shortcuts";
 import type { CanvasTool } from "./canvas-port";
@@ -19,6 +22,7 @@ type Options = {
 };
 export function useCoverControls({ api, lessonId, tool, select, disabled, pan }: Options) {
   const [action, report] = useState<CoverAction | null>(null);
+  const [finishStyle, setFinishStyle] = useState<RollerFinish>({ color: 0, fabric: 0 });
   const [armed, arm] = useState(false);
   const previous = useRef<CanvasTool>("selection");
   const held = useRef<string | null>(null);
@@ -122,11 +126,49 @@ export function useCoverControls({ api, lessonId, tool, select, disabled, pan }:
       window.removeEventListener("pointerdown", outside, true);
     };
   });
-  return { armed, activate, cancel, finish, report, action, reset, menu, setMenu, disabled: disabled || !api, pan };
+  return {
+    finishStyle,
+    setFinishStyle,
+    armed,
+    activate,
+    cancel,
+    finish,
+    report,
+    action,
+    reset,
+    menu,
+    setMenu,
+    disabled: disabled || !api,
+    pan,
+  };
 }
 export type CoverControls = ReturnType<typeof useCoverControls>;
 export function CoverButton({ controls: c }: { controls: CoverControls }) {
   useUiLocale();
+  const ref = useRef<HTMLButtonElement>(null);
+  const [anchor, setAnchor] = useState({ x: 0, y: 0 });
+  const editor = c.armed ? undefined : c.action?.edit;
+  const palette = c.armed || !!editor;
+  const bar = ref.current?.closest("nav.toolbar");
+  useLayoutEffect(() => {
+    const button = ref.current;
+    if (!button || !bar || !palette) return;
+    const align = () => {
+      const b = bar.getBoundingClientRect(),
+        r = button.getBoundingClientRect();
+      setAnchor({ x: r.x + r.width / 2 - b.x, y: r.y + r.height / 2 - b.y });
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(bar);
+    window.addEventListener("resize", align);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", align);
+    };
+  }, [bar, palette]);
+  const { color, fabric } = editor?.finish ?? c.finishStyle;
+  const setFinish = editor?.set ?? c.setFinishStyle;
   const reveal = c.action?.reveal;
   const label = reveal ? t("Aufdecken") : t("Abdecken");
   const count = c.action?.count ?? 0;
@@ -140,6 +182,8 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
   return (
     <>
       <button
+        ref={ref}
+        style={{ "--roller-ink": rollerColors[color] } as CSSProperties}
         className="tool-button cover-tool"
         data-action={reveal ? "uncover" : "cover"}
         type="button"
@@ -158,9 +202,65 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
           });
         }}
       >
-        <CoverEye closed={!reveal} />
-        {count > 1 && <span className="cover-count" aria-hidden="true">{count}</span>}
+        <RollerGlyph raised={!!reveal} />
+        {count > 1 && (
+          <span className="cover-count" aria-hidden="true">
+            {count}
+          </span>
+        )}
       </button>
+      {palette &&
+        ref.current &&
+        createPortal(
+          <div
+            className="tool-ink-options roller-options"
+            role="dialog"
+            aria-label={t("Farbe und Stoff")}
+            style={
+              (bar
+                ? { "--tool-color-anchor-x": anchor.x + "px", "--tool-color-anchor-y": anchor.y + "px" }
+                : { position: "fixed", right: 8, top: 76, zIndex: 10000 }) as CSSProperties
+            }
+          >
+            <div className="tool-ink-option-section" role="radiogroup" aria-label={t("Farbe")}>
+              {["Jade", "Tafelblau", "Terrakotta", "Sand", "Anthrazit", "Natur"].map((label, i) => (
+                <button
+                  type="button"
+                  className="tool-color-option"
+                  key={label}
+                  role="radio"
+                  aria-checked={color === i}
+                  title={t(label)}
+                  aria-label={t(label)}
+                  style={{ "--swatch-color": rollerColors[i] } as CSSProperties}
+                  onClick={() => setFinish({ color: i, fabric })}
+                >
+                  {color === i && <Check size={16} />}
+                </button>
+              ))}
+            </div>
+            <div className="tool-ink-options-divider" />
+            <div className="tool-ink-option-section" role="radiogroup" aria-label={t("Stoff")}>
+              {["Leinen", "Segeltuch", "Glatt"].map((name, i) => (
+                <button
+                  type="button"
+                  className="tool-stroke-option"
+                  key={name}
+                  title={t(name)}
+                  aria-label={t(name)}
+                  role="radio"
+                  aria-checked={fabric === i}
+                  onClick={() => setFinish({ color, fabric: i })}
+                >
+                  <span
+                    style={{ backgroundImage: pattern({ color, fabric: i }).bg, backgroundColor: rollerColors[color] }}
+                  />
+                </button>
+              ))}
+            </div>
+          </div>,
+          bar ?? document.body,
+        )}
       {c.menu &&
         createPortal(
           <div role="menu" className="archive-context-menu cover-reset-menu" style={c.menu}>

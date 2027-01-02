@@ -34,6 +34,8 @@ Eine Lehrkraft präsentiert mit vorhandenen Clips auf einem erweiterten Bildschi
 
 ## Öffentliche Raumansicht
 
+Rollos bleiben an ihrem Material oder ihrer Notiz, auch beim Wechsel auf „Material zeigen“. Freie Bahnen werden am sichtbaren Ausschnitt beschnitten. In der lokalen Raumansicht sperrt die sichtbare Bahn den Zugriff auf dahinterliegende Objekte. Bei verdeckten Textnotizen bleibt der Editor auch bei teilweiser Abdeckung geschlossen. Ein freies Rollo über YouTube verhindert, dass der Player neben dem Ausschnitt wieder sichtbar wird.
+
 - Inhalt ohne Archiv, Werkzeugleiste, Cliprahmen, Materialgriffe, Eingaberechte oder eigene Pan-/Zoomsteuerung. In Materialansicht nur das gewählte Material samt zugehörigen Anmerkungen und Abdeckungen; Nachbarobjekte bleiben unsichtbar.
 - Room und Raumvorschau passen den gewählten Clip beim Aufruf vollständig, proportional und ohne Zusatzabstand in die verfügbare Fläche ein. Bei identischem Seitenverhältnis füllt er die Fläche. Übrige Streifen sind schwarz. Ein Größenwechsel passt den Clip erneut ein. Die Hand kann innerhalb des Clips weiterhin zoomen und schwenken.
 - Der Rahmen eines HTML-gebundenen Ausschnittclips folgt der Textstelle im Lehrerfenster und verschwindet am Rand der Materialansicht, wenn sie aus dem sichtbaren Bereich scrollt. Room Canvas zeigt weiter den gespeicherten Ausschnitt. Rahmenverschieben, Größenänderung und eigenes Scrollen im Raumfenster bleiben möglich.

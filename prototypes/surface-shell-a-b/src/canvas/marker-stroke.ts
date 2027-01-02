@@ -57,6 +57,10 @@ const nibTemplate: MarkerPoint[] = Array.from({ length: 12 }, (_, index) => {
 const nibVertical = nibTemplate.map(([x, y]) => x * Math.sin(nibBaseAngle) + y * Math.cos(nibBaseAngle));
 const nibHeight = Math.max(...nibVertical) - Math.min(...nibVertical);
 
+// The angled nib can extend beyond half the nominal vertical stroke width.
+const nibDiameter = 2 * Math.max(...nibTemplate.map(([x, y]) => Math.hypot(x, y))) / nibHeight;
+export const markerContactWidth = (width: number) => width * nibDiameter;
+
 function markerStamp([x, y]: MarkerPoint, width: number, offset = 0): MarkerPoint[] {
   const angle = nibBaseAngle + offset, scale = width / nibHeight;
   const points = nibTemplate.map(([px, py]) => snappedPoint([

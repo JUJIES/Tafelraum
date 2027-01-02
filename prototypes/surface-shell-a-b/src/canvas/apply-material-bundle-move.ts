@@ -30,7 +30,18 @@ export function applyMaterialBundleMove(
     drag.startElements,
     point.x - drag.startPointer.x,
     point.y - drag.startPointer.y,
-    (element, x, y) => newElementWith<ExcalidrawElement>(element, { x, y }),
+    (element, x, y) => {
+      const frame = element.customData?.freeFrame;
+      if (!frame) return newElementWith<ExcalidrawElement>(element, { x, y });
+      return newElementWith<ExcalidrawElement>(element, {
+        x,
+        y,
+        customData: {
+          ...element.customData,
+          freeFrame: { ...frame, x: frame.x + x - element.x, y: frame.y + y - element.y },
+        },
+      });
+    },
   );
 
   if (phase === "end") {

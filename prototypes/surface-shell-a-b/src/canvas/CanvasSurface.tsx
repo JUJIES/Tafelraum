@@ -8,13 +8,13 @@ import { QuickActionButton, MaterialFocusButton, MaterialPrintButton, ShowMateri
 import {CoverTool} from "./CoverTool";
 import type {CoverControls} from "./CoverButton";
 import { canvasToolCursor, eraserRadius, useToolContact } from "./canvas-tool-cursor";
-import { useImageCoverGrips } from "./ImageCoverControls";
+
 import {
   isCoverTarget,
   isVideoMaterialElement,
   reconcileCanvasCoverContours,
 } from "./canvas-cover-scene";
-import { JadeLayer } from "./Jade";
+import { RollerLayer } from "./RollerLayer";
 import { useCanvasCovers } from "./useCanvasCovers";
 import {
   getShapeFormattingContext, getTextFormattingContext, sameShapeFormattingContext, sameTextFormattingContext,
@@ -131,7 +131,8 @@ import {
   type StoredCanvasSnapshot,
 } from "./canvas-persistence";
 import { acceptMaterialCleanupRevision, fileCanvasSaveStatus, flushFileCanvasSnapshot, loadFileCanvasSnapshot } from "../archive-file-persistence";
-import { sameCanvasElementOutsideEraser, withoutTemporaryEraserState } from "./eraser-policy";
+import { coveredInk, rollerShields } from "./roller-ink";
+import { isErasableInk, withTemporaryEraserState, sameCanvasElementOutsideEraser, withoutTemporaryEraserState } from "./eraser-policy";
 import { CanvasRecoveryDialog } from "./CanvasRecoveryDialog";
 import type { CanvasRecoveryChoice, ResolveCanvasRecovery } from "./canvas-persistence";
 import {
@@ -209,7 +210,7 @@ import {
 } from "./projected-media-gestures";
 import { isExternalTextPaste } from "../clipboard-import";
 import {
-  coverSceneElements, isImageCoverElement,
+  isImageCoverElement,
   isImageCoverFull,
 } from "./image-cover";
 import { coverRectForTarget } from "./canvas-cover-geometry";
@@ -353,6 +354,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   archiveRemovalClipControls.current = clipControls;
   const removedArchiveMaterials = useRef<readonly MaterialRemoval[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
+  const protectedInk = useRef(new Set<string>());
   const markerEraserPointer = useRef<{
     id: number;
     point: { x: number; y: number };
@@ -416,8 +418,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const { startCoveredMaterialDrag, isCoveredMaterialMoving } =
     useCoveredMaterialMove(api, transformDragThreshold);
   const [activeYouTubePlayerId, setActiveYouTubePlayerId] = useState<ExcalidrawElement["id"] | null>(null);
-  const { toggleCanvasCover, coverAnimations } = useCanvasCovers(api, rootRef, setActiveYouTubePlayerId);
-  const { startImageCoverDrag, isCoverDragging } = useImageCoverGrips(api, transformDragThreshold, toggleCanvasCover);
+  const { toggleCanvasCover, isCoverDragging, finishRollerMotion } = useCanvasCovers(api, setActiveYouTubePlayerId);
   const [textFormattingContext, setTextFormattingContext] = useState<TextFormattingContext | null>(null);
   const textFormatting = useCanvasTextFormatting(api, rootRef, textFormattingContext, setCanvasActionError);
   const [rotationGeometry, setImageControls] = useState<ImageControls | null>(null);
@@ -1125,7 +1126,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
     if (api && canUpdateImageGroups(appState, textBoxTransformActive.current, !!inkPreviewId.current, !!selectingCropImageId)) {
       if (covers.size && !isCoverDragging() && !isCoveredMaterialMoving() && !imageCoverRepairScheduled.current) {
-        scheduleSceneRepair(api, imageCoverRepairScheduled, coverSceneElements(elements, covers), repairCovers);
+        scheduleSceneRepair(api, imageCoverRepairScheduled, elements, repairCovers);
       }
       if (!imageGroupUpdateScheduled.current && ((!reuse && index.hasNewImage) || pendingNewAnnotationIds.current.size > 0)) {
         const annotationIds = new Set(pendingNewAnnotationIds.current);
@@ -1191,9 +1192,26 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         sweep.pending = undefined;
       });
     }
-    const gated = gateMarkerEraserHits(api.getSceneElements(), point, eraserRadius / state.zoom.value,
-      sweep?.point ?? point, phase === "up" ? sweep?.pending : undefined);
-    if (gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
+    const scene = api.getSceneElementsIncludingDeleted();
+    if (phase === "down") {
+      const shields = rollerShields(scene, undefined, true, interactiveHtmlScrollOffsets.current);
+      protectedInk.current.clear();
+      if (shields.length) {
+        const canonical = withoutTemporaryEraserState(scene);
+        const sheets = canonical.filter(e => !e.isDeleted && e.customData?.materialKind === "interactive-html");
+        for (const element of canonical) {
+          if (!isErasableInk(element)) continue;
+          const delta = sheets.length && element.groupIds.length
+            ? annotationScrollProjection(element, sheets, interactiveHtmlScrollOffsets.current).translation : null;
+          const visible = delta ? {...element, x:element.x + delta.x, y:element.y + delta.y} : element;
+          if (coveredInk(shields, visible)) protectedInk.current.add(element.id);
+        }
+      }
+    }
+    const prepared = phase === "down" ? withTemporaryEraserState(scene, protectedInk.current) : scene;
+    const gated = gateMarkerEraserHits(prepared, point, eraserRadius / state.zoom.value,
+      sweep?.point ?? point, phase === "up" ? sweep?.pending : undefined, protectedInk.current);
+    if (prepared !== scene || gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
   }, [api]);
 
   const handleCanvasPointerMoveCapture = useCallback((event?: ReactPointerEvent<HTMLDivElement>) => {
@@ -2186,8 +2204,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         if (snapshot) await saveCanvasSnapshot(lessonId, snapshot);
         await flushFileCanvasSnapshot(lessonId);
       },
-      undo: api.history.undo,
-      redo: api.history.redo,
+      undo: () => { finishRollerMotion(); api.history.undo(); },
+      redo: () => { finishRollerMotion(); api.history.redo(); },
       ...canvasCameraCommands(api, rootRef),
       countArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length,
       hasArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length > 0,
@@ -2218,7 +2236,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         }
       },
     };
-  }, [api, confirmedScenes, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, confirmedScenes, initialScene, finishRollerMotion, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.
@@ -2475,12 +2493,11 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         materialShadows={materialShadows}
         theme={theme}
       />
-      {api && <JadeLayer api={api}/>}
+      {api && <RollerLayer api={api}/>}
       {api && coverControls && <CoverTool api={api} controls={coverControls}
         active={activeTool==="selection"&&!coverControls.pan&&!coverControls.disabled&&!cropFrame}
         toggleCanvasCover={toggleCanvasCover} coverMenu={handleProjectedMediaContextMenu}
-        startImageCoverDrag={startImageCoverDrag} startCoveredMaterialDrag={startCoveredMaterialDrag}/>}
-      {coverAnimations}
+        />}
       <CanvasFocusLayer elementFocusFrames={elementFocusFrames} />
       {textFormattingContext && (
         <TextFormattingToolbar

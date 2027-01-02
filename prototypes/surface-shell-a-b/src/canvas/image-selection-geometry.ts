@@ -25,7 +25,7 @@ export type ImageCropSelectionFrame = {
 };
 
 export function getImageControls(
-  element: ExcalidrawImageElement,
+  element: ExcalidrawElement,
   selectedElements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,

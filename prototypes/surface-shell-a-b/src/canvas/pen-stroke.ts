@@ -22,7 +22,9 @@ export const penPressure = 0.5;
 // Excalidraw 0.18.1 uses size=strokeWidth*4.25 and a sine pressure easing.
 // A fixed .5 pressure has radius=size*sin(pi/4). Calibrate physical diameter,
 // not the engine's pressure-dependent strokeWidth setting.
-export const penEngineWidth = (diameter: number) => diameter / (8.5 * Math.sin(Math.PI / 4));
+const fixedPressureScale = 8.5 * Math.sin(Math.PI / 4);
+export const penEngineWidth = (diameter: number) => diameter / fixedPressureScale;
+export const penRenderedDiameter = (engineWidth: number) => engineWidth * fixedPressureScale;
 export const penDiameter = (toolWidth: number) => toolWidth * 2;
 
 /** Native freedraw centerline. No custom outline, polygon union or second paint

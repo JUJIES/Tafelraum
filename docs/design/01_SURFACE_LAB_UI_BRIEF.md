@@ -96,11 +96,10 @@ Diese Zustände werden nicht in die erste A/B-Frage gemischt.
 - sekundäres Unterrichtsdatum aus den Lesson-Metadaten in der Kopfzeile;
 - bei normaler Speicherung kein dauerhafter Speicherstatus; bei Verzögerung oder Problem die zustandsabhängige Archivmeldung;
 - dominante freie Arbeitsfläche;
-- Werkzeuggruppe mit Hand, Auswahl, Stift, Marker, Radierer, Text und Form;
+- Werkzeuggruppe mit Hand, Auswahl, Stift, Marker, Radierer, Text, Form, Zeiger, Abdecken und Clip aufnehmen;
 - ausschließlich die Tafelraum-Werkzeuggruppe; die native Excalidraw-Werkzeugleiste und deren responsive Varianten bleiben in jedem Viewport, Theme und Vollbildzustand unsichtbar;
-- Hand und Auswahl, Stift, Marker und Radierer, dann Text und Form
 - Material, optional Apps und Widgets als Einfügeaktionen
-- Zeiger und Clip aufnehmen, dann Inhalt finden, Stundennotizen, Rückgängig und Wiederholen
+- Inhalt finden, Stundennotizen, Rückgängig und Wiederholen
 - Vollbild als globale Aktion rechts in der Kopfzeile;
 - Transport-Illustration aus `test-materials/means-of-transport/assets/transport_set.png` als ein Bildobjekt;
 - vorbereitete Leitfrage `Which means of transport is best for a holiday?`;
@@ -249,19 +248,29 @@ Direkt daneben trägt das Lucide-Icon `LocateFixed` ausschließlich als Tooltip 
 
 Ein Klick zentriert das Bild unabhängig vom Fokuszustand mit einer ruhigen Kamerafahrt und einem moderaten Fit-Zoom, sodass Kontext an den Rändern sichtbar bleibt. Die Aktion schaltet den Bildfokus weder ein noch aus. `Inhalt finden` bleibt als sichtbarer globaler Rückweg erhalten. Bei reduzierter Systembewegung erfolgt der Kamerasprung ohne Animation.
 
-### Abdecken und Aufdecken mit Jade (V8)
+### Abdecken und Aufdecken mit Rollos
 
-Das animierte Auge mit vier offenen Rahmenecken unterscheidet die Abdeckung vom Bildfokus. Durchgestrichen steht es für `Abdecken`, offen für `Aufdecken`. An allen Dockseiten zeigt der Tooltip auch Aktionsname und Tastenkürzel.
+Das Rollo-Symbol unterscheidet die Abdeckung vom Auge für den Bildfokus. Die lange Bahn steht für `Abdecken`, die kurze für `Aufdecken`. Die Achse bleibt fest. Beim Aufrollen wächst die Walze und die Stofffarbe läuft von oben über ihre Vorderseite. Der Griff pendelt kurz nach. Bei reduzierter Bewegung bleibt die jeweilige Stellung statisch. An allen Dockseiten zeigt der Tooltip auch Aktionsname und Tastenkürzel.
 
-Die zentrale Augenaktion in der Werkzeugleiste und `^` bedienen dieselbe Auswahl. Bei gemischter Auswahl werden zuerst alle geeigneten Objekte abgedeckt. Der nächste Aufruf deckt sie gemeinsam auf. Umschalt-Klick erweitert die Auswahl. Texteingaben und offene Dialoge behalten ihre Tastaturbedienung.
+Der Abdeckbutton in der Werkzeugleiste und `^` bedienen dieselbe Auswahl. Enthält die Auswahl Rollos, zählen nur diese. Material und seine Bahn zählen zusammen einmal. Bei mehreren Rollos fährt die Aktion zuerst alle vollständig aus, sofern noch eines offen oder nur teilweise ausgezogen ist. Sind alle ausgefahren, rollt sie alle ein. Bei einem einzelnen Rollo genügt zum Einrollen schon eine teilweise ausgezogene Bahn. Griff und Abschlussleiste bedienen jeweils nur das angefasste Rollo. Umschalt-Klick erweitert die Auswahl. Texteingaben und offene Dialoge behalten ihre Tastaturbedienung.
 
-Ohne Auswahl aktiviert die Aktion den Augencursor. Ein Klick bindet die Abdeckung ans Objekt. Ziehen erzeugt eine unabhängige rechteckige Fläche, auch über mehreren Materialien. Gedrücktes `^` erlaubt mehrere Aktionen. Escape beendet das Werkzeug. Im Auswahlmodus öffnet ein Klick auf Jade die Abdeckung. Eine kleine Lasche stellt sie wieder her. Überdeckte Laschen bleiben verborgen. Rechtsklick auf das Werkzeug bietet `Alle wieder abdecken`. Über das Kontextmenü einer gebundenen Abdeckung lässt sie sich dauerhaft entfernen. Eine freie Abdeckung lässt sich mit Entf löschen.
+Ohne Auswahl aktiviert die Aktion den Augencursor. Bei Bildern, PDF-Seiten, HTML-Arbeitsblättern, eingebetteten Apps, Video, Audio, Links, einfachen Formen und eigenständigem Text zeigt die Vorschau die nächstgelegene Kante. Die Bahn läuft gerade über das umschließende Rechteck. Klick oder Tippen bringt das Rollo dort eingerollt an. Das Material bleibt sichtbar. Die Werkzeugpalette legt für das nächste Rollo eine von sechs Farben und Leinen, Segeltuch oder Glatt fest. Das Symbol übernimmt die Farbe. Die Leiste lässt sich direkt verschieben. Die Schnur hängt auch bei gedrehten Objekten nach unten und bewegt die Leiste erst unter Zug. Ein Tipp auf den Griff fährt die Bahn ganz aus oder rollt sie ein. Kurzes Nachziehen und Loslassen beim goldenen Pfeil rollt die Bahn ebenfalls ein. Die Walze bietet beim Überfahren ein Minus.
 
-Das Jade-Muster bleibt beim Überfahren stabil. Nur das Licht bewegt sich langsam und pro Fläche zeitversetzt. Bei reduzierter Bewegung bleibt es statisch. Die native Abdeckung bleibt blickdicht.
+Raum und Vorschau zeigen bei ausgezogener Bahn den Stoff, die Walze und die Abschlussleiste. Die Schnur, das elastische Nachgeben und die Bedienelemente bleiben im Lehrerfenster. Bei `Material zeigen` bleibt der überlappende Teil jeder freien Abdeckung sichtbar. Die freie Abdeckung bleibt auf der Tafel verankert.
 
-Ein erster Klick verdeckt das gesamte Bild mit einer deckenden, ruhigen Abdeckung. Sie wischt dafür von der rechten Bildkante über das Material; die feste Startkante löst die geometrische Gleichlage der Vollabdeckung eindeutig. Die Abdeckung ist ein natives Canvasobjekt desselben Materialverbunds und bleibt dadurch bei Verschieben, Skalieren, Drehen, Undo/Redo und Reload am Bild. Solange ein Teil des Blatts sichtbar ist, verschiebt Ziehen direkt auf der Abdeckfläche nur die Abdeckung; Ziehen auf dem sichtbaren Blatt bewegt den gesamten Materialverbund. Deckt die Fläche das Blatt vollständig ab, fällt Ziehen auf ihrer Mitte automatisch auf das Material zurück und bewegt den gesamten Verbund, während Kanten und Ecken weiterhin die Abdeckungsgröße ändern. Bild, Abdeckung und zugehörige Annotationen werden dabei bereits während jedes Drag-Zwischenzustands gemeinsam versetzt; das verdeckte Material darf weder beim ersten Anfassen noch während der Bewegung kurz sichtbar werden. Alle Abdeckungsbewegungen werden in bildlokalen Koordinaten begrenzt; geladene oder durch eine Materialtransformation abweichende Geometrie wird anhand der stabilen Bild-ID wieder innerhalb des Bildformats ausgerichtet. Beim Aufdecken merkt sich das Bild den letzten bildlokalen Ausschnitt und seine Andockkante. Ein erneutes Anlegen stellt genau diesen Ausschnitt wieder her, auch nachdem das Bild zwischenzeitlich verschoben oder skaliert wurde; der vollständige Anfangszustand gilt ausschließlich für ein Bild ohne frühere Abdeckung. Beim Anlegen streicht die Fläche kurz von der gespeicherten beziehungsweise nächstgelegenen Bildkante ein; beim Aufdecken zieht sie sich zu exakt derselben Kante zurück. Rechts, links, oben und unten werden unterstützt. Bei einer geometrischen Gleichlage bleibt die zuletzt eindeutige Andockkante erhalten, sodass auch eine Vollabdeckung ihre Herkunft nicht verliert. Zusätzliche Lichtstreifen, Aufblitzen oder ein nachgelagerter Blattimpuls erscheinen nicht. Die Bewegung ist ein flüchtiger pointerdurchlässiger Darstellungszustand und entfällt bei reduzierter Systembewegung. Pro Bild existiert in diesem Slice höchstens eine Abdeckung. Die präzisen Griffe sind eine Desktop-Interaktion und keine bestätigte Touch- oder Stiftlösung.
+Freies Ziehen zeigt eine halbtransparente Vorschau und erzeugt ein ausgefahrenes Rollo, auch über mehreren Materialien. Die längere Zugachse bestimmt die Richtung. Die Walze sitzt an der Startseite. Ein freies Rollo lässt sich am Stoff oder an der Walze verschieben. Auch eingerollt folgt es einer gemeinsamen Objektauswahl. Eine neue Aktion schließt das automatische Aufrollen oder Ausfahren zuerst als eigenen Rückgängig-Schritt ab.
 
-Freie Texte, Rechtecke, Ellipsen und Rauten nutzen dasselbe zentrale Werkzeug. Bei Grundformen folgt die deckende Fläche der sichtbaren Kontur: Rechtecke übernehmen ihre Eckenrundung, Ellipsen und Rauten ihre Form. Das gilt auch für die dauerhaft verschobene oder verkleinerte Teilabdeckung: Ihr verstellbarer Bereich schneidet die unveränderte Zielform aus, statt selbst eine kleinere Form zu werden. Auch während des kurzen gerichteten Auf- und Zuwischens bleibt diese Außenkontur unverzerrt; ausschließlich der darin sichtbare Teil wächst oder schrumpft. Freier Text sowie rechteckiges Bild-, Video- oder HTML-Material behalten die rechteckige Abdeckung und dieselbe Bewegung. Bei beschrifteten Grundformen ist die Form das geometrische Ziel, ihr gebundener Text bleibt beim Verschieben als Teil desselben temporären Abdeckungsverbunds erhalten. Fremde Mehrfachauswahlen, technische Rechtecke und projizierte Materialien werden nicht als freie Canvasobjekte umgedeutet. Nach dem Aufdecken bleiben Text und Form vollständig normal editierbar.
+Stift und Textmarker stoppen an der ersten Kante von Stoff, Walze oder Abschlussleiste. Wer auf dem Rollo ansetzt, erzeugt keinen Strich. Auf der anderen Seite muss man neu ansetzen. Das gilt auch für schnelle Bewegungen, gedrehte Rollos und die Raumansicht.
+
+Ein Klick auf Stoff oder Walze wählt das Rollo mit einem Lichtschein aus. Nach der Doppelklickfrist erscheint die Farb- und Stoffauswahl für dieses Rollo. Doppelklick oder Doppeltipp wählt das zugehörige Material, bei einem freien Rollo die vier Skalierungsecken. Der Auszug bleibt erhalten. Nur bereits ausgewählte Materialien lassen sich am Stoff verschieben. Ein Klick auf eine freie Stelle des Materials bleibt der normalen Objektauswahl vorbehalten.
+
+Mit Umschalt-Klick lassen sich Rollos gemeinsam markieren. Der Auswahlrahmen wählt die Tafelobjekte einschließlich freier Rollos aus. Ziehen am ausgewählten Material oder freien Rollo verschiebt die Gruppe zusammen mit ihren Beschriftungen. Objekte ohne Rollo bewegen sich mit und bleiben beim gemeinsamen Aufrollen unverändert.
+
+Die Sofortaktion auf ausgewählte Objekte ohne Rollo erzeugt vollständig ausgefahrene Rollos an der Oberkante mit der zuletzt gewählten Farbe und Stoffart. Mehrere Rollos fahren gemeinsam in einem Rückgängig-Schritt. Bei reduzierter Bewegung gilt die Endstellung sofort. Gedrücktes `^` erlaubt mehrere Platzierungen. Escape beendet das Werkzeug. Rechtsklick bietet `Alle wieder abdecken`. Das Minus sitzt außen mittig an der Walze, bei Platzmangel auf der Walze. Der native Drehpunkt bleibt erreichbar.
+
+Bei einer Zeichengruppe mit Form oder eigenständigem Text zählt der gemeinsame Außenrahmen. Bereits unabhängig angebrachte Rollos bleiben getrennt. Für einzelne Objekte mit kürzerer Seite unter 40 Tafeleinheiten empfiehlt ein kurzer Hinweis ein freies Rollo. Freies Aufziehen erfordert 32 × 32 Bildschirmpixel. Ein erneuter Platzierungsversuch auf einer schon belegten Fläche meldet den Grund.
+
+Beim Laden entfallen frühere Jade-Abdeckungen und Laschen ersatzlos. Die darunter liegenden Inhalte werden sichtbar. Vorhandene Rollos bleiben erhalten.
 
 Beim kompakten Audio-Player dient jede nicht-interaktive Stelle der sichtbaren Playerfläche unmittelbar als Auswahl- und Verschiebezone. Ein einzelner Klick genügt auch aus dem Handmodus zur Auswahl; ein Drag bewegt denselben nativen Canvasplatzhalter. Play/Pause, Zeitleiste, Sprünge, Lautstärke und Tempo bleiben davon ausgenommene direkte DOM-Controls und reagieren weiterhin beim ersten Klick. Es entsteht weder ein zusätzlicher Auswahlbutton noch eine rein über den Dateititel erreichbare schmale Trefferzone.
 
@@ -404,7 +413,7 @@ Ein Eckzug an einer formatierten Textbox skaliert Rahmen und alle Zeichenspannen
 
 Der Radierer entfernt ausschließlich Stift- und Markerstriche. Text, Formen und Material bleiben erhalten; zum Entfernen solcher Objekte dient die bestehende Auswahl. Die Regel gilt gleichermaßen in Lehreransicht und Room Canvas.
 
-Marker-Radierkontakt folgt seit D-235 der sichtbaren Kontur mit vier CSS-Pixel Toleranz. Leere Rahmenbereiche, echte Innenlöcher und unsichtbare Brückenkanten lösen keine Löschung aus. Ganze Striche bleiben die kleinste Radieraktion.
+Marker-Radierkontakt folgt seit D-235 der sichtbaren Kontur mit vier CSS-Pixel Toleranz. Leere Rahmenbereiche, echte Innenlöcher und unsichtbare Brückenkanten lösen keine Löschung aus. Ganze Striche bleiben die kleinste Radieraktion. Verdeckt ein freies oder angebrachtes Rollo auch nur einen Teil eines Strichs, bleibt der ganze Strich geschützt, selbst bei Kontakt am sichtbaren Ende. Sobald er vollständig frei liegt, ist er wieder radierbar. Der Radierer lässt alle anderen Gruppenmitglieder einschließlich Material und Rollo stehen.
 
 ## Absatzweise Textausrichtung (D-236)
 
@@ -428,13 +437,13 @@ Marker-Radierkontakt folgt seit D-235 der sichtbaren Kontur mit vier CSS-Pixel T
 
 **Prüfstand 10. Oktober 2026:** Typprüfung, allgemeine App-Tests, Live-Tests, Webbuild und lokaler nativer Appbuild erfolgreich. Isolierter Browser-Kernflow mit synthetischem Bild prüft Schatten aus/ein, Hell/Dunkel, Crop, Rotation, Undo/Redo und Reload. PNG-Pixelprüfung bestätigt transparente Ecke und deckende Bildmitte; öffentliche Materialprojektion und Stundenflush erfolgreich. Wiederholbarer Einstieg: `node scripts/live-canvas-browser-check.mjs --clips` mit Node ≥22.18, danach `/src/canvas/image-appearance.browser.html`. Kein produktives Archiv verwendet. Die anschließende native WebKit-Bedienprüfung und Veröffentlichung sind im Release-Nachtrag unten dokumentiert; reale Touch-/Stiftprüfung bleibt offen.
 
-### Abdeckung gerundeter Bilder (Ergänzung D-248)
+### Historische Konturabdeckung gerundeter Bilder (D-248, durch gerade Rollobahnen ersetzt)
 
 Die Abdeckung folgt der kreisförmigen Bildkontur einschließlich adaptivem Radius. Beim Verschieben/Verkleinern bleibt sie der Schnitt dieser festen Kontur mit dem bisherigen Abdeckrechteck; die innere Aufdeckkante bleibt gerade. Die vorhandene native Polygonabdeckung, oberflächenabhängige Animation und öffentliche Projektion werden wiederverwendet. `coverRect` bleibt die einzige normalisierte Abdeckgeometrie; Polygonpunkte sind daraus abgeleitet. PDF-Seiten und eckige Altbilder behalten rechteckige Abdeckungen.
 
 **Abdeckprüfung 10. Oktober 2026:** 276 allgemeine App-Tests, 85 Live-Tests und Typprüfung erfolgreich; drei zusätzliche Geometrietests sichern Kreisradius, gerade Aufdeckkante und adaptive Rundung kleiner Bilder. Browser-Kernflow über die tatsächliche Bildaktion: Vollabdeckung, Kante ziehen zur Teilabdeckung, Bildzuschnitt, Undo/Redo, Speichern, Reload und öffentliche Materialprojektion erfolgreich. Visuelle Evidenz: `output/image-appearance/rounded-cover.png`. Lokaler nativer Appbuild geprüft. Anschließend im getrennten ARM64-WKWebView-Bundle mit neutralem Profil über die echte Dateiauswahl ein Bild importiert, ausgewählt, vollständig abgedeckt und durch Ziehen der Kante teilweise aufgedeckt: gerundete Außenkante und gerade Aufdeckkante bestätigt. Prüfbeleg: `output/release-0.1.44/native-rounded-cover.png`. Seit 10. Oktober 2026 in Update 0.1.44 veröffentlicht; reale Touch-/Stifthardware bleibt praktische Abnahme.
 
-### Abdeckungsicon als wechselndes Auge (13. Oktober 2026)
+### Früheres Abdeckungsicon als wechselndes Auge (13. Oktober 2026, in der Lehrerleiste durch das Rollo ersetzt)
 
 Nach Vergleich mit einer Jalousie wählt der Nutzer Lucide `Eye` / `EyeOff` für sämtliche Abdeckungsaktionen bei Bild/PDF, lokalem HTML, Video, freiem Text und Formen. Das Symbol zeigt den Zustand: ohne Abdeckung offenes Auge, mit vorhandener Abdeckung durchgestrichenes Auge. Klick wechselt weiterhin zwischen `Abdeckung hinzufügen` und `Abdeckung entfernen`; Tooltip und zugänglicher Name benennen die nächste Aktion, `aria-pressed` den vorhandenen Abdeckungszustand. Auch bei Teilabdeckung gilt `EyeOff`, solange eine Abdeckung vorhanden ist. Formauswahl behält ihr Rechtecksymbol. Die beschrifteten Vorschauaktionen dürfen weiterhin `Eye` nutzen; Werkzeugleisten werden weiterhin über X geschlossen. Keine Änderung von Touchzielen, Abdeckungsgeometrie, Animation oder Speicherung. Prüffrage: Sind beide Zustände unmittelbar unterscheidbar und wechselt das Symbol nach Klick, Undo und Redo? Desktopprüfung bestätigt keine Board-Abnahme.
 
@@ -506,15 +515,9 @@ Seit dem 14.12.2026 ist die frühere schwebende Aktionsgruppe in die Lehrerleist
 
 ## D-314 – Kompakte Werkzeugleiste und Aktionsorte
 
-Stand 14.12.2026.
-Die dockbare Lehrerleiste enthält sieben Grundwerkzeuge und direkte Einstiege
-`Material`, `Apps`, `Widgets`; Material behält den zugänglichen Namen
-`Material hinzufügen`. Bei ausreichend Platz gliedern Abstände nach Auswahl und Radierer die Werkzeuge.
-Ein neutraler, zur Dockkante gerichteter Chevron blendet die Leiste aus.
-Bisheriger Wiederöffner und `^` bleiben. Die Room-Leiste ist nicht betroffen.
-
-Die Kopfzeile behält die Steuerung der Raumansicht. Die letzte Gruppe der Lehrerleiste beginnt
-mit `Zeiger` und `Clip aufnehmen`. Es folgen `Inhalt finden`, Notizen und Undo/Redo.
+Aktueller Stand der Lehrerleiste: Auf die sieben Grundwerkzeuge folgen Zeiger, Abdecken und Clip aufnehmen. Die Einfügegruppe enthält Material, optional Apps und Widgets. Die letzte Gruppe beginnt mit Inhalt finden, danach folgen Notizen, Rückgängig und Wiederholen.
+Die Symbole einschließlich ihrer Animationsebenen erscheinen mit 108 % der Grundgröße. Vor Stift, Text und Zeiger stehen je 10 px Zusatzabstand. Die Trennlinien erhalten je Seite mindestens 6 px plus den verfügbaren Freiraum. Auf schmalen Leisten entfallen diese Abstände vor dem Blättern.
+Der Chevron blendet die Leiste aus. Die Kopfzeile behält die Steuerung der Raumansicht. Die Room-Leiste bleibt unverändert.
 Die Palette für den Zeigerstil öffnet sich zur Canvasfläche hin.
 Dieselben Komponenten, Befehle, Tastenkürzel und Zustände bleiben maßgeblich.
 Kopfzeile und Canvasaktionen verwenden Lucide, die Werkzeuge Fluent.
@@ -634,4 +637,4 @@ Version only. No new toolbar button, channel switch or second settings flow.
 
 ## Entscheidung zur Abdeckung V8
 
-Die zentrale Augenaktion ersetzt die einzelnen Abdeckungsbuttons aus D-248. Der bisherige Tastaturkurzbefehl zum Ausblenden der Leiste steuert jetzt die Abdeckungen. Die Leiste behält ihre Bedienelemente zum Ein- und Ausblenden.
+Die zentrale Abdeckaktion ersetzt die einzelnen Abdeckungsbuttons aus D-248. Der bisherige Tastaturkurzbefehl zum Ausblenden der Leiste steuert jetzt die Abdeckungen. Die Leiste behält ihre Bedienelemente zum Ein- und Ausblenden.

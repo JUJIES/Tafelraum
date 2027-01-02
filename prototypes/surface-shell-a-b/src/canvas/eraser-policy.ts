@@ -14,8 +14,10 @@ type EraserElement = {
 
 export function getStoredEraserAnnotationGroupIds(element: EraserElement) {
   const groups = element.customData?.[eraserAnnotationGroupIdsKey];
+  const original = element.customData?.[eraserOriginalGroupOrderKey];
   return Array.isArray(groups)
-    ? groups.filter((id): id is string => typeof id === "string" && isCanvasAnnotationGroupId(id))
+    ? groups.filter((id): id is string => typeof id === "string" &&
+      (isCanvasAnnotationGroupId(id) || (Array.isArray(original) && original.includes(id))))
     : null;
 }
 
@@ -56,12 +58,21 @@ export function withoutTemporaryEraserState<T extends EraserElement>(elements: r
 
 /** Engine-only view. Pure so canonical Room edits/history retain their exact
  * native revision when the teacher happens to have the eraser selected. */
-export function withTemporaryEraserState<T extends EraserElement & {type:string;isDeleted?:boolean}>(elements:readonly T[]):readonly T[] {
+export function withTemporaryEraserState<T extends EraserElement & {type:string;id?:string;isDeleted?:boolean}>(elements:readonly T[], protectedInk?:ReadonlySet<string>):readonly T[] {
   let changed = false;
   const adapted = elements.map(element=>{
-    const groups=element.groupIds.filter(isCanvasAnnotationGroupId);
+    // Native deletion expands a hit to the whole group, even locked members.
+    // Isolate every erasable stroke, including nested and cover bindings.
+    const ink=isErasableInk(element);
+    const groups=ink ? element.groupIds : element.groupIds.filter(isCanvasAnnotationGroupId);
+    const shielded=!!element.id && !!protectedInk?.has(element.id);
+    if(protectedInk && ink && element.customData?.role!=="marker-ribbon"
+      && element.customData?.[eraserLockStateKey]===false && element.locked!==shielded){
+      changed=true;
+      return {...element,locked:shielded};
+    }
     const storesGroups=groups.length>0&&getStoredEraserAnnotationGroupIds(element)===null;
-    const storesLock=(!isErasableInk(element)||element.customData?.role==='marker-ribbon')
+    const storesLock=(shielded||!ink||element.customData?.role==='marker-ribbon')
       &&!element.isDeleted&&element.customData?.[eraserLockStateKey]===undefined;
     if(!storesGroups&&!storesLock)return element;
     changed = true;
@@ -72,7 +83,7 @@ export function withTemporaryEraserState<T extends EraserElement & {type:string;
       ...(storesGroups?{[eraserAnnotationGroupIdsKey]:groups,
         [eraserOriginalGroupOrderKey]:element.groupIds}:{}),
       ...(storesLock?{[eraserLockStateKey]:Boolean(element.locked)}:{})},
-      groupIds:storesGroups?element.groupIds.filter(id=>!isCanvasAnnotationGroupId(id)):element.groupIds,
+      groupIds:storesGroups&&ink?[]:storesGroups?element.groupIds.filter(id=>!isCanvasAnnotationGroupId(id)):element.groupIds,
       locked:storesLock?true:element.locked};
   });
   return changed ? adapted : elements;

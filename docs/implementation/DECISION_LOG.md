@@ -58,6 +58,45 @@ Even a clipped SVG blur stalled WebKit during camera motion near ellipses and di
 ## 2027-01-02 · Basic shapes and editor R28
 
 Both shape palettes edit native stroke properties. New rectangles use an adaptive corner cap of 48 scene units. Existing scenes retain their saved geometry. Shadow cutouts include the stroke. Tafelraum enables [R28](../ENGINE_LAB.md) interpolation for upscaled basic shape caches without increasing bitmap sizes. Below 2 dppx both views use browser interpolation to preserve the existing supersampling.
+## 2027-01-02 · Room roller motion in WebKit
+
+During a pull, reuse the last complete public drawing. Send only public IDs
+and rectangle geometry for unchanged mounts. Reject the entire preview if
+any position fails validation. The viewer can reuse restored native elements
+while ink and assets are unchanged. A full projection settles the gesture,
+even when the last sampled position matches the commit. This changes neither
+archive data nor undo history. Draw identical winding rows together and keep
+compositing hints scoped to moving fabric.
+
+## 2027-01-02 · Roller interaction and Room projection
+
+A moving roller finishes before a new gesture or history command. A retracted
+free roller follows its native tab even during a mixed selection move.
+Room keeps covers attached to notes in material view and blocks opening even
+partly hidden notes. Docking a covered YouTube player would reveal it, so
+check the free cloth intersection too. Keep rendering and ink protection in
+sync with HTML scrolling. Stress coverage uses mixed widths, 120 native
+strokes and a second window. Check intermediate motion as well as end poses.
+
+## 2027-01-02 · Roller-only covers and lesson connectors
+
+Retire all previous Jade masks, free tabs and their stored memories when a
+board opens. This deliberately reveals their contents. Preserve the underlying
+objects and every roller marked with version 1. Normal board saves persist
+the result. No archive-wide rewrite. Selected objects without rollers get
+closed top rollers, edge placement stays open. Use the outer frame of a
+drawing group and one undo operation per batch.
+
+The muted archive line ends at the final lesson title. The active path owns
+the final turn, including in single-lesson lists.
+
+## 2027-01-02 · Roller protection for ink
+
+Stop pen and highlighter at the first roller edge in both views. Preserve
+partly hidden strokes in full because the eraser deletes complete strokes.
+Temporarily isolate erasable ink from every engine group to prevent deletion
+of locked owners and siblings. Persist the original bindings and locks.
+Room checks the current material and scroll position again before applying edits.
 
 ## 2027-01-01 · Mac Room startup and recovery
 

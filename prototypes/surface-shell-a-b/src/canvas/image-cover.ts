@@ -1,3 +1,4 @@
+import { rollerFinish, type RollerFinish } from "./roller-material.ts";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
 export const imageCoverRole = "image-cover";
@@ -32,6 +33,8 @@ export type ImageCoverHandle =
 export type ImageCoverEdge = "left" | "right" | "top" | "bottom";
 
 export type ImageCoverMemory = {
+  roller?: 1;
+  finish?: RollerFinish;
   closedRect?: ImageCoverRect;
   edge: ImageCoverEdge;
   rect: ImageCoverRect;
@@ -76,6 +79,8 @@ export function rememberImageCover(
   rect: ImageCoverRect,
   edge: ImageCoverEdge,
   closedRect?: ImageCoverRect,
+  roller?: 1,
+  finish?: RollerFinish,
 ) {
   return {
     ...customData,
@@ -83,6 +88,7 @@ export function rememberImageCover(
       ...(closedRect?{closedRect}:{}),edge,
       rect: constrainImageCoverRect(rect),
       version: 1,
+      ...(roller === 1 ? { roller, finish: rollerFinish(finish) } : {}),
     },
   };
 }
@@ -90,7 +96,7 @@ export function rememberImageCover(
 export function recallImageCover(element: { customData?: Record<string, unknown> }): ImageCoverMemory | null {
   const stored = element.customData?.[imageCoverMemoryKey];
   if (!stored || typeof stored !== "object") return null;
-  const candidate = stored as { closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
+  const candidate = stored as { finish?: RollerFinish; roller?: unknown; closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
   if (candidate.version !== 1 || !isImageCoverEdge(candidate.edge) || !candidate.rect || typeof candidate.rect !== "object") {
     return null;
   }
@@ -100,6 +106,7 @@ export function recallImageCover(element: { customData?: Record<string, unknown>
   }
   return {
     ...(candidate.closedRect&&[candidate.closedRect.x,candidate.closedRect.y,candidate.closedRect.width,candidate.closedRect.height].every(isFiniteNumber)?{closedRect:constrainImageCoverRect(candidate.closedRect)}:{}),
+    ...(candidate.roller === 1 ? { roller: 1 as const, finish: rollerFinish(candidate.finish) } : {}),
     edge: candidate.edge,
     rect: constrainImageCoverRect(rect as ImageCoverRect),
   };
@@ -299,4 +306,44 @@ export function selectionAfterCoverChange(
     if (selected[element.id] || (target !== undefined && selected[target])) ids[element.id] = true;
   }
   return ids;
+}
+
+export function rollerEdge(image: ImageGeometry, point: { x: number; y: number }): ImageCoverEdge {
+  const { x, y } = imagePointToNormalized(image, point);
+  const horizontal = Math.min(x, 1 - x) * image.width;
+  const vertical = Math.min(y, 1 - y) * image.height;
+  if (vertical <= horizontal) return y <= 0.5 ? "top" : "bottom";
+  return x <= 0.5 ? "left" : "right";
+}
+
+export function rollerRect(edge: ImageCoverEdge, fraction: number): ImageCoverRect {
+  const length = clamp(fraction, 0, 1);
+  return edge === "top" || edge === "bottom"
+    ? { x: 0, y: edge === "top" ? 0 : 1 - length, width: 1, height: length }
+    : { x: edge === "left" ? 0 : 1 - length, y: 0, width: length, height: 1 };
+}
+
+// A retracted free roller has only a small native selection target. Its
+// centre is the right midpoint of the frame, independent of the last pull.
+export function freeTabGeometry(frame: ImageGeometry) {
+  return {x:frame.x + frame.width - 2, y:frame.y + frame.height / 2 - 2, width:4, height:4, angle:0};
+}
+
+// Native moves, paste and multi-selection transforms change the visible rectangle.
+// Recover the full mounting frame before a pull, reset or material projection.
+export function freeCoverFrame(e: ImageGeometry & Pick<ExcalidrawElement, "customData">): ImageGeometry | undefined {
+  const d = e.customData,
+    stored = d?.freeFrame;
+  if (!stored || d?.roller !== 1) return stored;
+  if (d.role === "free-tab") {
+    return { ...stored, x:e.x + e.width / 2 - stored.width, y:e.y + (e.height - stored.height) / 2 };
+  }
+  if (d.role !== "image-cover" || !d.coverRect) return stored;
+  const r = d.coverRect;
+  if (!(r.width > 0 && r.height > 0)) return stored;
+  const width = e.width / r.width,
+    height = e.height / r.height;
+  const frame = { x: 0, y: 0, width, height, angle: e.angle };
+  const visible = imageCoverRectToScene(frame, r);
+  return { ...frame, x: e.x - visible.x, y: e.y - visible.y };
 }

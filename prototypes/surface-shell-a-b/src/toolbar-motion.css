@@ -268,8 +268,8 @@
   stroke-width: 1.55;
 }
 .wand-gesture path,
-.cover-tool .lids,
-.canvas-history-actions circle {
+.camera circle,
+.center-gesture circle {
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -277,7 +277,6 @@
   transform-box: view-box;
   transform-origin: 4.4px 19.8px;
 }
-.cover-tool .slash,
 .lesson-notes-trigger path[pathLength] {
   stroke-dasharray: 1;
 }

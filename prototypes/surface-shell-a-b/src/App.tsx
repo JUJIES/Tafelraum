@@ -2385,6 +2385,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
                 onSelect={(tool, trigger) => {covers.cancel();laser.cancel(); liveCanvas.setCreatingClip(false); selectTool(tool, trigger);}}
               />
             ))}
+            <LaserToolButton laser={laser} disabled={!liveApi} dock={toolbar}/>
+            <CoverButton controls={covers}/>
+            <LiveClipTool live={liveCanvas} iconOnly/>
           </div>
           <div className="toolbar-divider" aria-hidden="true"/>
           <div className="action-group">
@@ -2416,9 +2419,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           </div>
           <div className="toolbar-divider" aria-hidden="true"/>
           <div className="canvas-history-actions" role="group" aria-label={t("Canvasaktionen")}>
-            <LaserToolButton laser={laser} disabled={!liveApi} dock={toolbar}/>
-            <LiveClipTool live={liveCanvas} iconOnly/>
-            <CoverButton controls={covers}/>
           <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
           <button type="button" className="lesson-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
             onClick={event => {

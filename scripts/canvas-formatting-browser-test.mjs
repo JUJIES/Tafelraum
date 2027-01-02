@@ -1120,6 +1120,7 @@ async function checkImageActionsAfterLeaving(page) {
   await action.click();
   await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.role==='image-cover').length===2);
   assert.deepEqual((await coverTargets()).sort(), [first.id,second.id].sort(), 'Selecting B covers only B');
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.coverRect?.height===1).length===2);
   await page.evaluate(({first,second})=>{
     const {api}=window.clipFixture;
     api.updateScene({elements:api.getSceneElements().filter(e=>e.id!==second.id && e.customData?.imageId!==second.id),
@@ -1144,6 +1145,8 @@ async function checkImageActionsAfterLeaving(page) {
   assert.equal(await frame.count(),0,'Pen mode hides cover handles');
   await button('Auswahl').click();
   await page.mouse.click(first.x,first.y);
+  assert.deepEqual(await coverTargets(), [first.id], 'Fabric selects without revealing');
+  await page.locator('.roller-pull').click();
   await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements().some(e=>e.customData?.role==='image-cover'));
   assert.deepEqual(await coverTargets(), [], 'Returning to selection reveals the surviving image');
 }
@@ -1188,7 +1191,7 @@ async function checkVideoCoverHandle(page) {
     api.updateScene({appState:{selectedElementIds:{[video.id]:true},selectedGroupIds:{}}});
   });
   await page.locator('.cover-tool').click();
-  const grip = page.getByRole('button',{name:'Rechte Kante der Abdeckung ziehen',exact:true});
+  const grip = page.locator('.roller-pull');
   await grip.waitFor();
   await page.locator('.cover-face').last().hover();
   await grip.hover();
@@ -1579,7 +1582,8 @@ async function createCoveredTestImage(page) {
   await button('Auswahl').click();
   await page.mouse.click(330, 310);
   await button('Abdecken').click();
-  await button('Objekt aufdecken').waitFor();
+  await button('Rollo auswählen').waitFor();
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.coverRect?.height===1));
   return page.evaluate(() => {
     const elements = window.clipFixture.api.getSceneElements();
     const image = elements.find(e => e.customData?.sourceFileName === 'Testbild.png');
@@ -1589,14 +1593,14 @@ async function createCoveredTestImage(page) {
 }
 
 async function checkCoverGripHistory(page) {
-  const button = name => page.getByRole('button', { name, exact: true });
+  const rail = page.locator('.roller-rail');
   const drag = async (control, dx, beforeRelease) => {
     const box = await control.boundingBox();
-    const x = Math.round(box.x + box.width / 2);
+    const x = Math.round(box.x + box.width / 4);
     const y = Math.round(box.y + box.height / 2);
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + dx, y, { steps: 5 });
+    await page.mouse.move(x, y + dx, { steps: 5 });
     await beforeRelease?.();
     await page.mouse.up();
   };
@@ -1612,49 +1616,35 @@ async function checkCoverGripHistory(page) {
     };
   }, ids);
   const full = await snapshot();
-  assert.equal(full.cover.rect.width, 1);
-  await page.locator('.cover-face').hover();
-  await drag(button('Rechte Kante der Abdeckung ziehen'), -32, async () => {
-    assert.ok((await snapshot()).cover.rect.width < 1);
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(full.cover.rect.height,1);
+  await drag(rail,-32,async()=>{
+    assert.ok((await snapshot()).cover.rect.height<1);
+    await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
   });
-  assert.deepEqual(await snapshot(), full, 'Window blur must discard a cover resize even after a late pointerup');
-  await page.locator('.cover-face').hover();
-  await drag(button('Rechte Kante der Abdeckung ziehen'), -64);
-  const partial = await snapshot();
-  assert.ok(Math.abs(partial.cover.rect.width - 0.9) < 1e-8);
-  assert.deepEqual(partial.image, full.image);
-  await applyHistory(page, 'undo');
-  const resizedUndo = await snapshot();
-  await applyHistory(page, 'redo');
-  const resizedRedo = await snapshot();
-
-  // Undo can also restore selection. Explicitly select the same image for the next gesture.
-  await page.evaluate(id => window.clipFixture.api.updateScene({
-    appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {} },
-  }), ids[0]);
-  const surface = button('Objekt aufdecken');
-  await surface.waitFor();
-  await surface.evaluate(el => el.addEventListener('pointerdown', event => {
-    el.dataset.testPointerId = String(event.pointerId);
-  }, { once: true }));
-  await drag(surface, 32, async () => {
-    assert.ok((await snapshot()).cover.rect.x > partial.cover.rect.x);
-    await surface.dispatchEvent('pointercancel', { pointerId: Number(await surface.getAttribute('data-test-pointer-id')) });
+  assert.deepEqual(await snapshot(),full,'Window blur restores the roller even after late pointerup');
+  await drag(rail,-64);
+  const partial=await snapshot();
+  assert.ok(partial.cover.height<full.cover.height);
+  assert.deepEqual(partial.image,full.image);
+  assert.equal(partial.cover.y,full.cover.y);
+  await applyHistory(page,'undo');
+  assert.deepEqual(await snapshot(),full);
+  await applyHistory(page,'redo');
+  assert.deepEqual(await snapshot(),partial);
+  await rail.evaluate(el=>el.addEventListener('pointerdown',e=>el.dataset.id=String(e.pointerId),{once:true}));
+  await drag(rail,32,async()=>{
+    assert.ok((await snapshot()).cover.height>partial.cover.height);
+    await rail.dispatchEvent('pointercancel',{pointerId:Number(await rail.getAttribute('data-id'))});
   });
-  assert.deepEqual(await snapshot(), partial, 'Cancelling a partial cover move must restore its geometry');
-  await drag(surface, 32);
-  const moved = await snapshot();
-  assert.deepEqual(moved.image, full.image);
-  assert.ok(Math.abs(moved.cover.rect.x - partial.cover.rect.x - 0.05) < 1e-8);
-  assert.deepEqual({ ...moved.cover.rect, x: partial.cover.rect.x }, partial.cover.rect);
-  await applyHistory(page, 'undo');
-  const movedUndo = await snapshot();
-  await applyHistory(page, 'redo');
-  const movedRedo = await snapshot();
-  assert.deepEqual({ resizedUndo, resizedRedo, movedUndo, movedRedo },
-    { resizedUndo: full, resizedRedo: partial, movedUndo: partial, movedRedo: moved },
-    'Each cover gesture must have one history step, preserving the cover ID and the image geometry');
+  assert.deepEqual(await snapshot(),partial,'Cancelled pull preserves the partial extension');
+  await drag(rail,32);
+  const moved=await snapshot();
+  assert.ok(moved.cover.height>partial.cover.height);
+  assert.deepEqual(moved.image,full.image);
+  await applyHistory(page,'undo');
+  assert.deepEqual(await snapshot(),partial);
+  await applyHistory(page,'redo');
+  assert.deepEqual(await snapshot(),moved);
 }
 
 async function checkCoveredPlayerCopy(page, copiedIds, positions) {
@@ -1662,8 +1652,9 @@ async function checkCoveredPlayerCopy(page, copiedIds, positions) {
     appState: {selectedElementIds: {[id]: true}, selectedGroupIds: {}},
   }), copiedIds.videoId);
   await page.locator('.cover-tool[aria-label="Abdecken"]').click();
-  const surface = page.getByRole('button', {name:'Objekt aufdecken', exact:true});
+  const surface = page.getByRole('button', {name:'Rollo auswählen', exact:true});
   await surface.waitFor({timeout:5000});
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.coverRect?.height===1));
   const before = await positions();
   const box = await surface.boundingBox();
   await page.mouse.move(box.x + 100, box.y + 80);
@@ -1688,7 +1679,7 @@ async function checkCoveredImageMoveHistory(page) {
     return element ? { id, x: element.x, y: element.y } : null;
   }), ids);
   const before = await snapshot();
-  const surface = page.getByRole('button', { name: 'Objekt aufdecken', exact: true });
+  const surface = page.getByRole('button', { name: 'Rollo auswählen', exact: true });
   const box = await surface.boundingBox();
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
@@ -1786,25 +1777,28 @@ async function checkRapidImageCovers(page) {
         appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {} },
       }), ids[1]);
       await page.clock.runFor(64);
-      assert.equal((await covers())[0].length, 0);
+      assert.equal((await covers())[0].length, 1);
+      const fraction=await page.evaluate(()=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.roller).customData.coverRect.height);
+      assert.ok(fraction>0&&fraction<1);
       await add.dispatchEvent('click');
-      await expect(page.locator('.image-cover-feedback-frame.is-added')).toHaveCount(2);
+      await page.clock.runFor(400);
       await page.clock.resume();
     } else {
       await add.click();
       await selectImage(ids[1]);
       await add.dispatchEvent('click');
     }
-    await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
+    await expect.poll(async()=> (await covers()).flat().length).toBe(2);
     const covered = await covers();
     assert.deepEqual(covered.map(list => list.length), [1, 1], 'Both cover commands must commit once');
-    await expect(page.locator(".jade-layer .jade-mask:not(.leaving)")).toHaveCount(2);
+    await expect(page.locator(".roller-layer .roller-cloth")).toHaveCount(2);
     await selectImage(ids[0]);
     await button('Aufdecken').click();
+    await expect.poll(covers).toEqual([[], covered[1]]);
     assert.deepEqual(await covers(), [[], covered[1]], 'Revealing the first image must preserve the second cover');
     await selectImage(ids[1]);
     await button('Aufdecken').click();
-    await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
+    await expect.poll(covers).toEqual([[],[]]);
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 }

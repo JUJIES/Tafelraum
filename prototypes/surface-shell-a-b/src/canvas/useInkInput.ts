@@ -5,11 +5,12 @@ import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawFreeDrawElem
 import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
 import { startMarkerPreview } from "./marker-preview";
-import { canStraightenMarker, markerGeometry, markerWidth, type MarkerUnionCache } from "./marker-stroke";
+import { canStraightenMarker, markerContactWidth, markerGeometry, markerWidth, type MarkerUnionCache } from "./marker-stroke";
 import { createPenSampler, createStrokeSampler, samplePenPoint, sampleStrokePoint, type PenSampler, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
 import { panelTransitions } from "../panel-motion";
 import { penDiameter, penGeometry } from "./pen-stroke";
 import { markerElement, penElement } from "./ink-elements";
+import { rollerInkLimit, rollerShields, type Shield } from "./roller-ink";
 import { inkExitFraction, materialContainsPoint, type InkBounds } from "./material-annotation-targets";
 import type { CanvasTool } from "./canvas-port";
 
@@ -32,6 +33,8 @@ function inkViewport(api: ExcalidrawImperativeAPI, target: HTMLDivElement, movin
 }
 
 type InkGesture = {
+  contactWidth: number;
+  shields: ReturnType<typeof rollerShields>;
   movingPanel: boolean;
   bounds?: InkBounds;
   kind: "pen" | "marker";
@@ -95,6 +98,7 @@ export function useInkInput(
   },
   resolveStartColor?: (event: ReactPointerEvent<HTMLDivElement>, color: string) => string,
   bounds?: InkBounds,
+  roomShields?: () => Shield[],
 ) {
   const enabled = tool !== null;
   const onExternalCommit = external?.commit;
@@ -225,14 +229,22 @@ export function useInkInput(
     const sampleEvent = (current: InkGesture, event: PointerEvent, viewport: ReturnType<typeof inkViewport>) => {
       const point = viewportCoordsToSceneCoords(event, viewport);
       const from = current.sampler.tip;
-      const fraction = current.bounds ? inkExitFraction(current.bounds, from, point) : 1;
+      const fraction = Math.min(
+        current.bounds ? inkExitFraction(current.bounds, from, point) : 1,
+        rollerInkLimit(current.shields, from, point, current.contactWidth),
+      );
       const next: StrokePoint = fraction === 1 ? [point.x, point.y] : [
         from[0] + (point.x - from[0]) * fraction, from[1] + (point.y - from[1]) * fraction,
       ];
       const changed = "filtered" in current.sampler
         ? samplePenPoint(current.sampler, next, event.timeStamp)
         : sampleStrokePoint(current.sampler, next);
+      if (current.straight && !clearChord(current)) current.straight = false;
       return {changed, exited: fraction < 1};
+    };
+    const clearChord = (current: InkGesture) => {
+      const [x,y]=current.sampler.tip;
+      return rollerInkLimit(current.shields, current.sampler.points[0], {x,y}, current.contactWidth) === 1;
     };
     const move = (event: PointerEvent) => {
       const current = gesture.current;
@@ -251,10 +263,10 @@ export function useInkInput(
       // pointermove. The eventual pointerup belongs to the other button.
       if (event.button === 0 && !(event.buttons & 1)) { finish(); return; }
       if (!changed) return;
-      current.straight = current.kind === "marker" && event.shiftKey;
+      current.straight = current.kind === "marker" && event.shiftKey && clearChord(current);
       if (hold.current !== null) clearTimeout(hold.current);
       if (current.kind === "marker") hold.current = setTimeout(() => {
-        if (gesture.current === current && canStraightenMarker([...current.sampler.points, current.sampler.tip], current.width)) {
+        if (gesture.current === current && clearChord(current) && canStraightenMarker([...current.sampler.points, current.sampler.tip], current.width)) {
           current.straight = true;
           render();
         }
@@ -322,6 +334,9 @@ export function useInkInput(
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
     const width = tool === "pen" ? penDiameter(strokeWidth) : markerWidth(strokeWidth);
     const zoom = api.getAppState().zoom.value;
+    const shields = roomShields?.() ?? rollerShields(api.getSceneElements(), undefined, true, interactiveHtmlScrollOffsets?.current);
+    const contactWidth = tool === "marker" ? markerContactWidth(width) : width;
+    if (rollerInkLimit(shields, [point.x,point.y], point, contactWidth) === 0) return true;
     const sampler = tool === "pen"
       ? createPenSampler([point.x, point.y], zoom, width, event.timeStamp)
       : createStrokeSampler([point.x, point.y], zoom, width);
@@ -329,7 +344,7 @@ export function useInkInput(
       ? penElement(startColor, width, penGeometry(sampler.points))
       : markerElement(startColor, markerGeometry(sampler.points, width));
     gesture.current = {
-      movingPanel, bounds, kind: tool!, color: startColor, width, element, geometryCache: new Map(),
+      movingPanel, bounds, shields, contactWidth, kind: tool!, color: startColor, width, element, geometryCache: new Map(),
       pointerId: event.pointerId, pointerType: event.pointerType, target: event.currentTarget, capture: event.target,
       sampler, renderedTip: sampler.tip, straight: false, renderedStraight: false,
     };
@@ -341,7 +356,7 @@ export function useInkInput(
     if (!onExternalCommit) api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();
     return true;
-  }, [api, color, enabled, finish, tool, onExternalCommit, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds]);
+  }, [api, color, enabled, finish, tool, onExternalCommit, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds, roomShields, interactiveHtmlScrollOffsets]);
 
   const finishInkBeforeToolChange = useCallback((nextTool: CanvasTool) => {
     if (gesture.current && gesture.current.kind !== nextTool) finish();

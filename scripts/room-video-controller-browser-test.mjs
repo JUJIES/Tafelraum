@@ -242,11 +242,31 @@ try {
   await button(host, 'Abdecken').click();
   await room.locator('.room-media.is-fully-covered').waitFor();
   assert.equal(await video.isVisible(), false);
-  await room.locator('.jade-layer .jade-mask').waitFor();
+  await room.locator('.roller-layer .roller-cloth').waitFor();
   await button(host, 'Aufdecken').click();
   await video.waitFor();
   await waitForTarget('material');
   record('The native MP4 cover hides and reveals the Room player in the same material view');
+  await host.evaluate(()=>window.clipFixture.api.updateScene({appState:{selectedElementIds:{},selectedGroupIds:{}}}));
+  await host.locator('.roller-shaft').hover();
+  await host.locator('.roller-shaft button').click();
+  await host.locator('.cover-tool').click();
+  const videoEdge = await host.evaluate(async()=>{
+    const {api} = window.clipFixture;
+    const target = api.getSceneElements().find(e=>e.customData?.materialKind==='video');
+    const {sceneCoordsToViewportCoords} = await import('/@id/@excalidraw/excalidraw');
+    return sceneCoordsToViewportCoords({sceneX:target.x+target.width/2,sceneY:target.y+6},api.getAppState());
+  });
+  await host.mouse.click(videoEdge.x,videoEdge.y);
+  await host.locator('.roller-pull').tap();
+  await room.locator('.room-media.is-fully-covered').waitFor();
+  await room.locator('.roller-cloth').waitFor();
+  assert.equal(await video.isVisible(),false);
+  await host.locator('.roller-shaft').hover();
+  await host.locator('.roller-shaft button').click();
+  await video.waitFor();
+  await waitForTarget('material');
+  record('Mounted roller covers and reveals the MP4 without leaving material view');
   await host.screenshot({path:out+'controller-dark.png'});
   await room.screenshot({path:out+'room-video.png'});
 
@@ -418,11 +438,13 @@ try {
     const source = elements.find(e => e.customData?.materialKind === 'youtube');
     const rectangle = elements.find(e => e.type === 'rectangle' && !e.customData);
     api.updateScene({elements:[...elements,{...rectangle,id:'youtube-test-cover',x:source.x,y:source.y,
-      width:source.width,height:source.height,customData:{role:'image-cover',imageId:source.id}}]});
+      width:source.width,height:source.height,angle:source.angle,backgroundColor:'#2d695c',roughness:0,fillStyle:'solid',
+      customData:{role:'image-cover',roller:1,coverEdge:'top',coverRect:{x:0,y:0,width:1,height:1},
+        freeFrame:{x:source.x,y:source.y,width:source.width,height:source.height,angle:source.angle}}}]});
   });
   await iframe.waitFor({state:'detached'});
   await waitForTarget('clip','worksheet');
-  record('Covering YouTube removes the docked player without leaving the worksheet');
+  record('A free roller over YouTube removes the docked player without leaving the worksheet');
 
   await button(host,/^Room Canvas,/).click();
   await button(host,'Beenden').click();

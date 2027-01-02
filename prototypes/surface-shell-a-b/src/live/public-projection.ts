@@ -1,8 +1,11 @@
+import {rollerFrame,rollerGroups} from "../canvas/roller-groups.ts";
+import { isFreeCover, roomMaterialElements } from "./room-material-elements.ts";
+import { freeCoverContains, freeCoverIntersection } from "../canvas/canvas-cover-geometry.ts";
 import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
 import {readHtmlPageOrientation} from "../canvas/interactive-html-pages";
-import { jadeAnchor } from "../canvas/jade-anchor.ts";
+import { rollerAnchor } from "../canvas/roller-anchor.ts";
 import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget, type TimerWidget } from "../widgets/timer.ts";
 import type { ExcalidrawElement, ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
@@ -10,7 +13,7 @@ import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidra
 import { createInteractiveMaterialSource, type LiveMaterialStateChange } from "../canvas/interactive-html-live";
 import { imageAnnotationGroupId } from "../canvas/image-annotation-selection";
 import { isErasableInk, withoutTemporaryEraserState } from "../canvas/eraser-policy";
-import { imageCoverBelongsTo } from "../canvas/image-cover";
+import { imageCoverBelongsTo, freeCoverFrame, initialImageCoverRect } from "../canvas/image-cover";
 import { restorePenProfile } from "../canvas/pen-stroke";
 import { LIMITS, parseViewport, sanitizeElement, type CoverTransition, type JsonValue, type PublicElement } from "../../../../shared/live-canvas/protocol";
 import {
@@ -28,7 +31,7 @@ export type PublicProjection = {
   assetIds: string[];
   viewport: PublicViewport;
   background: string;
-  jade?:Record<string,ReturnType<typeof jadeAnchor>>;
+  rollerAnchors?:Record<string,ReturnType<typeof rollerAnchor>>;
   coverTransition?: CoverTransition;
   materials: import("../canvas/interactive-html-live").RoomInteractiveMaterial[];
   /** Local host disclosure only. Do not include this field in a public snapshot. */
@@ -68,6 +71,7 @@ function sameFiles(left: BinaryFiles, right: BinaryFiles) {
  */
 export function createPublicProjector(onMaterialChange: (change:LiveMaterialStateChange) => void = () => {}): {
   project(api: ExcalidrawImperativeAPI, materialId?: string): Promise<PublicProjection>;
+  projectRollerId(id:string): string;
   projectInk(element:ExcalidrawElement):PublicElement;
   applyMaterialState(instanceId:string,state:JsonValue,edit:{editId:string;state:JsonValue}):Promise<boolean>;
   stop(): void;
@@ -76,6 +80,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
   const cache = new Map<string, CachedRaster>();
   const decodedSources = new Map<string, { dataURL: string; dimensions: Promise<{ width: number; height: number }> }>();
   let previousCovers: Map<string, PublicCoverFrame> | undefined;
+  let engine: typeof import("@excalidraw/excalidraw") | undefined;
   const html = createInteractiveMaterialSource(onMaterialChange);
 
   return {
@@ -83,6 +88,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       html.stop();
       cache.clear(); decodedSources.clear(); previousCovers = undefined;
     },
+    projectRollerId: id => publicId("element", id),
     projectInk: (element) => sanitizeElement(sanitizePublicElements([element],publicId)[0]),
     applyMaterialState: html.apply,
     async project(api, materialId) {
@@ -91,10 +97,23 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       const source = withoutTemporaryEraserState(api.getSceneElements()).filter(e=>e.customData?.role!=='free-tab');
       const material = materialId ? source.find(element => element.id === materialId && !element.isDeleted) : null;
       if (materialId && !material) throw new Error("Das gezeigte Material ist nicht mehr auf der Fläche.");
-      const groupId = material ? imageAnnotationGroupId(material.id) : null;
-      const candidates = material ? source.filter(element => element.id === material.id
-        || element.groupIds.includes(groupId!) || imageCoverBelongsTo(element,material.id)) : source;
+      const candidates = roomMaterialElements(source, material?.id);
       const plan = planPublicProjection(candidates);
+      if (material) {
+        plan.elements = plan.elements.flatMap((element): ExcalidrawElement[] => {
+          if (!isFreeCover(element) || element.type !== "rectangle") return [element];
+          if (element.customData?.roller===1) element={...element,customData:{...element.customData,freeFrame:freeCoverFrame(element)}};
+          const { empty, ...geometry } = freeCoverIntersection(element, material);
+          if (empty) return [];
+          if (!material.angle && !element.angle) {
+            return [{ ...element, x: Math.max(element.x, material.x), y: Math.max(element.y, material.y),
+              width: geometry.width, height: geometry.height, strokeWidth: 0 }];
+          }
+          return [{ ...element, ...geometry, type: "line", strokeWidth: 0, strokeColor: "transparent",
+            roundness: null, startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null,
+          } as unknown as ExcalidrawElement];
+        });
+      }
       // Keep local hit targets, locks and edit versions in the same snapshot as
       // the pixels, including objects rendered separately by the media layer.
       const selected = structuredClone(plan.elements);
@@ -103,7 +122,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       // annotations from the same source snapshot. Keep the public canvas
       // empty here so no placeholder or duplicate ink obscures the player.
       plan.elements = material && ['audio', 'video', 'youtube'].includes(String(material.customData?.materialKind))
-        ? selected.filter(element => imageCoverBelongsTo(element, material.id)) : selected;
+        ? selected.filter(element => isFreeCover(element) || imageCoverBelongsTo(element, material.id)) : selected;
       const currentCovers = new Map(plan.elements.filter(element => element.customData?.role === "image-cover")
         .map(element => [element.id, publicCoverFrame(element)!]));
       const coverTransition = previousCovers === undefined
@@ -133,8 +152,19 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         }
         files[element.fileId!] = { ...file };
       }
-      const { convertToExcalidrawElements, exportToBlob, getCommonBounds } = await import("@excalidraw/excalidraw");
+      // Re-entering the dynamic loader on each frame can make a moving
+      // projection obsolete before it reaches the Room revision check.
+      engine ??= await import("@excalidraw/excalidraw");
+      const { convertToExcalidrawElements, exportToBlob, getCommonBounds } = engine;
       const htmlProjection = await html.read(plan.elements,id=>publicId('element',id));
+      // Fully covered HTML must also leave keyboard navigation. Multiple partial
+      // rectangles stay independent so a gap between them remains interactive.
+      if (htmlProjection.materials.length) {
+        const cloths = source.filter(e => isFreeCover(e) && !e.isDeleted && e.type === "rectangle");
+        for (const sheet of htmlProjection.materials) {
+          if (cloths.some(mask => freeCoverContains(mask, sheet))) sheet.cover = initialImageCoverRect;
+        }
+      }
       const usedCacheKeys = new Set<string>();
       const usedSourceIds = new Set<string>();
       const assets: PublicProjection["assets"] = [];
@@ -353,12 +383,16 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       roomObjects.sort((left,right)=>(order.get(left.sourceId)??-1)-(order.get(right.sourceId)??-1));
       const distinctAssets = [...new Map(assets.map(asset => [asset.id, asset])).values()];
       const assetIds = distinctAssets.map((asset) => asset.id);
+      const groups=rollerGroups(selected);
       previousCovers = currentCovers;
       return {
         elements, assets: distinctAssets, assetIds, viewport, background, unsupported: plan.unsupported,
         materials:htmlProjection.materials,
-        jade:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&renderedIds.has(e.id))
-          .map(e=>[renderedIds.get(e.id)![0],jadeAnchor(e,selected)])),
+        rollerAnchors:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&e.customData.roller===1&&renderedIds.has(e.id))
+          .map(e=>{
+            const owner=nativeById.get(e.customData?.imageId);
+            return [renderedIds.get(e.id)![0],rollerAnchor(e,selected,owner&&rollerFrame(owner,groups),!!material)];
+          })),
         roomObjects,roomTimers:roomObjects.filter(object => {
           const native = nativeById.get(object.sourceId);
           return native && isTimerWidget(native);
@@ -370,7 +404,6 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
   };
 }
 
-export type JadeScene = {
-  jade?: PublicProjection["jade"];
-  jadeReveal?: boolean;
+export type RollerScene = {
+  rollerAnchors?: PublicProjection["rollerAnchors"];
 };

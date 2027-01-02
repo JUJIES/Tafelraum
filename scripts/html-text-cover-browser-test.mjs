@@ -12,9 +12,9 @@ page.on('pageerror',error=>errors.push(error.message));
 // A passive synthetic document suffices: the bug is in host annotations, not package JS.
 await page.route('**/materials/interactive/live-canvas-html/index.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body style="margin:0;background:white"><h1>Testblatt</h1><p>Eigene Notiz darüber abdecken.</p></body>'}));
 const origin=`http://127.0.0.1:${Number(process.env.LIVE_CANVAS_HOST_PORT??5174)}`;
-const projectedCover=page.locator('.interactive-html-canvas-frame__annotations polyline[fill="#3e4854"]');
+const projectedCover=page.locator('.interactive-html-canvas-frame__annotations polyline[fill="#2d695c"]');
 const waitForCover=async visible=>{
-  await page.waitForFunction(visible=>Boolean(document.querySelector('.interactive-html-canvas-frame__annotations polyline[fill="#3e4854"]'))===visible,visible);
+  await page.waitForFunction(visible=>Boolean(document.querySelector('.interactive-html-canvas-frame__annotations polyline[fill="#2d695c"]'))===visible,visible);
 };
 try {
   await bindBrowserTestArchive(page.context(), origin);
@@ -27,13 +27,13 @@ try {
   await page.evaluate(text=>{
     const api=window.clipFixture.api;
     const material=api.getSceneElements().find(e=>e.customData?.materialKind==='interactive-html');
-    const note={...text,x:material.x+30,y:material.y+100,width:200,height:30,text:'Eigene Antwort',originalText:'Eigene Antwort',strokeColor:'#111111',customData:{},groupIds:[`tafelraum-image-annotations:${material.id}`]};
+    const note={...text,x:material.x+30,y:material.y+100,width:310,height:54,fontSize:42,lineHeight:1.25,text:'Eigene Antwort',originalText:'Eigene Antwort',strokeColor:'#111111',customData:{},groupIds:[`tafelraum-image-annotations:${material.id}`]};
     api.updateScene({elements:[material,note],appState:{selectedElementIds:{[text.id]:true},selectedGroupIds:{},editingGroupId:null}});
   },text);
   await page.getByRole('button',{name:'Abdecken',exact:true}).click();
   await waitForCover(true);
-  await page.waitForTimeout(900); // Observe the committed state after the sweep has gone.
-  assert.equal(await page.locator('.image-cover-feedback-frame').count(),0);
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.roller===1&&e.customData.coverRect?.height===1));
+  await page.locator('.roller-cloth').waitFor();
   assert.equal(await projectedCover.count(),1);
   const nativeCoverCount=()=>page.evaluate(()=>window.clipFixture.api.getSceneElements().filter(e=>!e.isDeleted&&e.customData?.role==='image-cover').length);
   assert.equal(await nativeCoverCount(),1);
@@ -48,5 +48,5 @@ try {
   await mkdir('output/html-text-cover',{recursive:true});
   await page.screenshot({path:'output/html-text-cover/covered-after-reload.png'});
   assert.deepEqual(errors,[]);
-  console.log('HTML text cover: sweep commit, Undo/Redo and reload passed.');
+  console.log('HTML text cover: roller commit, Undo/Redo and reload passed.');
 } finally {await browser.close();}

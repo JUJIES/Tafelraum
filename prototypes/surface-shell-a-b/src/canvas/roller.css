@@ -1,0 +1,170 @@
+.roller-layer { position:absolute; inset:0; pointer-events:none; z-index:12; overflow:hidden; }
+.live-view .roller-layer {z-index:4}
+.roller-body {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+.roller-cloth {
+  background: transparent;
+  overflow: visible;
+}
+.roller-hem {
+  pointer-events: none;
+}
+.roller-window {
+  position: absolute;
+  inset: calc(-1 * var(--axle)) -32px -80px;
+  overflow: clip;
+}
+.roller-drape,
+.roller-hem {
+  position: absolute;
+  translate: 0 var(--extra, 0px);
+}
+/* Keep the entire elastic travel behind the axle, also with a bare spindle. */
+.roller-drape {
+  inset: calc(-1 * 26px) 31px 80px;
+  background: #28695d;
+  box-shadow:
+    0 2px 4px #151c193b,
+    0 6px 15px #17231e33;
+}
+.roller-fabric {
+  position: absolute;
+  inset: 0;
+  background-position: center bottom;
+  background-size: 180px 180px;
+}
+.roller-light {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      #fff3,
+      transparent 1%,
+      #092a241a 2%,
+      transparent 14%,
+      #fff1 37%,
+      transparent 52%,
+      #03131210 73%,
+      transparent 94%,
+      #0001 98%,
+      #fff2
+    ),
+    linear-gradient(#0005, #0000 16px, transparent 76%, #0001 calc(100% - 13px), #fff1 calc(100% - 8px), #0003);
+}
+.roller-drape.flat .roller-fabric,
+.roller-drape.flat .roller-light,
+.roller-drape.flat:after {
+  display: none;
+}
+.roller-drape:after {
+  content: "";
+  position: absolute;
+  left: 1%;
+  right: 1%;
+  bottom: calc(10px * var(--hardware));
+  border-top: 1px dashed #fff5;
+  filter: drop-shadow(0 1px #0005);
+}
+.roller-drape.short:after {
+  display: none;
+}
+.roller-rod {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: calc(100% + var(--axle));
+  height: calc(9px * var(--hardware));
+  transform: translateY(50%);
+  pointer-events: none;
+}
+.roller-winding {
+  position: absolute;
+  height: 20px;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: var(--cloth);
+  box-shadow:
+    0 2px 3px #1e171448,
+    0 6px 10px #1e171429;
+}
+.roller-rod canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.roller-winding:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      90deg,
+      #18110966,
+      #fff2 0.6%,
+      transparent 1.5%,
+      #fff1 34%,
+      transparent 63%,
+      #21160818 97%,
+      #fff2 99.3%,
+      #160e085e
+    ),
+    linear-gradient(
+      #140d0959,
+      #fffc 3%,
+      #fff1 9%,
+      #fff5 27%,
+      #fff2 44%,
+      transparent 57%,
+      #160b0238 79%,
+      #160b027d 94%,
+      #110905aa
+    );
+}
+.roller-rod b {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: calc(7px * var(--hardware));
+  left: calc(-6px * var(--hardware));
+  border-radius: 4px 1px 1px 4px;
+  background: linear-gradient(#584431, #c2a073 16%, #f0d7a7 27%, #977449 60%, #513d2b 92%, #a98866);
+  box-shadow: 0 1px 2px #30231866;
+}
+.roller-rod b:last-child {
+  left: auto;
+  right: calc(-6px * var(--hardware));
+  transform: scaleX(-1);
+}
+.roller-hem {
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  border-radius: 4px;
+  background: linear-gradient(#ffffff44, #0002 35%, #0007 90%, #ffffff18), var(--trim);
+  box-shadow:
+    0 1px 2px #0e171666,
+    0 calc(4px * var(--hardware)) 5px #111e1b54,
+    0 calc(10px * var(--hardware)) 13px -2px #17211d40;
+  top: calc(-5px * var(--hardware));
+  height: calc(10px * var(--hardware));
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 2;
+}
+.room-free-roller .roller-drape { pointer-events: auto; }
+
+/* Promote only moving parts. A large resting board must not pin layers. */
+.roller-body.is-rolling :is(.roller-hem, .roller-drape, .roller-winding) {
+  will-change: transform;
+}

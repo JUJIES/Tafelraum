@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coverRectForTarget, isShapedCoverTarget, shapedCoverGeometry as nativeShapedCoverGeometry } from "./canvas-cover-geometry.ts";
+import { freeCoverIntersection, coverRectForTarget, isShapedCoverTarget, shapedCoverGeometry as nativeShapedCoverGeometry } from "./canvas-cover-geometry.ts";
 
 // Compare contour bounds; native line position is its first vertex.
 function shapedCoverGeometry(...args: Parameters<typeof nativeShapedCoverGeometry>) {
@@ -129,4 +129,18 @@ test("partially opened HTML covers retain outer corners and a straight inner edg
 test("tiny HTML viewports clamp corners to half their short side like CSS border-radius", () => {
   const small = shapedCoverGeometry({ ...worksheet, width: 20, height: 100 }, { x: 0, y: 0, width: 1, height: 1 }, 0);
   assert.ok(small.points.slice(0, -1).some(([x, y]) => Math.abs(x - 10) < 0.000001 && Math.abs(y) < 0.000001));
+});
+
+test("material presentation intersects the current free cloth, including rotation and edge contact", () => {
+  const frame = { x: 0, y: 0, width: 100, height: 100, angle: 0 };
+  assert.equal(freeCoverIntersection(frame, { ...frame, x: 100 }).empty, true);
+  assert.equal(freeCoverIntersection(frame, { ...frame, x: 101 }).empty, true);
+  const partial = freeCoverIntersection({ ...frame, width: 70 }, { ...frame, x: 50 });
+  assert.equal(partial.width, 20);
+  assert.equal(partial.height, 100);
+  const rotated = freeCoverIntersection(frame, { ...frame, angle: Math.PI / 4 });
+  assert.equal(rotated.empty, false);
+  assert.equal(rotated.points.length, 9);
+  assert.deepEqual(rotated.points[0], rotated.points.at(-1));
+  assert.equal(freeCoverIntersection({ ...frame, width: 5, height: 5 }, { ...frame, angle: Math.PI / 4 }).empty, true);
 });

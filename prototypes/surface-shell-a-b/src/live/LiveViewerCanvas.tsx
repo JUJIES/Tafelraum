@@ -2,10 +2,11 @@ import "../canvas/configure-engine";
 import { restorePenProfile } from "../canvas/pen-stroke";
 import type { CalculatorWidget, CalculatorAction } from '../widgets/calculator/runtime';
 import { canvasUIOptions } from "../canvas/canvas-ui-options";
-import type { JadeScene } from "./public-projection";
+import { onlyRollersMoved } from "./roller-preview";
+import type { RollerScene } from "./public-projection";
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
 import type {RoomVideoStatus} from './room-video-status';
-import { JadeLayer } from "../canvas/Jade";
+import { RollerLayer } from "../canvas/RollerLayer";
 import { CanvasWidgetLayer, type TimerGeometry } from "../widgets/CanvasWidgetLayer";
 import type { WheelWidget } from "../widgets/wheel/runtime";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
@@ -56,7 +57,7 @@ const viewerInitial = { appState: { activeTool: { type: "hand" as const, customT
 type PreparedFile = { file: BinaryFileData; decoded: HTMLImageElement };
 
 export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], roomCalculators=[], onCalculatorAction, onWheelAction, onTimerAction, onTimerTransform }: {
-  scene: Scene & JadeScene;
+  scene: Scene & RollerScene;
   renderVersion?:number;
   isPreview?: boolean;
   hostPointer: HostPointerChannel; previewAssets: Record<string,string>;
@@ -271,6 +272,25 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
     };
     const scheduler = createViewerRenderScheduler(() => { void pump(); }, requestAnimationFrame, cancelAnimationFrame);
     requestContent.current = () => {
+      const scene=sceneRef.current, renderVersion=renderVersionRef.current;
+      const last=rendered.current, native=renderedNativeElements.current, wire=renderedWireElements.current;
+      if (!running && native && wire && last.generation===scene.generation && last.revision===scene.revision &&
+          native.length===wire.length && !roomPendingInkIdsRef.current.size && onlyRollersMoved(wire,scene) &&
+          native.every((e,i)=>e.id===wire[i].id)) {
+        // Room already has the assets and binding repairs for this revision.
+        // Repaint just the changed masks before the next browser paint.
+        const elements=native.map((e,i)=>{
+          if(wire[i]===scene.elements[i])return e;
+          const {x,y,width,height}=scene.elements[i];
+          return newElementWith(e,{x,y,width,height});
+        });
+        cancelAnimationFrame(motionFrame);
+        api.updateScene({elements,captureUpdate:CaptureUpdateAction.NEVER});
+        renderedNativeElements.current=elements;
+        renderedWireElements.current=scene.elements;
+        rendered.current={...last,renderVersion};
+        return;
+      }
       scheduler.request(rendered.current.generation === sceneRef.current.generation
         && rendered.current.revision === sceneRef.current.revision);
     };
@@ -287,7 +307,9 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
     if (api) return () => cancelZoomRefresh(api);
   }, [api]);
 
-  useEffect(() => { requestContent.current(); }, [scene.generation, scene.revision,renderVersion]);
+  useLayoutEffect(() => {
+    requestContent.current();
+  }, [api, scene.generation, scene.revision, renderVersion]);
 
   const lastFreeRevision = useRef<number | null>(null);
   useEffect(() => {
@@ -392,7 +414,7 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
       {api && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} api={api} onAction={onMaterialAction} inputReady={roomInputReady} playbackOutput={roomPlaybackOutput} onReadyChange={materialReadiness}/> : null}
       {/* RoomView gates input on its confirmed target. A cosmetic native
           re-render of that same scene must not unmount the active gesture. */}
-      {api && ready && <JadeLayer api={api} projected={scene.jade??{}} reveal={scene.jadeReveal}/>}
+      {api && ready && <RollerLayer api={api} projected={scene.rollerAnchors??{}}/>}
       {roomInkOverlay}
       {api&&ready&&(roomTimers.length>0||roomWheels.length>0||roomCalculators.length>0)&&<CanvasWidgetLayer api={api} widgets={roomTimers} wheels={roomWheels}
         calculators={roomCalculators} onCalculatorAction={onCalculatorAction}

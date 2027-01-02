@@ -4,6 +4,7 @@ import {
   constrainImageCoverRect,
   constrainImageCoverGeometry,
   forgetImageCover,
+  freeCoverFrame,
   imageCoverRectToScene,
   imagePointToNormalized,
   indexImageCover,
@@ -12,7 +13,7 @@ import {
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
-  nearestImageCoverEdge,
+  rollerEdge, rollerRect, nearestImageCoverEdge,
   recallImageCover,
   rememberImageCover,
   sceneCoverToImageRect,
@@ -189,7 +190,7 @@ test("cover previews preserve target order, duplicate and orphan covers, excludi
   assert.equal(covers.get("target"), scene[0]);
 });
 
-test("Jade keeps the crop and dock edge of earlier finishes when reopening a board", () => {
+test("legacy metadata stays readable before retired covers are filtered from a board", () => {
   const rect = { x: 0.25, y: 0, width: 0.75, height: 1 };
   for (const finish of [undefined, "glass", "opaque", "pigment"]) {
     const memory = { version: 1, edge: "right", rect, finish };
@@ -212,4 +213,43 @@ test("batch cover changes retain live selection and attach only covers of select
   assert.deepEqual(selectionAfterCoverChange(elements, selected, ["sheet"], true), {});
   assert.deepEqual(selectionAfterCoverChange(elements, selected, "sheet", false), {});
   assert.deepEqual(selectionAfterCoverChange(elements, { other: true }, ["sheet"], false), {});
+});
+
+test("rollers keep their mounted edge on rotated images and when reopened from JSON", () => {
+  for (const edge of ["top", "bottom", "left", "right"] as const) {
+    const rect = rollerRect(edge, .25);
+    const frame = imageCoverRectToScene(image, rect);
+    assert.equal(rollerEdge(image, { x: frame.x + frame.width/2, y: frame.y + frame.height/2 }), edge);
+    assert.deepEqual(rollerRect(edge, 2), initialImageCoverRect);
+    const customData = rememberImageCover({}, initialImageCoverRect, edge, initialImageCoverRect, 1);
+    const saved = JSON.parse(JSON.stringify({ customData }));
+    assert.equal(recallImageCover(saved)?.roller, 1);
+    assert.equal(recallImageCover(saved)?.edge, edge);
+    saved.customData.tafelraumImageCoverMemory.roller = 2;
+    assert.equal(recallImageCover(saved)?.roller, undefined);
+  }
+});
+
+test("native selection moves and scales a partly rolled free sheet without losing its mounting edge", () => {
+  for (const edge of ["left","right","top","bottom"] as const) {
+    const frame = { x: 804, y: -11, width: 312, height: 118, angle: -0.65 };
+    const rect = rollerRect(edge, 0.35);
+    const mask = imageCoverRectToScene(frame, rect);
+    const actual = freeCoverFrame({...mask, customData: {
+      role: "image-cover", roller: 1, coverRect: rect, freeFrame: image,
+    }});
+    assert.ok(actual);
+    for(const key of Object.keys(frame) as (keyof ImageGeometry)[]) {
+      assert.ok(Math.abs(frame[key] - actual[key]) < 1e-8, edge+" "+key);
+    }
+  }
+});
+
+test("native moves, undo and reload of a retracted free roller use the tab centre", () => {
+  const frame = {x: 675, y: 280, width: 240, height: 165, angle: 0};
+  const tab = {x:913, y:360.5, width:4, height:4, angle:0,
+    customData:{role:"free-tab", roller:1, freeFrame:frame}};
+  const moved = JSON.parse(JSON.stringify({...tab,x:953,y:385.5}));
+  assert.deepEqual(freeCoverFrame(moved), {...frame,x:715,y:305});
+  assert.deepEqual(freeCoverFrame(tab),frame);
 });
