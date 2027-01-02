@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2027-01-02 · Focus overlay and lesson transfer errors
+
+Round shared focus panel edges to device pixels before calculating widths.
+Refresh the density when the display scale changes. Keep rotated targets on
+the SVG path. Lesson transfer errors use the server message as the translation
+key in `src/i18n/en.json`. Check import and export errors in English.
+
 ## 2027-01-02 · Desktop teacher window zoom
 
 App zoom uses native page zoom in the main window. Keep the preferred percentage

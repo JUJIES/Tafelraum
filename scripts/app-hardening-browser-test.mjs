@@ -28,6 +28,8 @@ function installDesktopBridge() {
   window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
     transformCallback:fn=>fn,invoke:async(cmd,args)=>{
       if(cmd==='plugin:event|listen'){window.handlers[args.event]=args.handler;return 1;}
+      if(cmd==='plugin:window|inner_size')return {width:innerWidth*devicePixelRatio,height:innerHeight*devicePixelRatio};
+      if(cmd==='plugin:window|scale_factor')return devicePixelRatio;
       if(cmd==='confirm_desktop_persistence')window.ack.push(args);
     }};
 }
@@ -220,6 +222,30 @@ async function checkCatalogTitles(page, origin, engine) {
   await page.unroute('**/api/archive');
   page.on('dialog', dialog => dialog.accept());
 
+  // A new window shares the browser cache but cannot claim the live window's draft.
+  const pending = await page.evaluate(key => localStorage.getItem(key), dirtyKey);
+  const peer = await page.context().newPage();
+  try {
+    await peer.goto(origin);
+    await peer.getByRole('heading', {name:active.title, exact:true}).waitFor();
+    await peer.getByRole('button', {name:confirmedDemo.title, exact:true}).click({button:'right'});
+    await peer.getByRole('menuitem', {name:'Umbenennen', exact:true}).click();
+    const peerInput = peer.getByRole('textbox', {name:'Unterricht umbenennen', exact:true});
+    const peerTitle = 'Im zweiten Fenster gespeichert';
+    await peerInput.fill(peerTitle);
+    const saved = peer.waitForResponse(catalogPut);
+    await peerInput.press('Enter');
+    assert.equal((await saved).status(), 200);
+    await peer.evaluate(async () => (await import('/src/archive-file-persistence.ts')).waitForCatalogWrites());
+    confirmedDemo.title = peerTitle;
+    expected[confirmedDemo.id] = peerTitle;
+    assert.deepEqual(await readSavedTitles(), expected, 'only the peer rename may reach the archive');
+    assert.equal(await peer.evaluate(key => localStorage.getItem(key), dirtyKey), pending,
+      'saving in the peer must preserve the original draft unchanged');
+  } finally {
+    await peer.close();
+  }
+
   // Another view confirms a different lesson title while our rename is pending.
   const concurrent = (await readArchive()).catalog;
   const remoteTitle = 'In der zweiten Ansicht bestätigt';
@@ -252,12 +278,18 @@ async function checkCatalogTitles(page, origin, engine) {
     await input.fill(latest);
     await input.press('Enter');
     assert.equal((await failed).status(), 503);
-    const retried = second.waitForResponse(catalogPut);
+    const pending = await page.evaluate(key => localStorage.getItem(key), dirtyKey);
+    assert.ok(pending);
     release.resolve();
-    assert.equal((await retried).status(), 200);
-    assert.equal((await readSavedTitles())[active.id], latest, 'A delayed startup must recover the draft matching its marker');
-    await second.getByRole('heading', {name:latest, exact:true}).waitFor();
-    await second.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
+    await second.getByRole('heading', {name:draftTitle, exact:true}).waitFor();
+    assert.equal(await second.evaluate(key => localStorage.getItem(key), dirtyKey), pending,
+      'delayed startup must leave the live owner’s draft intact');
+    assert.deepEqual(await readSavedTitles(), expected);
+    await page.unroute('**/api/archive');
+    expected[active.id] = latest;
+    assert.deepEqual(await openAndSave(() => page.reload()), expected, 'the owner must recover its draft');
+    await expectTitles(latest, remoteTitle);
+    await page.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
   } finally {
     release.resolve();
     await second.close();
@@ -504,8 +536,19 @@ try{
   const guard=await context.newPage();await guard.addInitScript(installDesktopBridge);await guard.goto(origin+'/guard.html');
   await guard.waitForFunction(()=>window.handlers?.['tafelraum-flush-before-exit']);
   await guard.getByRole('textbox',{name:'Draft'}).fill('unsaved');
-  await guard.evaluate(()=>{void window.handlers['tafelraum-flush-before-exit']({payload:17});});
-  await guard.waitForFunction(()=>window.flushStarted);
+  async function beginExit(id) {
+    const acknowledgements = await guard.evaluate(id => {
+      window.flushStarted = false;
+      void window.handlers['tafelraum-flush-before-exit']({payload:id});
+      return window.ack.length;
+    }, id);
+    await guard.waitForFunction(()=>window.finishDrafts);
+    assert.equal(await guard.evaluate(()=>window.ack.length), acknowledgements, 'chat draft still pending');
+    assert.equal(await guard.evaluate(()=>window.flushStarted), false, 'chat drafts precede the final snapshot');
+    await guard.evaluate(()=>{window.finishDrafts();window.finishDrafts=null;});
+    await guard.waitForFunction(()=>window.flushStarted);
+  }
+  await beginExit(17);
   assert.equal(await guard.locator('dialog[open]').count(),1);
   assert.notEqual(await guard.evaluate(()=>window.focusDuringFlush),'INPUT');
   assert.deepEqual(await guard.evaluate(()=>window.ack),[],'close cannot be acknowledged before the write completes');
@@ -514,26 +557,20 @@ try{
   await guard.waitForFunction(()=>window.ack.length===1);
   assert.deepEqual(await guard.evaluate(()=>window.ack),[{id:17,saved:false,error:'Synthetic disk failure'}]);
   assert.equal(await guard.locator('dialog[open]').count(),0);
-  await guard.evaluate(()=>{window.flushStarted=false;void window.handlers['tafelraum-flush-before-exit']({payload:18});});
-  await guard.waitForFunction(()=>window.flushStarted);await guard.evaluate(()=>window.finishFlush(true));
-  await guard.waitForFunction(()=>window.finishDrafts);
-  assert.equal(await guard.evaluate(()=>window.ack.length),1,'the chat draft still awaits confirmation');
-  await guard.evaluate(()=>{window.finishDrafts();window.finishDrafts=null;});
+  await beginExit(18);
+  await guard.evaluate(()=>window.finishFlush(true));
   await guard.waitForFunction(()=>window.ack.length===2);
   assert.deepEqual(await guard.evaluate(()=>window.ack[1]),{id:18,saved:true});
   assert.equal(await guard.locator('dialog[open]').count(),1,'keep input blocked until native exit or release');
   await guard.evaluate(()=>window.handlers['tafelraum-exit-released']({}));
   await guard.waitForFunction(()=>!document.querySelector('dialog[open]'));
-  await guard.evaluate(()=>{window.flushStarted=false;void window.handlers['tafelraum-flush-before-exit']({payload:19});});
-  await guard.waitForFunction(()=>window.flushStarted);
-  await guard.evaluate(()=>{window.oldFinish=window.finishFlush;window.handlers['tafelraum-exit-released']({});window.flushStarted=false;void window.handlers['tafelraum-flush-before-exit']({payload:20});});
-  await guard.waitForFunction(()=>window.flushStarted);
+  await beginExit(19);
+  await guard.evaluate(()=>{window.oldFinish=window.finishFlush;window.handlers['tafelraum-exit-released']({});});
+  await beginExit(20);
   await guard.evaluate(()=>window.oldFinish(true));
   assert.equal(await guard.locator('dialog[open]').count(),1);
   assert.equal(await guard.evaluate(()=>window.ack.length),2,'expired completion cannot approve a new exit');
   await guard.evaluate(()=>window.finishFlush(true));
-  await guard.waitForFunction(()=>window.finishDrafts);
-  await guard.evaluate(()=>window.finishDrafts());
   await guard.waitForFunction(()=>window.ack.length===3);
   assert.deepEqual(await guard.evaluate(()=>window.ack[2]),{id:20,saved:true});
   checks.push(name+': desktop handshake blocks edits, waits for commit, rejects errors and releases after cancelled update');

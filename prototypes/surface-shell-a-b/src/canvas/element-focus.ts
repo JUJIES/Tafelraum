@@ -24,13 +24,17 @@ export function getElementFocusDimPanels(
   frames: readonly FocusFrameGeometry[],
   viewportWidth: number,
   viewportHeight: number,
+  pixelRatio = 1,
 ): FocusDimPanel[] | null {
   if (viewportWidth <= 0 || viewportHeight <= 0) return null;
   if (frames.some((frame) => Math.abs(Math.sin(frame.angle)) > angleEpsilon)) return null;
 
+  // Snap shared column edges before deriving widths. Separately composited
+  // translucent panels leave visible seams at fractional device pixels.
+  const columnEdge = (x: number) => clamp(Math.round(x * pixelRatio) / pixelRatio, 0, viewportWidth);
   const holes = frames.flatMap((frame) => {
-    const left = clamp(frame.centerX - frame.width / 2, 0, viewportWidth);
-    const right = clamp(frame.centerX + frame.width / 2, 0, viewportWidth);
+    const left = columnEdge(frame.centerX - frame.width / 2);
+    const right = columnEdge(frame.centerX + frame.width / 2);
     const top = clamp(frame.centerY - frame.height / 2, 0, viewportHeight);
     const bottom = clamp(frame.centerY + frame.height / 2, 0, viewportHeight);
     return right - left > geometryEpsilon && bottom - top > geometryEpsilon

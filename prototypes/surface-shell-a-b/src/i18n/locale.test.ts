@@ -17,6 +17,8 @@ test('language preference survives storage failures and follows other local wind
   assert.equal(parseUiLocale(null),'de');assert.equal(parseUiLocale('EN'),'de');assert.equal(getUiLocale(),'de');
   const unsubscribe=subscribeUiLocale(()=>calls++);
   setUiLocale('en');assert.equal(calls,1);assert.equal(data.get(uiLocaleStorageKey),'en');assert.equal(uiLanguageTag(),'en-GB');
+  assert.equal(t('Diese Dateiversion benötigt eine neuere Tafelraum-Version.'),'This file requires a newer version of Tafelraum.');
+  assert.equal(t('Eine Materialquelle fehlt. Bitte die Stunde vor dem Export prüfen.'),'Missing material. Check the lesson before exporting.');
   assert.equal(t('Einstellungen'),'Settings');
   assert.equal(t('{0} umbenennen','Stift'),'Rename Stift','values remain content, including names that match UI source keys');
   assert.equal(t('Unknown text'),'Unknown text');assert.equal(t('__proto__'),'__proto__');assert.equal(t('toString'),'toString');

@@ -153,6 +153,14 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
 export function CanvasFocusLayer({ elementFocusFrames }: {
   elementFocusFrames: readonly ElementFocusFrame[];
 }) {
+  const [pixelRatio, setPixelRatio] = useState(() => window.devicePixelRatio || 1);
+  useEffect(() => {
+    const density = window.matchMedia(`(resolution: ${pixelRatio}dppx)`);
+    const update = () => setPixelRatio(window.devicePixelRatio || 1);
+    density.addEventListener("change", update);
+    update();
+    return () => density.removeEventListener("change", update);
+  }, [pixelRatio]);
   const elementFocusDimPanels = useMemo(() => {
     const viewport = elementFocusFrames[0];
     if (!viewport) return null;
@@ -160,8 +168,9 @@ export function CanvasFocusLayer({ elementFocusFrames }: {
       elementFocusFrames,
       viewport.viewportWidth,
       viewport.viewportHeight,
+      pixelRatio,
     );
-  }, [elementFocusFrames]);
+  }, [elementFocusFrames, pixelRatio]);
   return (
     <>
       {elementFocusFrames.length > 0 && elementFocusDimPanels !== null && (

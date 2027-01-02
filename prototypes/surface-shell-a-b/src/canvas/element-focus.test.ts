@@ -45,6 +45,17 @@ test("dims a single straight sheet with four lightweight panels", () => {
   assert.equal(panelArea(panels), 10_000 - 800);
 });
 
+test("shares pixel-aligned column edges after fractional camera movement", () => {
+  const frame = { angle: 0, centerX: 498.92, centerY: 500, height: 330, width: 497.6 };
+  for (const [density, left, right] of [[1, 250, 748], [2, 250, 747.5], [1.25, 250.4, 748]]) {
+    const panels = getElementFocusDimPanels([frame], 1126, 1007, density);
+    assert.ok(panels);
+    assert.deepEqual(panels.map(p => [p.x, p.x + p.width]), [
+      [0, left], [left, right], [left, right], [right, 1126],
+    ]);
+  }
+});
+
 test("keeps multiple straight sheets as separate undimmed regions", () => {
   const panels = getElementFocusDimPanels([
     { angle: 0, centerX: 20, centerY: 30, height: 20, width: 20 },
