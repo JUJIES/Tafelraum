@@ -1,4 +1,10 @@
 {
+  "1.1.0": [
+    "Mit Rollos deckst du Materialien, Gruppen und freie Bereiche schrittweise auf. Prüfe ältere Tafeln vor dem Präsentieren. Beim Öffnen entfallen alte Abdeckungen und die Inhalte darunter werden sichtbar.",
+    "Du kannst Stunden als .tafelraum-Dateien weitergeben und vor dem Import prüfen. Auf dem Mac kannst du zwischen Unterrichtsarchiven wechseln und verschlüsselte Sicherungen als eigenes Archiv wiederherstellen.",
+    "Mit F wählst du das Formenwerkzeug. Rahmenfarbe, Stärke und Rundung stellst du getrennt ein. Die Bedienelemente im Lehrerfenster kannst du unabhängig von Tafel und Raumansicht vergrößern.",
+    "Im Unterrichtschat kannst du Materialien und gespeicherte Tafeln als Quellen hinzufügen, ohne die aktuelle Tafel zu wechseln."
+  ],
   "1.0.2": [
     "Mit „Raumansicht starten“ wählst du auf dem Mac den Bildschirm für die Klasse. Tafelraum merkt sich deine Wahl für diese Bildschirmkombination.",
     "Ohne zweiten Bildschirm kannst du die Raumansicht in einem eigenen Fenster öffnen. Wird der Bildschirm getrennt, bleibt die Präsentation im Fenster geöffnet.",

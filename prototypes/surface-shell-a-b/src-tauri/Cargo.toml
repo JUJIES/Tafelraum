@@ -1,6 +1,6 @@
 [package]
 name = "tafelraum"
-version = "1.0.2"
+version = "1.1.0"
 description = "Lokale Unterrichts- und Präsentationsumgebung"
 authors = ["JUJIES"]
 license = "GPL-3.0-or-later"
