@@ -413,7 +413,11 @@ async function checkDrawingCursors(page) {
   await page.keyboard.up('Control');
   await expect(zoom).not.toHaveText(current);
   assert.equal((await drag('marker', 580)).drawing, marker.drawing, 'marker dot stays fixed across zoom levels');
-  await tool('shape').click();
+  await expect(tool('shape')).toHaveAttribute('aria-keyshortcuts', 'F');
+  await page.keyboard.press('Shift+f');
+  await expect(tool('marker')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('f');
+  await expect(tool('shape')).toHaveAttribute('aria-pressed', 'true');
   const rectangle = await cursor(true);
   const outlines = scope => scope.locator('.fluent-shape-icon-outline')
     .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).maskImage));
@@ -499,6 +503,9 @@ async function checkDrawingCursors(page) {
   await expect(editor).toBeFocused();
   // WebKit returns auto for a native textarea, Chromium returns text.
   await expect(editor).toHaveCSS('cursor', /^(auto|text)$/);
+  await page.keyboard.press('f');
+  await expect(editor).toHaveValue('f');
+  await page.keyboard.press('Backspace');
   await page.keyboard.type('Aa');
   await expect(editor).toHaveValue('Aa');
   await expect(editor).toHaveCSS('border-bottom-width', '0px');

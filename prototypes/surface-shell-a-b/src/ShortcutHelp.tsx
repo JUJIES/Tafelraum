@@ -10,7 +10,7 @@ export function ShortcutHelp() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const command = mac ? "⌘" : t("Strg");
   const toolNames: Partial<Record<CanvasTool, string>> = {
-    selection: t("Auswahl"), pen: t("Stift"), marker: t("Marker"), eraser: t("Radierer"), text: "Text", hand: t("Fläche verschieben"),
+    selection: t("Auswahl"), pen: t("Stift"), marker: t("Marker"), eraser: t("Radierer"), text: "Text", shape: t("Form"), hand: t("Fläche verschieben"),
   };
   const groups = [
     { title: t("Werkzeuge"), rows: [

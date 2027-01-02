@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2027-01-02 · Shape shortcut
+
+The teacher toolbar maps F to the current shape. Keep the hidden editor
+frame shortcut suppressed. The toolbar and keyboard help share the same
+mapping in `tool-shortcuts.ts`.
+
 ## 2027-01-02 · Native shapes and independent borders
 
 [Editor R30](../ENGINE_LAB.md#native-basic-shapes) supersedes the R29

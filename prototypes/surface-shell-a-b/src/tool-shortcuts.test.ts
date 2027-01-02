@@ -80,7 +80,7 @@ test("maps the requested desktop shortcuts to Tafelraum tools", () => {
   assert.equal(selectableToolForShortcut("KeyR"), "eraser");
   assert.equal(selectableToolForShortcut("KeyT"), "text");
   assert.equal(selectableToolForShortcut("KeyA"), "selection");
-  assert.equal(selectableToolForShortcut("KeyF"), null);
+  assert.equal(selectableToolForShortcut("KeyF"), "shape");
   assert.equal(selectableToolForShortcut("KeyV"), null);
 });
 

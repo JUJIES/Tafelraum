@@ -14,6 +14,7 @@ export const desktopToolShortcuts: Partial<Record<CanvasTool, DesktopToolShortcu
   marker: { aria: "M", code: "KeyM", display: "M", mode: "select" },
   eraser: { aria: "R", code: "KeyR", display: "R", mode: "select" },
   text: { aria: "T", code: "KeyT", display: "T", mode: "select" },
+  shape: { aria: "F", code: "KeyF", display: "F", mode: "select" },
 };
 
 const selectableToolByCode = new Map(
