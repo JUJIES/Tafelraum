@@ -4,7 +4,7 @@ import { canGroupRectangles, rectangleShadowTransform, retainShadowGroup } from 
 import type { ShapeShadowFrame } from "./canvas-element-frames";
 
 const base: ShapeShadowFrame[] = Array.from({length: 240}, (_, i) => ({
-  elementId: "box-" + i, shapeType: "rectangle", strokeWidth: 2, width: 21, height: 23, opacity: .8,
+  elementId: "box-" + i, fillColor: "#fff", shapeType: "rectangle", strokeWidth: 2, width: 21, height: 23, opacity: .8,
   origin: { x: 3980, y: -3017 }, angle: i * .013, centerX: i * 2.4, centerY: i + .72,
   cornerRadius: 2, viewportWidth: 1024, viewportHeight: 760,
 }));

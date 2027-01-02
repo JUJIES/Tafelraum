@@ -136,6 +136,39 @@ try {
       for (const t of [.18,.5,.82]) {
         if (alpha(t,-3)>1 || alpha(t,2)<3) throw Error('Shadow leaves a halo or covers the border at '+t);
       }
+      // The rectangle ends at x=360, the ellipse starts at x=190.
+      // Each probe is inside one fill, just beyond the other edge.
+      // Only the upper shape can cast onto the lower.
+      const rectangle = make('rectangle',0);
+      const ellipse = {...make('ellipse',1),x:190};
+      const probe = async elements => {
+        await reset(elements);
+        const masks = [...document.querySelectorAll('canvas.shape-shadow-frame')];
+        if (!masks.length) throw Error('Missing shape shadows');
+        const read = x => Math.max(...masks.map(mask => {
+          const box = mask.getBoundingClientRect();
+          return mask.getContext('2d').getImageData(
+            Math.floor((bounds.left+x-box.left)*mask.width/box.width),
+            Math.floor((bounds.top+120-box.top)*mask.height/box.height),1,1
+          ).data[3];
+        }));
+        return [read(183), read(367)];
+      };
+      const [left, right] = await probe([rectangle,ellipse]);
+      if (left < 5 || right > 1) throw Error('Rear rectangle shadow leaked through ellipse: '+[left,right]);
+      const [otherLeft, otherRight] = await probe([ellipse,rectangle]);
+      if (otherRight < 5 || otherLeft > 1) throw Error('Reordering did not reverse shadows: '+[otherLeft,otherRight]);
+      const [,tint] = await probe([rectangle,{...ellipse,backgroundColor:'rgba(197, 111, 105, 0.24)',version:2}]);
+      if (!(tint > 1 && tint < otherRight)) throw Error('Unexpected shadow through tint: '+[tint,otherRight]);
+      const [,rotated] = await probe([rectangle,{...ellipse,angle:.4,version:3}]);
+      if (rotated > 1) throw Error('Rotated ellipse did not cover lower shadow');
+      // Start the rectangle group first but finish with a rectangle on top.
+      // Drawing all stamps by group would reverse the two probe shadows.
+      const fillers = Array.from({length:34}, (_,i) => ({
+        ...make(i%2 ? 'ellipse' : 'rectangle',i+2), x:650, y:280,
+      }));
+      const [batchLeft,batchRight] = await probe([...fillers,ellipse,rectangle]);
+      if (batchLeft > 1 || batchRight < 5) throw Error('Batch lost scene order: '+[batchLeft,batchRight]);
       return {paths,timings,images};
     });
     console.log(JSON.stringify({engine,mode,paths:data.paths,timings:data.timings}));

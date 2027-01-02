@@ -104,7 +104,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
 }) {
   // Every frame in a group has the same camera offset. Leave fractional
   // positions on the boxes and compute clipped shadows in viewport coordinates.
-  const { frames: shapeShadowFrames, transform } = shapeShadows;
+  const { frames: shapeShadowFrames, transform, occluders, batch } = shapeShadows;
   // Chromium is faster with a single repaint. Only WebKit benefits from
   // splitting dense groups. Keep the same groups mounted throughout motion.
   const large = shapeShadowFrames.length >= 2 * minRectangleGroupSize;
@@ -127,9 +127,9 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   const shadows = (
     <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
       <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows} originX={originX} originY={originY}/>
-      {shapeShadows.batch
-        ? <ShapeShadowSheet groups={shapeShadows.batch} originX={originX} originY={originY} theme={theme}/>
-        : canGroupRectangles(shapeShadowFrames) ? <div style={{
+      {batch
+        ? <ShapeShadowSheet frames={shapeShadowFrames} groups={batch} originX={originX} originY={originY} theme={theme}/>
+        : !occluders && canGroupRectangles(shapeShadowFrames) ? <div style={{
         position: "absolute", inset: 0, transformOrigin: "0 0",
         // Avoid rerasterising the blurred layer at every intermediate scale.
         willChange: zooming || (pan && pan !== resting) ? "transform" : undefined,
@@ -141,10 +141,9 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
           ? <SettlingRectangles frames={shapeShadowFrames} theme={theme} zooming={zooming}/>
           : <RectangleBoxes frames={shapeShadowFrames} theme={theme}/>}
       </div> : shapeShadowFrames.map(frame => {
-        // Use the same native box-shadow path as image materials for boxes.
-        // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
-        if (!frame.mask) return rectangleShadow(frame, originX, originY, theme);
-        return <ShapeShadow maskRef={shadowMask} key={frame.elementId} frame={frame} originX={originX} originY={originY} theme={theme}/>;
+        const above = occluders?.get(frame);
+        if (!frame.mask && !above) return rectangleShadow(frame, originX, originY, theme);
+        return <ShapeShadow above={above} maskRef={shadowMask} key={frame.elementId} frame={frame} originX={originX} originY={originY} theme={theme}/>;
       })}
     </div>
   );

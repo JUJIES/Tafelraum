@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2027-01-02 · Overlapping shapes
+
+Respect the order of filled shapes in the teacher's shadow overlay.
+A foreground shape masks lower shadows while retaining its own shadow
+on the shape behind it. Keep this in Tafelraum's display layer so the
+editor package, saved scenes and exports stay unchanged. See
+[shape masks and batching](../ENGINE_LAB.md#native-basic-shapes).
+
 ## 2027-01-02 · Shape shortcut
 
 The teacher toolbar maps F to the current shape. Keep the hidden editor

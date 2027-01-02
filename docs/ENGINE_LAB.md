@@ -82,12 +82,20 @@ store renderer selection in a lesson.
   then tapers to half resolution at 1536 px. Its CSS box accounts for
   raster rounding so the far edge stays aligned. The 2048 px hard cap
   also protects the shared sheet. Never downsample the scene itself.
+- Keep filled shapes in scene order. The shared decorative layer is
+  above the scene. When projected bounds intersect, `planShadowLayers`
+  identifies which higher shapes can hide a lower shadow. `ShapeShadow`
+  subtracts their rotated silhouettes from that shadow in local coordinates.
+  Fill alpha and element opacity determine how much remains visible.
+  A covered CSS box needs a canvas mask. Disjoint boxes retain CSS.
+  At high zoom, skip the cutout if the foreground stays inside the
+  already clear interior of an axis-aligned rectangle in the viewport.
 - `shape-shadow-batch.ts` groups repeated small axis-aligned silhouettes
   on a single viewport canvas. At least 32 frames, at most eight distinct
-  masks, 12 uses per mask on average, no edge above 512 px. Only the
-  scratch surfaces are reused across paints. Do not retain a texture
-  per element. Chromium keeps CSS for rectangle-only scenes. With varied
-  shapes the regular path avoids regenerating hundreds of masks per frame.
+  masks, 12 uses per mask on average, no edge above 512 px. Reuse stamps
+  by geometry and composite them in scene order, cutting earlier shadows
+  before each stamp. Chromium keeps CSS for disjoint rectangle grids.
+  Never retain a separate stamp for every element.
 - The teacher and selection palettes share `ShapeStyleControls.tsx`.
   `shape-colors.ts` derives the visible fill and independent border from
   native properties. A zero-alpha hex fill retains its hue when a shape

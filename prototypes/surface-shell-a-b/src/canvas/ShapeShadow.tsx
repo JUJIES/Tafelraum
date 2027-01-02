@@ -4,32 +4,40 @@ import type { CanvasTheme } from "./canvas-port";
 import { shadowPad, type ShadowBatch } from "./shape-shadow-batch";
 import { shadowRaster, shapeShadowRegion } from "./shape-shadow-region";
 
-// Reuse a single alpha mask across sequential paints. Filtering a viewport-sized
-// SVG at display density can block WebKit for over 100 ms per camera update.
-function paintShadow(
-  canvas: HTMLCanvasElement, mask: HTMLCanvasElement, x: number, y: number, scale: number,
-  frame: ShapeShadowFrame,
-) {
+// Local origin is the top left of the outer stroke. The same geometry
+// supplies the blur mask and hides earlier shadows under a later shape.
+function paintSilhouette(source: CanvasRenderingContext2D, frame: ShapeShadowFrame, cutout = false) {
   // A plain CSS box already includes the stroke. All other masks borrow
   // the exact scene-space contour used to fill and stroke the shape.
   const path = frame.mask?.path ?? new Path2D();
   const zoom = frame.mask?.zoom ?? 1;
-  const strokeWidth = frame.mask ? frame.strokeWidth : 0;
-  if (!frame.mask) path.roundRect(0, 0, frame.width, frame.height, frame.cornerRadius);
-  if (mask.width !== canvas.width) mask.width = canvas.width;
-  if (mask.height !== canvas.height) mask.height = canvas.height;
-  const source = mask.getContext("2d")!;
-  source.resetTransform();
-  source.clearRect(0, 0, mask.width, mask.height);
-  source.scale(scale, scale);
-  source.translate(strokeWidth / 2 - x, strokeWidth / 2 - y);
+  const strokeWidth = frame.mask || cutout ? frame.strokeWidth : 0;
+  if (!frame.mask) path.roundRect(0, 0, frame.width - strokeWidth, frame.height - strokeWidth, Math.max(0, frame.cornerRadius - strokeWidth / 2));
+  source.translate(strokeWidth / 2, strokeWidth / 2);
   source.scale(zoom, zoom);
+  source.fillStyle = cutout ? frame.fillColor : "#000";
   source.fill(path);
   if (strokeWidth > 0) {
     source.lineJoin = "round";
     source.lineWidth = strokeWidth / zoom;
     source.stroke(path);
   }
+}
+
+// Reuse a single alpha mask across sequential paints. Filtering a viewport-sized
+// SVG at display density can block WebKit for over 100 ms per camera update.
+function paintShadow(
+  canvas: HTMLCanvasElement, mask: HTMLCanvasElement, x: number, y: number, scale: number,
+  frame: ShapeShadowFrame,
+) {
+  if (mask.width !== canvas.width) mask.width = canvas.width;
+  if (mask.height !== canvas.height) mask.height = canvas.height;
+  const source = mask.getContext("2d")!;
+  source.resetTransform();
+  source.clearRect(0, 0, mask.width, mask.height);
+  source.scale(scale, scale);
+  source.translate(-x, -y);
+  paintSilhouette(source, frame);
 
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -50,7 +58,8 @@ function paintShadow(
   ctx.globalCompositeOperation = "source-over";
 }
 
-export const ShapeShadow = memo(function ShapeShadow({ frame, originX, originY, theme, maskRef }: {
+export const ShapeShadow = memo(function ShapeShadow({ frame, above, originX, originY, theme, maskRef }: {
+  above?: ShapeShadowFrame[];
   maskRef: RefObject<HTMLCanvasElement | null>;
   frame: ShapeShadowFrame; originX: number; originY: number; theme: CanvasTheme;
 }) {
@@ -66,7 +75,18 @@ export const ShapeShadow = memo(function ShapeShadow({ frame, originX, originY, 
     if (!canvas.current) return;
     maskRef.current ??= document.createElement("canvas");
     paintShadow(canvas.current, maskRef.current, x, y, raster.scale, frame);
-  }, [maskRef, x, y, width, height, raster.scale, shapeWidth, shapeHeight, strokeWidth, mask?.path, mask?.zoom]);
+    if (!above) return;
+    // The bitmap is in the caster’s local axes. Move back into viewport
+    // coordinates before cutting each higher shape out of this shadow.
+    const ctx = canvas.current.getContext("2d")!;
+    ctx.save();
+    ctx.scale(raster.scale, raster.scale);
+    ctx.translate(shapeWidth / 2 - x, shapeHeight / 2 - y);
+    ctx.rotate(-frame.angle);
+    ctx.translate(-frame.centerX, -frame.centerY);
+    for (const front of above) cutShadow(ctx, front);
+    ctx.restore();
+  }, [maskRef, x, y, width, height, raster.scale, shapeWidth, shapeHeight, strokeWidth, mask?.path, mask?.zoom, above, frame.cornerRadius]);
   if (!width || !height) return null;
   const dx = x + width / 2 - shapeWidth / 2;
   const dy = y + height / 2 - shapeHeight / 2;
@@ -82,16 +102,26 @@ export const ShapeShadow = memo(function ShapeShadow({ frame, originX, originY, 
   />;
 });
 
-// A batch has only black, unrotated shadows. Their alpha composes in any
-// order. Reuse one mask and one cut-out per size, never clear another
-// shape's shadow when cutting out a translucent shape's interior.
-export const ShapeShadowSheet = memo(function ShapeShadowSheet({ groups, originX, originY, theme }: {
-  groups: ShadowBatch; originX: number; originY: number; theme: CanvasTheme;
+function cutShadow(ctx: CanvasRenderingContext2D, frame: ShapeShadowFrame) {
+  ctx.save();
+  ctx.translate(frame.centerX, frame.centerY);
+  if (frame.angle) ctx.rotate(frame.angle);
+  ctx.translate(-frame.width / 2, -frame.height / 2);
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.globalAlpha = frame.opacity;
+  paintSilhouette(ctx, frame, true);
+  ctx.restore();
+}
+
+// A stamp may be reused, but the compositing order always follows the
+// scene. Remove the covered part of earlier shadows before adding this one.
+export const ShapeShadowSheet = memo(function ShapeShadowSheet({ frames, groups, originX, originY, theme }: {
+  frames: ShapeShadowFrame[]; groups: ShadowBatch; originX: number; originY: number; theme: CanvasTheme;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const mask = useRef<HTMLCanvasElement | null>(null);
-  const stamp = useRef<HTMLCanvasElement | null>(null);
-  const {viewportWidth: width, viewportHeight: height} = groups[0][0];
+  const stamps = useRef<HTMLCanvasElement[]>([]);
+  const {viewportWidth: width, viewportHeight: height} = frames[0];
   const raster = shadowRaster(width, height);
   useLayoutEffect(() => {
     const canvas = ref.current;
@@ -99,22 +129,28 @@ export const ShapeShadowSheet = memo(function ShapeShadowSheet({ groups, originX
     const ctx = canvas.getContext("2d")!;
     ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.scale(raster.scale, raster.scale);
-    mask.current ??= document.createElement("canvas");
-    const image = stamp.current ??= document.createElement("canvas");
-    for (const group of groups) {
+    ctx.scale(canvas.width / width, canvas.height / height);
+    const scratch = mask.current ??= document.createElement("canvas");
+    // Each group shares one bounded stamp, including when two types
+    // alternate in z-order. No bitmap is retained per element.
+    stamps.current.length = groups.length;
+    const repeated = new Map<ShapeShadowFrame, HTMLCanvasElement>();
+    groups.forEach((group, index) => {
       const first = group[0];
+      const image = stamps.current[index] ??= document.createElement("canvas");
       const w = Math.ceil(first.width) + shadowPad * 2;
       const h = Math.ceil(first.height) + shadowPad * 2;
       if (image.width !== w) image.width = w;
       if (image.height !== h) image.height = h;
-      paintShadow(image, mask.current, -shadowPad, -shadowPad, 1, first);
-      for (const frame of group) {
-        ctx.globalAlpha = frame.opacity * (theme === "dark" ? 1 : .48);
-        ctx.drawImage(image, frame.centerX - frame.width / 2 - shadowPad, frame.centerY - frame.height / 2 - shadowPad);
-      }
+      paintShadow(image, scratch, -shadowPad, -shadowPad, 1, first);
+      for (const frame of group) repeated.set(frame, image);
+    });
+    for (const frame of frames) {
+      cutShadow(ctx, frame);
+      ctx.globalAlpha = frame.opacity * (theme === "dark" ? 1 : .48);
+      ctx.drawImage(repeated.get(frame)!, frame.centerX - frame.width / 2 - shadowPad, frame.centerY - frame.height / 2 - shadowPad);
     }
-  }, [width, height, groups, theme, raster.scale]);
+  }, [width, height, groups, frames, theme]);
   return <canvas ref={ref} className="shape-shadow-frame" width={raster.width} height={raster.height}
     style={{width, height, left:-originX, top:-originY}}/>;
 });

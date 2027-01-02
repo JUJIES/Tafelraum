@@ -108,7 +108,9 @@ try {
     const resumed = check();
     const boxes = [...api.getSceneElements()];
     const last = boxes.pop();
-    api.updateScene({ elements: [...boxes, { ...last, x: last.x - 12, opacity: 40,
+    // Move outward so this remains a CSS group during the subsequent pan.
+    // Moving inward overlaps the previous card and requires a cutout.
+    api.updateScene({ elements: [...boxes, { ...last, x: last.x + 12, opacity: 40,
       version: last.version + 1, versionNonce: last.versionNonce + 1 }] });
     await frame();
     await frame();
@@ -138,6 +140,20 @@ try {
     await frame();
     const stopped = check();
     const lingering = !!layer.querySelector('[style*="will-change"]');
+    // Cross the neighbour after measuring group motion. Only the lower
+    // shadow should switch to a mask. Moving back restores the full group.
+    const moveLast = async x => {
+      const current = [...api.getSceneElements()];
+      const item = current.pop();
+      api.updateScene({elements:[...current, {...item, x, version:item.version+1, versionNonce:item.versionNonce+1}]});
+      await frame();
+      await frame();
+    };
+    await moveLast(last.x - 12);
+    if (layer.querySelectorAll('.material-shadow-frame').length !== boxes.length ||
+        layer.querySelectorAll('canvas.shape-shadow-frame').length !== 1) throw Error('Expected one masked shadow');
+    await moveLast(last.x + 12);
+    if (check().error >= 0.25 || layer.querySelector('canvas.shape-shadow-frame')) throw Error('Shadow group did not recover');
     return { moving, projectionError, settling, resumed, edited, final, pending, samePixels,
       panning, distance, hinted, stopped, lingering };
   }, edit);

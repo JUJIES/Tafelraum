@@ -63,7 +63,7 @@ Run `npm run test:browser:archive-guard` in the app directory to exercise a succ
 
 ## Integration checks on the development server
 
-- [Basic shapes and shadows](../docs/ENGINE_LAB.md#native-basic-shapes) covers the isolated production zoom runner. Include the bitmap control, repeated and varied scenes and the 12x shadow mask check in both browsers. The formatting suite covers both fill menus, independent border colours, automatic reset and docking.
+- [Basic shapes and shadows](../docs/ENGINE_LAB.md#native-basic-shapes) covers the isolated production zoom runner. Include the bitmap control, repeated and varied scenes and the 12x shadow mask check in both browsers. Check the two sides of an overlap after reordering, changing fill alpha, rotating and batching. The zoom settle test also moves a box into and out of a neighbouring box to verify recovery of the CSS group. The formatting suite covers both fill menus, independent border colours, automatic reset and docking.
 
 - `npm run test:canvas-formatting-browser` includes [selection and widget controls](canvas-formatting-controls.mjs) and the marker worker failure test. Check list edits, native text metrics, reload and a drag starting on an annotated shape’s text. The marker fixture also checks fast erasure through a queued move and release in the same frame, including a return sweep and single Undo.
   - While drawing, wait for the canvas to apply the new scroll position before calling `flushPersistence()`. Read the archive immediately after the flush so a later autosave cannot mask a failed write.
