@@ -247,6 +247,26 @@ try {
   await video.waitFor();
   await waitForTarget('material');
   record('The native MP4 cover hides and reveals the Room player in the same material view');
+  await host.evaluate(()=>window.clipFixture.api.updateScene({appState:{selectedElementIds:{},selectedGroupIds:{}}}));
+  await host.locator('.cover-tab').click({button:'right'});
+  await host.getByRole('menuitem',{name:'Abdeckung entfernen'}).click();
+  await host.locator('.cover-tool').click();
+  const videoEdge = await host.evaluate(async()=>{
+    const {api} = window.clipFixture;
+    const target = api.getSceneElements().find(e=>e.customData?.materialKind==='video');
+    const {sceneCoordsToViewportCoords} = await import('/@id/@excalidraw/excalidraw');
+    return sceneCoordsToViewportCoords({sceneX:target.x+target.width/2,sceneY:target.y+6},api.getAppState());
+  });
+  await host.mouse.click(videoEdge.x,videoEdge.y);
+  await host.locator('.roller-pull').tap();
+  await room.locator('.room-media.is-fully-covered').waitFor();
+  await room.locator('.roller-cloth').waitFor();
+  assert.equal(await video.isVisible(),false);
+  await host.locator('.roller-shaft').hover();
+  await host.locator('.roller-shaft button').click();
+  await video.waitFor();
+  await waitForTarget('material');
+  record('Mounted roller covers and reveals the MP4 without leaving material view');
   await host.screenshot({path:out+'controller-dark.png'});
   await room.screenshot({path:out+'room-video.png'});
 

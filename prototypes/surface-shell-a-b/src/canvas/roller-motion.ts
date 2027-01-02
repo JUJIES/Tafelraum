@@ -3,6 +3,11 @@ import type { ImageCoverEdge } from "./image-cover.ts";
 // Only the moving teacher canvas gets the shorter Room sampling interval.
 export const movingRollers = new WeakSet<object>();
 
+export function freeRollerEdge(dx: number, dy: number): ImageCoverEdge {
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "left" : "right";
+  return dy > 0 ? "top" : "bottom";
+}
+
 export function cordTravel(axis: { x: number; y: number }, length: number, x: number, y: number, current: number) {
   const axial = axis.x * x + axis.y * y;
   const cross = Math.min(length, Math.abs(axis.y * x - axis.x * y));

@@ -1,7 +1,12 @@
 import { rollerFinish } from "./roller-material.ts";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { coverPolygonBounds } from "./cover-sweep-geometry.ts";
-export function jadeAnchor(e: ExcalidrawElement, scene: readonly ExcalidrawElement[], knownTarget?: ExcalidrawElement) {
+export function jadeAnchor(
+  e: ExcalidrawElement,
+  scene: readonly ExcalidrawElement[],
+  knownTarget?: ExcalidrawElement,
+  materialView = false,
+) {
   const target = e.customData!.freeFrame ?? knownTarget ?? scene.find((t) => t.id === e.customData!.imageId);
   const poly = e.type === "line" ? coverPolygonBounds(e.points) : null;
   const dx = target ? target.x + target.width / 2 - e.x - (poly?.x ?? 0) - e.width / 2 : 0;
@@ -10,7 +15,8 @@ export function jadeAnchor(e: ExcalidrawElement, scene: readonly ExcalidrawEleme
     height = Math.max(e.height, target?.height ?? 0);
   const r = e.customData!.coverRect,
     full = !r || (r.width === 1 && r.height === 1);
-  const shape = target?.type === "ellipse" ? ("ellipse" as const) : target?.type === "diamond" ? ("diamond" as const) : null;
+  const shape =
+    target?.type === "ellipse" ? ("ellipse" as const) : target?.type === "diamond" ? ("diamond" as const) : null;
   const outset =
     shape === "diamond" && full
       ? (width - target.width) * 0.5 * (Math.hypot(width, height) / Math.min(width, height) - 1)
@@ -20,6 +26,14 @@ export function jadeAnchor(e: ExcalidrawElement, scene: readonly ExcalidrawEleme
   return {
     variant,
     ...(e.customData!.roller === 1 ? { roller: true, finish: rollerFinish(e.customData!.finish) } : {}),
+    ...(materialView && e.customData!.freeFrame && e.customData!.roller === 1 && r
+      ? {
+          clippedLength:
+            e.customData!.coverEdge === "left" || e.customData!.coverEdge === "right"
+              ? width * r.width
+              : height * r.height,
+        }
+      : {}),
     free: !!e.customData!.freeFrame,
     shape,
     full,

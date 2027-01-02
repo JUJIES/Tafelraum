@@ -1,4 +1,4 @@
-import { rollerColors } from "./roller-material";
+import { rollerColors, rollerFinish } from "./roller-material";
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry";
@@ -39,17 +39,17 @@ export function prepareFreeCover(
   return (scene) => scene.map((element) => {
     if (element.id !== cover.id || !element.customData?.freeFrame) return element;
     if (options.discard) return newElementWith(element, { isDeleted: true });
-    const data = options.reset
+    const data = options.reset || (open && element.customData.roller === 1)
       ? { ...element.customData, coverRect: initialImageCoverRect }
       : (options.snapStart?.customData ?? element.customData);
     const geometry = open
       ? imageCoverRectToScene(data.freeFrame, data.coverRect)
       : { x: element.x + element.width - 2, y: element.y + element.height / 2 - 2, width: 4, height: 4, angle: 0 };
-    const color = open ? "#255e54" : "transparent";
+    const color = open ? (data.roller === 1 ? rollerColors[rollerFinish(data.finish).color] : "#255e54") : "transparent";
     return newElementWith(element, {
       ...geometry,
       backgroundColor: color,
-      strokeColor: color,
+      strokeColor: data.roller === 1 ? "transparent" : color,
       customData: { ...data, role: open ? "image-cover" : "free-tab" },
     });
   });
@@ -71,7 +71,7 @@ export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElemen
     return scene.map((element) => {
       if (element.id === cover.id) return newElementWith(element, { isDeleted: true });
       if (element.id !== target.id && !members?.has(element.id)) return element;
-      const detach = members || isYouTubeMaterialElement(element) || isInteractiveHtmlMaterialElement(element);
+      const detach = members || element.customData?.materialKind === "audio" || element.customData?.materialKind === "link" || isYouTubeMaterialElement(element) || isInteractiveHtmlMaterialElement(element);
       let customData = element.customData;
       if (element.id === target.id) {
         customData = discard
@@ -89,7 +89,7 @@ export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElemen
 
 function createCover(target: ExcalidrawElement, rect: ImageCoverRect, roller?: 1) {
   if (!roller && isShapedCoverTarget(target)) return shapedCoverElement(target, rect);
-  const shape = isPlainCanvasCoverTarget(target)
+  const shape = !roller && isPlainCanvasCoverTarget(target)
     ? canvasCoverShapeForTarget(target)
     : { roundness: null, type: "rectangle" as const };
   const [cover] = convertToExcalidrawElements([{

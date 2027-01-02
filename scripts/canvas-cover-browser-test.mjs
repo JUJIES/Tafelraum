@@ -129,9 +129,26 @@ try {
   }
   if (process.env.COVER_SCREENSHOT) await page.screenshot({ path: process.env.COVER_SCREENSHOT });
   await page.locator(".cover-face").click();
-  await expect(covers).toHaveCount(0);
-  await page.locator(".cover-tab").click();
   await expect(covers).toHaveCount(1);
+  await page.locator('.image-roller[data-edge="left"] .roller-pull').click();
+  await expect(covers).toHaveCount(0);
+  await page.locator(".roller-pull").click();
+  await expect.poll(()=>covers.locator(".roller-hem").evaluate(el=>new DOMMatrix(el.style.transform).m42)).toBeCloseTo(350,1);
+  await expect(covers).toHaveCount(1);
+  const face = page.locator(".cover-face");
+  const area = await face.boundingBox();
+  await page.mouse.move(area.x+80,area.y+90);
+  await page.mouse.down();
+  await page.mouse.move(area.x+110,area.y+110,{steps:5});
+  await page.mouse.up();
+  await expect.poll(async()=> (await face.boundingBox()).x).toBeCloseTo(area.x+30,0);
+  const corner = await page.locator(".roller-corners .is-south-east").boundingBox();
+  await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);
+  await page.mouse.down();
+  await page.mouse.move(corner.x+corner.width/2+40,corner.y+corner.height/2+30,{steps:5});
+  await page.mouse.up();
+  await expect.poll(async()=> (await face.boundingBox()).width).toBeCloseTo(390,0);
+  await expect.poll(async()=> (await face.boundingBox()).height).toBeCloseTo(210,0);
   await page.locator(".cover-face").hover();
   await page.keyboard.press("Delete");
   await expect(covers).toHaveCount(0);
@@ -356,6 +373,28 @@ try {
   await page.evaluate(() => window.clipFixture.port.redo());
   await expect(covers).toHaveCount(0);
   console.log("A4 HTML worksheet, mixed shape selection and batch undo/redo passed");
+  for (const type of ["ellipse", "diamond", "text"]) {
+    const point = await page.evaluate(async type => {
+      const { api } = window.clipFixture;
+      const { convertToExcalidrawElements, sceneCoordsToViewportCoords } = await import("/@id/@excalidraw/excalidraw");
+      const [target] = convertToExcalidrawElements([{type,x:380,y:240,
+        ...(type==="text"?{text:"Auflösung",fontSize:48}:{width:300,height:180,backgroundColor:"#ffcc00"})}]);
+      api.updateScene({elements:[target],appState:{selectedElementIds:{},selectedGroupIds:{},scrollX:0,scrollY:0}});
+      return sceneCoordsToViewportCoords({sceneX:target.x+target.width/2,sceneY:target.y+target.height-6},api.getAppState());
+    }, type);
+    await coverButton.click();
+    await page.mouse.move(point.x,point.y);
+    await page.locator('.image-roller.preview[data-edge="bottom"]').waitFor();
+    await page.mouse.click(point.x,point.y);
+    await page.locator('.roller-pull').click();
+    await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>
+      e.type==="rectangle" && e.customData?.roller===1 && e.customData.coverRect.height===1));
+    await expect(covers.locator('.roller-hem')).toHaveCount(1);
+    await page.locator('.roller-shaft').hover();
+    await page.locator('.roller-shaft button').click();
+    await expect(covers).toHaveCount(0);
+  }
+  console.log("Rectangular roller on ellipse, diamond and text passed");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

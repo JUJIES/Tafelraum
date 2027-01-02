@@ -95,7 +95,7 @@ export function reconcileCanvasCoverContours(elements: readonly ExcalidrawElemen
 }
 
 export function isCoverTarget(element: ExcalidrawElement): element is CoverTarget {
-  return (element.type === "image" && !element.isDeleted)
+  return (!element.isDeleted && (element.type === "image" || element.customData?.materialKind === "audio" || element.customData?.materialKind === "link"))
     || isVideoMaterialElement(element)
     || isInteractiveHtmlMaterialElement(element)
     || isEmbeddedAppElement(element)

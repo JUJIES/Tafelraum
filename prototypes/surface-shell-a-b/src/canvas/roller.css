@@ -160,3 +160,4 @@
   user-select: none;
   z-index: 2;
 }
+.room-free-roller .roller-drape { pointer-events: auto; }

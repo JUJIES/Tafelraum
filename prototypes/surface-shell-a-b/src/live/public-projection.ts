@@ -382,7 +382,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         elements, assets: distinctAssets, assetIds, viewport, background, unsupported: plan.unsupported,
         materials:htmlProjection.materials,
         jade:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&renderedIds.has(e.id))
-          .map(e=>[renderedIds.get(e.id)![0],jadeAnchor(e,selected)])),
+          .map(e=>[renderedIds.get(e.id)![0],jadeAnchor(e,selected,undefined,!!material)])),
         roomObjects,roomTimers:roomObjects.filter(object => {
           const native = nativeById.get(object.sourceId);
           return native && isTimerWidget(native);

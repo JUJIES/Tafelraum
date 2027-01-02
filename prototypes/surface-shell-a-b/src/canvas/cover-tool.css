@@ -24,10 +24,8 @@
   pointer-events: none;
 }
 .cover-draft {
-  overflow: hidden;
-  background: #246453;
-  opacity: 0.88;
-  box-shadow: 0 0 0 1px #8df9d3;
+  transform-origin: 0 0;
+  opacity: .63;
 }
 .cover-draft[hidden] {
   display: none;
@@ -328,3 +326,12 @@
 .image-roller[inert] * { pointer-events: none; }
 .roller-options .tool-color-option:nth-child(-n+3) svg,
 .roller-options .tool-color-option:nth-child(5) svg {color:white;filter:drop-shadow(0 1px 1px #0005)}
+
+.cover-hit.roller-area .cover-face { cursor: grab; }
+.cover-hit.roller-area .cover-face:active { cursor: grabbing; }
+.cover-hit.roller-area + .image-roller { z-index: 4; }
+.cover-hit.roller-area.hot .cover-face { box-shadow: 0 0 8px #fff9, inset 0 0 12px #fff4; }
+
+/* A sideways cord hangs from a corner. Keep its grip clear of the resize target. */
+.cover-hit.roller-corners { z-index: 5; }
+.cover-hit.roller-corners .image-cover-resize-handle { min-width: 0; min-height: 0; width: 24px; height: 24px; }

@@ -174,6 +174,55 @@ try {
   };
   await expect.poll(centrePixel).toEqual([255,0,255]);
 
+  async function checkRail(frameBox) {
+    const rail = room.locator('.roller-cloth .roller-hem');
+    const railPosition = locator => locator.evaluate(el => new DOMMatrix(el.style.transform).m42);
+    await room.evaluate(()=>{
+      window.railSamples=[];
+      const el=document.querySelector('.roller-cloth .roller-hem');
+      const sample=()=>{
+        if(!window.railSamples)return;
+        window.railSamples.push([performance.now(),new DOMMatrix(el.style.transform).m42]);
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    const control = await host.locator('.roller-rail').boundingBox();
+    const x = control.x + control.width*.25, y = control.y + control.height/2;
+    await host.mouse.move(x,y);
+    await host.mouse.down();
+    let startY=y;
+    for(const fraction of [.85,.25,.65]) {
+      const endY=frameBox.y+frameBox.height*fraction;
+      for(let i=1;i<=12;i++){
+        await host.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+        await host.mouse.move(x,startY+(endY-startY)*i/12);
+      }
+      startY=endY;
+    }
+    await host.mouse.up();
+    const finalLength=await host.evaluate(()=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.roller===1).height);
+    await expect.poll(()=>railPosition(rail)).toBeCloseTo(finalLength,2);
+    await expect.poll(()=>railPosition(host.locator('.student-preview-screen .roller-cloth .roller-hem'))).toBeCloseTo(finalLength,2);
+    const samples = await room.evaluate(()=>{const list=window.railSamples;window.railSamples=null;return list;});
+    const changes = samples.filter(([,v],i)=>i&&samples[i-1][1]!==v);
+    console.log('Room rail',changes.length,'updates in',Math.round(samples.at(-1)[0]-samples[0][0]),'ms across',samples.length,'frames');
+    assert.ok(changes.some(([,v])=>v>finalLength) && changes.some(([,v])=>v<finalLength),
+      "Room follows both directions before settling at the committed length");
+  }
+
+  await host.evaluate(()=>window.clipFixture.api.updateScene({appState:{selectedElementIds:{}}}));
+  await host.locator('.cover-tool').click();
+  const htmlBox = await host.locator('.interactive-html-canvas-frame').boundingBox();
+  await host.mouse.click(htmlBox.x+htmlBox.width/2,htmlBox.y+8);
+  await host.locator('.image-roller[data-edge="top"] .roller-pull').tap();
+  await expect(worksheet).toHaveAttribute('inert','');
+  await checkRail(await host.locator('.image-roller').boundingBox());
+  await expect.poll(centrePixel).not.toEqual([255,0,255]);
+  await host.locator('.roller-shaft').hover();
+  await host.locator('.roller-shaft button').click();
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+
   // A free mask is clipped to the selected material without becoming its annotation.
   await host.evaluate(async () => {
     const {api} = window.clipFixture;
@@ -202,13 +251,31 @@ try {
   const surface = await iframe.boundingBox();
   await room.mouse.click(surface.x + surface.width * .9, surface.y + surface.height / 2);
   await expect(content).toHaveAttribute('data-hit','yes');
+  // Exercise the same motion through the clipped material projection.
+  await host.evaluate(async () => {
+    const {api} = window.clipFixture;
+    const {newElementWith} = await import('/@id/@excalidraw/excalidraw');
+    api.updateScene({elements:api.getSceneElements().map(e => !e.customData?.freeFrame ? e :
+      newElementWith(e,{height:e.height*.55,customData:{...e.customData,roller:1,
+        coverRect:{x:0,y:0,width:1,height:.55}}})),appState:{selectedElementIds:{}}});
+  });
+  const sheet = room.locator('.room-free-roller');
+  await sheet.waitFor();
+  await expect.poll(()=>sheet.evaluate(el=>el.style.clipPath)).toMatch(/^polygon/);
+  await expect.poll(centrePixel).not.toEqual([255,0,255]);
+  await checkRail(await host.locator('.image-roller').boundingBox());
+  await content.evaluate(el=>delete el.dataset.hit);
+  await room.mouse.click(720,500);
+  assert.equal(await content.getAttribute('data-hit'),null);
+  await room.mouse.click(surface.x + surface.width * .9, surface.y + surface.height / 2);
+  await expect(content).toHaveAttribute('data-hit','yes');
   await host.evaluate(async () => {
     const {api} = window.clipFixture;
     const {newElementWith} = await import('/@id/@excalidraw/excalidraw');
     api.updateScene({elements:api.getSceneElements().map(e => {
       if (!e.customData?.freeFrame) return e;
-      const frame = {...e.customData.freeFrame,x:e.x+e.width/4};
-      return newElementWith(e,{x:frame.x,customData:{...e.customData,freeFrame:frame}});
+      const frame = {...e.customData.freeFrame,x:e.customData.freeFrame.x+e.width/4};
+      return newElementWith(e,{x:frame.x,height:frame.height,customData:{...e.customData,freeFrame:frame,coverRect:{x:0,y:0,width:1,height:1}}});
     })});
   });
   await expect(worksheet).toHaveAttribute('inert','');
@@ -362,42 +429,9 @@ try {
   await room.locator('.roller-cloth[data-direction="top"]').waitFor();
   await host.waitForFunction(()=>Object.values(window.clipFixture.room.getPreviewSnapshot().scene.jade).some(a=>a.roller));
   await expect.poll(centrePixel).not.toEqual([18,168,100]);
-  const rail = room.locator('.roller-cloth .roller-hem');
-  const railPosition = locator => locator.evaluate(el => new DOMMatrix(el.style.transform).m42);
-  await expect(rail).toHaveCSS('background-color','rgb(110, 95, 72)');
+  await expect(room.locator('.roller-cloth .roller-hem')).toHaveCSS('background-color','rgb(110, 95, 72)');
   await expect(room.locator('.roller-cloth .roller-winding canvas')).toHaveCount(1);
-  await room.evaluate(()=>{
-    window.railSamples=[];
-    const el=document.querySelector('.roller-cloth .roller-hem');
-    const sample=()=>{
-      if(!window.railSamples)return;
-      window.railSamples.push([performance.now(),new DOMMatrix(el.style.transform).m42]);
-      requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
-  });
-  const control = await host.locator('.roller-rail').boundingBox();
-  const x = control.x + control.width*.25, y = control.y + control.height/2;
-  await host.mouse.move(x,y);
-  await host.mouse.down();
-  let startY=y;
-  for(const fraction of [.85,.25,.65]) {
-    const endY=frameBox.y+frameBox.height*fraction;
-    for(let i=1;i<=12;i++){
-      await host.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
-      await host.mouse.move(x,startY+(endY-startY)*i/12);
-    }
-    startY=endY;
-  }
-  await host.mouse.up();
-  const finalLength=await host.evaluate(()=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.roller===1).height);
-  await expect.poll(()=>railPosition(rail)).toBeCloseTo(finalLength,2);
-  await expect.poll(()=>railPosition(host.locator('.student-preview-screen .roller-cloth .roller-hem'))).toBeCloseTo(finalLength,2);
-  const samples = await room.evaluate(()=>{const list=window.railSamples;window.railSamples=null;return list;});
-  const changes = samples.filter(([,v],i)=>i&&samples[i-1][1]!==v);
-  console.log('Room rail',changes.length,'updates in',Math.round(samples.at(-1)[0]-samples[0][0]),'ms across',samples.length,'frames');
-  assert.ok(changes.some(([,v])=>v>finalLength) && changes.some(([,v])=>v<finalLength),
-    "Room follows both directions before settling at the committed length");
+  await checkRail(frameBox);
   assert.equal((await imageURL()).length,1);
   await room.reload();
   await room.locator('.roller-cloth[data-direction="top"]').waitFor();

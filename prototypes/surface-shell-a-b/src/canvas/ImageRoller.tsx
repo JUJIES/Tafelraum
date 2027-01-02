@@ -3,7 +3,7 @@ import { CaptureUpdateAction as Capture, newElementWith } from "@excalidraw/exca
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { t } from "../i18n";
-import { prepareBoundCover, prepareReveal } from "./canvas-cover-changes";
+import { prepareBoundCover, prepareFreeCover, prepareReveal } from "./canvas-cover-changes";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 import { imageCoverRectToScene, rollerRect, type ImageCoverEdge } from "./image-cover";
 import { rig, pattern, createRoller, rollerSurfaces } from "./roller-render";
@@ -81,10 +81,12 @@ export function ImageRoller({
   const animation = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const cord = useRef<ReturnType<typeof createCord> | null>(null);
-  const { hardware, turn, axle, span, across, horizontal } = rig(image.width, image.height, edge);
+  const free = image.customData?.freeFrame;
+  const frame = free ?? image;
+  const { hardware, turn, axle, span, across, horizontal } = rig(frame.width, frame.height, edge);
   const zoom = api.getAppState().zoom.value;
   const length = cover ? (horizontal ? cover.width : cover.height) : 0;
-  const previous = useRef({ length, angle: image.angle });
+  const previous = useRef({ length, angle: frame.angle });
   function elastic(extra: number) {
     const value = extra + "px";
     root.current?.style.setProperty("--extra", value);
@@ -93,7 +95,7 @@ export function ImageRoller({
       ?.get("roller:" + image.id)
       ?.style.setProperty("--extra", value);
   }
-  const axis = rollerAxis(edge, image.angle);
+  const axis = rollerAxis(edge, frame.angle);
   const material = pattern(rollerFinish(finish));
   useLayoutEffect(() => {
     const instance = createCord(root.current!);
@@ -110,21 +112,27 @@ export function ImageRoller({
     const along = length - span / 2;
     const x = horizontal ? (edge === "left" ? along : -along) : 0;
     const y = horizontal ? across / 2 : edge === "top" ? along : -along;
-    const dx = x * (Math.cos(image.angle) - Math.cos(old.angle)) - y * (Math.sin(image.angle) - Math.sin(old.angle));
+    const dx = x * (Math.cos(frame.angle) - Math.cos(old.angle)) - y * (Math.sin(frame.angle) - Math.sin(old.angle));
     cord.current?.update(axis, hardware, length - old.length, dx);
-    previous.current = { length, angle: image.angle };
-  }, [length, axis.x, axis.y, hardware, image.angle, span, across, edge, horizontal]);
+    previous.current = { length, angle: frame.angle };
+  }, [length, axis.x, axis.y, hardware, frame.angle, span, across, edge, horizontal]);
 
   function show(g: Pull, next: number) {
     next = Math.min(span, Math.max(0, next));
     if (g.length === next) return;
     let scene: readonly Element[] = api.getSceneElements();
-    if (!g.mask && !g.cover) scene = prepareBoundCover(g.image, false).apply(scene);
-    const mask = scene.find((el) => el.customData?.imageId === image.id && el.customData.role === "image-cover");
+    if (!g.mask && !g.cover) {
+      scene = free
+        ? prepareFreeCover(g.image, { discard: false, reset: true })(scene)
+        : prepareBoundCover(g.image, false).apply(scene);
+    }
+    const mask = scene.find((el) =>
+      free ? el.id === image.id : el.customData?.imageId === image.id && el.customData.role === "image-cover",
+    );
     if (!mask) return;
     const rect = rollerRect(edge, Math.max(next / span, Math.min(1, 1 / (span * zoom))));
     const updated = newElementWith(mask, {
-      ...imageCoverRectToScene(g.image, rect),
+      ...imageCoverRectToScene(frame, rect),
       customData: { ...mask.customData, coverRect: rect },
     });
     g.mask = updated;
@@ -142,7 +150,7 @@ export function ImageRoller({
     movingRollers.delete(api);
     const mask = g.mask;
     if (!mask) return;
-    const before = [g.image, g.cover ?? newElementWith(mask, { isDeleted: true })];
+    const before = free ? [g.image] : [g.image, g.cover ?? newElementWith(mask, { isDeleted: true })];
     const scene = api.getSceneElements();
     const open = g.length * zoom <= 2;
     if (cancel || (open && !g.cover)) {
@@ -152,7 +160,12 @@ export function ImageRoller({
       });
       return;
     }
-    commitCanvasGesture(api, before, open ? prepareReveal(g.image, mask, false).apply(scene) : scene, {
+    const finalScene = !open
+      ? scene
+      : free
+        ? prepareFreeCover(mask, { discard: false, reset: true })(scene)
+        : prepareReveal(g.image, mask, false).apply(scene);
+    commitCanvasGesture(api, before, finalScene, {
       selectedElementIds: {},
       selectedGroupIds: {},
     });
@@ -265,7 +278,7 @@ export function ImageRoller({
             "--trim": material.trim,
             "--hardware": hardware,
             "--zoom": zoom,
-            "--angle": turn + image.angle + "rad",
+            "--angle": turn + frame.angle + "rad",
           } as CSSProperties
         }
       >

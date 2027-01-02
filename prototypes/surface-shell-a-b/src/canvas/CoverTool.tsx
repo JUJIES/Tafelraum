@@ -1,3 +1,6 @@
+import { freeRollerEdge, movingRollers } from "./roller-motion";
+import { rollerColors } from "./roller-material";
+import { createRoller } from "./roller-render";
 import { ImageRoller, RollerPreview } from "./ImageRoller";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 import { createCanvasElementLookup } from "./canvas-element-lookup";
@@ -10,6 +13,7 @@ import {
   memo,
   useEffectEvent,
   useLayoutEffect,
+  Fragment,
   useRef,
   useState,
   type PointerEvent as Pointer,
@@ -68,9 +72,9 @@ type Gesture = {
   last?: Element;
   snap?: boolean;
 };
-function Grips() {
+function Grips({ cornersOnly = false }: { cornersOnly?: boolean }) {
   useUiLocale();
-  return imageCoverHandles.map(({ handle, label }) => (
+  return imageCoverHandles.filter(({ handle }) => !cornersOnly || handle.includes("-")).map(({ handle, label }) => (
     <button
       type="button"
       key={handle}
@@ -201,8 +205,9 @@ export function CoverTool({
       refresh((n) => n + 1);
     });
   }, [api, armed]);
+  const draftRoller = useRef<ReturnType<typeof createRoller> | null>(null);
   useLayoutEffect(() => {
-    if (preview.current && !preview.current.childElementCount) decorate(preview.current);
+    draftRoller.current = preview.current ? createRoller(preview.current) : null;
   }, [armed]);
   const targetPreview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -387,7 +392,7 @@ export function CoverTool({
     if (!g) {
       if (armed) {
         const hit = targetAt(pt);
-        if (hit?.type === "image") setEdge(rollerEdge(hit, pt));
+        if (hit) setEdge(rollerEdge(hit, pt));
         // A second texture over a closed mask would change its pattern on hover.
         focus(hit?.customData?.role === "image-cover" || (hit && getImageCover(all, hit.id)) ? null : hit);
       }
@@ -401,11 +406,14 @@ export function CoverTool({
       const r = box(g.start, pt),
         el = preview.current!;
       el.hidden = false;
+      const side = freeRollerEdge(pt.x-g.start.x,pt.y-g.start.y);
+      draftRoller.current?.(r.width,r.height,side,side==="left"||side==="right"?r.width:r.height,controls.finishStyle);
       Object.assign(el.style, {
         left: (r.x + state.scrollX) * z + "px",
         top: (r.y + state.scrollY) * z + "px",
-        width: r.width * z + "px",
-        height: r.height * z + "px",
+        width: r.width + "px",
+        height: r.height + "px",
+        transform: "scale("+z+")",
       });
       return;
     }
@@ -433,6 +441,27 @@ export function CoverTool({
     const f = d.freeFrame,
       dx = pt.x - g.start.x,
       dy = pt.y - g.start.y;
+    if (d.roller === 1) {
+      const resized = { ...f };
+      if (!g.handle) {
+        resized.x += dx;
+        resized.y += dy;
+      } else {
+        const west = g.handle.includes("west"),
+          north = g.handle.includes("north");
+        resized.width = Math.max(20 / z, f.width + (west ? -dx : dx));
+        resized.height = Math.max(20 / z, f.height + (north ? -dy : dy));
+        if (west) resized.x += f.width - resized.width;
+        if (north) resized.y += f.height - resized.height;
+      }
+      g.last = newElementWith(cover, {
+        ...imageCoverRectToScene(resized, d.coverRect),
+        customData: { ...d, freeFrame: resized },
+      });
+      movingRollers.add(api);
+      change(cover, g.last, true);
+      return;
+    }
     const frame = g.handle ? f : { ...f, x: f.x + dx, y: f.y + dy };
     const { rect, open } = g.handle
       ? snapCover(d.coverRect, g.handle, dx / f.width, dy / f.height, 20 / z / f.width, 20 / z / f.height)
@@ -451,7 +480,9 @@ export function CoverTool({
     if (armed) {
       if (preview.current) preview.current.hidden = true;
       if (g.moved) {
-        const r = box(g.start, viewportCoordsToSceneCoords(e, state));
+        const point = viewportCoordsToSceneCoords(e, state);
+        const r = box(g.start, point);
+        const side = freeRollerEdge(point.x - g.start.x, point.y - g.start.y);
         if (r.width * z < 20 || r.height * z < 20) return;
         const [region] = convertToExcalidrawElements([
           {
@@ -459,11 +490,18 @@ export function CoverTool({
             ...r,
             roughness: 0,
             roundness: null,
-            strokeWidth: 1,
-            strokeColor: "#255e54",
-            backgroundColor: "#255e54",
+            strokeWidth: 0,
+            strokeColor: "transparent",
+            backgroundColor: rollerColors[controls.finishStyle.color],
             fillStyle: "solid",
-            customData: { role: "image-cover", freeFrame: r, coverRect: initialImageCoverRect, coverEdge: "right" },
+            customData: {
+              role: "image-cover",
+              freeFrame: r,
+              coverRect: initialImageCoverRect,
+              coverEdge: side,
+              roller: 1,
+              finish: controls.finishStyle,
+            },
           },
         ]);
         pick(region.id);
@@ -475,16 +513,17 @@ export function CoverTool({
       } else if (g.target) {
         const existing = coverFor(g.target);
         if (existing) toggle(existing);
-        else if (g.target.type === "image") {
+        else {
           const customData = rememberImageCover(g.target.customData, initialImageCoverRect,
             rollerEdge(g.target, g.start), initialImageCoverRect, 1, controls.finishStyle);
           change(g.target, newElementWith(g.target, { customData }));
-        } else toggleCanvasCover(g.target.id);
+        }
       } else return;
       focus(null);
-      done(true, g.moved || g.target?.type === "image");
+      done(true, true);
     } else if (g.original) {
-      if (!g.moved && !g.handle) toggle(g.original);
+      if (g.original.customData?.roller === 1) movingRollers.delete(api);
+      if (!g.moved && !g.handle && g.original.customData?.roller !== 1) toggle(g.original);
       else if (g.snap) toggleCanvasCover(g.original.id, { reveal: true, snapStart: g.original });
       else if (g.last && g.original.customData?.freeFrame)
         commitCanvasGesture(api, [g.original], api.getSceneElements(), empty);
@@ -493,6 +532,7 @@ export function CoverTool({
   function cancel() {
     const g = gesture.current;
     gesture.current = null;
+    if (g?.original?.customData?.roller === 1) movingRollers.delete(api);
     if (g?.original?.customData?.freeFrame && g.last) change(g.last, g.original, true);
     if (preview.current) preview.current.hidden = true;
     focus(null);
@@ -549,7 +589,7 @@ export function CoverTool({
         if (event.detail !== 0) return;
         const node = event.target as HTMLElement;
         const e = byId().get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
-        if (e && node.matches(".cover-face")) toggle(e);
+        if (e && node.matches(".cover-face")) e.customData?.roller === 1 ? pick(e.id) : toggle(e);
       }}
       onContextMenu={(event) => {
         const e = byId().get((event.target as HTMLElement).closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
@@ -557,7 +597,7 @@ export function CoverTool({
       }}
       onPointerLeave={() => focus(null)}
     >
-      {armed && candidate?.type === "image" && !recallImageCover(candidate) ? (
+      {armed && candidate && !recallImageCover(candidate) && !candidate.customData?.freeFrame ? (
         <RollerPreview image={candidate} edge={edge} style={position(candidate)} zoom={z} finish={controls.finishStyle}/>
       ) : armed && candidate && (
         <div
@@ -572,10 +612,62 @@ export function CoverTool({
       {all.map((e) => {
           const d = e.customData;
           const mem = recallImageCover(e);
-          if (e.type === "image") {
-            const mask = rollerMasks.get(e.id);
-            if (mem?.roller || mask) return <ImageRoller interactive={active && !armed} key={e.id} api={api} image={e} cover={mask ?? null}
-              edge={mem?.edge ?? mask!.customData!.coverEdge} style={position(e)} finish={mem?.finish ?? mask?.customData?.finish} toggle={toggleCanvasCover} />;
+          if (d?.freeFrame && d.roller === 1) {
+            const open = d.role === "free-tab";
+            const frame = d.freeFrame;
+            return (
+              <Fragment key={e.id}>
+                {active && !armed && !open && (
+                  <div
+                    className={"cover-hit free roller-area" + (current?.id === e.id ? " hot" : "")}
+                    data-cover-id={e.id}
+                    style={position(frame)}
+                  >
+                    <button
+                      className="cover-face"
+                      aria-label={t("Rollo auswählen")}
+                      style={{
+                        left: d.coverRect.x * 100 + "%",
+                        top: d.coverRect.y * 100 + "%",
+                        width: d.coverRect.width * 100 + "%",
+                        height: d.coverRect.height * 100 + "%",
+                      }}
+                    />
+                  </div>
+                )}
+                <ImageRoller
+                  interactive={active && !armed}
+                  api={api}
+                  image={e}
+                  cover={open ? null : e}
+                  edge={d.coverEdge}
+                  style={position(frame)}
+                  finish={d.finish}
+                  toggle={toggleCanvasCover}
+                />
+                {current?.id === e.id && !open && (
+                  <div className="cover-hit hot roller-corners" data-cover-id={e.id} style={position(frame)}>
+                    <Grips cornersOnly />
+                  </div>
+                )}
+              </Fragment>
+            );
+          }
+          const mask = rollerMasks.get(e.id);
+          if (mem?.roller || mask) {
+            return (
+              <ImageRoller
+                interactive={active && !armed}
+                key={e.id}
+                api={api}
+                image={e}
+                cover={mask ?? null}
+                edge={mem?.edge ?? mask!.customData!.coverEdge}
+                style={position(e)}
+                finish={mem?.finish ?? mask?.customData?.finish}
+                toggle={toggleCanvasCover}
+              />
+            );
           }
           if (!active || armed || d?.roller === 1) return null;
           if (mem || d?.role === "free-tab") {

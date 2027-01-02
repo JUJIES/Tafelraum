@@ -263,7 +263,7 @@ export function JadeLayer({
       // Empty boards and ordinary ink need neither layout nor a scene index.
       // Keep the removal pass for the last cover (including its reveal).
       if (!nodes.size && !scene.some(e => !e.isDeleted && e.opacity !== 0
-        && (projected ? projected[e.id] : e.customData?.role === "image-cover" || recallImageCover(e)?.roller))) return;
+        && (projected ? projected[e.id] : e.customData?.role === "image-cover" || e.customData?.roller === 1 || recallImageCover(e)?.roller))) return;
       const state = api.getAppState(), z = state.zoom.value;
       const seen = new Set<string>();
       // Like CoverTool, the mask occupies the same inset as the engine.
@@ -274,37 +274,90 @@ export function JadeLayer({
       for (const e of scene) {
         if (e.isDeleted || e.opacity === 0) continue;
         let a = projected?.[e.id];
-        const memory = !projected && e.type === "image" ? recallImageCover(e) : null;
+        const memory = !projected ? recallImageCover(e) : null;
+        const tab = !projected && e.customData?.role === "free-tab" && e.customData.roller === 1;
+        const open = !!memory?.roller || tab;
         const roller = projected ? a?.roller : e.customData?.roller === 1 && e.customData.role === "image-cover";
-        if (roller || memory?.roller) {
-          const anchor = projected ? a : roller ? jadeAnchor(e, scene, indexed?.get(e.customData?.imageId)) : undefined;
+        if (roller || open) {
+          const anchor = projected
+            ? a
+            : roller || tab
+              ? jadeAnchor(e, scene, indexed?.get(e.customData?.imageId))
+              : undefined;
           const edge = memory?.edge ?? anchor?.direction;
           const finish = memory?.finish ?? anchor?.finish;
           if (!edge || !finish) continue;
-          const width = anchor?.width ?? e.width, height = anchor?.height ?? e.height;
+          const width = anchor?.width ?? e.width,
+            height = anchor?.height ?? e.height;
           // A new projected anchor can arrive one paint before the matching
           // native rectangle. Derive the mount from the displayed edge.
-          const dx = (width-e.width)/2 * (edge==="right"?-1:1);
-          const dy = (height-e.height)/2 * (edge==="bottom"?-1:1);
-          const centre = sceneCoordsToViewportCoords({
-            sceneX: e.x + e.width/2 + dx*Math.cos(e.angle) - dy*Math.sin(e.angle),
-            sceneY: e.y + e.height/2 + dx*Math.sin(e.angle) + dy*Math.cos(e.angle),
-          },state);
-          const id = projected ? e.id : "roller:" + (memory ? e.id : e.customData?.imageId);
+          const clipped = anchor?.clippedLength !== undefined;
+          const polygon = clipped && e.type === "line" ? coverPolygonBounds(e.points) : null;
+          const dx =
+            clipped || tab
+              ? anchor!.left + (width - e.width) / 2
+              : ((width - e.width) / 2) * (edge === "right" ? -1 : 1);
+          const dy =
+            clipped || tab
+              ? anchor!.top + (height - e.height) / 2
+              : ((height - e.height) / 2) * (edge === "bottom" ? -1 : 1);
+          const centre = sceneCoordsToViewportCoords(
+            {
+              sceneX: e.x + (polygon?.x ?? 0) + e.width / 2 + dx * Math.cos(e.angle) - dy * Math.sin(e.angle),
+              sceneY: e.y + (polygon?.y ?? 0) + e.height / 2 + dx * Math.sin(e.angle) + dy * Math.cos(e.angle),
+            },
+            state,
+          );
+          const id = "roller:" + (projected || open || anchor?.free ? e.id : e.customData?.imageId);
           seen.add(id);
           let node = nodes.get(id);
           if (!node) {
             node = document.createElement("div");
-            nodes.set(id,node);
-            rollers.set(id,createRoller(node));
+            nodes.set(id, node);
+            rollers.set(id, createRoller(node));
             layer.append(node);
           }
-          const kind = memory ? "roller-open" : "jade-mask roller-cloth";
+          if (clipped) {
+            // Clip the original moving sheet. The edge of the material is not a new axle.
+            const corners = polygon?.points ?? [
+              [0, 0],
+              [e.width, 0],
+              [e.width, e.height],
+              [0, e.height],
+            ];
+            node.style.clipPath =
+              "polygon(" + corners.map(([x, y]) => x - anchor!.left + "px " + (y - anchor!.top) + "px").join(",") + ")";
+          } else node.style.clipPath = "";
+          if (anchor?.free) node.style.zIndex = "2";
+          const kind = open
+            ? "roller-open"
+            : "jade-mask roller-cloth" + (projected && anchor?.free ? " room-free-roller" : "");
           if (node.className !== kind) node.className = kind;
-          if(node.dataset.direction!==edge) node.dataset.direction = edge;
-          Object.assign(node.style,{position:"absolute",left:"0",top:"0",width:width+"px",height:height+"px",
-            transform:"translate("+(centre.x-state.offsetLeft)+"px,"+(centre.y-state.offsetTop)+"px) translate(-50%,-50%) rotate("+e.angle+"rad) scale("+z+")"});
-          rollers.get(id)!(width,height,edge,memory ? 0 : edge==="left"||edge==="right"?e.width:e.height,finish);
+          if (node.dataset.direction !== edge) node.dataset.direction = edge;
+          Object.assign(node.style, {
+            position: "absolute",
+            left: "0",
+            top: "0",
+            width: width + "px",
+            height: height + "px",
+            transform:
+              "translate(" +
+              (centre.x - state.offsetLeft) +
+              "px," +
+              (centre.y - state.offsetTop) +
+              "px) translate(-50%,-50%) rotate(" +
+              e.angle +
+              "rad) scale(" +
+              z +
+              ")",
+          });
+          rollers.get(id)!(
+            width,
+            height,
+            edge,
+            open ? 0 : (anchor?.clippedLength ?? (edge === "left" || edge === "right" ? e.width : e.height)),
+            finish,
+          );
           continue;
         }
         if (!projected) {
