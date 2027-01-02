@@ -59,14 +59,15 @@ function paintShadow(
   ctx.globalCompositeOperation = "source-over";
 }
 
-export const ShapeShadow = memo(function ShapeShadow({ frame, above, originX, originY, theme, maskRef }: {
+export const ShapeShadow = memo(function ShapeShadow({ frame, above, originX, originY, theme, maskRef, zooming }: {
+  zooming: boolean;
   above?: ShapeShadowFrame[];
   maskRef: RefObject<HTMLCanvasElement | null>;
   frame: ShapeShadowFrame; originX: number; originY: number; theme: CanvasTheme;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const last = useRef<ShadowPaint | null>(null);
-  const paint = shadowPaint(frame, above);
+  const paint = shadowPaint(frame, above, zooming);
   useLayoutEffect(() => {
     if (!canvas.current || !paint) {
       last.current = null;
@@ -77,16 +78,16 @@ export const ShapeShadow = memo(function ShapeShadow({ frame, above, originX, or
     maskRef.current ??= document.createElement("canvas");
     paintShadow(canvas.current, maskRef.current, x, y, raster.scale, frame);
     last.current = paint;
-    if (!above) return;
+    if (!paint.above) return;
     const ctx = canvas.current.getContext("2d")!;
     ctx.save();
     ctx.scale(raster.scale, raster.scale);
     ctx.translate(frame.width / 2 - x, frame.height / 2 - y);
     ctx.rotate(-frame.angle);
     ctx.translate(-frame.centerX, -frame.centerY);
-    for (const front of above) cutShadow(ctx, front);
+    for (const front of paint.above) cutShadow(ctx, front);
     ctx.restore();
-  }, [paint, frame, above, maskRef]);
+  }, [paint, frame, maskRef]);
   if (!paint) return null;
   const { x, y, raster } = paint;
   const { width: shapeWidth, height: shapeHeight } = frame;

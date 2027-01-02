@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2027-01-02 · Zoomed shape stacks
+
+Keep the existing per-shape blur and cutout order. Crop the working area
+during zoom because the next scale invalidates pan tiles. Restore the
+wider tiles for panning. Verify that a stack stays in view throughout
+the benchmark, including its final scale. See the
+[shadow rendering notes](../ENGINE_LAB.md#native-basic-shapes).
+
 ## 2027-01-02 · Shape shadow reuse
 
 Reuse each mounted shadow during shared translations and omit clear

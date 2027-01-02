@@ -143,7 +143,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
       </div> : shapeShadowFrames.map(frame => {
         const above = occluders?.get(frame);
         if (!frame.mask && !above) return rectangleShadow(frame, originX, originY, theme);
-        return <ShapeShadow above={above} maskRef={shadowMask} key={frame.elementId} frame={frame} originX={originX} originY={originY} theme={theme}/>;
+        return <ShapeShadow zooming={!!shapeShadows.zooming} above={above} maskRef={shadowMask} key={frame.elementId} frame={frame} originX={originX} originY={originY} theme={theme}/>;
       })}
     </div>
   );

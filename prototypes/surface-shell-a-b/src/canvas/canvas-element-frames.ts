@@ -156,7 +156,7 @@ export function sameShapeShadowFrames(previous: readonly ShapeShadowFrame[], nex
       || (usesFullShadowRegion(frame) && usesFullShadowRegion(next[index]))));
 }
 
-export type ShapeShadows = ShadowLayers & { frames: ShapeShadowFrame[]; transform: ShadowTransform | null };
+export type ShapeShadows = ShadowLayers & { zooming?: boolean; frames: ShapeShadowFrame[]; transform: ShadowTransform | null };
 
 export function updateShapeShadows(
   previous: ShapeShadows, frames: ShapeShadowFrame[], motion: "zoom" | "pan" | null,
@@ -164,9 +164,11 @@ export function updateShapeShadows(
   frames = retainShadowGroup(previous.frames, frames);
   const sameViewport = (!previous.batch && !previous.occluders) || (previous.frames[0].viewportWidth === frames[0]?.viewportWidth
     && previous.frames[0].viewportHeight === frames[0]?.viewportHeight);
-  if (!previous.transform && sameViewport && sameShapeShadowFrames(previous.frames, frames)) return previous;
+  const zooming = motion === "zoom";
+  const sameClip = !previous.occluders || previous.zooming === zooming;
+  if (!previous.transform && sameClip && sameViewport && sameShapeShadowFrames(previous.frames, frames)) return previous;
   const layers = planShadowLayers(frames, isWebKitCanvas());
-  if (layers) return { frames, transform: null, ...layers };
+  if (layers) return { frames, zooming: !!layers.occluders && zooming, transform: null, ...layers };
   const transform = motion && !previous.batch && !previous.occluders && rectangleShadowTransform(previous.frames, frames, motion);
   if (transform) return { frames: previous.frames, transform };
   return { frames, transform: null };

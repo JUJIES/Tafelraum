@@ -188,6 +188,34 @@ try {
       if (document.querySelectorAll('canvas.shape-shadow-frame').length !== 1) throw Error('Covered shadow still allocated');
       await reset([small,{...cover,opacity:65,version:2}]);
       if (document.querySelectorAll('canvas.shape-shadow-frame').length !== 2) throw Error('Covered shadow did not return');
+      // The wheel anchor in a synthetic event can move a stack offscreen.
+      // Keep these edges in the viewport for every step and check the same
+      // camera once more when the wider pan tiles return.
+      await reset(Array.from({length:10}, (_,i) => ({
+        ...make(types[i%3],i),x:9+i*1.6,y:-90+i%3*3,width:320+i%4*3,
+      })));
+      const stackMasks = () => [...document.querySelectorAll('canvas.shape-shadow-frame')];
+      const pixels = () => stackMasks().reduce((sum,c) => sum + c.width*c.height, 0);
+      const samples = [];
+      for (const zoom of [2,4,6,8,12,16,20]) {
+        api.updateScene({appState:{zoom:{value:zoom},shouldCacheIgnoreZoom:true}});
+        await frame(); await frame();
+        if (stackMasks().length !== 10) throw Error('Zoom stack lost a visible edge at '+zoom);
+        samples.push(pixels());
+      }
+      const readEdge = () => {
+        const c = stackMasks()[0], box = c.getBoundingClientRect();
+        // x = (9 - 7/2) * 20 - 4, just outside the rear rectangle.
+        return c.getContext('2d').getImageData(
+          Math.floor((bounds.left+106-box.left)*c.width/box.width),
+          Math.floor((bounds.top+200-box.top)*c.height/box.height),1,1
+        ).data[3];
+      };
+      const previewAlpha = readEdge();
+      api.updateScene({appState:{shouldCacheIgnoreZoom:false}});
+      await frame(); await frame();
+      if (previewAlpha < 3 || Math.abs(previewAlpha-readEdge()) > 2) throw Error('Stack shadow shifted on settle');
+      if (samples.at(-1) >= pixels()) throw Error('Zoom did not trim the pan tiles');
       return {paths,timings,images};
     });
     console.log(JSON.stringify({engine,mode,paths:data.paths,timings:data.timings}));

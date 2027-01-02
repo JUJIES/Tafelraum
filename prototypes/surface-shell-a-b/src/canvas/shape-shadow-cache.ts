@@ -44,29 +44,70 @@ function inside(frame: ShapeShadowFrame, x: number, y: number) {
   return probe.isPointInPath(frame.mask.path, (x - half) / frame.mask.zoom, (y - half) / frame.mask.zoom);
 }
 
-// Only skip an entire layer when the padded raster fits in the solid
-// central strip of an opaque rectangle. Rounded corners stay conservative.
-function covered(frame: ShapeShadowFrame, x: number, y: number, width: number, height: number, front: ShapeShadowFrame) {
-  if (frame.angle || front.angle || front.shapeType !== "rectangle" || front.opacity !== 1
-    || !/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(front.fillColor)) return false;
-  const dx = Math.abs(frame.centerX - frame.width / 2 + x + width / 2 - front.centerX);
-  const dy = Math.abs(frame.centerY - frame.height / 2 + y + height / 2 - front.centerY);
-  const insetX = (front.width - width) / 2 - dx;
-  const insetY = (front.height - height) / 2 - dy;
-  return Math.min(insetX, insetY) > front.strokeWidth / 2 + 2
-    && Math.max(insetX, insetY) > Math.max(front.cornerRadius, Math.min(front.width, front.height) / 4 + front.strokeWidth / 2) + 2;
+// Crop only where a solid foreground rectangle spans the remaining
+// viewport. Stay inside its straight sides and leave room for sampling.
+function visibleBox(above: readonly ShapeShadowFrame[], left: number, top: number, right: number, bottom: number) {
+  const cuts: ShapeShadowFrame[] = [];
+  for (const front of above) {
+    // A previous cutout can make a later one redundant. Keep the cutout
+    // responsible for shrinking the box, including its antialiased edge.
+    if (!front.angle && (front.centerX + front.width / 2 < left - 3 || front.centerX - front.width / 2 > right + 3
+      || front.centerY + front.height / 2 < top - 3 || front.centerY - front.height / 2 > bottom + 3)) continue;
+    cuts.push(front);
+    if (front.angle || front.shapeType !== "rectangle" || front.opacity !== 1
+      || !/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(front.fillColor)) continue;
+    const inset = front.strokeWidth / 2 + 3;
+    const l = front.centerX - front.width / 2 + inset, r = front.centerX + front.width / 2 - inset;
+    const t = front.centerY - front.height / 2 + inset, b = front.centerY + front.height / 2 - inset;
+    const radius = Math.max(front.cornerRadius, Math.min(front.width, front.height) / 4);
+    if (t <= top && b >= bottom) {
+      const pad = t + radius <= top && b - radius >= bottom ? 0 : radius;
+      if (r - pad >= right) right = Math.min(right, l + pad);
+      if (l + pad <= left) left = Math.max(left, r - pad);
+    }
+    if (l <= left && r >= right) {
+      const pad = l + radius <= left && r - radius >= right ? 0 : radius;
+      if (b - pad >= bottom) bottom = Math.min(bottom, t + pad);
+      if (t + pad <= top) top = Math.max(top, b - pad);
+    }
+  }
+  return { left, top, right, bottom, cuts };
 }
 
-export function shadowPaint(frame: ShapeShadowFrame, above?: readonly ShapeShadowFrame[]): ShadowPaint | null {
+export function shadowPaint(frame: ShapeShadowFrame, above?: readonly ShapeShadowFrame[], zooming = false): ShadowPaint | null {
   const region = shapeShadowRegion(frame, { width: frame.viewportWidth, height: frame.viewportHeight }, 192);
   if (!region.width || !region.height) return null;
   const raster = shadowRaster(Math.ceil(region.width), Math.ceil(region.height), "single");
   let { x, y } = region;
+  // Zoom invalidates pan overscan. Trim in aligned blocks only if moving
+  // a block also moves a whole number of CSS pixels. Fractional
+  // placement can resample the antialiased edge differently on settle.
+  const block = 32;
+  const tight = zooming && !frame.angle && Number.isInteger(block / raster.scale);
+  const step = tight ? block : 96;
+  if (above && !frame.angle) {
+    const ox = frame.centerX - frame.width / 2 + x, oy = frame.centerY - frame.height / 2 + y;
+    const scale = raster.scale;
+    const endX = ox + raster.width / scale, endY = oy + raster.height / scale;
+    const box = tight
+      ? visibleBox(above, Math.max(0, ox), Math.max(0, oy), Math.min(frame.viewportWidth, endX), Math.min(frame.viewportHeight, endY))
+      : visibleBox(above, ox, oy, endX, endY);
+    if (box.left >= box.right || box.top >= box.bottom) return null;
+    above = box.cuts.length ? box.cuts : undefined;
+    if (tight) {
+      const trim = (d: number) => Math.max(0, Math.floor((d - shadowPad) * scale / step) * step);
+      const dx = trim(box.left - ox), dy = trim(box.top - oy);
+      raster.width -= dx + trim(endX - box.right);
+      raster.height -= dy + trim(endY - box.bottom);
+      x += dx / scale;
+      y += dy / scale;
+    }
+  }
   // Keep the original sampling scale and pixel phase. In a close-up often
   // only one edge is visible. Trim the clear interior in whole raster pixels,
   // leaving the full blur support on both sides of any visible contour.
   if (frame.mask && Math.max(region.width, region.height) > 512) {
-    const right = x + region.width, bottom = y + region.height;
+    const right = x + raster.width / raster.scale, bottom = y + raster.height / raster.scale;
     const tl = inside(frame, x, y), tr = inside(frame, right, y);
     const bl = inside(frame, x, bottom), br = inside(frame, right, bottom);
     if (tl && tr && bl && br) return null;
@@ -75,7 +116,6 @@ export function shadowPaint(frame: ShapeShadowFrame, above?: readonly ShapeShado
       const axis = horizontal ? "width" : "height";
       const fromStart = horizontal ? tl && bl : tl && tr;
       const start = horizontal ? x : y;
-      const step = 96;
       let low = 0, high = Math.ceil(raster[axis] / step);
       while (low + 1 < high) {
         const mid = Math.floor((low + high) / 2);
@@ -92,6 +132,5 @@ export function shadowPaint(frame: ShapeShadowFrame, above?: readonly ShapeShado
       if (fromStart && !horizontal) y += low * step / raster.scale;
     }
   }
-  if (above?.some(front => covered(frame, x, y, raster.width / raster.scale, raster.height / raster.scale, front))) return null;
   return { frame, above, x, y, raster };
 }

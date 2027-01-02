@@ -43,3 +43,56 @@ test("only a solid interior covering the complete padded shadow can suppress it"
     { shapeType: "ellipse" as const }, { centerX: 565, centerY: 390 },
   ]) assert.ok(shadowPaint(back, [{ ...cover, ...change }]));
 });
+
+test("zoom clips only behind a solid spanning edge and keeps the original sampling grid", () => {
+  const box = { ...back, viewportWidth: 1450, centerX: 950, centerY: 400, width: 1800, height: 1400 };
+  const wall = { ...front, centerX: 1200, centerY: 400, width: 1600, height: 2000 };
+  const hidden = { ...front, centerX: 620 };
+  const pan = shadowPaint(box, [wall, hidden])!;
+  const zoom = shadowPaint(box, [wall, hidden], true)!;
+  assert.ok(zoom.raster.width < pan.raster.width);
+  assert.equal(zoom.raster.scale, pan.raster.scale);
+  assert.ok(Number.isInteger((zoom.y - pan.y) * zoom.raster.scale));
+  assert.deepEqual(zoom.above, [wall]);
+  assert.ok(!sameShadowPaint(zoom, pan));
+  for (const change of [
+    { opacity: .8 }, { fillColor: "#ffffff66" }, { angle: .01 },
+    { height: 810 }, { shapeType: "ellipse" as const },
+  ]) {
+    const partial = shadowPaint(box, [{ ...wall, ...change }, hidden], true)!;
+    assert.equal(partial.above?.length, 2);
+    assert.ok(partial.raster.width > zoom.raster.width);
+  }
+});
+
+test("clipping works from all four sides without cutting through corners", () => {
+  const box = { ...back, viewportWidth: 1450, centerX: 600, centerY: 400, width: 1500, height: 1200 };
+  const full = shadowPaint(box, [front], true)!;
+  for (const sign of [-1, 1]) {
+    const wall = { ...front, width: 3600, height: 3600 };
+    const vertical = shadowPaint(box, [{ ...wall, centerX: 600 + sign * 1800, centerY: 400 }], true)!;
+    const horizontal = shadowPaint(box, [{ ...wall, centerY: 400 + sign * 1800, centerX: 600 }], true)!;
+    assert.ok(vertical.raster.width < full.raster.width);
+    assert.ok(horizontal.raster.height < full.raster.height);
+    assert.equal(vertical.x > full.x, sign < 0);
+    assert.equal(horizontal.y > full.y, sign < 0);
+  }
+});
+
+test("fractional CSS sampling preserves the exact pan grid throughout zoom", () => {
+  const box = { ...back, centerX: 550, centerY: 400, width: 1050, height: 700 };
+  const wall = { ...front, centerX: 1200, centerY: 400, width: 1600, height: 2000 };
+  const pan = shadowPaint(box, [wall])!;
+  assert.ok(!Number.isInteger(32 / pan.raster.scale));
+  assert.deepEqual(shadowPaint(box, [wall], true), pan);
+});
+
+test("an aligned 32-pixel block can be trimmed even at fractional density", () => {
+  const box = { ...back, centerX: 950, centerY: 400, width: 1800, height: 1400 };
+  const wall = { ...front, centerX: 1200, centerY: 400, width: 1600, height: 2000 };
+  const pan = shadowPaint(box, [wall])!;
+  const zoom = shadowPaint(box, [wall], true)!;
+  assert.ok(!Number.isInteger(1 / pan.raster.scale));
+  assert.ok(zoom.raster.width < pan.raster.width);
+  assert.ok(Number.isInteger((pan.raster.width - zoom.raster.width) / zoom.raster.scale));
+});

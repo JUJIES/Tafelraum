@@ -96,8 +96,17 @@ store renderer selection in a lesson.
   translation within a tile can reuse the pixels. Unmounting releases them.
   For convex native paths, test the padded clip corners against the actual
   path and trim clear interior strips in whole raster pixels. Keep the
-  original sampling scale and blur margin. Skip an entire covered mask
-  only inside the solid central strip of an opaque, unrotated rectangle.
+  original sampling scale and blur margin. A solid unrotated rectangle
+  spanning the remaining box can exclude a strip, including the entire
+  mask. Retain the cutout that established the boundary. Translucent,
+  rotated and non-rectangular shapes still use their actual paths.
+- During an overlapping zoom, `updateShapeShadows` carries the engine's
+  zoom preview state to the individual masks. Trim unused pan overscan
+  and covered strips in 32-pixel blocks only at integral CSS distances per
+  block. Keep grids with fractional block offsets unchanged. Retain the 48 CSS px blur
+  margin. Derive scale before trimming. On settle, restore pan tiles even
+  if camera coordinates are identical. The scene canvas never uses this
+  temporary clip.
 - `shape-shadow-batch.ts` groups repeated small axis-aligned silhouettes
   on a single viewport canvas. At least 32 frames, at most eight distinct
   masks, 12 uses per mask on average, no edge above 512 px. Reuse stamps
