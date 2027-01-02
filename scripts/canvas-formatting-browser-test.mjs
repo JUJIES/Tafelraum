@@ -581,9 +581,12 @@ async function checkToolCursor(page) {
     Object.defineProperty(navigator, 'userAgent', {value:'Macintosh'});
     window.isTauri = true;
     window.cursorRestores = 0;
-    window.__TAURI_INTERNALS__ = {invoke: async command => {
-      if (command === 'restore_pan_cursor') window.cursorRestores++;
-    }};
+    window.__TAURI_INTERNALS__ = {
+      metadata: {currentWindow:{label:'main'}, currentWebview:{label:'main'}},
+      invoke: async command => {
+        if (command === 'restore_pan_cursor') window.cursorRestores++;
+      },
+    };
   });
   const restores = () => page.evaluate(() => new Promise(resolve =>
     setTimeout(() => resolve(window.cursorRestores), 0)));

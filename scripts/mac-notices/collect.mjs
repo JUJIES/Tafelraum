@@ -108,6 +108,17 @@ async function collectCargo(app, metadata, destination, add) {
   for (const pkg of metadata.packages) {
     if (!roles.has(pkg.id) || pkg.id === metadata.resolve.root) continue;
     const {name, version, license} = pkg;
+    // This first-party crate is shared with the backup lab. Only accept its
+    // checked-in manifest and the same project licence as the desktop app.
+    if (pkg.source === null && name === 'archive-container') {
+      const directory = path.join(app, 'src-tauri/src/archive-container');
+      assert.equal(pkg.manifest_path, path.join(directory, 'Cargo.toml'));
+      const projectLicense = path.resolve(app, '../../LICENSE');
+      assert.equal(path.resolve(directory, pkg.license_file), projectLicense);
+      add({ecosystem:'cargo', name, version, license:'GPL-3.0-or-later', roles:[...roles.get(pkg.id)].sort()},
+        [{file:'LICENSE', text:await readFile(projectLicense, 'utf8')}]);
+      continue;
+    }
     assert.equal(pkg.source, 'registry+https://github.com/rust-lang/crates.io-index', 'Review non-registry crate ' + name);
     const directory = path.dirname(pkg.manifest_path);
     const documents = await originals(directory);

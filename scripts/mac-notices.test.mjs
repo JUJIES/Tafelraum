@@ -9,8 +9,9 @@ import {collectMacNotices} from './mac-notices/collect.mjs';
 const hash = data => createHash('sha256').update(data).digest('hex');
 
 async function fixture(t) {
-  const app = await mkdtemp(path.join(tmpdir(), 'mac-notices-'));
-  t.after(() => rm(app,{recursive:true,force:true}));
+  const root = await mkdtemp(path.join(tmpdir(), 'mac-notices-'));
+  const app = path.join(root, "prototypes", "surface-shell-a-b");
+  t.after(() => rm(root,{recursive:true,force:true}));
   const resources = path.join(app,'stage');
   await mkdir(path.join(resources, 'runtime/licenses'), {recursive:true});
   async function file(relative, data) {
@@ -47,7 +48,7 @@ async function fixture(t) {
     {id:'app',deps:[dep('builder','build'),dep('shared'),dep('macro'),dep('dev','dev')]},
     {id:'builder',deps:[dep('shared')]}, {id:'shared',deps:[]}, {id:'macro',deps:[]}, {id:'dev',deps:[]},
   ]}};
-  return {app,file,modules,archive,run:() => collectMacNotices(app,resources,metadata),
+  return {app,file,modules,archive,metadata,run:() => collectMacNotices(app,resources,metadata),
     read:file => readFile(path.join(resources,'runtime/licenses/dependencies',file),'utf8')};
 }
 
@@ -92,4 +93,23 @@ test('a changed MPL source archive fails the lock checksum', async t => {
   const f = await fixture(t);
   await f.file(f.archive,'changed');
   await assert.rejects(f.run(),/differs from Cargo.lock/);
+});
+
+test('the in-tree backup crate includes the project licence and rejects a different manifest', async t => {
+  for (const local of [true,false]) {
+    const f = await fixture(t);
+    await f.file('../../LICENSE','Project licence');
+    const pkg = f.metadata.packages.find(p => p.name === 'builder');
+    Object.assign(pkg, {name:'archive-container', source:null, license:null, license_file:'../../../../../LICENSE'});
+    if (local) pkg.manifest_path = path.join(f.app,'src-tauri/src/archive-container/Cargo.toml');
+    if (!local) {
+      await assert.rejects(f.run(),assert.AssertionError);
+      continue;
+    }
+    await f.run();
+    const inventory = JSON.parse(await f.read('inventory.json'));
+    const row = inventory.packages.find(p => p.name === 'archive-container');
+    assert.equal(row.license,'GPL-3.0-or-later');
+    assert.deepEqual(row.documents,[{file:'LICENSE',sha256:hash('Project licence')}]);
+  }
 });

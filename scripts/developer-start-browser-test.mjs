@@ -152,7 +152,7 @@ try {
     page.once('dialog',dialog => dialog.accept());
     await page.getByRole('menuitem',{name:'Löschen',exact:true}).click();
     await lessonRow(renamed).waitFor({state:'detached'});
-    await page.getByText('Papierkorb',{exact:true}).click();
+    await page.locator('button.archive-trash').click();
     await page.getByRole('button',{name:`${renamed} wiederherstellen`,exact:true}).click();
     await lessonRow(renamed).waitFor();
     let savedCatalog;
@@ -186,7 +186,7 @@ try {
     page.once('dialog',dialog => dialog.accept());
     await page.getByRole('button',{name:'Löschen',exact:true}).click();
     await page.getByRole('button',{name:`Klassen & Kurse: ${groupName}`,exact:true}).waitFor({state:'detached'});
-    await page.getByText('Papierkorb',{exact:true}).click();
+    await page.locator('button.archive-trash').click();
     await page.getByRole('button',{name:`${groupName} wiederherstellen`,exact:true}).click();
     await page.getByRole('button',{name:`Fach in ${groupName} anlegen`,exact:true}).click();
     await page.getByRole('textbox',{name:'Name des Fachs',exact:true}).fill('Testfach');
@@ -214,7 +214,7 @@ try {
     const removedGroup = await waitForClassTrash(true);
     assert.ok(removedGroup.catalog.lessons.some(lesson=>lesson.title===groupLesson));
     await page.reload();
-    await page.getByText('Papierkorb',{exact:true}).click();
+    await page.locator('button.archive-trash').click();
     await page.getByRole('button',{name:`${groupName} wiederherstellen`,exact:true}).click();
     await lessonRow(groupLesson).waitFor();
     const restored = await waitForClassTrash(false);

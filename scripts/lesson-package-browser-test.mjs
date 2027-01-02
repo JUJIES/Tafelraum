@@ -139,7 +139,7 @@ try {
     window.isTauri = true;
     Object.defineProperty(navigator,"userAgent",{value:"Macintosh",configurable:true});
     window.shareCalls = [];
-    window.__TAURI_INTERNALS__ = {invoke:async (cmd,args)=>{
+    window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label:"main"},currentWebview:{label:"main"}},invoke:async (cmd,args)=>{
       if(cmd!=="share_lesson_package") throw new Error(cmd);
       window.shareCalls.push(args);
       if(window.shareCalls.length===2) throw "Unavailable";
@@ -566,6 +566,8 @@ try {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
     window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:"main"},currentWebview:{label:"main"}},
       transformCallback:()=>1,unregisterCallback(){},invoke:async (cmd,args)=>{
+        if(cmd==="plugin:window|inner_size")return {width:innerWidth*devicePixelRatio,height:innerHeight*devicePixelRatio};
+        if(cmd==="plugin:window|scale_factor")return devicePixelRatio;
         if(cmd==="plugin:event|listen" && args.event==="lesson-open") throw "unavailable";
         if(cmd==="next_opened_lesson"){
           if(++window.reads<=3) return {nativeId:window.reads,size:200000000};

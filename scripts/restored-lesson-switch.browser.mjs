@@ -65,7 +65,7 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
       await page.getByRole('heading', {name:'Erster Unterricht',exact:true}).waitFor();
       assert.ok(requests.every(([url, method]) => url === sourceBoard && method === 'GET'));
       const restore = page.getByRole('button', {name:target.title + ' wiederherstellen',exact:true});
-      if (!await restore.isVisible()) await page.locator('.archive-trash summary').click();
+      if (!await restore.isVisible()) await page.locator('button.archive-trash').click();
       await Promise.all([confirmedTrash(false), restore.click()]);
       return;
     }

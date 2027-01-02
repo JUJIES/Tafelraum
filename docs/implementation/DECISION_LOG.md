@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2027-01-02 · Mac backup packaging for 1.1.0
+
+Keep the desktop and backup lab on the same locked ZIP implementation.
+The local archive container shares the project licence. Validate its exact
+manifest and licence path when collecting Mac notices. Other unreviewed
+path dependencies still fail packaging.
+
 ## 2027-01-02 · Focus overlay and lesson transfer errors
 
 Round shared focus panel edges to device pixels before calculating widths.

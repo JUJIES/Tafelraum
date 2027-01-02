@@ -27,7 +27,12 @@ const h=React.createElement,kind=new URLSearchParams(location.search).get('kind'
 const canvas=document.createElement('canvas');canvas.width=400;canvas.height=240;
 canvas.getContext('2d').fillRect(0,0,400,240);const source=canvas.toDataURL();
 const result={dataURL:source,width:400,height:240,rect:{x:0,y:0,width:1,height:1},uncertain:false};
-const anchor={left:30,right:450,top:70,bottom:90};
+function NotesFixture() {
+ const [anchor,setAnchor]=React.useState(null);
+ return h('div',{className:'toolbar-items'},
+   h('button',{onClick:event=>setAnchor({trigger:event.currentTarget,dock:'top'})},'Stundennotizen'),
+   anchor && h(LessonNotes,{lessonId:'synthetic',anchor,onClose:()=>setAnchor(null)}));
+}
 const components={
  quick:()=>h('div',{className:'image-quick-actions'},
    h(MaterialFocusButton,{label:'Fokus',position:{x:120,y:120},focused:true,onClick:noop}),
@@ -38,7 +43,7 @@ const components={
  recovery:()=>h(CanvasRecoveryDialog,{resolve:noop}),
  capture:()=>h(MobileCaptureControls,{capture:{state:{session:{title:'Synthetic lesson',connected:true,savedCount:0}},busy:false,error:null,change:async()=>true},open:true,onClose:noop,lessonId:'synthetic',lessonTitle:'Synthetic lesson'}),
  text:()=>h(TextNoteEditor,{initial:'Synthetic note',onSave:noop,onClose:noop}),
- notes:()=>h(LessonNotes,{lessonId:'synthetic',anchor,onClose:noop}),
+ notes:()=>h(NotesFixture),
  shortcuts:()=>h(ShortcutHelp),ai:()=>h(DistributionSettings),
 };
 createRoot(document.getElementById('root')).render(h('div',{className:'app-shell'},h(components[kind])));
@@ -73,6 +78,7 @@ try{
   }
   for(const theme of ['light','dark'])for(const kind of ['text','document','recovery','capture','notes','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
    await page.goto(origin+'/audit.html?kind='+kind);await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   if(kind==='notes')await page.getByRole('button',{name:'Stundennotizen',exact:true}).click();
    if(kind==='shortcuts')await page.getByRole('button',{name:'Tastenkürzel',exact:true}).click();
    if(kind==='ai')await page.getByRole('button',{name:'Medien-API',exact:true}).click();
    const dialog=page.getByRole('dialog');await dialog.waitFor();

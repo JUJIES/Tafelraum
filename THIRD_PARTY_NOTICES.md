@@ -104,4 +104,9 @@ Use the desktop lockfile for shipped versions. Direct crates age 0.13.0,
 anyhow 1.0.106, fs2 0.4.3, serde 1.0.230, serde_json 1.0.158, sha2 0.10.9
 and tempfile 3.27.0 are offered under MIT or Apache-2.0. rustix 1.1.x is
 available under Apache-2.0 WITH LLVM-exception, Apache-2.0 or MIT. unicode-normalization
-0.1.26 also requires Unicode-3.0. zip 8.6.0 uses MIT.
+0.1.26 also requires Unicode-3.0. zip 9.9.0 uses MIT.
+
+The Mac inventory includes the project licence for the local archive container.
+For crates without licence files in the registry archive, the [notice collector](scripts/mac-notices/supplemental.mjs)
+pins upstream MIT texts for age, age-core, cookie-factory, fluent-langneg and
+intl_pluralrules. It includes the Apache-2.0 terms for io_tee.
