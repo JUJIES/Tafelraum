@@ -90,6 +90,14 @@ store renderer selection in a lesson.
   A covered CSS box needs a canvas mask. Disjoint boxes retain CSS.
   At high zoom, skip the cutout if the foreground stays inside the
   already clear interior of an axis-aligned rectangle in the viewport.
+- `shape-shadow-cache.ts` compares each mounted canvas with its last
+  paint. Reuse requires the same local raster, silhouette and relative
+  cutouts (including path identity, rotation, fill and opacity). A shared
+  translation within a tile can reuse the pixels. Unmounting releases them.
+  For convex native paths, test the padded clip corners against the actual
+  path and trim clear interior strips in whole raster pixels. Keep the
+  original sampling scale and blur margin. Skip an entire covered mask
+  only inside the solid central strip of an opaque, unrotated rectangle.
 - `shape-shadow-batch.ts` groups repeated small axis-aligned silhouettes
   on a single viewport canvas. At least 32 frames, at most eight distinct
   masks, 12 uses per mask on average, no edge above 512 px. Reuse stamps

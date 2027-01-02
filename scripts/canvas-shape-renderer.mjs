@@ -169,6 +169,25 @@ try {
       }));
       const [batchLeft,batchRight] = await probe([...fillers,ellipse,rectangle]);
       if (batchLeft > 1 || batchRight < 5) throw Error('Batch lost scene order: '+[batchLeft,batchRight]);
+      // Exercise the real path query and clip at a magnification where
+      // only the left edge of the rectangle is visible.
+      await reset([{...rectangle,x:12,y:-90}]);
+      api.updateScene({appState:{zoom:{value:20}}});
+      await wait(350);
+      const edge = document.querySelector('canvas.shape-shadow-frame');
+      if (!edge || edge.getBoundingClientRect().width >= bounds.width) throw Error('Clear interior was not trimmed');
+      const edgeBox = edge.getBoundingClientRect();
+      const sample = edge.getContext('2d').getImageData(
+        Math.floor((bounds.left+166-edgeBox.left)*edge.width/edgeBox.width),
+        Math.floor((bounds.top+200-edgeBox.top)*edge.height/edgeBox.height),1,1
+      ).data[3];
+      if (sample < 3) throw Error('Visible shadow lost after trimming');
+      const small = {...rectangle,x:230,y:120};
+      const cover = {...make('rectangle',2),x:15,y:12,width:810,height:476};
+      await reset([small,cover]);
+      if (document.querySelectorAll('canvas.shape-shadow-frame').length !== 1) throw Error('Covered shadow still allocated');
+      await reset([small,{...cover,opacity:65,version:2}]);
+      if (document.querySelectorAll('canvas.shape-shadow-frame').length !== 2) throw Error('Covered shadow did not return');
       return {paths,timings,images};
     });
     console.log(JSON.stringify({engine,mode,paths:data.paths,timings:data.timings}));

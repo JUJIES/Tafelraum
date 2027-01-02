@@ -2,7 +2,8 @@ import { memo, useLayoutEffect, useRef, type RefObject } from "react";
 import type { ShapeShadowFrame } from "./canvas-element-frames";
 import type { CanvasTheme } from "./canvas-port";
 import { shadowPad, type ShadowBatch } from "./shape-shadow-batch";
-import { shadowRaster, shapeShadowRegion } from "./shape-shadow-region";
+import { sameShadowPaint, shadowPaint, type ShadowPaint } from "./shape-shadow-cache";
+import { shadowRaster } from "./shape-shadow-region";
 
 // Local origin is the top left of the outer stroke. The same geometry
 // supplies the blur mask and hides earlier shadows under a later shape.
@@ -64,30 +65,32 @@ export const ShapeShadow = memo(function ShapeShadow({ frame, above, originX, or
   frame: ShapeShadowFrame; originX: number; originY: number; theme: CanvasTheme;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const region = shapeShadowRegion(frame, { width: frame.viewportWidth, height: frame.viewportHeight }, 192);
-  const { x, y } = region;
-  const { width: shapeWidth, height: shapeHeight, strokeWidth, mask } = frame;
-  const raster = shadowRaster(Math.ceil(region.width), Math.ceil(region.height), "single");
-  // Convert the rounded backing store back to CSS units. Otherwise the
-  // browser stretches the mask by a fraction of a pixel along each axis.
-  const width = raster.width / raster.scale, height = raster.height / raster.scale;
+  const last = useRef<ShadowPaint | null>(null);
+  const paint = shadowPaint(frame, above);
   useLayoutEffect(() => {
-    if (!canvas.current) return;
+    if (!canvas.current || !paint) {
+      last.current = null;
+      return;
+    }
+    if (sameShadowPaint(last.current, paint)) return;
+    const { x, y, raster } = paint;
     maskRef.current ??= document.createElement("canvas");
     paintShadow(canvas.current, maskRef.current, x, y, raster.scale, frame);
+    last.current = paint;
     if (!above) return;
-    // The bitmap is in the caster’s local axes. Move back into viewport
-    // coordinates before cutting each higher shape out of this shadow.
     const ctx = canvas.current.getContext("2d")!;
     ctx.save();
     ctx.scale(raster.scale, raster.scale);
-    ctx.translate(shapeWidth / 2 - x, shapeHeight / 2 - y);
+    ctx.translate(frame.width / 2 - x, frame.height / 2 - y);
     ctx.rotate(-frame.angle);
     ctx.translate(-frame.centerX, -frame.centerY);
     for (const front of above) cutShadow(ctx, front);
     ctx.restore();
-  }, [maskRef, x, y, width, height, raster.scale, shapeWidth, shapeHeight, strokeWidth, mask?.path, mask?.zoom, above, frame.cornerRadius]);
-  if (!width || !height) return null;
+  }, [paint, frame, above, maskRef]);
+  if (!paint) return null;
+  const { x, y, raster } = paint;
+  const { width: shapeWidth, height: shapeHeight } = frame;
+  const width = raster.width / raster.scale, height = raster.height / raster.scale;
   const dx = x + width / 2 - shapeWidth / 2;
   const dy = y + height / 2 - shapeHeight / 2;
   const c = Math.cos(frame.angle), sn = Math.sin(frame.angle);

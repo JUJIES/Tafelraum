@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2027-01-02 · Shape shadow reuse
+
+Reuse each mounted shadow during shared translations and omit clear
+interiors at high zoom. Keep blur, stroke sampling and layer order unchanged.
+The cache lives only for the lifetime of the canvas. See the
+[reuse conditions](../ENGINE_LAB.md#native-basic-shapes).
+
 ## 2027-01-02 · Overlapping shapes
 
 Respect the order of filled shapes in the teacher's shadow overlay.
