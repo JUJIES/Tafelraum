@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2027-01-02 · Shape annotation order
+
+Native annotation groups define ownership but do not determine paint order.
+During scene preparation and stroke commit, keep a marked shape, its bound
+label and its pen/marker strokes together at the shape's position. Preserve
+stroke order. Let the engine reindex displaced children. Never infer ownership
+of old ink from its current location. See `shape-annotation-order.ts` and D-179.
+
 ## 2027-01-02 · Zoomed shape stacks
 
 Keep the existing per-shape blur and cutout order. Crop the working area

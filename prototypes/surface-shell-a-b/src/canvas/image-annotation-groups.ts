@@ -1,3 +1,4 @@
+import { isShapeInkAnnotation, orderShapeAnnotations } from "./shape-annotation-order";
 import { newElementWith } from "@excalidraw/excalidraw";
 import { eraserLockStateKey, withTemporaryEraserState, withoutTemporaryEraserState } from "./eraser-policy";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
@@ -90,10 +91,6 @@ function withGroupId(element: ExcalidrawElement, groupId: string) {
     : newElementWith<ExcalidrawElement>(element, { groupIds: [...element.groupIds, groupId] });
 }
 
-function isShapeInkAnnotation(element: ExcalidrawElement) {
-  return element.type === "freedraw" || isMarkerRibbonElement(element);
-}
-
 function reconcileShapeAnnotationGroups(elements: readonly ExcalidrawElement[]) {
   // Shape groups originate on ink. Without any group (including stale ones)
   // there is no membership to propagate or clean up.
@@ -141,7 +138,8 @@ function reconcileShapeAnnotationGroups(elements: readonly ExcalidrawElement[]) 
     changed = true;
     return newElementWith<ExcalidrawElement>(element, { groupIds });
   });
-  return { changed, elements: prepared };
+  const ordered = orderShapeAnnotations(prepared, annotatedShapeIds);
+  return { changed: changed || ordered !== prepared, elements: ordered };
 }
 
 export function prepareCanvasAnnotationGroups(elements: readonly ExcalidrawElement[]) {
