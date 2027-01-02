@@ -26,3 +26,15 @@ export function rollerAxis(edge: ImageCoverEdge, angle: number) {
 }
 
 export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+const turns = { top: 0, bottom: Math.PI, left: -Math.PI / 2, right: Math.PI / 2 };
+export function rig(width: number, height: number, edge: ImageCoverEdge) {
+  const horizontal = edge === "left" || edge === "right";
+  const across = horizontal ? height : width,
+    span = horizontal ? width : height;
+  const hardware = Math.min(1, Math.max(0.58, 0.42 + Math.min(width, height) / 840));
+  const radius = (length: number, thickness: number) =>
+    Math.sqrt(36 + (thickness * Math.max(0, length)) / Math.PI) * hardware;
+  const axle = radius(span, 1.06) + 3 * hardware;
+  return { across, span, hardware, radius, axle, turn: turns[edge], horizontal };
+}

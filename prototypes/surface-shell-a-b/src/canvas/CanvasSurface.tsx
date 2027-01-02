@@ -130,7 +130,8 @@ import {
   type StoredCanvasSnapshot,
 } from "./canvas-persistence";
 import { acceptMaterialCleanupRevision, fileCanvasSaveStatus, flushFileCanvasSnapshot, loadFileCanvasSnapshot } from "../archive-file-persistence";
-import { sameCanvasElementOutsideEraser, withoutTemporaryEraserState } from "./eraser-policy";
+import { coveredInk, rollerShields } from "./roller-ink";
+import { isErasableInk, withTemporaryEraserState, sameCanvasElementOutsideEraser, withoutTemporaryEraserState } from "./eraser-policy";
 import { CanvasRecoveryDialog } from "./CanvasRecoveryDialog";
 import type { CanvasRecoveryChoice, ResolveCanvasRecovery } from "./canvas-persistence";
 import {
@@ -350,6 +351,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   archiveRemovalClipControls.current = clipControls;
   const removedArchiveMaterials = useRef<readonly MaterialRemoval[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
+  const protectedInk = useRef(new Set<string>());
   const markerEraserPointer = useRef<{
     id: number;
     point: { x: number; y: number };
@@ -1181,9 +1183,26 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         sweep.pending = undefined;
       });
     }
-    const gated = gateMarkerEraserHits(api.getSceneElements(), point, eraserRadius / state.zoom.value,
-      sweep?.point ?? point, phase === "up" ? sweep?.pending : undefined);
-    if (gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
+    const scene = api.getSceneElementsIncludingDeleted();
+    if (phase === "down") {
+      const shields = rollerShields(scene);
+      protectedInk.current.clear();
+      if (shields.length) {
+        const canonical = withoutTemporaryEraserState(scene);
+        const sheets = canonical.filter(e => !e.isDeleted && e.customData?.materialKind === "interactive-html");
+        for (const element of canonical) {
+          if (!isErasableInk(element)) continue;
+          const delta = sheets.length && element.groupIds.length
+            ? annotationScrollProjection(element, sheets, interactiveHtmlScrollOffsets.current).translation : null;
+          const visible = delta ? {...element, x:element.x + delta.x, y:element.y + delta.y} : element;
+          if (coveredInk(shields, visible)) protectedInk.current.add(element.id);
+        }
+      }
+    }
+    const prepared = phase === "down" ? withTemporaryEraserState(scene, protectedInk.current) : scene;
+    const gated = gateMarkerEraserHits(prepared, point, eraserRadius / state.zoom.value,
+      sweep?.point ?? point, phase === "up" ? sweep?.pending : undefined, protectedInk.current);
+    if (prepared !== scene || gated.changed) api.updateScene({ elements: gated.elements, captureUpdate: CaptureUpdateAction.NEVER });
   }, [api]);
 
   const handleCanvasPointerMoveCapture = useCallback((event?: ReactPointerEvent<HTMLDivElement>) => {

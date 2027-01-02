@@ -6,9 +6,9 @@ import { t } from "../i18n";
 import { prepareBoundCover, prepareFreeCover, prepareReveal } from "./canvas-cover-changes";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 import { imageCoverRectToScene, freeCoverFrame, rollerRect, type ImageCoverEdge } from "./image-cover";
-import { rig, pattern, createRoller, rollerSurfaces } from "./roller-render";
+import { pattern, createRoller, rollerSurfaces } from "./roller-render";
 import { rollerFinish, type RollerFinish } from "./roller-material";
-import { cordTravel, movingRollers, rollerAxis } from "./roller-motion";
+import { rig, cordTravel, movingRollers, rollerAxis } from "./roller-motion";
 import { createCord } from "./roller-cord";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 

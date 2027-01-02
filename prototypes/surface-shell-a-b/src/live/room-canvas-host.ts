@@ -1,3 +1,5 @@
+import { roomMaterialElements } from "./room-material-elements.ts";
+import { annotationScrollProjection } from "../canvas/annotation-move.ts";
 import { movingRollers } from "../canvas/roller-motion.ts";
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
 import type { WheelState } from '../widgets/wheel/runtime.ts';
@@ -6,6 +8,7 @@ import { canvasBackgrounds } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
+import { coveredInk, rollerShields } from "../canvas/roller-ink.ts";
 import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
@@ -736,6 +739,14 @@ export class RoomCanvasHost {
             throw new Error('Der gezeigte Ausschnitt hat sich geändert.');
           const visible=new Map(this.roomObjects.map(object=>[object.id,object]));
           const source=withoutTemporaryEraserState(api.getSceneElementsIncludingDeleted());
+          const shields=command.action==="erase"
+            ?rollerShields(roomMaterialElements(source,target.kind==="material"?target.id:undefined),undefined,false):[];
+          const htmlIds=new Set(this.roomObjects.map(object=>object.sourceId));
+          const scrollOffsets=new Map((command.htmlScroll??[]).map(entry=>{
+            if(!htmlIds.has(entry.materialId)||!source.some(element=>element.id===entry.materialId&&element.customData?.materialKind==='interactive-html'))
+              throw new Error('Das Arbeitsblatt ist nicht mehr sichtbar.');
+            return [entry.materialId,entry.offset] as const;
+          }));
           const changes=command.objects.flatMap(({id,version})=>{
             const projected=visible.get(id);
             const original=projected&&source.find(element=>element.id===projected.sourceId&&!element.isDeleted);
@@ -747,15 +758,12 @@ export class RoomCanvasHost {
               return [{original,updated:newElementWith(original,editedTextNote(original,command.text!))}];
             }
             if(command.action==='erase'){
-              if(!projected.erasable||!isErasableInk(original))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
+              const delta=shields.length&&projected.annotation?.materialId
+                ?annotationScrollProjection(original,source,scrollOffsets).translation:null;
+              const ink=delta?{...original,x:original.x+delta.x,y:original.y+delta.y}:original;
+              if(!projected.erasable||!isErasableInk(original)||coveredInk(shields,ink))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
               return [{original,updated:newElementWith(original,{isDeleted:true})}];
             }
-            const htmlIds=new Set(this.roomObjects.map(object=>object.sourceId));
-            const scrollOffsets=new Map((command.htmlScroll??[]).map(entry=>{
-              if(!htmlIds.has(entry.materialId)||!source.some(element=>element.id===entry.materialId&&element.customData?.materialKind==='interactive-html'))
-                throw new Error('Das Arbeitsblatt ist nicht mehr sichtbar.');
-              return [entry.materialId,entry.offset] as const;
-            }));
             const targets=source.filter(element=>!isMaterialAnnotationTarget(element)||htmlIds.has(element.id));
             return transformRoomAnnotation(original,source,command.geometry!,scrollOffsets,targets);
           });
@@ -795,6 +803,8 @@ export class RoomCanvasHost {
           }
           if(pending.marker===null)throw new Error('Der Strich konnte nicht übernommen werden.');
           const element=roomInkElement(command,pending.marker==='fallback'?undefined:pending.marker);
+          if(coveredInk(rollerShields(roomMaterialElements(source,material?.id),undefined,false),element))
+            throw new Error('Der Strich liegt unter einem Rollo.');
           const scrollOffsets=new Map<string,{x:number;y:number}>();
           if(material?.customData?.materialKind==='interactive-html')
             scrollOffsets.set(material.id,getInteractiveHtmlScroll(material.id));

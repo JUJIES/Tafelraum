@@ -175,6 +175,51 @@ try {
     const first=await drawn.first().boundingBox();
     assert.ok(first.width>50 && Math.abs(first.y+first.height/2-y)<2);
     assert.equal(await count(),1);
+    // A native stroke is erased as one unit. Cover just its right half,
+    // then try erasing the exposed end and starting fresh ink on the cloth.
+    const rollerId=await page.evaluate(async()=>{
+      const {api}=window.clipFixture;
+      const {convertToExcalidrawElements}=await import('/@id/@excalidraw/excalidraw');
+      const ink=api.getSceneElements().find(e=>e.type==='freedraw');
+      const frame={x:ink.x+ink.width/2,y:ink.y-70,width:170,height:140,angle:0};
+      const [mask]=convertToExcalidrawElements([{type:'rectangle',...frame,roughness:0,
+        fillStyle:'solid',backgroundColor:'#2d695c',strokeWidth:0,roundness:null,
+        customData:{role:'image-cover',roller:1,coverEdge:'left',freeFrame:frame,
+          coverRect:{x:0,y:0,width:1,height:1}}}]);
+      api.updateScene({elements:[...api.getSceneElements(),mask]});
+      return mask.id;
+    });
+    const fabric=room.locator('.roller-cloth');
+    await fabric.waitFor();
+    const sheetBox=await fabric.boundingBox();
+    const observe=await room.evaluateHandle(()=>{
+      const post=BroadcastChannel.prototype.postMessage, attempts=[];
+      BroadcastChannel.prototype.postMessage=function(message){
+        if(message.type==='ink-commit'||message.action==='erase')attempts.push(message.type);
+        return post.call(this,message);
+      };
+      return ()=>{BroadcastChannel.prototype.postMessage=post;return attempts;};
+    });
+    for(const name of ['Stift','Marker']){
+      await choose(name);
+      const px=sheetBox.x+sheetBox.width/2;
+      await input('mousePressed',px,y);
+      await input('mouseMoved',px+12,y);
+      await input('mouseReleased',px+12,y);
+    }
+    await choose('Radierer');
+    await room.mouse.click(x+4,y);
+    assert.deepEqual(await observe.evaluate(stop=>stop()),[]);
+    await observe.dispose();
+    await page.evaluate(id=>{
+      const {api}=window.clipFixture;
+      api.updateScene({elements:api.getSceneElements().filter(e=>e.id!==id)});
+    },rollerId);
+    await fabric.waitFor({state:'detached'});
+    assert.equal(await count(),1);
+    assert.equal(await page.evaluate(markerCount),0);
+    await choose('Stift');
+    console.log('Room blocks new ink and preserves partly covered strokes');
     // AppKit sends a mouse contact to the Room view. Device loss has no pointerup.
     await room.mouse.move(x,y+30);
     await room.mouse.down();

@@ -931,6 +931,7 @@
   "Das Objekt konnte nicht bearbeitet werden.": "Could not edit the object.",
   "Das Material ist nicht mehr auf der Fläche.": "The material is no longer on the canvas.",
   "Der Strich liegt außerhalb des gezeigten Bereichs.": "The stroke is outside the displayed area.",
+  "Der Strich liegt unter einem Rollo.": "The stroke is behind a roller blind.",
   "Der Strich konnte nicht übernommen werden.": "Could not apply the stroke.",
   "Der gezeigte Clip wurde entfernt.": "The displayed clip was removed.",
   "Das gezeigte Material wurde entfernt.": "The displayed material was removed.",

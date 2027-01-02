@@ -17,6 +17,7 @@ import { ColoredPencilIcon } from '../icons/ColoredPencilIcon';
 import { ToolInkOptions, markerColors, penColors, type ToolColorId } from '../ToolInkOptions';
 import { defaultToolStrokeSizeId, toolStrokeWidth, type ToolStrokeSizeId } from '../canvas/tool-stroke-widths';
 import { FluentHighlighterIcon, FluentToolbarIcon } from '../icons/FluentToolbarIcon';
+import type { JadeScene } from './public-projection';
 import CanvasViewer from './LiveViewerCanvas';
 import {discardCommittedInkPreviews} from './viewer-elements';
 import {installRoomHtmlPlaybackReceiver,type HostPlaybackMessage} from './room-html-playback';
@@ -36,12 +37,13 @@ import type { RoomMedia } from './room-media';
 import type { RoomObjectCommand, RoomObjectGeometry, RoomVisibleObject } from './room-object-edit';
 import { createHostPointerChannel } from './host-pointer-channel';
 import { roomTheme } from '../theme-preferences';
-import { applyInkPreviewPatch, parseHostPointer, type InkPreviewPatch, type Scene, type Viewport, type HostPointer, type LiveInteractiveMaterial } from '../../../../shared/live-canvas/protocol';
+import { applyInkPreviewPatch, parseHostPointer, type InkPreviewPatch, type Scene as PublicScene, type Viewport, type HostPointer, type LiveInteractiveMaterial } from '../../../../shared/live-canvas/protocol';
 import type { RoomMaterialEdit, RoomMaterialStateCommand } from './room-material-state';
 import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
 import './room-view.css';
 
+type Scene = PublicScene & JadeScene;
 type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[];calculators?:CalculatorWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
@@ -268,7 +270,7 @@ function RoomView() {
     const command:RoomObjectCommand={type:'object-edit',channel:channelId,generation:current.generation,
       revision:current.revision,target:current.presentation?.mode==='clip'
         ?{mode:'clip',id:current.presentation.clip?.id??''}:{mode:'free',id:null},
-      action,...(text!==undefined?{text}:{}),objects:objects.map(({id,version})=>({id,version})),...(geometry?{geometry,htmlScroll:[...(current.materials as RoomInteractiveMaterial[]??[])].filter(material=>material.roomLocalId).slice(0,64).map(material=>({materialId:material.roomLocalId!,offset:roomScroll.current.get(material.roomLocalId!)??scroll.current.get(material.roomLocalId!)??{x:0,y:0}}))}:{})};
+      action,...(text!==undefined?{text}:{}),objects:objects.map(({id,version})=>({id,version})),...(geometry||action==='erase'?{geometry,htmlScroll:[...(current.materials as RoomInteractiveMaterial[]??[])].filter(material=>material.roomLocalId).slice(0,64).map(material=>({materialId:material.roomLocalId!,offset:roomScroll.current.get(material.roomLocalId!)??scroll.current.get(material.roomLocalId!)??{x:0,y:0}}))}:{})};
     if(command.target.mode==='clip'&&!command.target.id)return;
     if(action==='erase'){
       const timer=setTimeout(()=>{
@@ -668,10 +670,10 @@ function RoomView() {
       roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} onRoomApi={setViewerApi}
       roomInkOverlay={toolsOpen&&roomReady&&viewerApi
         ?tool==='pen'||tool==='marker'
-          ?<RoomInkInput bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
+          ?<RoomInkInput jade={scene.jade} bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
             pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit}/>
           :tool==='eraser'||tool==='selection'
-            ?<RoomObjectInput pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}
+            ?<RoomObjectInput jade={scene.jade} pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}
               onErase={objects=>objectCommand('erase',objects)}
               onTransform={(object,geometry)=>objectCommand('transform',[object],geometry)}/>:null:null}/>
       :<div className="room-wait" role="status">{t("Wird vorbereitet …")}</div>}

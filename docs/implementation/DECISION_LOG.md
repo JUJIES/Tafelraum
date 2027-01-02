@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2027-01-02 · Roller protection for ink
+
+Stop pen and highlighter at the first roller edge in both views. Preserve
+partly hidden strokes in full because the eraser deletes complete strokes.
+Temporarily isolate erasable ink from every engine group to prevent deletion
+of locked owners and siblings. Persist the original bindings and locks.
+Room checks the current material and scroll position again before applying edits.
+
 ## 2027-01-01 · Mac Room startup and recovery
 
 Use a single start button. The native picker owns the choice for a new

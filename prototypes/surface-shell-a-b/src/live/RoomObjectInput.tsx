@@ -1,3 +1,4 @@
+import { coveredPath, rollerShields, type ProjectedRollers } from "../canvas/roller-ink";
 import { t, useUiLocale } from "../i18n";
 import {resizeHtmlPageGeometry} from "../canvas/interactive-html-pages";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
@@ -14,7 +15,8 @@ type Handle='move'|'size'|TextBoxHandle;
 type Drag={pointerId:number;object:RoomVisibleObject;start:{x:number;y:number};handle:Handle;moved:boolean};
 const geometry=(object:RoomVisibleObject):RoomObjectGeometry=>({x:object.x,y:object.y,width:object.width,height:object.height,angle:object.angle});
 
-export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePreview,onPreview,pendingPreview}:{
+export function RoomObjectInput({api,jade,mode,objects,onTransform,onErase,onErasePreview,onPreview,pendingPreview}:{
+  jade?:ProjectedRollers;
   api:ExcalidrawImperativeAPI;mode:'selection'|'eraser';objects:readonly RoomVisibleObject[];
   onTransform(object:RoomVisibleObject,next:RoomObjectGeometry):void;
   onErase(objects:RoomVisibleObject[]):void;
@@ -34,6 +36,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
   const [cursor,setCursor]=useState<{x:number;y:number}|null>(null);
   const eraserPointer=useRef<number|null>(null);
   const previousPoint=useRef<{x:number;y:number}|null>(null);
+  const protectedInk=useRef(new Set<string>());
   const erased=useRef(new Map<string,RoomVisibleObject>());
   useEffect(()=>{
     const scroll=api.onScrollChange(()=>setCameraRevision(value=>value+1));
@@ -74,7 +77,7 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     setCursor({x:event.clientX-rect.left,y:event.clientY-rect.top});
   };
   const eraseTo=(current:{x:number;y:number})=>{
-    const hits=roomObjectsAlongEraser(objects.filter(object=>object.erasable&&!erased.current.has(object.id)),
+    const hits=roomObjectsAlongEraser(objects.filter(object=>object.erasable&&!protectedInk.current.has(object.id)&&!erased.current.has(object.id)),
       previousPoint.current??current,current,24/api.getAppState().zoom.value);
     previousPoint.current=current;
     for(const hit of hits)if(erased.current.size<64)erased.current.set(hit.id,hit);
@@ -86,6 +89,12 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
     const current=point(event),margin=12/api.getAppState().zoom.value;
     if(mode==='eraser'){
       eraserPointer.current=event.pointerId;previousPoint.current=null;
+      const shields=rollerShields(api.getSceneElements(),jade);
+      protectedInk.current.clear();
+      if(shields.length)for(const object of objects){
+        if(object.erasable&&object.path&&coveredPath(shields,object,object.path,object.markerRibbon))
+          protectedInk.current.add(object.id);
+      }
       erased.current.clear();showCursor(event);eraseTo(current);
     }else{
       const textGrip=(event.target as Element).closest('[data-text-box-handle]');

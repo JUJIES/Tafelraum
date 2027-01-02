@@ -260,6 +260,8 @@ Raum und Vorschau zeigen bei ausgezogener Bahn den Stoff, die Walze und die Absc
 
 Freies Ziehen zeigt eine halbtransparente Vorschau und erzeugt ein ausgefahrenes Rollo, auch über mehreren Materialien. Die längere Zugachse bestimmt die Richtung. Die Walze sitzt an der Startseite. Ein freies Rollo lässt sich am Stoff oder an der Walze verschieben.
 
+Stift und Textmarker stoppen an der ersten Kante von Stoff, Walze oder Abschlussleiste. Wer auf dem Rollo ansetzt, erzeugt keinen Strich. Auf der anderen Seite muss man neu ansetzen. Das gilt auch für schnelle Bewegungen, gedrehte Rollos und die Raumansicht.
+
 Ein Klick auf Stoff oder Walze wählt das Rollo mit einem Lichtschein aus. Nach der Doppelklickfrist erscheint die Farb- und Stoffauswahl für dieses Rollo. Doppelklick oder Doppeltipp wählt das zugehörige Material, bei einem freien Rollo die vier Skalierungsecken. Der Auszug bleibt erhalten. Nur bereits ausgewählte Materialien lassen sich am Stoff verschieben. Ein Klick auf eine freie Stelle des Materials bleibt der normalen Objektauswahl vorbehalten.
 
 Mit Umschalt-Klick lassen sich Rollos gemeinsam markieren. Der Auswahlrahmen wählt die Tafelobjekte einschließlich freier Rollos aus. Ziehen am ausgewählten Material oder freien Rollo verschiebt die Gruppe zusammen mit ihren Beschriftungen. Objekte ohne Rollo bewegen sich mit und bleiben beim gemeinsamen Aufrollen unverändert.
@@ -413,7 +415,7 @@ Ein Eckzug an einer formatierten Textbox skaliert Rahmen und alle Zeichenspannen
 
 Der Radierer entfernt ausschließlich Stift- und Markerstriche. Text, Formen und Material bleiben erhalten; zum Entfernen solcher Objekte dient die bestehende Auswahl. Die Regel gilt gleichermaßen in Lehreransicht und Room Canvas.
 
-Marker-Radierkontakt folgt seit D-235 der sichtbaren Kontur mit vier CSS-Pixel Toleranz. Leere Rahmenbereiche, echte Innenlöcher und unsichtbare Brückenkanten lösen keine Löschung aus. Ganze Striche bleiben die kleinste Radieraktion.
+Marker-Radierkontakt folgt seit D-235 der sichtbaren Kontur mit vier CSS-Pixel Toleranz. Leere Rahmenbereiche, echte Innenlöcher und unsichtbare Brückenkanten lösen keine Löschung aus. Ganze Striche bleiben die kleinste Radieraktion. Verdeckt ein freies oder angebrachtes Rollo auch nur einen Teil eines Strichs, bleibt der ganze Strich geschützt, selbst bei Kontakt am sichtbaren Ende. Sobald er vollständig frei liegt, ist er wieder radierbar. Der Radierer lässt alle anderen Gruppenmitglieder einschließlich Material und Rollo stehen.
 
 ## Absatzweise Textausrichtung (D-236)
 

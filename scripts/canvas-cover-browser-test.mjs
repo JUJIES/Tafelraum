@@ -505,6 +505,68 @@ try {
   await expect(covers).toHaveCount(2);
   await expect(page.locator('[data-roller-owner="' + ownerId + '"].roller-area')).toHaveCount(1);
   console.log("Fabric, double-click, Shift, mixed marquee movement and repeated batch toggle passed");
+  // Verify native content after revealing, not just pixels behind the fabric.
+  const strokes = () => page.evaluate(() => window.clipFixture.api.getSceneElements()
+    .filter(e=>e.type==="freedraw"||e.customData?.role==="marker-ribbon")
+    .map(e=>({id:e.id, right:e.x+e.width})));
+  for(const placement of ["bound","free"]){
+    await button("Auswahl").click();
+    const shapeId = await page.evaluate(async () => {
+      const {api}=window.clipFixture;
+      const {convertToExcalidrawElements}=await import("/@id/@excalidraw/excalidraw");
+      const [shape]=convertToExcalidrawElements([{type:"rectangle",x:360,y:280,width:220,height:180,
+        backgroundColor:"#ffcc00",fillStyle:"solid"}]);
+      api.updateScene({elements:[shape],appState:{selectedElementIds:{},selectedGroupIds:{}}});
+      return shape.id;
+    });
+    const checkShape = async () => assert.equal(await page.evaluate(id=>
+      window.clipFixture.api.getSceneElements().some(e=>e.id===id),shapeId),true,"Owner must survive erasing");
+    await button("Stift").click();
+    await drag(ox+40,oy+35,130,0);
+    await drag(ox+40,oy+150,130,0);
+    await button("Marker").click();
+    await drag(ox+85,oy+75,60,0);
+    await expect.poll(async()=> (await strokes()).length).toBe(3);
+    const original=await strokes();
+    await button("Auswahl").click();
+    await coverButton.click();
+    if(placement==="bound"){
+      await page.mouse.click(ox+110,oy+6);
+      await page.locator(".roller-pull").click();
+      await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.coverRect?.height===1));
+      await drag(ox+55,oy+180,0,-70);
+    }else await drag(ox+15,oy,190,110);
+    await expect(covers).toHaveCount(1);
+    for(const [index,name] of ["Stift","Marker"].entries()){
+      await button(name).click();
+      await drag(ox+60,oy+55,80,0);
+      assert.deepEqual(await strokes(),original);
+      const y=oy+30+index*50;
+      await page.mouse.move(ox-100,y);
+      await page.mouse.down();
+      await page.mouse.move(ox+310,y);
+      await page.mouse.up();
+      await expect.poll(async()=> (await strokes()).length).toBe(4);
+      assert.ok((await strokes()).at(-1).right<=360+(placement==="free"?15:0),"No stroke through fabric");
+      await button("Radierer").click();
+      await drag(ox-70,y-16,0,32);
+      await expect.poll(strokes).toEqual(original);
+    }
+    await drag(ox+110,oy+16,0,78);
+    await drag(ox+110,oy+130,0,40);
+    await expect.poll(strokes).toEqual([original[0],original[2]]);
+    await checkShape();
+    await expect(covers).toHaveCount(1);
+    await button("Auswahl").click();
+    await page.locator(".roller-pull").click();
+    await expect(covers).toHaveCount(0);
+    assert.deepEqual(await strokes(),[original[0],original[2]]);
+    await button("Radierer").click();
+    await drag(ox+110,oy+16,0,78);
+    await expect.poll(strokes).toEqual([]);
+    await checkShape();
+    console.log(placement,"roller blocks pen, marker and erasure; visible ink remains erasable");
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
