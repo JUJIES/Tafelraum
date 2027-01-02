@@ -1,5 +1,16 @@
 # Public edition decisions
 
+## 2027-01-02 · Teaching archives, backups and lesson exchange
+
+Keep one active archive per desktop process. Register the legacy root in place
+and scope new stores, drafts and chat data by archive. On Mac, switch by
+restarting and confirm only after loading the catalogue. Restore an encrypted
+backup as a separate archive. Only inactive archives can move to macOS Trash.
+Use [lesson packages](../LESSON_EXCHANGE.md) or a ZIP of selected lessons for
+exchange. Neither includes private chats or replaces a [backup](../DATA_AND_PRIVACY.md#how-do-i-back-up-and-restore).
+The class tree resolves selection across unmounted rows. Retry uncertain
+copy writes with their original IDs. See [architecture](../ARCHITECTURE.md).
+
 ## 2027-01-02 · Shape annotation order
 
 Native annotation groups define ownership but do not determine paint order.

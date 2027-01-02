@@ -697,6 +697,48 @@ button {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
+.material-load-status {
+  position: absolute;
+  z-index: 28;
+  bottom: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(320px, calc(100% - 32px));
+  padding: 12px 16px;
+  background: var(--toolbar);
+  color: var(--text-muted);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.material-load-status > div { flex: 1; min-width: 0; }
+.material-load-status strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.material-load-status progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 6px;
+  accent-color: var(--accent);
+}
+.material-load-status svg { color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .material-load-status svg { animation: material-loading 1s linear infinite; }
+}
+@keyframes material-loading { to { transform: rotate(360deg); } }
+
 .material-import-error,
 .image-print-error {
   position: absolute;
@@ -1089,7 +1131,7 @@ button {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   padding: 16px; box-sizing: border-box; background: var(--toolbar); color: var(--text);
 }
-.lesson-material-preview-content.is-card > svg { width: 32px; height: 32px; color: var(--text-muted); stroke-width: 1.5; }
+.lesson-material-preview-content.is-card > svg { width: 32px; height: 32px; color: var(--text-muted); stroke-width: calc(1.5 * 100% / 24); }
 .lesson-material-preview-content.is-card > strong { font-size: 13px; }
 .lesson-material-preview-content.is-card > span { max-width: 100%; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .lesson-material-preview-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #68737b; font-size: 12px; }
@@ -1309,6 +1351,25 @@ button {
   gap: 6px;
 }
 
+/* Anchor the class popover to the entire header even when its trigger moves. */
+.archive-panel-header:has(.archive-picker-trigger) {
+  position: relative;
+  grid-template-columns: minmax(48px, 1fr) minmax(48px, max-content) 50px;
+  gap: 4px;
+}
+.archive-picker-trigger {
+  display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 48px;
+  padding: 0 3px 0 5px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer;
+}
+.archive-picker-trigger:is(:hover, :focus-visible) { background: var(--button-hover-bg); color: var(--text); }
+.archive-picker-trigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.archive-picker-trigger svg { flex: none; }
+.archive-picker-trigger::after {
+  content: ""; flex: none; margin-left: auto; width: 1px; height: 18px; background: var(--line-strong);
+}
+.archive-picker-trigger + .class-picker { position: static; max-width: 126px; }
+.archive-picker-trigger + .class-picker .class-picker-trigger { padding: 0 4px; gap: 4px; }
 .class-picker { position: relative; min-width: 0; }
 .class-picker-trigger {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px;
@@ -1812,43 +1873,43 @@ button {
   flex: 0 0 auto;
 }
 
-.archive-trash {
-  margin-top: 10px;
-  padding-top: 8px;
+.archive-footer {
+  flex: none;
+  margin-top: 8px;
+  padding-top: 6px;
   border-top: 1px solid var(--line);
 }
 
-.archive-trash > summary {
+.archive-footer > button {
   display: flex;
+  width: 100%;
   min-height: 48px;
   align-items: center;
   gap: 9px;
   padding: 0 9px;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
   color: var(--text-muted);
+  font: inherit;
   font-size: 13px;
   font-weight: 620;
-  list-style: none;
   cursor: pointer;
-  user-select: none;
 }
 
-.archive-trash > summary::-webkit-details-marker {
-  display: none;
-}
-
-.archive-trash > summary:hover {
+.archive-footer > .archive-import { color: var(--accent-strong); }
+.archive-footer > button:is(:hover,:focus-visible,[aria-expanded=true]) {
   color: var(--text);
   background: var(--row-hover);
 }
-
-.archive-trash > summary svg {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-}
+.archive-footer > button svg { width: 18px; height: 18px; }
+.archive-trash > span { margin-left: auto; }
+.archive-trash-list > span { padding: 10px 0; color: var(--text-muted); font-size: 14px; }
 
 .archive-trash-list {
+  max-height: 32dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 2px;
   padding: 2px 0 4px 10px;
@@ -1975,6 +2036,27 @@ button {
   color: var(--text);
 }
 
+.lesson-link.is-archive-selected {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+  padding-right: 28px;
+}
+
+.lesson-link.is-archive-selected:not([aria-current]) { box-shadow: none; }
+
+.lesson-selection-check {
+  position: absolute;
+  right: 9px;
+  top: calc(50% - 7.5px);
+  color: var(--accent-strong);
+}
+
+.archive-selection-count {
+  padding: 8px 11px;
+  font-size: 13px;
+}
+
 .lesson-link[aria-current="page"] .lesson-link-title {
   font-weight: 700;
 }
@@ -2008,7 +2090,9 @@ button {
   position: fixed;
   z-index: 70;
   display: grid;
-  width: 168px;
+  width: 210px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
   gap: 2px;
   padding: 5px;
   border: 1px solid var(--line-strong);

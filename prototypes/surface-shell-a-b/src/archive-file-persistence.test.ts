@@ -381,12 +381,12 @@ for (const success of [true, false]) {
     t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       sent.push(body.trashChanges);
-      records.push(body.catalogChanges);
+      records.push(Object.keys(body.edits).filter(key => !key.startsWith("trash:")));
       return sent.length === 1 ? ack.promise : ok({ catalog: body.catalog });
     });
     const catalog = { trash: [{ kind: "lesson", id: "first" }] } as never;
-    const remove = archive.saveFileArchiveCatalog(catalog, {trashChanges: ["lesson:first"], catalogChanges: ["subjects:english"]});
-    const rename = archive.saveFileArchiveCatalog(catalog, {trashChanges: [], catalogChanges: ["lessons:second"]});
+    const remove = archive.saveFileArchiveCatalog(catalog, {"trash:lesson:first":"delete", "subjects:english":"edit"});
+    const rename = archive.saveFileArchiveCatalog(catalog, {"lessons:second":"edit"});
     ack.resolve(success ? ok({ catalog }) : Response.json({ error: "disk" }, { status: 503 }));
     if (success) await remove;
     else await assert.rejects(remove, /disk/);
@@ -565,4 +565,63 @@ test("queued retries keep the accepted bytes and comparison key across in-place 
   accepted.viewport.scrollX = 20;
   await archive.flushFileCanvasSnapshot("one");
   assert.equal(JSON.parse(bodies[2]).viewport.scrollX, 10);
+});
+
+test("large page batches retry only unconfirmed files in order", async t => {
+  const archive = await freshArchive();
+  const batches: string[][] = [];
+  const pages = ["a","b","c"].map(id => file(id, "A".repeat(2 * 1024 * 1024)));
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const body = await new Response(init.body).json();
+    batches.push(body.files.map((entry: { id: string }) => entry.id));
+    if (batches.length === 2) throw Error("offline");
+    return ok();
+  });
+  await assert.rejects(archive.saveFileCanvasFiles("source", pages));
+  assert.equal(archive.fileCanvasSaveStatus("source").pending, true);
+  await archive.flushArchiveWrites();
+  assert.deepEqual(batches, [["a"], ["b"], ["b"], ["c"]]);
+  assert.equal(archive.fileCanvasSaveStatus("source").pending, false);
+});
+
+test("copy reads never advance editor If-Match, even with parallel edits, 404 or offline", async t => {
+  const archive = await freshArchive();
+  let state = "r1";
+  let sent;
+  t.mock.method(globalThis, "fetch", async (_url:string, init?:RequestInit) => {
+    if (init?.method === "PUT") {
+      sent = new Headers(init.headers).get("If-Match");
+      return new Response(JSON.stringify({code:"board_revision_conflict"}),{status:409});
+    }
+    if (state === "offline") throw new Error("offline");
+    if (state === "missing") return new Response(null,{status:404});
+    return new Response(JSON.stringify({...snapshot,elements:[{id:state}]}),{headers:{ETag:state}});
+  });
+  await archive.loadFileCanvasSnapshot("source");
+  state = "r2";
+  assert.equal((await archive.readBoardForCopy("source"))?.elements[0].id,"r2");
+  state = "missing";
+  assert.equal(await archive.readBoardForCopy("source"), null);
+  state = "offline";
+  await assert.rejects(archive.readBoardForCopy("source"), /offline/);
+  await assert.rejects(archive.saveFileCanvasSnapshot("source",snapshot),archive.CanvasRevisionConflict);
+  assert.equal(sent,"r1");
+});
+
+test("a rejected group deletion cannot ride along with a queued insert or retry", async t => {
+  const archive = await freshArchive();
+  const sent: Record<string,string>[] = [];
+  const catalog = { trash: [] } as never;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)).edits);
+    if (sent.length === 1) return Response.json({ code: "last_visible_lesson", catalog }, { status: 409 });
+    return ok({ catalog });
+  });
+  const removal = archive.saveFileArchiveCatalog(catalog, {
+    "trash:lesson:a":"delete", "trash:lesson:d":"delete", "lessons:b":"edit",
+  }, undefined, true);
+  const next = archive.saveFileArchiveCatalog(catalog, { "lessons:e":"insert" });
+  await assert.rejects(removal, archive.CatalogDeletionRejected);
+  await next;
+  assert.deepEqual(sent[1], { "lessons:b":"edit", "lessons:e":"insert" });
 });

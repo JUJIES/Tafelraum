@@ -1,6 +1,8 @@
 fn main() {
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/lesson_share.m");
+        cc::Build::new().file("src/lesson_share.m").flag("-fobjc-arc").compile("lesson_share");
         println!("cargo:rerun-if-changed=src/ai_keychain.m");
         println!("cargo:rerun-if-changed=src/site_keychain.m");
         println!("cargo:rustc-link-lib=framework=Security");
@@ -30,6 +32,12 @@ fn main() {
                     "print_desktop_webview",
                     "save_chat_audio",
                     "restore_pan_cursor",
+                    "archive_backup", "manage_archives",
+                    "save_lesson_package",
+                    "share_lesson_package",
+                    "next_opened_lesson",
+                    "inspect_opened_lesson",
+                    "release_opened_lesson",
                     "open_external_web_url",
                     "open_feedback_email",
                     "room_display_inventory",

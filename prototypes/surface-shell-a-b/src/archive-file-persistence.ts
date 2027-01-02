@@ -1,4 +1,5 @@
 import { preparedAssets } from "./canvas/neighbor-images.ts";
+import type { CatalogEdits } from "../catalog-hierarchy.mjs";
 import { t } from "./i18n/translate.ts";
 import type { BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
@@ -55,6 +56,14 @@ function matchesScene(base: ConfirmedScene, snapshot: StoredCanvasSnapshot) {
 
 const pendingSnapshots = new Map<string, PendingSnapshot>();
 const canvasFailures = new Map<string, Error>();
+export class CatalogDeletionRejected extends Error {
+  readonly rejected = new Set<string>();
+  readonly catalog?: LocalLessonCatalog;
+  constructor(message: string, catalog?: LocalLessonCatalog) {
+    super(message);
+    this.catalog = catalog;
+  }
+}
 export class CanvasRevisionConflict extends Error {}
 export class CanvasAssetConflict extends Error {
   readonly fileIds: FileId[];
@@ -115,8 +124,10 @@ async function archiveRequest<T>(path: string, init?: RequestInit, missingIsNull
   }
   if (missingIsNull && response.status === 404) return null;
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string; code?: string; fileIds?: FileId[] } | null;
+    const body = await response.json().catch(() => null) as { error?: string; code?: string; fileIds?: FileId[]; catalog?: LocalLessonCatalog } | null;
     const message = body?.error ?? t("Archivzugriff fehlgeschlagen ({0}).", response.status);
+    if (response.status === 409 && body?.code === "last_visible_lesson")
+      throw new CatalogDeletionRejected(message, body.catalog);
     if (response.status === 409 && body?.code === "board_revision_conflict") throw new CanvasRevisionConflict(message);
     if (response.status === 409 && body?.code === "asset_content_conflict" && Array.isArray(body.fileIds)
         && body.fileIds.length && body.fileIds.every(id => typeof id === "string")) {
@@ -159,8 +170,16 @@ export function restoreFileCanvasRevision(lessonId: string, revision: string | n
   if (!boardRevisions.has(lessonId)) boardRevisions.set(lessonId, revision);
 }
 
+export async function waitForCatalogWrites() {
+  let pending;
+  do {
+    pending = catalogSaveQueue;
+    await pending;
+  } while (pending !== catalogSaveQueue);
+}
+
 export async function flushArchiveWrites() {
-  await catalogSaveQueue;
+  await waitForCatalogWrites();
   for (const lessonId of new Set([...pendingSnapshots.keys(), ...canvasSaveQueues.keys(), ...pendingCanvasFiles.keys(), ...canvasFileSaveQueues.keys()])) {
     await flushFileCanvasSnapshot(lessonId);
   }
@@ -213,41 +232,74 @@ export async function loadFileArchiveProfile() {
   }
 }
 
-// Missing keys denote an older full-catalog draft. Keep its semantics until confirmation.
-export type CatalogEdits = { trashChanges?: string[]; catalogChanges?: string[] };
-export function combineCatalogEdits(previous: CatalogEdits, next: CatalogEdits): CatalogEdits {
-  const combine = (a?: string[], b?: string[]) => a && b && [...new Set([...a, ...b])];
-  return { trashChanges: combine(previous.trashChanges, next.trashChanges),
-    catalogChanges: combine(previous.catalogChanges, next.catalogChanges) };
-}
-
-// Carry failed edits forward, but never replay a confirmed edit on a queued rename.
-let unsavedEdits: CatalogEdits | undefined;
-export function saveFileArchiveCatalog(catalog: LocalLessonCatalog, edits: CatalogEdits, onDispatch?: (keys: CatalogEdits) => void) {
+// A queued save inherits only edits that are still unconfirmed when it starts.
+let outstanding: CatalogEdits = {};
+export function saveFileArchiveCatalog(
+  catalog: LocalLessonCatalog, changes: CatalogEdits,
+  onDispatch?: (edits: CatalogEdits) => void, verify = false,
+) {
   const save = async () => {
-    unsavedEdits = unsavedEdits ? combineCatalogEdits(unsavedEdits, edits) : edits;
-    onDispatch?.(unsavedEdits);
-    const archive = await writeArchiveRequest<ArchiveDocument>("/api/archive", {
-      method: "PUT",
-      body: JSON.stringify({ catalog, ...unsavedEdits }),
-    });
-    if (archive) unsavedEdits = undefined;
-    return archive?.catalog ?? null;
+    outstanding = { ...outstanding, ...changes };
+    onDispatch?.(outstanding);
+    const trashChanges = Object.keys(outstanding).filter(key => key.startsWith("trash:")).map(key => key.slice(6));
+    const writeId = verify ? crypto.randomUUID() : undefined;
+    let confirmed: LocalLessonCatalog | undefined;
+    try {
+      const archive = await writeArchiveRequest<ArchiveDocument>("/api/archive", {
+        method: "PUT",
+        body: JSON.stringify({ catalog, trashChanges, edits: outstanding, writeId }),
+      });
+      confirmed = archive?.catalog;
+    } catch (error) {
+      if (error instanceof CatalogDeletionRejected) {
+        // A definitive refusal is never a retryable network failure.
+        for (const key of Object.keys(outstanding)) {
+          if (key.startsWith("trash:") && outstanding[key] === "delete") {
+            error.rejected.add(key);
+            delete outstanding[key];
+          }
+        }
+        throw error;
+      }
+      if (!writeId) throw error;
+    }
+    // Existing lesson IDs cannot prove that a later rename or deletion committed.
+    if (!confirmed && writeId) {
+      const receipt = await archiveRequest<{confirmed:boolean;catalog:LocalLessonCatalog}>("/api/archive", {
+        headers: {"X-Tafelraum-Write":writeId}, cache:"no-store",
+      });
+      if (receipt?.confirmed) {
+        confirmed = receipt.catalog;
+        setArchiveFileState("saved");
+      }
+    }
+    if (confirmed) outstanding = {};
+    return confirmed ?? null;
   };
   const result = catalogSaveQueue.then(save, save);
   catalogSaveQueue = result.catch(() => null);
   return result;
 }
 
-async function fetchBoard(lessonId: string) {
-  return fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+// Copying must not adopt a newer revision in the active editor.
+export async function readBoardForCopy(lessonId: string) {
+  const response = await fetchBoard(lessonId);
+  if (response?.status === 404) return null;
+  if (!response?.ok || !response.headers.get("ETag")) throw new Error(t("Tafelbild konnte nicht gelesen werden."));
+  const snapshot = await response.json() as StoredCanvasSnapshot;
+  if (!Array.isArray(snapshot?.elements)) throw new Error(t("Tafelbild konnte nicht gelesen werden."));
+  return snapshot;
+}
+
+async function fetchBoard(lessonId: string): Promise<Response | null> {
+  return fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, { signal: AbortSignal.timeout(15000) });
 }
 
 // Hand the transport to the next mounted editor once. Only loadFileCanvasSnapshotWithEncoding
 // may adopt its revision, after local recovery and removal checks have succeeded.
 export function beginBoardRead(lessonId: string) {
   const revision = boardRevisions.get(lessonId);
-  let request: ReturnType<typeof fetchBoard> | undefined = fetchBoard(lessonId);
+  let request: ReturnType<typeof fetchBoard> | undefined = fetchBoard(lessonId).catch(() => null);
   return {
     take(target: string) {
       const current = request;
@@ -277,7 +329,7 @@ export async function loadFileCanvasSnapshotWithEncoding(
   // revision, trigger recovery or turn into an offline fallback.
   const prepared = opening?.take(lessonId);
   const [response] = await Promise.all([
-    prepared ?? fetchBoard(lessonId),
+    prepared ?? fetchBoard(lessonId).catch(() => null),
     beforeAdoption,
   ]);
   // A concurrent cleanup or save can invalidate even a prepared 404.
@@ -527,33 +579,32 @@ function flushFileCanvasFiles(lessonId: string) {
   return queueCanvasFileWrite(lessonId, () => writePendingCanvasFiles(lessonId));
 }
 
-// Large multi-page imports otherwise join the complete JSON string and
-// synchronously convert it again in fetch. Keep the same UTF-8 request bytes.
-function assetRequestBody(batch: {json: string}[], characters: number) {
-  const pages = batch.map(entry => entry.json);
-  if (characters < 1024 * 1024) return `{"files":[${pages.join(",")}]}`;
-  return new Blob(['{"files":[', ...pages.flatMap((page, i) => i ? [",", page] : [page]), "]}"],
-    {type: "application/json"});
-}
-
 async function writePendingCanvasFiles(lessonId: string) {
   const files = [...(pendingCanvasFiles.get(lessonId)?.values() ?? [])];
   if (files.length === 0) return;
   const conflicts: CanvasAssetConflict[] = [];
   let failureState: "browser-only" | "error" = "error";
   try {
-    // Recovery may stage a whole lesson, larger than one ordinary import.
-    // Bound batches below the server's 128 MiB body limit (also for UTF-8).
-    const encoded = files.map(file => ({ file, json: JSON.stringify(file) }));
-    for (let index = 0; index < encoded.length;) {
-      const batch = [encoded[index++]];
-      let characters = batch[0].json.length;
-      while (index < encoded.length && characters + encoded[index].json.length < 32 * 1024 * 1024) {
-        characters += encoded[index].json.length; batch.push(encoded[index++]);
-      }
+    // Keep multi-page imports responsive. Serialize only the next small batch,
+    // letting fetch stream large JSON bodies from Blob parts. One large file
+    // stays intact, as before, under the server's 128 MiB request limit.
+    const batchSize = 3 * 1024 * 1024;
+    for (let index = 0; index < files.length;) {
+      const start = index;
+      let characters = 0;
+      const parts: string[] = ['{"files":['];
+      do {
+        const json = JSON.stringify(files[index]);
+        if (index > start && characters + json.length > batchSize) break;
+        if (index > start) parts.push(",");
+        parts.push(json);
+        characters += json.length;
+        index++;
+      } while (index < files.length && characters + files[index].dataURL.length < batchSize);
+      parts.push("]}");
       try {
         const result = await writeArchiveRequest(`/api/archive/lessons/${encodeURIComponent(lessonId)}/assets`, {
-          method: "PUT", body: assetRequestBody(batch, characters),
+          method: "PUT", body: characters >= 1024 * 1024 ? new Blob(parts, {type:"application/json"}) : parts.join(""),
         });
         if (!result) {
           failureState = "browser-only";
@@ -564,7 +615,7 @@ async function writePendingCanvasFiles(lessonId: string) {
         // The archive preserved these alternatives in history and committed the other IDs.
         conflicts.push(error);
       }
-      confirmCanvasFiles(lessonId, batch.map(entry => entry.file));
+      confirmCanvasFiles(lessonId, files.slice(start, index));
     }
   } catch (error) {
     canvasFileFailures.set(lessonId, failureState);

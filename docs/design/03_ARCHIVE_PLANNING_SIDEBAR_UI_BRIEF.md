@@ -11,7 +11,7 @@ Private [Stundennotizen](30_LESSON_NOTES_UI_BRIEF.md) gehören zur geöffneten S
 - **Zielnutzer:** Lehrkraft bei der Vorbereitung einer konkreten Englischstunde am Mac
 - **Nutzungssituation:** lokale Vorbereitung am Vorabend; mit dateibasiertem lokalem Archiv, noch ohne Beelink, automatischen OneNote-Import oder Mehrbenutzerbetrieb
 - **Eine primäre Handlung:** eine Stunde innerhalb der geöffneten Fach-/Reihenstruktur öffnen oder direkt dort neu anlegen
-- **Eine zu prüfende Designfrage:** Bleibt die links einklappbare Hierarchie ruhig und eindeutig, wenn Fach und Reihe als farbige Ordner erscheinen und nur die jeweils passende Plus-Aktion anbieten?
+- **Eine zu prüfende Designfrage:** Bleibt die Navigation ruhig, wenn Import und Papierkorb unten sichtbar bleiben und die Umbenennung ohne zusätzliche Dialogfläche direkt in der Ordner- oder Stundenzeile erfolgt?
 
 ### Aktuelle Desktop-Iteration: Reihenfolge ändern
 
@@ -69,7 +69,7 @@ Private [Stundennotizen](30_LESSON_NOTES_UI_BRIEF.md) gehören zur geöffneten S
 - Rechtsklick beziehungsweise Kontextmenütaste auf Fach, Reihe oder Unterricht öffnet ein kleines Menü mit `Umbenennen` und `Löschen`;
 - Umbenennen ersetzt den Namen direkt in derselben Ordnerzeile beziehungsweise Unterrichtskarte durch eine ruhige Inline-Eingabe;
 - Löschen fordert eine knappe Bestätigung und verschiebt nur das gewählte Objekt in den lokalen Papierkorb; untergeordnete Katalogdaten, Canvasstände und lokal importierte Materialien bleiben unverändert erhalten;
-- der einklappbare Bereich `Papierkorb` erscheint nur, wenn mindestens ein Objekt darin liegt, benennt dessen Typ sekundär und bietet direkt `Wiederherstellen`;
+- der Papierkorb bleibt auch leer sichtbar. Seine Liste öffnet sich oberhalb der festen Aktionen, benennt den Objekttyp sekundär und bietet direkt `Wiederherstellen`;
 - neue Fächer, Reihen und Stunden als lokale, reload-feste Ergänzungen des Testkatalogs; neue Stunden öffnen sofort eine leere Arbeitsfläche;
 - Fachordner innerhalb derselben Klasse, Reihenordner innerhalb desselben Fachs und Unterrichtskarten innerhalb derselben Reihe lassen sich auf dem Desktop über ihre gesamte Zeile neu anordnen;
 - `⌘/Strg`-Klick ergänzt oder entfernt einzelne Fachordner aus einer flüchtigen Mehrfachauswahl; `Shift`-Klick wählt den zusammenhängenden Bereich ab dem letzten Auswahlanker;
@@ -180,3 +180,13 @@ Die bestehenden Surface-Lab-Texte bleiben unverändert. Klassen-, Fach-, Reihen-
 - Der Test beobachtet insbesondere, ob Klasse, Fach, Reihe und Stunde als zu viele Ebenen erlebt werden.
 - Breite, Animation und Touchzielwirkung bleiben bis zum Hardwaretest vorläufig.
 - Drag-and-drop ist in dieser Iteration ausdrücklich für Mausbedienung am Desktop optimiert; Touch- und Tastatursortierung bleiben unvalidiert beziehungsweise offen.
+
+## Import und Mehrfachauswahl im Entwicklungsstand
+
+Nur der Baum scrollt. Im Kopf öffnet der Archivname auf dem Mac dieselbe
+Verwaltung wie die Einstellungen. Unter dem Baum steht „Stunde importieren“
+über dem Papierkorb. Beim Ablegen einer Stunde markiert die App das Ziel.
+Die Vorschau zeigt die Materialien und beim Import die bearbeitbare Zuordnung.
+Die Zustimmung zur Quelle entfällt. Eine Mehrfachauswahl bleibt auf die
+Klasse beschränkt. Rechtsklick bietet Kopieren, Löschen und ZIP-Export.
+Siehe [Stundenaustausch](../LESSON_EXCHANGE.md).

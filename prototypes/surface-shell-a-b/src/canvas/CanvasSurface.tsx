@@ -709,6 +709,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,
   } = useInteractiveHtmlSession(api, lessonId, scheduleHtmlSnapshot, setCanvasActionError);
   const initialDataLoaded = useRef(false);
+  const recoveredDraft = useRef(false);
   const initialData = useMemo(() => {
     // StrictMode can request the same mounted scene twice. Hydrate its clips and HTML session once.
     let initialLoad: ReturnType<typeof buildInitialData> | undefined;
@@ -721,7 +722,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
           clipsRef.current = loadedClips;
           loadStoredStates(loadedInteractiveHtmlStates);
           setClips(loadedClips);
-        }, resolveRecovery, openingBoard).then(data => {
+        }, resolveRecovery, openingBoard, () => { recoveredDraft.current = true; }).then(data => {
           loaded?.();
           initialDataLoaded.current = true;
           return data;
@@ -980,8 +981,13 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         },
       };
 
-      if (persistenceTimer.current !== null) window.clearTimeout(persistenceTimer.current);
-      persistenceTimer.current = window.setTimeout(persistLatestSnapshot, persistenceDelay);
+      // Establish the initial comparison baseline without publishing a clean
+      // board from every window. Recovered drafts and non-empty seeds need a commit.
+      const seeded = !previousSnapshot && snapshotElements.length > 0 && !fileCanvasSaveStatus(lessonId).archiveRevision;
+      if (previousSnapshot || recoveredDraft.current || seeded) {
+        if (persistenceTimer.current !== null) window.clearTimeout(persistenceTimer.current);
+        persistenceTimer.current = window.setTimeout(persistLatestSnapshot, persistenceDelay);
+      }
     } else if (previousSnapshot.elements !== snapshotElements) {
       // An eraser toggle replaces objects without changing the saved scene.
       // Keep the verified references so later tool changes need not compare

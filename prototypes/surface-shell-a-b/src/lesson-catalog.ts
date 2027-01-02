@@ -1,3 +1,4 @@
+import { archiveKey } from "./archive-session.ts";
 import { mergeCatalogEntries, mergeTrashChanges } from "../catalog-hierarchy.mjs";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { t } from "./i18n/translate.ts";
@@ -73,10 +74,12 @@ export type LocalLessonSubject = {
   label: string;
 };
 
+type LessonSelection = { kind: "lesson"; lesson: TestLesson; selected?: TestLesson[] };
+
 export type ArchiveMutableTarget = { kind: "class"; lessonClass: LessonClass }
   | { kind: "subject"; lessonClass: LessonClass; subject: LessonSubject }
   | { kind: "series"; lessonClass: LessonClass; subject: LessonSubject; series: LessonSeries }
-  | { kind: "lesson"; lesson: TestLesson };
+  | LessonSelection;
 
 export type ArchiveTrashItem =
   | { kind: "class"; id: string; label: string; classId: string; deletedAt: string }
@@ -96,7 +99,7 @@ export type LocalLessonCatalog = {
   lessonOrderBySeriesId: Record<string, string[]>;
 };
 
-const localLessonCatalogStorageKey = "surface-lab-local-lesson-catalog-v1";
+const localLessonCatalogStorageKey = archiveKey("surface-lab-local-lesson-catalog-v1");
 const emptyLocalLessonCatalog = (): LocalLessonCatalog => ({
   version: 1,
   subjects: [],
@@ -327,7 +330,7 @@ export type CatalogDropPosition = "before" | "after";
 export type ArchiveClipboardItem =
   | { kind: "subject"; subject: LessonSubject }
   | { kind: "series"; series: LessonSeries }
-  | { kind: "lesson"; lesson: TestLesson };
+  | LessonSelection;
 
 export type ArchivePasteTarget =
   | { kind: "class"; classId: string }
@@ -425,8 +428,15 @@ export function copyArchiveItem(
       ?.subjects.find((candidate) => candidate.id === target.subjectId)
       ?.series.find((candidate) => candidate.id === target.seriesId);
     if (!targetSeries) throw new Error("Zielreihe wurde nicht gefunden.");
-    const label = uniqueCopyLabel(item.lesson.title, targetSeries.lessons.map((lesson) => lesson.title));
-    rootCopyId = copyLesson(item.lesson, target.classId, target.subjectId, target.seriesId, label);
+    const titles = targetSeries.lessons.map(lesson => lesson.title);
+    const selected = item.selected ?? [item.lesson];
+    if (!selected.some(lesson => lesson.id === item.lesson.id)) throw new Error("Ungültige Stundenauswahl.");
+    for (const lesson of selected) {
+      const title = uniqueCopyLabel(lesson.title, titles);
+      titles.push(title);
+      copyLesson(lesson, target.classId, target.subjectId, target.seriesId, title);
+    }
+    rootCopyId = lessonCopies.find(copy => copy.sourceLessonId === item.lesson.id)!.targetLessonId;
   } else {
     throw new Error("Kopiertes Element und Ziel passen nicht zusammen.");
   }
@@ -469,12 +479,13 @@ const missingFallbackReason = {
 
 export function archiveTrashDecision(classes: LessonClass[], target: ArchiveMutableTarget, activeLessonId: string) {
   const lessons = classes.flatMap(group => group.subjects.flatMap(subject => subject.series.flatMap(series => series.lessons)));
+  const selected = new Set(target.kind === "lesson" ? (target.selected ?? [target.lesson]).map(item => item.id) : []);
   const remainingLessons = lessons.filter(lesson => {
     switch (target.kind) {
       case "class": return lesson.classId !== target.lessonClass.id;
       case "subject": return lesson.subjectId !== target.subject.id;
       case "series": return lesson.seriesId !== target.series.id;
-      case "lesson": return lesson.id !== target.lesson.id;
+      case "lesson": return !selected.has(lesson.id);
     }
   });
   const active = lessons.find(lesson => lesson.id === activeLessonId);
@@ -500,9 +511,8 @@ export function restoreArchiveItem(catalog: LocalLessonCatalog, kind: ArchiveTra
   return { ...catalog, trash: catalog.trash.filter((candidate) => candidate.kind !== kind || candidate.id !== id) };
 }
 
-export function loadLocalLessonCatalog(): LocalLessonCatalog {
+export function loadLocalLessonCatalog(storedValue = readBrowserCache(localLessonCatalogStorageKey)): LocalLessonCatalog {
   if (typeof window === "undefined") return emptyLocalLessonCatalog();
-  const storedValue = readBrowserCache(localLessonCatalogStorageKey);
   if (!storedValue) return emptyLocalLessonCatalog();
 
   try {

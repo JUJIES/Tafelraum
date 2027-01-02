@@ -6,6 +6,7 @@ import { Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ArchiveClassDefinition } from "./lesson-catalog";
 
 type Props = {
+  dragOpen?: boolean;
   classes: ArchiveClassDefinition[];
   activeId: string;
   enabled: boolean;
@@ -17,7 +18,7 @@ type Props = {
   onContextKey(event: KeyboardEvent<HTMLButtonElement>): void;
 };
 
-export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, getTrashUnavailableReason, onSave, onContextMenu, onContextKey }: Props) {
+export function ClassPicker({ dragOpen, classes, activeId, enabled, onSelect, onTrash, getTrashUnavailableReason, onSave, onContextMenu, onContextKey }: Props) {
   useUiLocale();
   const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<{ id: string; previousLabel?: string } | null>(null);
@@ -83,8 +84,8 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, get
     }} onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
     }}>
-      <button ref={trigger} type="button" className="class-picker-trigger"
-        aria-label={t("Klassen & Kurse: {0}", active.label)} aria-expanded={open} aria-controls="class-picker-popover"
+      <button ref={trigger} type="button" className="class-picker-trigger" data-import-class={active.id}
+        aria-label={t("Klassen & Kurse: {0}", active.label)} aria-expanded={open || !!dragOpen} aria-controls="class-picker-popover"
         title={active.label}
         onClick={() => open ? close() : setOpen(true)}
         onContextMenu={onContextMenu}
@@ -94,7 +95,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, get
         }}>
         <span>{active.label}</span><ChevronDown aria-hidden="true" size={17} />
       </button>
-      {open && <div className="class-picker-popover" id="class-picker-popover" role="group" aria-label={t("Klassen & Kurse")}>
+      {(open || dragOpen) && <div className="class-picker-popover" id="class-picker-popover" role="group" aria-label={t("Klassen & Kurse")}>
         {editor ? <form className="class-picker-editor" onSubmit={async (event) => {
           event.preventDefault();
           if (saving || !name.trim()) return;
@@ -121,7 +122,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, get
         </form> : <>
           <div className="class-picker-heading">{t("Klassen & Kurse")}</div>
           <div className="class-picker-list">
-            {classes.map((entry) => <button type="button" className="class-picker-option" key={entry.id} data-class-id={entry.id}
+            {classes.map((entry) => <button type="button" className="class-picker-option" key={entry.id} data-import-class={entry.id} data-class-id={entry.id}
               aria-current={entry.id === active.id ? "true" : undefined}
               onClick={() => { onSelect(entry.id); close(true); }}>
               <span>{entry.label}</span><Check size={17} aria-hidden="true" style={{ visibility: entry.id === active.id ? "visible" : "hidden" }} />

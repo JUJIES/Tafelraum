@@ -1,4 +1,7 @@
 import {youtubeLink} from "./youtube-link.mjs";
+import { hostname } from 'node:os';
+import { exportLessonPackage, prepareLessonPackage } from './lesson-package.mjs';
+import { createLessonTransfers } from './lesson-transfer-server.mjs';
 import { createLessonNotesMiddleware } from './lesson-notes-server.mjs';
 import {createVideoLabSentenceGateway,createDirectSentenceGateway,sentenceCheckBridgeScript} from './interactive-html-sentence-check.mjs';
 import { constants, createReadStream, createWriteStream } from "node:fs";
@@ -41,7 +44,7 @@ import {
 } from "./interactive-material.mjs";
 
 import { isLocalAgentRequest, normalizeScheduledFor, teachingCatalog, validMaterialDisplayName, validMaterialPaths, matchesMaterialInventory } from "./teaching-agent-protocol.mjs";
-import { mergeCatalogEntries, catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
+import { mergeCatalogEntries, projectCatalogEdits, catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
 
@@ -448,6 +451,10 @@ function lessonMaterialBasis(archiveRoot, catalog, lessonId) {
   const lesson = catalog.lessons.find((candidate) => candidate.id === lessonId);
   if (!lesson) return null;
   const series = catalog.series.find((candidate) => candidate.id === lesson.seriesId);
+  return materialBasisForLesson(archiveRoot,lesson,series?.label);
+}
+
+function materialBasisForLesson(archiveRoot, lesson, seriesLabel) {
   const materialBasis = resolveLessonMaterialBasis(lesson);
   const archivePath = materialBasis.archivePath;
   const scope = materialBasis.scope
@@ -455,7 +462,7 @@ function lessonMaterialBasis(archiveRoot, catalog, lessonId) {
   return {
     archiveSeriesId: materialBasis.archiveSeriesId ?? lesson.seriesId,
     archivePath,
-    label: scope === "lesson" ? lesson.title : series?.label ?? "Material",
+    label: scope === "lesson" ? lesson.title : seriesLabel ?? "Material",
     scope,
     root: resolveArchiveRelativePath(archiveRoot, archivePath),
   };
@@ -609,7 +616,7 @@ async function worksheetStyle(archiveRoot, lessonId, id, file, change) {
   return result;
 }
 
-async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, removals = []} = {}) {
+async function listLessonMaterials(archiveRoot, materialRoot, {strict = false, onlyPaths, matchContent, removals = []} = {}) {
   if (!(await archiveDirectoryAvailable(archiveRoot, materialRoot))) return [];
   const basisPath = path.relative(archiveRoot, materialRoot);
   archiveRoot = await realpath(archiveRoot);
@@ -622,8 +629,12 @@ async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, rem
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.name === "_history" || entry.name === "stunden") continue;
       const relativePath = relativeRoot ? path.join(relativeRoot, entry.name) : entry.name;
+      if (onlyPaths && !onlyPaths.has(relativePath.split(path.sep).join('/'))) continue;
       const absolutePath = path.join(currentRoot, entry.name);
-      if (entry.isSymbolicLink()) continue;
+      if (entry.isSymbolicLink()) {
+        if (strict) throw new Error('Verknüpfungen im Materialordner sind nicht übertragbar.');
+        continue;
+      }
       if (entry.isDirectory()) {
         const portablePath = relativePath.split(path.sep).join("/");
         const packageSegments = portablePath.split("/");
@@ -643,7 +654,8 @@ async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, rem
               print: interactive.print,
               defaultViewport: interactive.defaultViewport,
             });
-          } catch {
+          } catch (error) {
+            if (strict) throw error;
             // Ungültige Pakete sind kein teilweise verwendbares Material und werden nicht einzeln aufgelistet.
           }
           continue;
@@ -674,7 +686,7 @@ async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, rem
   await visit(materialRoot);
   const { names } = await readMaterialNames(archiveRoot, materialRoot);
   const order = new Map((await readMaterialOrder(archiveRoot, materialRoot)).map((item, index) => [item, index]));
-  const listed = [...materials, ...await listLessonMaterialLinks(archiveRoot, materialRoot)].map(material => ({
+  const listed = [...materials, ...(onlyPaths && !onlyPaths.has("@links") ? [] : await listLessonMaterialLinks(archiveRoot, materialRoot))].map(material => ({
     ...material,
     ...(Object.hasOwn(names, material.path) ? { displayName: names[material.path] } : {}),
   })).sort((left, right) => (order.get(left.path) ?? Infinity) - (order.get(right.path) ?? Infinity));
@@ -705,7 +717,7 @@ async function readMaterialRemovalDocument(archiveRoot) {
   }
   return {removals: document.removals, revoked};
 }
-async function readMaterialRemovals(archiveRoot) {
+export async function readMaterialRemovals(archiveRoot) {
   return (await readMaterialRemovalDocument(archiveRoot)).removals;
 }
 export async function materialRevocations(archiveRoot) {
@@ -1249,7 +1261,7 @@ function lessonMaterialLinkEntry(link) {
   };
 }
 
-async function listLessonMaterialLinks(archiveRoot, materialRoot) {
+export async function listLessonMaterialLinks(archiveRoot, materialRoot) {
   const document = await readLessonMaterialLinkDocument(archiveRoot, materialRoot);
   return document.links.map(lessonMaterialLinkEntry);
 }
@@ -1587,7 +1599,7 @@ function checkCatalogHierarchy(current, catalog) {
   }
 }
 
-async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges, catalogChanges}, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved) {
+async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges, catalogChanges, edits}, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   if (!validCatalogShape(incomingCatalog)) {
@@ -1608,6 +1620,13 @@ async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges,
       throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogsortierung.");
     }
   }
+  if (edits !== undefined) {
+    if (!edits || typeof edits !== "object" || Array.isArray(edits) ||
+        Object.values(edits).some(value => typeof value !== "string")) {
+      throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogänderungen.");
+    }
+    ({patch: incomingCatalog, trashChanges} = projectCatalogEdits(current.catalog, incomingCatalog, edits));
+  }
   // A timed-out PUT can have committed before another tab restored the item.
   // Ignore a replay of that exact deletion, while still applying unrelated edits.
   if (Array.isArray(trashChanges) && trashChanges.length && restoredDeletes.size) {
@@ -1623,8 +1642,10 @@ async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges,
   checkCatalogHierarchy(current, merged);
   if (trashChanges?.length && !teachingCatalog({ ...current, catalog: merged }).lessons.length
       && teachingCatalog(current).lessons.length) {
-    throw new ArchiveHttpError(409, "last_visible_lesson",
+    const conflict = new ArchiveHttpError(409, "last_visible_lesson",
       "Die letzte sichtbare Stunde kann nicht gelöscht werden. Bitte den Archivstand neu laden.");
+    conflict.catalog = current.catalog;
+    throw conflict;
   }
   const catalog = ensureLessonMaterialBases(merged, current.catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
@@ -1716,14 +1737,21 @@ function normalizeSourceReferences(value) {
 }
 
 export async function createArchiveLesson(archiveRoot, input) {
-  const archiveDocument = await readArchive(archiveRoot);
+  return publishLesson(archiveRoot,input,await readArchive(archiveRoot));
+}
+
+// Import can add parent records to this in-memory document before one catalogue write.
+async function publishLesson(archiveRoot,input,archiveDocument,byId=false) {
   const catalog = archiveDocument.catalog;
   const visible = teachingCatalog(archiveDocument);
-  const lessonClass = resolveUniqueArchiveItem(visible.classes, input.classSelector, "Klasse");
-  const subject = resolveUniqueArchiveItem(
+  const pick = (items,selector,kind) => byId
+    ? resolveUniqueArchiveItem(items.filter(item=>item.id===selector),selector,kind)
+    : resolveUniqueArchiveItem(items,selector,kind);
+  const lessonClass = pick(visible.classes, input.classSelector, "Klasse");
+  const subject = pick(
     visible.subjects.filter(candidate => candidate.classId === lessonClass.id), input.subjectSelector, "Fach",
   );
-  const series = resolveUniqueArchiveItem(
+  const series = pick(
     visible.series.filter(candidate => candidate.subjectId === subject.id), input.seriesSelector, "Reihe",
   );
   // POST owns just this branch. Use full records, never the agent's reduced view.
@@ -2023,9 +2051,7 @@ async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId)
     throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
   }
   const source = catalog.lessons.find(lesson => lesson.id === sourceId);
-  // Browser-only and not yet registered lessons have no canonical materials.
-  if (!source) return { sourceArchivePath: null, paths: [] };
-  if (!teachingCatalog(archive).lessons.some(lesson => lesson.id === sourceId)) {
+  if (!source || !teachingCatalog(archive).lessons.some(lesson => lesson.id === sourceId)) {
     throw new ArchiveHttpError(404, "lesson-not-found", "Die Quellstunde ist nicht sichtbar.");
   }
   const basis = lessonMaterialBasis(archiveRoot, catalog, source.id);
@@ -2248,6 +2274,211 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
 }
 
+async function packageSource(archiveRoot, archive, visible, lesson, destination, signal) {
+  const lessonId = lesson.id;
+  signal.throwIfAborted();
+  const root = catalogLessonRoot(archiveRoot,lesson);
+  const board = path.join(root,'board','scene.json');
+  let snapshot = null;
+  if (await exists(board)) {
+    if (!await archiveDirectoryAvailable(archiveRoot,path.dirname(board)) || !(await lstat(board)).isFile())
+      throw new Error('Ungültiger Tafelpfad.');
+    snapshot = (await readBoard(board)).snapshot;
+  }
+  const seed = archive.catalog.lessons.find(item=>item.id===lessonId)?.seed;
+  if (!snapshot && (seed?.prompt || seed?.showTransportImage))
+    throw new Error('Bitte die Stunde vor dem Export öffnen und speichern.');
+  const removals = await readMaterialRemovals(archiveRoot);
+  if (snapshot) snapshot = pruneRemovedMaterials(snapshot,removals,lessonId);
+  const needed = new Set(snapshot?.elements.flatMap(e=>e.isDeleted ? [] : [e.customData?.archiveMaterialPath]).filter(Boolean));
+  const own = materialBasisForLesson(archiveRoot,lesson,lesson.seriesName);
+  const ownBasis = own.scope === 'lesson' && own.archivePath === lessonMaterialArchivePath(lesson) ? own : null;
+  const selected = new Map(ownBasis ? [[ownBasis.archivePath, ownBasis]] : []);
+  const references = new Map();
+  if (needed.size) {
+    // Match the closest visible ancestor. Avoid a full lesson lookup per catalogue entry.
+    const bases = new Map(visible.map(item=>[resolveLessonMaterialBasis(item).archivePath,item]));
+    for (const reference of needed) {
+      if (typeof reference !== 'string') throw new Error('Ungültige Materialdaten.');
+      for (let end=reference.lastIndexOf('/'); end>0; end=reference.lastIndexOf('/',end-1)) {
+        const key = reference.slice(0,end);
+        const source = bases.get(key);
+        if (!source) continue;
+        // Traverse only referenced leaves and their parent directories in shared bases.
+        if (!references.has(key)) references.set(key,new Set());
+        const relative = reference.slice(end+1);
+        for (let n=relative.length; n>0; n=relative.lastIndexOf('/',n-1))
+          references.get(key).add(relative.slice(0,n));
+        if (!selected.has(key)) selected.set(key,materialBasisForLesson(archiveRoot,source,source.seriesName));
+        break;
+      }
+    }
+  }
+  const sources = [];
+  for (const basis of selected.values()) {
+    signal.throwIfAborted();
+    if (!await archiveDirectoryAvailable(archiveRoot,basis.root)) {
+      if (!await exists(basis.root)) continue;
+      throw new Error('Ungültige Materialbasis.');
+    }
+    const onlyPaths = basis === ownBasis ? undefined : references.get(basis.archivePath);
+    for (const key of [lessonMaterialLinksFileName,materialOrderFileName,materialNamesFileName]) {
+      if (key === lessonMaterialLinksFileName && onlyPaths && !onlyPaths.has('@links')) continue;
+      const file = path.join(basis.root,key);
+      if (await exists(file) && !(await lstat(file)).isFile()) throw new Error('Ungültige Materialdaten.');
+    }
+    const items = (await listLessonMaterials(archiveRoot,basis.root,{strict:true,onlyPaths}))
+      .filter(item=>!removals.some(r=>r.archiveMaterialPath===basis.archivePath+'/'+item.path));
+    sources.push({basis,items});
+  }
+  const summary = await exportLessonPackage({archiveRoot,lessonRoot:root,snapshot,title:lesson.title,ownBasis,sources,destination,signal});
+  return {...summary, sharedShelf: !ownBasis};
+}
+
+function importTarget(archive, seriesId, id) {
+  const visible = teachingCatalog(archive);
+  const series = visible.series.find(item=>item.id===seriesId);
+  const subject = visible.subjects.find(item=>item.id===series?.subjectId);
+  if (!subject || !series) throw new Error('Bitte eine vorhandene Reihe auswählen.');
+  return {id,seriesId,subjectId:subject.id,classId:subject.classId};
+}
+
+// Remove only empty parents created for this transfer. Never remove an
+// existing subject or series directory, even when the import was interrupted.
+async function removeImportParents(root,target,count) {
+  if (!Number.isInteger(count) || count<1 || count>5) return;
+  let dir=path.dirname(target);
+  for(let n=0;n<count && dir!==root;n++,dir=path.dirname(dir)) {
+    if (!await archiveDirectoryAvailable(root,dir)) break;
+    try { await rmdir(dir); } catch { break; }
+  }
+}
+
+// Only reclaim our own interrupted imports, never a live sidecar's staging area.
+// After a move the recorded directory identity and catalogue must both agree.
+async function recoverImports(root) {
+  for (const entry of await readdir(root,{withFileTypes:true})) {
+    if (!entry.isDirectory() || !/^\.tafelraum-transfer-[a-f0-9-]{36}$/.test(entry.name)) continue;
+    const dir = path.join(root,entry.name);
+    try {
+      const owner = path.join(dir,'owner.json');
+      if (!(await lstat(owner)).isFile()) continue;
+      const {pid,lesson,ticket,host} = JSON.parse(await readFile(owner,'utf8'));
+      if (host!==hostname() || !Number.isSafeInteger(pid) || pid<=0 || entry.name!=='.tafelraum-transfer-'+ticket ||
+          !/^lesson-[a-f0-9-]{36}$/.test(lesson.id)) continue;
+      try { process.kill(pid,0); continue; } catch (error) { if (error.code!=='ESRCH') continue; }
+      const moved = path.join(dir,'move.json');
+      if (await exists(moved)) {
+        const target = catalogLessonRoot(root,lesson);
+        const {catalog} = await readArchive(root);
+        if (!catalog.lessons.some(l=>l.id===lesson.id) && !catalog.trash?.some(t=>t.id===lesson.id)) {
+          const identity = JSON.parse(await readFile(moved,'utf8'));
+          if (!await exists(path.join(dir,'ready')) && await archiveDirectoryAvailable(root,target)) {
+            const info = await lstat(target,{bigint:true});
+            if (!info.ino || identity.dev!==String(info.dev) || identity.ino!==String(info.ino)) continue;
+            await rename(target,path.join(dir,'ready'));
+          }
+          await removeImportParents(root,target,identity.parents);
+        }
+      }
+      await rm(dir,{recursive:true,force:true});
+    } catch { /* Missing, ambiguous or locked evidence is never permission to delete. */ }
+  }
+}
+
+function planImportTarget(archive, fresh, destination) {
+  const visible=teachingCatalog(archive);
+  const {catalog}=archive;
+  const normalized=label=>label.trim().normalize('NFC').toLocaleLowerCase('de-DE');
+  function choose(choice, candidates, records, id, fields, order, parent) {
+    if (typeof choice?.id==='string') {
+      const current=candidates.find(item=>item.id===choice.id);
+      if (!current || current.label!==choice.label) throw new Error('Das Importziel hat sich geändert. Bitte erneut prüfen.');
+      return current.id;
+    }
+    const label=choice?.label;
+    if (typeof label!=='string' || !label.trim() || label.trim().length>(parent ? 80 : 100) || /[\x00-\x1f]/.test(label))
+      throw new Error('Bitte alle Namen prüfen.');
+    if (candidates.some(item=>normalized(item.label)===normalized(label)) ||
+        (!parent && records.some(item=>normalized(item.label)===normalized(label))))
+      throw new Error('Dieser Name ist bereits vergeben. Bitte den vorhandenen Eintrag wählen oder den Namen ändern.');
+    records.push({id,label:label.trim(),...fields});
+    if (order) order[parent]=[...new Set([...(order[parent] ?? []),...candidates.map(i=>i.id),id])];
+    return id;
+  }
+  const classId=choose(destination.lessonClass,visible.classes,archive.classes,fresh.classId,{});
+  const subjectId=choose(destination.subject,visible.subjects.filter(s=>s.classId===classId),
+    catalog.subjects,fresh.subjectId,{classId},catalog.subjectOrderByClassId,classId);
+  const seriesId=choose(destination.series,visible.series.filter(s=>s.subjectId===subjectId),
+    catalog.series,fresh.seriesId,{classId,subjectId,archiveRole:'navigation'},catalog.seriesOrderBySubjectId,subjectId);
+  return {id:fresh.id,classId,subjectId,seriesId};
+}
+
+async function commitPackage(archiveRoot, job, title, destination) {
+  const archive = await readArchive(archiveRoot);
+  const committed=archive.catalog.lessons.find(l=>l.id===job.lesson.id);
+  if (committed && (!isDeepStrictEqual(job.destination,destination) || committed.title!==title.trim()))
+    return {lesson:committed,alreadySaved:true};
+  if (job.needsTarget && !destination) throw new Error('Bitte ein Importziel wählen.');
+  const target=destination && !committed ? planImportTarget(archive,job.fresh,destination)
+    : importTarget(archive,job.lesson.seriesId,job.lesson.id);
+  const root = catalogLessonRoot(archiveRoot,target);
+  const input = {classSelector:target.classId,subjectSelector:target.subjectId,seriesSelector:target.seriesId,
+    lessonId:target.id,title};
+  if (committed) {
+    try { return await publishLesson(archiveRoot,input,archive,true); }
+    catch { return {lesson:committed,repairPending:true}; }
+  }
+  if (!isDeepStrictEqual(target,job.lesson)) {
+    if (!destination) throw new Error('Die Zielreihe hat sich geändert.');
+    const board=path.join(job.ready,'board','scene.json');
+    const scene=await readJson(board);
+    const previous=lessonMaterialArchivePath(job.lesson)+'/';
+    for (const element of scene.elements) {
+      const data=element.customData;
+      if (!data?.archiveMaterialPath) continue;
+      if (!data.archiveMaterialPath.startsWith(previous)) throw new Error('Ungültige Materialdaten.');
+      data.archiveMaterialPath=lessonMaterialArchivePath(target)+'/'+data.archiveMaterialPath.slice(previous.length);
+    }
+    await writeAtomicJson(board,scene);
+    job.lesson=target;
+  }
+  job.destination=destination;
+  await writeAtomicJson(path.join(job.dir,'owner.json'),{pid:process.pid,host:hostname(),lesson:target,ticket:job.ticket});
+  const created=[];
+  let moved=false;
+  try {
+    const missing=[];
+    let parent=path.dirname(root);
+    while (!await archiveDirectoryAvailable(archiveRoot,parent)) {
+      missing.unshift(parent);
+      parent=path.dirname(parent);
+    }
+    // Exclusive mkdir gives this transaction ownership of exactly these parents.
+    for (const dir of missing) {
+      await mkdir(dir);
+      created.push(dir);
+    }
+    if (await exists(root)) throw new Error('Die Zielstunde ist bereits belegt.');
+    const info = await lstat(job.ready,{bigint:true});
+    await writeAtomicJson(path.join(job.dir,'move.json'),{dev:String(info.dev),ino:String(info.ino),parents:created.length});
+    await rename(job.ready,root);
+    moved=true;
+    const result = await publishLesson(archiveRoot,input,archive,true);
+    await unlink(path.join(job.dir,'move.json')).catch(()=>{});
+    return result;
+  } catch (error) {
+    if (moved) {
+      const saved=(await readArchive(archiveRoot)).catalog.lessons.find(l=>l.id===target.id);
+      if (saved) return {lesson:saved,repairPending:true};
+      await rename(root,job.ready);
+    }
+    if (created.length) await removeImportParents(archiveRoot,path.join(created.at(-1),target.id),created.length);
+    await unlink(path.join(job.dir,'move.json')).catch(()=>{});
+    throw error;
+  }
+}
+
 export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway,onSourcesRemoved} = {}) {
   const matchContent = createContentMatcher();
   const lessonNotes = createLessonNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
@@ -2260,6 +2491,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   };
   // Session-local retry protection, one last restored deletion per archive item.
   const restoredDeletes = new Map();
+  const receipts = new Set();
   const queueCatalogWrite = createWriteQueue();
   const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
@@ -2587,6 +2819,37 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
   }
 
+  let recovery;
+  // The archive owns locking, visibility, staging adoption and the catalogue commit.
+  const lessonTransfers = createLessonTransfers({
+    archiveRoot, jsonResponse, readRequestJson, materialMimeType,
+    prepareExport(id, file, signal) {
+      const key = safeSegment(id);
+      return queueCatalogWrite(()=>queueMaterialWrite(()=>queueLessonCanvas(key,async()=>{
+        signal.throwIfAborted();
+        const archive = await readArchive(archiveRoot);
+        const visible = teachingCatalog(archive).lessons;
+        const lesson = visible.find(item=>item.id===key);
+        if (!lesson) throw new Error('Die Stunde ist nicht verfügbar.');
+        await resolveCanvasRoot(key,archive.catalog);
+        return packageSource(archiveRoot,archive,visible,lesson,file,signal);
+      })));
+    },
+    async resolveTarget(id, lessonId) {
+      return importTarget(await readArchive(archiveRoot),id,lessonId);
+    },
+    prepareImport(file, root, lesson, signal) {
+      return prepareLessonPackage({file,root,lesson,signal,
+        materialMimeType,materialKind,normalizedMaterialLink,validMaterialDisplayName});
+    },
+    commit(job, title, destination, beginCommit) {
+      return queueCatalogWrite(()=>queueLessonCanvas(job.lesson.id,()=>{
+        beginCommit();
+        return commitPackage(archiveRoot,job,title,destination);
+      }));
+    },
+  });
+
   return async function archiveMiddleware(request, response, next) {
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     if (!requestUrl.pathname.startsWith("/api/archive")) {
@@ -2594,6 +2857,11 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       return;
     }
     try {
+      recovery ??= recoverImports(archiveRoot).catch(()=>{ recovery=undefined; });
+      await recovery;
+      if (requestUrl.pathname.startsWith('/api/archive/packages/')) {
+        return lessonTransfers.handle(request,response,requestUrl);
+      }
       let privateHandled = true;
       await lessonNotes(request, response, () => { privateHandled = false; });
       if (privateHandled) return;
@@ -2603,6 +2871,15 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return;
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "GET") {
+        const probe = request.headers["x-tafelraum-write"];
+        if (probe) {
+          const result = await queueCatalogWrite(async () => ({
+            confirmed: receipts.has(probe), catalog: (await readArchive(archiveRoot)).catalog,
+          }));
+          response.setHeader("Cache-Control", "no-store");
+          jsonResponse(response, 200, result);
+          return;
+        }
         const agent = isLocalAgentRequest(request.headers);
         // Only a previously parsed catalog can answer a conditional local request.
         const expected = agent && request.headers["if-none-match"] === agentCatalogRevision
@@ -2630,7 +2907,14 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved);
+        const save = async () => {
+          const result = await saveArchive(archiveRoot, body, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved);
+          if (typeof body.writeId === "string" && /^[a-f0-9-]{36}$/.test(body.writeId)) {
+            receipts.add(body.writeId);
+            if (receipts.size > 256) receipts.delete(receipts.values().next().value);
+          }
+          return result;
+        };
         jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }
@@ -2709,14 +2993,16 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         const lessonId = decodeURIComponent(interactiveMaterialMatch[1]);
         const materialId = decodeURIComponent(interactiveMaterialMatch[2]);
         const resourcePath = interactiveMaterialMatch[3].split("/").map(decodeURIComponent).join("/");
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
+        const preview = lessonTransfers.previewFrame(lessonId);
+        const basis = preview
+          ? (preview.material===materialId ? {root:path.join(preview.root,'material')} : null)
+          : lessonMaterialBasis(archiveRoot,(await readArchive(archiveRoot)).catalog,lessonId);
         if (!basis || !/^[a-z0-9][a-z0-9._-]*$/i.test(materialId)) {
           interactiveMaterialErrorResponse(response, 404);
           return;
         }
         try {
-          const packageRoot = await interactivePackageRoot(archiveRoot, basis, materialId);
+          const packageRoot = await interactivePackageRoot(preview?.root ?? archiveRoot, basis, materialId);
           const interactive = await readInteractiveMaterialPackage(
             packageRoot,
             path.posix.join(interactiveMaterialFolderName, materialId),
@@ -2725,6 +3011,14 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           const mimeType = interactiveMaterialMimeType(filePath);
           if (!mimeType) throw new Error("Dateityp wird nicht unterstützt.");
           setInteractiveMaterialHeaders(response, mimeType, request.interactiveAssetSource);
+          if (preview) {
+            const policy = String(response.getHeader('Content-Security-Policy'));
+            response.setHeader('Content-Security-Policy',preview.run
+              ? policy+'; sandbox allow-scripts'
+              : policy.replace(/script-src [^;]+/,"script-src 'none'")+'; sandbox');
+            // No archive, persistence, Room or sentence bridge in a preview.
+            return await streamMaterialFile(request,response,filePath);
+          }
           const chatPreview = requestUrl.searchParams.get('chat-preview') === 'workspace';
           if ((chatPreview || requestUrl.searchParams.get('chat-preview') === '1') && mimeType.startsWith('text/html')) {
             response.appendHeader('Content-Security-Policy', 'sandbox allow-scripts');
@@ -2774,7 +3068,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     } catch (error) {
       jsonResponse(response, error instanceof ArchiveHttpError ? error.status : 500, {
         error: error instanceof Error ? error.message : "Archivfehler",
-        ...(error instanceof ArchiveHttpError ? { code: error.code, fileIds: error.fileIds } : {}),
+        ...(error instanceof ArchiveHttpError ? { code: error.code, fileIds: error.fileIds, catalog: error.catalog } : {}),
       });
     }
   };

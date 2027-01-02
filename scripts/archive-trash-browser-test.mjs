@@ -62,7 +62,7 @@ try {
   }
   async function restore(name) {
     const action = button(name + " wiederherstellen");
-    if (!await action.isVisible()) await page.locator(".archive-trash summary").click();
+    if (!await action.isVisible()) await page.locator("button.archive-trash").click();
     await Promise.all([confirmedCatalog(c => !c.trash.some(i => i.label === name)), action.click()]);
   }
   async function penStroke(y) {

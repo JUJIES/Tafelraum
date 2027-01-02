@@ -1,9 +1,10 @@
+import { archiveKey } from "./archive-session.ts";
 import { readBrowserCache } from "./browser-cache.ts";
 import { uiLanguageTag } from "./i18n/locale.ts";
 import type { TestLesson } from "./lesson-catalog";
 
 // Shared lesson labels, including the existing browser-cache compatibility path.
-const legacyLessonTitleStorageKey = "surface-lab-lesson-title";
+const legacyLessonTitleStorageKey = archiveKey("surface-lab-lesson-title");
 
 const legacyDefaultTitlesByLessonId: Record<string, string[]> = {
   "means-of-transport": ["Means of transport", "Means of transport · Einstieg", "Wortfeld und Bewertung"],
@@ -20,7 +21,7 @@ const lessonDateOptions: Intl.DateTimeFormatOptions = {
 };
 
 export function lessonTitleStorageKey(lessonId: string) {
-  return `surface-lab-lesson-title:${lessonId}`;
+  return archiveKey(`surface-lab-lesson-title:${lessonId}`);
 }
 
 export function formatLessonDate(date: string) {

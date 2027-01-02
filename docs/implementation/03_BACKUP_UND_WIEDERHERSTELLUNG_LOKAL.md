@@ -1,8 +1,51 @@
 # Lokale Backups und Wiederherstellung
 
+## Unterrichtsarchive im Mac-Desktop
+
+**Einstellungen → Unterrichtsarchive** verwaltet Namen, neue Archive und
+die Wiederherstellung aus einer Sicherung. Jede Sicherung umfasst genau das
+ausgewählte Archiv. Wiederherstellen prüft und entpackt in eine neue lokale Kopie.
+Die Quelldatei wird danach zum Arbeiten nicht mehr benötigt. Erst „Öffnen
+und neu starten“ wechselt das Archiv. Vorher externe Schreibzugriffe beenden.
+
+Beim Update bleibt das erste Archiv unter `unterrichtsarchiv`. Weitere liegen
+unter `archives/<id>/unterrichtsarchiv` im selben App-Datenordner. Die App merkt sich die
+Auswahl in `archives.json`. Die folgenden historischen Pfadbeispiele gelten
+nur für das erste Archiv der jeweiligen Edition. Für Skripte die aktive
+Archivwurzel über den Dienst prüfen.
+
+Der Wechsel ist erst nach dem Laden des Katalogs in der Lehreransicht
+bestätigt. Bei einem Abbruch vorher kehrt der nächste Start zum zuletzt
+bestätigten Archiv zurück. Fehlt dieses oder ist der Katalog beschädigt,
+zeigt die App eine Archivauswahl ohne Zugriff auf Unterrichtsdaten.
+Eine Sicherung kann dort als neues Archiv wiederhergestellt werden.
+Das Original bleibt bestehen. Eine unbekannte Version der Archivliste
+darf nicht durch eine ältere Spiegeldatei ersetzt werden.
+
+## Archiv löschen (Mac)
+
+Beende externe Bearbeitungen. Wähle unter **Unterrichtsarchive** das Papierkorbsymbol neben dem Stift eines inaktiven Archivs. Prüfe den Archivnamen. **Vorher sichern** erstellt und prüft auf Wunsch eine verschlüsselte Sicherungsdatei. Erst **Archiv löschen** entfernt das Archiv mit Stunden, Materialien, Notizen und Chats aus der Liste. Das aktive Archiv und separate Sicherungen bleiben erhalten.
+
+Über **Sicherungsdatei → Wiederherstellen** legst du aus einer Sicherung ein neues Archiv an. Tafelraum bietet kein Rückgängigmachen an. macOS verschiebt den Ordner in den Systempapierkorb. Bis zum Leeren befinden sich dort auch die privaten Inhalte.
+
+## Archiv sichern im Mac-Desktop
+
+Unter **Einstellungen → Unterrichtsarchive → Sichern** erstellt die Lehreransicht für die gewählte Zeile eine
+passwortgeschützte `.tafelraum-backup`-Datei. Ein inaktives Archiv bleibt dabei geschlossen.
+
+Bei ungespeicherten Quiz-Eingaben im jeweiligen Fenster **Inhalte beim Wiederöffnen behalten** aktivieren. Nur zurücksetzen, wenn die Eingaben verworfen werden dürfen. Beim Archivwechsel fragt die App vor dem Neustart nach, ob sie lokale Eingaben verwerfen darf.
+
+Die Mac-Sicherung erhält Dateinamen wie `Wer bin ich?.pdf` auch in der Materialhistorie. Das Zielvolume muss diese Namen unterstützen. Beim Starten, Erstellen der Sicherung und Wiederherstellen prüft Tafelraum die Einträge des Stundenpapierkorbs und die Sortierlisten.
+
+Unter **Sicherungsdatei** legt Wiederherstellen ein eigenes neues Archiv an. Prüfen liest die Datei und
+vergleicht Inhalt und Manifest ohne Speicherplatzreserve. Erstellen und Entpacken prüfen zusätzlich die Bildreferenzen einschließlich Scan-Varianten auf Manifest-Eintrag und nicht leere Datei. Eine beschädigte neue Kopie darf das Öffnen des bisherigen Archivs nicht blockieren. Entpacken legt einen neuen, unverschlüsselten
+Ordner `Unterrichtsarchiv` im gewählten Ziel an. Die App wechselt dabei
+weder das Archiv noch überschreibt sie einen vorhandenen Ordner.
+Die folgenden Betriebsabläufe für manuelle Sicherungen bleiben getrennt.
+
 ## Zweck
 
-Seit D-189 ist `~/Library/Application Support/app.jujies.tafelraum/unterrichtsarchiv/` die aktive fachliche Wahrheit dieses Arbeitsplatzes. `data/unterrichtsarchiv/` bleibt eine geprüfte Migrations- und Entwicklungsreferenz. Stundenspezifische `.history/`-Dateien helfen bei einzelnen Fehlständen, schützen aber weder das ganze Archiv noch vor einem Ausfall des Arbeitsordners. Vollbackups liegen deshalb getrennt unter `data/unterrichtsarchiv-backups/` und werden niemals als Materialbasis gelesen.
+Seit D-189 ist `~/Library/Application Support/app.jujies.tafelraum/unterrichtsarchiv/` der ursprüngliche Archivpfad dieses Arbeitsplatzes. `data/unterrichtsarchiv/` bleibt eine geprüfte Migrations- und Entwicklungsreferenz. Stundenspezifische `.history/`-Dateien helfen bei einzelnen Fehlständen, schützen aber weder das ganze Archiv noch vor einem Ausfall des Arbeitsordners. Vollbackups liegen deshalb getrennt unter `data/unterrichtsarchiv-backups/` und werden niemals als Materialbasis gelesen.
 
 Der Archivserver schützt normale App-Speicherungen zusätzlich mit einer Dateirevision. Ein Tab darf nur den Boardstand ersetzen, den er selbst geladen hat. Hat ein anderer Tab inzwischen gespeichert, bleibt dessen neuerer Stand erhalten und der veraltete Schreibversuch wird als Konflikt abgewiesen.
 

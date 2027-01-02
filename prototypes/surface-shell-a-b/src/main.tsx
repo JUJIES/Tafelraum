@@ -1,3 +1,5 @@
+import {archiveId} from "./archive-session.ts";
+import {ArchiveRecovery} from "./ArchiveManager";
 import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import {LessonChatLabSettings} from "./LessonChatSettings";
@@ -14,7 +16,7 @@ const lessons = import.meta.env.MODE !== "static-preview" && document.querySelec
 
 async function start() {
   if (import.meta.env.MODE !== "static-preview") await loadApprovedDesktopApp();
-  const teacher = <App lessonButton={lessons}/>;
+  const teacher = archiveId === "recovery" ? <ArchiveRecovery/> : <App lessonButton={lessons}/>;
   const entry = import.meta.env.MODE === "static-preview"
     ? <PracticeChatContext.Provider value={welcomeChat(document.documentElement.lang, document.documentElement.lang === 'en' ? 'lesson-water-en' : 'lesson-water')}>{teacher}</PracticeChatContext.Provider>
     : teacher;

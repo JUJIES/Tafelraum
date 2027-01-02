@@ -1,0 +1,15 @@
+[package]
+name = "tafelraum-backup-lab"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+archive-container = {path="../../prototypes/surface-shell-a-b/src-tauri/src/archive-container"}
+age = "0.13"
+anyhow = "1"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+tempfile = "3"
+fs2 = "0.4"
+rustix = {version = "1.1", features = ["fs"]}

@@ -27,8 +27,14 @@ impl PersistenceExit {
     self.teacher_opened.store(true, Ordering::SeqCst);
   }
 
+  pub fn has_teacher(&self) -> bool {
+    self.teacher_opened.load(Ordering::SeqCst)
+  }
+
   pub fn needs_saved_exit(&self) -> bool {
-    self.teacher_opened.load(Ordering::SeqCst) && !self.approved.load(Ordering::SeqCst)
+    // Recovery has no teacher to flush. Its active archive job still owns the exit gate.
+    (self.has_teacher() || self.busy.load(Ordering::SeqCst))
+        && !self.approved.load(Ordering::SeqCst)
   }
 
   fn confirm(&self, id: u64, saved: bool, error: Option<String>) -> Result<(), String> {
@@ -77,6 +83,18 @@ mod tests {
         assert!(!state.needs_saved_exit());
         state.teacher_opened();
         assert!(state.needs_saved_exit());
+        state.approved.store(true, Ordering::SeqCst);
+        assert!(!state.needs_saved_exit());
+    }
+
+    #[test]
+    fn recovery_blocks_exit_only_during_work_and_allows_approved_restart() {
+        let state = PersistenceExit::new(false);
+        state.busy.store(true, Ordering::SeqCst);
+        assert!(state.needs_saved_exit());
+        state.busy.store(false, Ordering::SeqCst);
+        assert!(!state.needs_saved_exit());
+        state.busy.store(true, Ordering::SeqCst);
         state.approved.store(true, Ordering::SeqCst);
         assert!(!state.needs_saved_exit());
     }

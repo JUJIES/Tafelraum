@@ -8,6 +8,7 @@ Tafelraum’s own contributions use [GPL-3.0-or-later](LICENSE) within the [proj
 | [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, dependencies, [Tafelraum fork R30](docs/ENGINE_LAB.md) |
 | [@fluentui/svg-icons](https://github.com/microsoft/fluentui-system-icons) | 1.1.348 | MIT | App, dependencies |
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.13.0 | Apache-2.0 OR MIT | App, dependencies |
+| [@zip.js/zip.js](https://github.com/gildas-lormeau/zip.js) | 2.33.0 | BSD-3-Clause | App, dependencies, local lesson exchange |
 | [lucide-react](https://github.com/lucide-icons/lucide) | 1.96.0 | ISC | App, dependencies |
 | `marked` | 16.4.2 | MIT | App, dependencies |
 | [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0 | App, dependencies |
@@ -94,3 +95,13 @@ recipe and verifies source archives for GLib, proxy-libintl, GStreamer and its
 base and good plugins. These are separate from the npm/Cargo inventory.
 Review the upstream binary distribution and any library replacement or
 relinking requirements separately before licensing or distributing a new build.
+
+## Encrypted archive backups
+
+The macOS desktop and the [synthetic lab](scripts/backup-lab/Cargo.lock)
+share the [archive container](prototypes/surface-shell-a-b/src-tauri/src/archive-container/Cargo.toml).
+Use the desktop lockfile for shipped versions. Direct crates age 0.13.0,
+anyhow 1.0.106, fs2 0.4.3, serde 1.0.230, serde_json 1.0.158, sha2 0.10.9
+and tempfile 3.27.0 are offered under MIT or Apache-2.0. rustix 1.1.x is
+available under Apache-2.0 WITH LLVM-exception, Apache-2.0 or MIT. unicode-normalization
+0.1.26 also requires Unicode-3.0. zip 8.6.0 uses MIT.

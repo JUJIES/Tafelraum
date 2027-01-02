@@ -18,9 +18,9 @@ export async function persistArchiveCopy(result: ArchiveCopyResult, { fileArchiv
       for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
         const targetLesson = result.catalog.lessons.find(lesson => lesson.id === targetLessonId);
         if (!targetLesson) throw new Error(t("Unterricht wurde im Archiv nicht gefunden."));
+        stagedMaterialIds.push(targetLessonId);
         const { sourceArchivePath, copiedPaths: paths } = await stageLessonMaterialCopy(sourceLessonId, targetLesson);
         if (sourceArchivePath) copiedMaterialRoots.push(sourceArchivePath);
-        if (paths.size) stagedMaterialIds.push(targetLessonId);
         for (const [source, target] of paths) copiedPaths.set(source, target);
       }
     }
@@ -41,5 +41,5 @@ export async function persistArchiveCopy(result: ArchiveCopyResult, { fileArchiv
   }
   // Publication also records the recoverable local draft. A missing ACK does
   // not establish that the archive rejected the copy, so keep its staged data.
-  if (!await persistLessonCatalog(result.catalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
+  return persistLessonCatalog(result.catalog);
 }

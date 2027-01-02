@@ -4,7 +4,7 @@ import { pasteEditableScene } from "./canvas/editable-image-paste";
 import type { CanvasImageAsset, CanvasPort, CanvasViewportPoint } from "./canvas/canvas-port";
 import { t } from "./i18n/translate";
 import { lessonMaterialToFile, loadMaterialRemovals, saveLessonMaterialLink, uploadLessonMaterial, type LessonMaterial } from "./lesson-materials";
-import { materialFilesToCanvasImages, type ImportPreview } from "./material-import";
+import { materialFilesToCanvasImages, type ImportPreview, type ImportProgress } from "./material-import";
 
 type ArchivePlacement = {
   sourceLessonId: string;
@@ -17,7 +17,7 @@ export type PlacementInput = { files: readonly File[]; archiveOnly?: boolean } |
 
 // Keep both the archive write and the placement on the original lesson and port.
 export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: string, input: PlacementInput,
-  point: CanvasViewportPoint | undefined, signal: AbortSignal, preview?: ImportPreview) {
+  point: CanvasViewportPoint | undefined, signal: AbortSignal, preview?: ImportPreview, onPage?: ImportProgress["onPage"]) {
   const anchor = point && canvasPort.anchorMaterialDrop(point);
   if ("image" in input) {
     // Register the entire paste before fingerprinting, including the ordinary file fallback.
@@ -33,10 +33,10 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     };
     if (await pasteEditableScene(target, prepare(), point, signal)) return;
     if (!(image instanceof File)) throw new Error(t("Die Bilddaten sind nicht verfügbar."));
-    return placeFiles(canvasPort, lessonId, [image], anchor, signal, false, preview);
+    return placeFiles(canvasPort, lessonId, [image], anchor, signal, false, preview, onPage);
   }
 
-  if ("material" in input) return placeArchivedMaterial(canvasPort, input, anchor, signal);
+  if ("material" in input) return placeArchivedMaterial(canvasPort, input, anchor, signal, onPage);
   if ("url" in input) {
     const saved = await saveLessonMaterialLink(lessonId, input.url, signal);
     await applyRemovals(canvasPort, signal);
@@ -44,11 +44,11 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     return;
   }
 
-  return placeFiles(canvasPort, lessonId, input.files, anchor, signal, input.archiveOnly, preview);
+  return placeFiles(canvasPort, lessonId, input.files, anchor, signal, input.archiveOnly, preview, onPage);
 }
 
 async function placeFiles(canvasPort: CanvasPort, lessonId: string, files: readonly File[],
-  anchor: (() => CanvasViewportPoint) | undefined, signal: AbortSignal, archiveOnly = false, preview?: ImportPreview) {
+  anchor: (() => CanvasViewportPoint) | undefined, signal: AbortSignal, archiveOnly = false, preview?: ImportPreview, onPage?: ImportProgress["onPage"]) {
   const visualAssets: CanvasImageAsset[] = [];
   let mediaIndex = 0;
   for (const file of files) {
@@ -70,7 +70,7 @@ async function placeFiles(canvasPort: CanvasPort, lessonId: string, files: reado
       type: uploaded.material.mimeType,
       lastModified: file.lastModified,
     });
-    const assets = await materialFilesToCanvasImages([archivedFile], files.length === 1 ? preview : undefined);
+    const assets = await materialFilesToCanvasImages([archivedFile], files.length === 1 ? preview : undefined, {signal,onPage});
     visualAssets.push(...assets.map((asset) => ({
       ...asset,
       source: {
@@ -93,7 +93,7 @@ async function applyRemovals(port: CanvasPort, signal?: AbortSignal) {
 
 export async function placeArchivedMaterial(canvasPort: CanvasPort,
   {sourceLessonId, material, archiveMaterialPath}: ArchivePlacement,
-  point: CanvasViewportPoint | (() => CanvasViewportPoint | undefined) | undefined, signal?: AbortSignal) {
+  point: CanvasViewportPoint | (() => CanvasViewportPoint | undefined) | undefined, signal?: AbortSignal, onPage?: ImportProgress["onPage"]) {
   await applyRemovals(canvasPort, signal);
   const placementPoint = () => typeof point === "function" ? point() : point;
   if (material.kind === "audio" || material.kind === "video") {
@@ -121,7 +121,7 @@ export async function placeArchivedMaterial(canvasPort: CanvasPort,
     return;
   }
   const file = await lessonMaterialToFile(sourceLessonId, material, signal);
-  const assets = await materialFilesToCanvasImages([file]);
+  const assets = await materialFilesToCanvasImages([file],undefined,{signal,onPage});
   signal?.throwIfAborted();
   await canvasPort.placeImages(assets.map((asset) => ({
     ...asset,

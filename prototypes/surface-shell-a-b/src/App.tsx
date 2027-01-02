@@ -1,3 +1,4 @@
+import { archiveId, archiveKey } from "./archive-session.ts";
 import { HeaderWordmark } from "./HeaderWordmark";
 import { ShapeStyleControls } from "./canvas/ShapeStyleControls";
 import { restoreToolCursor } from "./tool-cursor";
@@ -19,12 +20,16 @@ import { useToolbarMotion } from "./useToolbarMotion";
 import { MaterialGlyph, CenterGlyph, PuzzleGlyph } from "./ToolbarIcons";
 import { PrimaryArt } from "./PrimaryGestures";
 import {CoverButton,useCoverControls} from "./canvas/CoverButton";
-import { useLessonCatalog } from "./useLessonCatalog";
+import { prepareCatalogDraft, useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
+import {UnsavedInteractiveInput,useArchiveBackupFlush} from "./useArchiveBackupFlush";
+import {ArchiveManager,confirmArchive,type ArchiveControl} from "./ArchiveManager";
+import {backupAvailable} from "./ArchiveBackup";
 import { LanguageSettings } from "./LanguageSettings";
 import { t, useUiLocale } from "./i18n";
 import { DistributionSettings } from "./DistributionSettings";
+import { LessonPackageReview, type LessonTransfer } from "./LessonPackageDialog";
 import { ArchiveNavigation, type ArchiveCreateTarget, type ArchiveDuplicatePlacement } from "./ArchiveNavigation";
 import { formatLessonDate, nextPlanningDate } from "./lesson-labels";
 import { useTeachingAgent } from "./teaching-agent-client";
@@ -61,6 +66,7 @@ import {
   Plus,
   Redo2,
   RectangleHorizontal,
+  FolderOpen as ArchiveFolder,
   Settings,
   Dices, Calculator,
   Timer,
@@ -78,6 +84,7 @@ import { useLaserTool, LaserToolButton } from "./live/LaserTool";
 import { useHostPointer } from "./live/useHostPointer";
 import { persistArchiveCopy } from "./archive-copy";
 import type { BasicShape, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeBorder, ShapeFillMode } from "./canvas/canvas-port";
+import { flushAndCheckForPendingDraft } from "./canvas/canvas-persistence";
 import {
   defaultToolStrokeSizeId,
   toolStrokeWidth,
@@ -122,6 +129,7 @@ import {
   saveFileArchiveClass,
   subscribeArchiveFileState,
   flushArchiveWrites,
+  waitForCatalogWrites,
   hasCanvasRevisionConflict,
   type ArchiveFileState,
 } from "./archive-file-persistence";
@@ -136,6 +144,7 @@ import {
   type LessonMaterial,
 } from "./lesson-materials";
 import { placeArchivedMaterial, placeLessonMaterial, type PlacementInput } from "./material-placement";
+import { MaterialLoadStatus, type ReportMaterialLoad } from "./MaterialLoadStatus";
 import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
 import { useToolbarDock } from "./useToolbarDock";
 import { type ToolbarPosition } from "./toolbar-docking";
@@ -235,8 +244,8 @@ function initialToolbar(): ToolbarPosition {
   return validToolbar(storedValue) ? storedValue : "bottom";
 }
 
-const activeLessonStorageKey = "surface-lab-active-lesson";
-
+const activeClassStorageKey = archiveKey("tafelraum-active-class");
+const activeLessonStorageKey = archiveKey("surface-lab-active-lesson");
 const archiveSaveFeedbackCopy: Record<ArchiveSaveFeedback, string> = {
   checking: "Archiv wird geprüft …",
   saving: "Wird gespeichert …",
@@ -390,9 +399,12 @@ function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, exp
   );
 }
 
-function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }: {
+function SettingsMenu({ archivesDialog, onActiveName, flushBackup, onTheme, theme, presenting, lessonChat, onAgentRights }: {
   lessonChat: LessonChat;
   onAgentRights(trigger: HTMLButtonElement): void;
+  archivesDialog: React.RefObject<ArchiveControl | null>;
+  onActiveName(name:string):void;
+  flushBackup(intent:'backup'|'switch'):Promise<void>;
   presenting: boolean;
   onTheme(theme: Theme): void;
   theme: Theme;
@@ -401,6 +413,7 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
   const [open, setOpen] = useState(lessonChatSettingsReturn);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const flushAllWindows=useArchiveBackupFlush(flushBackup);
   const update = useDesktopUpdate(presenting);
   const availableUpdate = update.updatesEnabled ? update.overview.availableVersion : null;
   useEffect(() => { if (update.open) setOpen(false); }, [update.open]);
@@ -459,6 +472,10 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
             <DistributionSettings showUnavailable={Boolean(lessonChatMode && lessonChatMode !== 'personal')}/>
           </section>
           <div className="settings-section">
+            {backupAvailable()&&<button type="button" className="settings-option" aria-haspopup="dialog"
+              onClick={()=>{setOpen(false);triggerRef.current?.focus();archivesDialog.current?.open()}}>
+              <span>{t("Unterrichtsarchive")}</span><ArchiveFolder size={20} aria-hidden="true"/>
+            </button>}
             <ShortcutHelp/>
             {supportsPerformance && <PerformanceSettings/>}
             <button className="settings-option settings-version" type="button" aria-haspopup="dialog"
@@ -469,6 +486,7 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
           </div>
         </div>
       )}
+      {backupAvailable()&&<ArchiveManager onActiveName={onActiveName} control={archivesDialog} flush={flushAllWindows}/>}
       <DesktopUpdateMenu update={update} returnFocusRef={triggerRef}/>
     </div>
   );
@@ -535,7 +553,7 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
   );
 }
 
-type LessonSwitchOptions = { agentGuard?: () => void; pendingTrash?: ArchiveTrashItem };
+type LessonSwitchOptions = { agentGuard?: () => void; pendingTrash?: ArchiveTrashItem[] };
 
 type MaterialPlacement = { controller: AbortController; finished: Promise<boolean> };
 type LessonSwitchState = { placement: MaterialPlacement | null };
@@ -593,6 +611,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
+  const reviewLesson = useRef<((request:LessonTransfer)=>void) | null>(null);
+  const openReview = (request:LessonTransfer)=>reviewLesson.current?.(request);
   const chatLessonName = useMemo(() => chatLessonNames(lessonClasses), [lessonClasses]);
   const [openingBoard, setOpeningBoard] = useState<OpeningScene>();
   const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
@@ -604,6 +624,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   );
   const lessonTitle = visibleLesson?.title ?? activeLesson.title;
   const [activeClassId, setActiveClassId] = useState(activeLesson.classId);
+  const archivesDialog = useRef<ArchiveControl>(null);
+  const [activeArchiveName, setActiveArchiveName] = useState<string>();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [toolbarVisible, setToolbarVisible] = useState(true);
 
@@ -638,6 +660,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const onCalculatorRuntimeReady = useCallback((runtime: CalculatorRuntime | null) => liveCanvas.room.attachCalculators(runtime), [liveCanvas.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
+  const reportLoad = useRef<ReportMaterialLoad>(null);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
   const [deletionRequest, setDeletionRequest] = useState<MaterialDeletionRequest>();
@@ -1035,11 +1058,17 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     let cancelled = false;
     void (async () => {
       const loaded = measurePhase('catalog');
+      await prepareCatalogDraft();
+      if (cancelled) return;
       const fileProfile = await loadFileArchiveProfile();
-      if (cancelled || !fileProfile) return;
+      if (cancelled) return;
       loaded?.();
       const merged = measurePhase('merge');
       const mergedCatalog = restoreInitialProfile(fileProfile);
+      if (!fileProfile) {
+        if(archiveId)throw Error('Missing archive profile');
+        return;
+      }
       const activeClasses = buildLessonClasses(mergedCatalog, fileProfile.classes);
       merged?.();
       const activeMatch = findVisibleLesson(initialStoredLessonId ?? activeLesson.id, activeClasses)
@@ -1048,9 +1077,14 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         setActiveLesson(activeMatch);
         setActiveClassId(activeMatch.classId);
       }
-      const storedClassId = readBrowserCache("tafelraum-active-class");
+      const storedClassId = readBrowserCache(activeClassStorageKey);
       if (storedClassId && activeClasses.some((entry) => entry.id === storedClassId)) setActiveClassId(storedClassId);
+      if(archiveId && isTauri() && !cancelled){
+        const name = await confirmArchive(archiveId);
+        if (!cancelled) setActiveArchiveName(name);
+      }
     })().catch((error: unknown) => {
+      if(archiveId && isTauri() && !cancelled)window.alert(t("Das Archiv konnte nicht vollständig geladen werden. Bitte starte Tafelraum neu."));
       console.error(t("Browserbestand konnte nicht mit dem Unterrichtsarchiv zusammengeführt werden."), error);
     });
     return () => {
@@ -1262,16 +1296,29 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     persistLessonCatalog(nextCatalog);
   };
 
+  const unconfirmedCopy = useRef<{key:string; ids:string[]} | null>(null);
   const copyArchiveItemWithState = async (item: ArchiveClipboardItem, destination: ArchivePasteTarget | ArchiveDuplicatePlacement) => {
+    await waitForCatalogWrites();
+    const source = item.kind === "lesson" ? (item.selected ?? [item.lesson]).map(lesson => lesson.id)
+      : item.kind === "series" ? item.series.id : item.subject.id;
+    const key = JSON.stringify([item.kind, source, destination]);
+    const retry = unconfirmedCopy.current;
+    const sourceCatalog = getCurrentCatalog();
+    if (retry && retry.key === key && retry.ids.every(id => sourceCatalog.lessons.some(lesson => lesson.id === id))) {
+      if (!await persistLessonCatalog(sourceCatalog,true)) return false;
+      unconfirmedCopy.current=null;
+      return true;
+    }
+    if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
     const sourceLessons = item.kind === "subject"
       ? item.subject.series.flatMap((series) => series.lessons)
       : item.kind === "series"
         ? item.series.lessons
-        : [item.lesson];
+        : item.selected ?? [item.lesson];
     if (sourceLessons.some((lesson) => lesson.id === activeLesson.id)) await canvasPort?.flushPersistence();
 
     const result = copyArchiveItem(
-      localLessonCatalog,
+      sourceCatalog,
       lessonClasses,
       item,
       "target" in destination ? destination.target : destination,
@@ -1285,10 +1332,16 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     }
     // Both actions originate in the selected class. A late save must not
     // navigate back after the teacher has moved on.
-    await persistArchiveCopy(result, {
+    return persistArchiveCopy(result, {
       fileArchive: archiveClassDefinitions !== null,
-      isCurrent: () => getCurrentCatalog() === localLessonCatalog,
-      persistLessonCatalog,
+      isCurrent: () => getCurrentCatalog() === sourceCatalog,
+      persistLessonCatalog: async catalog=>{
+        const ids=result.lessonCopies.map(copy=>copy.targetLessonId);
+        unconfirmedCopy.current=ids.length?{key,ids}:null;
+        const saved=await persistLessonCatalog(catalog,true);
+        if(saved) unconfirmedCopy.current=null;
+        return saved;
+      },
     });
   };
 
@@ -1330,13 +1383,13 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   // An in-flight switch can outlive a render or a refresh of the archive profile.
   const currentClassDefinitions = useRef(archiveClassDefinitions);
   currentClassDefinitions.current = archiveClassDefinitions;
-  const currentClasses = (pendingTrash?: ArchiveTrashItem) => {
+  const currentClasses = (pendingTrash?: ArchiveTrashItem[]) => {
     const catalog = getCurrentCatalog();
     // Reuse the projection only while both inputs still match after the save.
     if (!pendingTrash && catalog === localLessonCatalog && currentClassDefinitions.current === archiveClassDefinitions) {
       return lessonClasses;
     }
-    return buildLessonClasses(pendingTrash ? moveArchiveItemToTrash(catalog, pendingTrash) : catalog,
+    return buildLessonClasses(pendingTrash ? pendingTrash.reduce(moveArchiveItemToTrash, catalog) : catalog,
       currentClassDefinitions.current ?? browserStartClasses);
   };
 
@@ -1374,17 +1427,26 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           };
     const typeLabel = trashItem.kind === "class" ? t("Klasse / Kurs") : trashItem.kind === "subject" ? t("Fach") : trashItem.kind === "series" ? t("Reihe") : t("Unterricht");
     const consequence = trashItem.kind === "class" ? t("\n\nAlle zugehörigen Fächer, Reihen und Stunden werden ausgeblendet. Du kannst sie zusammen im Papierkorb wiederherstellen.") : "";
-    if (!window.confirm(t("{0} „{1}“ in den Papierkorb verschieben?{2}", typeLabel, trashItem.label, consequence))) return;
+    const items: ArchiveTrashItem[] = target.kind === "lesson" && target.selected
+      ? target.selected.map(lesson => ({
+          kind: "lesson", id: lesson.id, label: lesson.title, classId: lesson.classId,
+          subjectId: lesson.subjectId, seriesId: lesson.seriesId, deletedAt,
+        }))
+      : [trashItem];
+    const message = items.length > 1
+      ? t("{0} Stunden in den Papierkorb verschieben?", items.length) + "\n\n" + items.slice(0, 8).map(item => item.label).join("\n") + (items.length > 8 ? "\n…" : "")
+      : t("{0} „{1}“ in den Papierkorb verschieben?{2}", typeLabel, trashItem.label, consequence);
+    if (!window.confirm(message)) return;
 
     const fallback = decision.fallback;
-    if (fallback && !await openLesson(fallback, { pendingTrash: trashItem })) return;
-    persistLessonCatalog(moveArchiveItemToTrash(getCurrentCatalog(), trashItem));
+    if (fallback && !await openLesson(fallback, { pendingTrash: items })) return;
+    persistLessonCatalog(items.reduce(moveArchiveItemToTrash, getCurrentCatalog()));
     if (target.kind === "class" && activeClassId === trashItem.classId) {
       // A fallback switch already selected its class unless the teacher browsed elsewhere.
       const nextClassId = fallback?.classId ?? decision.remainingLessons[0]?.classId ?? currentClasses()[0].id;
       if (!fallback) setActiveClassId(nextClassId);
-      if (readBrowserCache("tafelraum-active-class") === trashItem.classId) {
-        writeBrowserCache("tafelraum-active-class", nextClassId);
+      if (readBrowserCache(activeClassStorageKey) === trashItem.classId) {
+        writeBrowserCache(activeClassStorageKey, nextClassId);
       }
     }
   };
@@ -1393,7 +1455,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     const nextCatalog = restoreArchiveItem(localLessonCatalog, item.kind, item.id);
     persistLessonCatalog(nextCatalog);
     setActiveClassId(item.classId);
-    writeBrowserCache("tafelraum-active-class", item.classId);
+    writeBrowserCache(activeClassStorageKey, item.classId);
   };
 
   const switchLesson = async (
@@ -1632,6 +1694,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     return {ok:true,refreshed:true,context:context()};
   },activity.disconnectWork);
 
+  const importContext = {classes:lessonClasses,activeClassId,activeLessonId:activeLesson.id};
+  const canReview = archiveClassDefinitions !== null && !isImportingMaterial && !chatWorkspaceVisible;
   const startMaterialPlacement = async (input: PlacementInput, point?: CanvasViewportPoint) => {
     const switching = lessonSwitch.current;
     if (!canvasPort || isImportingMaterial || placingChatMaterial.current || activePlacement.current || switching?.placement) {
@@ -1641,6 +1705,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     const {signal} = controller;
     setIsImportingMaterial(true);
     setMaterialImportError(null);
+    const loadingName = "files" in input ? input.files[0]?.name : "material" in input ? input.material.name : undefined;
+    if (loadingName) reportLoad.current?.({name:loadingName,detail: "files" in input ? t("Wird in der Ablage gespeichert …") : t("Material wird vorbereitet …")});
     // Decoding and browser storage can outlive a network abort.
     let rejectOnAbort: (() => void) | undefined;
     const aborted = new Promise<never>((_, reject) => {
@@ -1670,6 +1736,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       if (signal.aborted) return;
       if (external) landing = externalLanding(external, '', 'image', pixels);
       else flyMaterial(null, '', 'image', false, point, pixels);
+    }, (page,total)=>{
+      if (!signal.aborted && loadingName) reportLoad.current?.({name:loadingName,detail:t("Seite {0} von {1}",page,total),page,total});
     }), aborted]);
     const placement = { controller, finished: result.then(() => true, () => false) };
     activePlacement.current = placement;
@@ -1691,6 +1759,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       setMaterialImportError(failure.message);
       throw failure;
     } finally {
+      reportLoad.current?.(null);
       landing?.finish();
       if (rejectOnAbort) signal.removeEventListener("abort", rejectOnAbort);
       activePlacement.current = null;
@@ -1996,12 +2065,13 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         if ((!canvasPort && !openingError) || isImportingMaterial || canvasPort?.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
         }
-        if (canvasPort?.getUnsavedInteractiveHtmlChanges().size && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
+        if (canvasPort?.getUnsavedInteractiveHtmlChanges().size && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und fortfahren?"))) {
           throw new Error(t("Beenden abgebrochen."));
         }
         liveCanvas.room.stop();
         await flushNotes();
-        await canvasPort?.flushPersistence();
+        if (canvasPort?.getInkInputState().active) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
+        if (canvasPort?.inspectAgentCanvas().persistence.pending) await canvasPort.flushPersistence();
         await flushArchiveWrites();
         if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
       }}/>
@@ -2046,6 +2116,19 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             <SettingsMenu
               lessonChat={lessonChat}
               onAgentRights={setAgentRightsTrigger}
+              archivesDialog={archivesDialog}
+              onActiveName={setActiveArchiveName}
+              flushBackup={async(intent)=>{
+                if(!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy ||
+                    canvasPort.getInkInputState().active) throw Error();
+                // Only the initiating window gets the final native restart confirmation.
+                if(intent !== 'switch' && canvasPort.getUnsavedInteractiveHtmlChanges().size>0) throw new UnsavedInteractiveInput();
+                await flushNotes();
+                // A clean second window must not rewrite a newer board revision.
+                if (canvasPort.inspectAgentCanvas().persistence.pending) await canvasPort.flushPersistence();
+                await flushArchiveWrites();
+                if(hasPendingCatalogWrite()) throw Error();
+              }}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
               theme={theme}
@@ -2058,20 +2141,58 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
       {notesAnchor && <LessonNotes key={activeLesson.id} lessonId={activeLesson.id} anchor={notesAnchor}
         onClose={() => setNotesAnchor(null)}/>}
+      <LessonPackageReview ref={reviewLesson} available={canReview} context={importContext}
+        beforeTransfer={async transfer=>{
+          if (transfer.kind==="import" && hasPendingCatalogWrite()) await waitForCatalogWrites();
+          if (hasPendingCatalogWrite() || isImportingMaterial) throw new Error(t("Archivnavigation wird gerade geändert oder ist noch nicht gespeichert. Erneut prüfen."));
+          if (transfer.kind !== "export") return;
+          const ids = transfer.ids ?? [transfer.id];
+          for (const [index,id] of ids.entries()) {
+            try {
+              if (id === activeLesson.id) {
+                if (!canvasPort || canvasPort.getInkInputState().active)
+                  throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
+                await canvasPort.flushPersistence();
+              } else if (await flushAndCheckForPendingDraft(id)) {
+                throw new Error(t("Bitte die Stunde vor dem Export öffnen und speichern."));
+              }
+            } catch (error) {
+              if (!(error instanceof Error) || !transfer.titles?.[index]) throw error;
+              throw new Error(t("Stunde {0} „{1}“ – {2}",index+1,transfer.titles[index],error.message));
+            }
+          }
+        }}
+        imported={async (id, collection)=>{
+          const profile = await loadFileArchiveProfile();
+          const lesson = profile?.catalog.lessons.find(item=>item.id===id);
+          if (!profile || !lesson || hasPendingCatalogWrite()) throw new Error(t("Import gespeichert. Bitte Archiv neu laden."));
+          currentClassDefinitions.current = profile.classes;
+          adoptArchiveProfile(profile);
+          const opened=await openLesson(lesson);
+          if (opened && collection) setMaterialPanel("open");
+          return opened;
+        }}/>
       <ArchiveNavigation
+        archivePicker={activeArchiveName && backupAvailable() ? {
+          name: activeArchiveName, open: () => archivesDialog.current?.open()
+        } : undefined}
+        onTransfer={openReview}
         activities={activity.byLesson}
         classesEditable={archiveClassDefinitions !== null}
         onClassSave={async (id, label, previousLabel) => {
           const classes = await saveFileArchiveClass(id, label, previousLabel);
           setArchiveClassDefinitions(classes);
           setActiveClassId(id);
-          writeBrowserCache("tafelraum-active-class", id);
+          writeBrowserCache(activeClassStorageKey, id);
         }}
         activeClassId={activeClassId}
         activeLessonId={activeLesson.id}
+        fileDrop={{
+          ...importContext, available:canReview, review:openReview, error:setMaterialImportError,
+        }}
         lessonClasses={lessonClasses}
         onArchiveItemTrash={trashArchiveItem}
-        onClassSelect={(id) => { setActiveClassId(id); writeBrowserCache("tafelraum-active-class", id); }}
+        onClassSelect={(id) => { setActiveClassId(id); writeBrowserCache(activeClassStorageKey, id); }}
         onDuplicateArchiveItem={copyArchiveItemWithState}
         onLessonCreate={createLesson}
         onLessonRename={renameLesson}
@@ -2338,6 +2459,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             </button>
           </div>
         )}
+        <MaterialLoadStatus ref={reportLoad} />
         {materialImportError && (
           <div className="material-import-error" role="alert">
             {t(materialImportError)}

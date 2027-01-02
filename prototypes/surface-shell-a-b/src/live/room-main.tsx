@@ -1,3 +1,4 @@
+import "../archive-session.ts";
 import type { CalculatorWidget } from '../widgets/calculator/runtime';
 import {RoomWaitingScreen} from './RoomWaitingScreen';
 import { t, useUiLocale } from "../i18n";

@@ -38,6 +38,15 @@
     "createUpdaterArtifacts": false,
     "targets": "app",
     "category": "Education",
+    "fileAssociations": [{
+      "ext": ["tafelraum"],
+      "name": "Tafelraum Lesson",
+      "description": "Tafelraum Lesson",
+      "mimeType": "application/vnd.tafelraum.lesson",
+      "role": "Viewer",
+      "contentTypes": ["app.jujies.tafelraum.lesson"],
+      "exportedType": { "identifier": "app.jujies.tafelraum.lesson", "conformsTo": ["public.data"] }
+    }],
     "resources": {
       "../desktop-resources/": "desktop-resources/"
     },

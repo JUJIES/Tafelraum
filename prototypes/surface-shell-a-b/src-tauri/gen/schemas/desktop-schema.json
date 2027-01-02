@@ -177,6 +177,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the archive_backup command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-archive-backup",
+          "markdownDescription": "Enables the archive_backup command without any pre-configured scope."
+        },
+        {
           "description": "Enables the capture_teacher_canvas command without any pre-configured scope.",
           "type": "string",
           "const": "allow-capture-teacher-canvas",
@@ -201,10 +207,28 @@
           "markdownDescription": "Enables the desktop_update_overview command without any pre-configured scope."
         },
         {
+          "description": "Enables the inspect_opened_lesson command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-inspect-opened-lesson",
+          "markdownDescription": "Enables the inspect_opened_lesson command without any pre-configured scope."
+        },
+        {
           "description": "Enables the manage_ai_connection command without any pre-configured scope.",
           "type": "string",
           "const": "allow-manage-ai-connection",
           "markdownDescription": "Enables the manage_ai_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the manage_archives command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-manage-archives",
+          "markdownDescription": "Enables the manage_archives command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the next_opened_lesson command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-next-opened-lesson",
+          "markdownDescription": "Enables the next_opened_lesson command without any pre-configured scope."
         },
         {
           "description": "Enables the open_external_web_url command without any pre-configured scope.",
@@ -237,6 +261,12 @@
           "markdownDescription": "Enables the read_approved_app command without any pre-configured scope."
         },
         {
+          "description": "Enables the release_opened_lesson command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-release-opened-lesson",
+          "markdownDescription": "Enables the release_opened_lesson command without any pre-configured scope."
+        },
+        {
           "description": "Enables the request_desktop_update_check command without any pre-configured scope.",
           "type": "string",
           "const": "allow-request-desktop-update-check",
@@ -267,10 +297,28 @@
           "markdownDescription": "Enables the save_chat_audio command without any pre-configured scope."
         },
         {
+          "description": "Enables the save_lesson_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-lesson-package",
+          "markdownDescription": "Enables the save_lesson_package command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_ui_language command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-ui-language",
           "markdownDescription": "Enables the set_ui_language command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the share_lesson_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-share-lesson-package",
+          "markdownDescription": "Enables the share_lesson_package command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the archive_backup command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-archive-backup",
+          "markdownDescription": "Denies the archive_backup command without any pre-configured scope."
         },
         {
           "description": "Denies the capture_teacher_canvas command without any pre-configured scope.",
@@ -297,10 +345,28 @@
           "markdownDescription": "Denies the desktop_update_overview command without any pre-configured scope."
         },
         {
+          "description": "Denies the inspect_opened_lesson command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-inspect-opened-lesson",
+          "markdownDescription": "Denies the inspect_opened_lesson command without any pre-configured scope."
+        },
+        {
           "description": "Denies the manage_ai_connection command without any pre-configured scope.",
           "type": "string",
           "const": "deny-manage-ai-connection",
           "markdownDescription": "Denies the manage_ai_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the manage_archives command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-manage-archives",
+          "markdownDescription": "Denies the manage_archives command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the next_opened_lesson command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-next-opened-lesson",
+          "markdownDescription": "Denies the next_opened_lesson command without any pre-configured scope."
         },
         {
           "description": "Denies the open_external_web_url command without any pre-configured scope.",
@@ -333,6 +399,12 @@
           "markdownDescription": "Denies the read_approved_app command without any pre-configured scope."
         },
         {
+          "description": "Denies the release_opened_lesson command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-release-opened-lesson",
+          "markdownDescription": "Denies the release_opened_lesson command without any pre-configured scope."
+        },
+        {
           "description": "Denies the request_desktop_update_check command without any pre-configured scope.",
           "type": "string",
           "const": "deny-request-desktop-update-check",
@@ -363,10 +435,22 @@
           "markdownDescription": "Denies the save_chat_audio command without any pre-configured scope."
         },
         {
+          "description": "Denies the save_lesson_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-lesson-package",
+          "markdownDescription": "Denies the save_lesson_package command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_ui_language command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-ui-language",
           "markdownDescription": "Denies the set_ui_language command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the share_lesson_package command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-share-lesson-package",
+          "markdownDescription": "Denies the share_lesson_package command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

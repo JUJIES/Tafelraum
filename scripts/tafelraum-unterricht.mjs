@@ -24,13 +24,13 @@ const usage = `Tafelraum Unterricht organisieren (nur laufender lokaler Archivse
   work-heartbeat | work-finish | work-cancel --lesson ... --work-id UUID
   open --lesson ... [--from-lesson erwartete-Ausgangs-ID] | refresh | context | job --session ID --request-id ID
 Ziel einschränken: --class ... --subject ... --series ...
-Verbindung: --url URL (Pflicht, Adresse der laufenden App) [--archive-root erwarteter-Pfad] [--session ID]
+Verbindung: --url URL (Pflicht, Adresse der laufenden App) [--archive-root erwarteter-Pfad] [--archive-session Kennung] [--session ID]
 HTML-Arbeitsblätter nutzen immer require-print; die tatsächliche Druckabnahme bleibt erforderlich.
 Keine automatische Zielwahl, Canvasplatzierung, Löschung oder Datei-Fallbacks.`;
 
 export function parseTeachingArguments(argv) {
   const [action,...rest]=argv, options={};
-  const names=new Set(['query','lesson','class','subject','series','title','date','lesson-id','from-lesson','file','link','source-dir','mode','path','name','previous-name','url','archive-root','session','request-id','work-id','work-scope','work-preparation','revision','restore']);
+  const names=new Set(['query','lesson','class','subject','series','title','date','lesson-id','from-lesson','file','link','source-dir','mode','path','name','previous-name','url','archive-root','archive-session','session','request-id','work-id','work-scope','work-preparation','revision','restore']);
   for(let index=0;index<rest.length;index+=2){
     const key=rest[index]?.replace(/^--/,''),value=rest[index+1];
     if(!rest[index]?.startsWith('--')||!names.has(key)||typeof value!=='string'||value.startsWith('--')||key in options)throw new Error('Ungültige oder doppelte Option: '+rest[index]);
@@ -42,10 +42,12 @@ export function parseTeachingArguments(argv) {
 export function createTeachingClient(origin, signal) {
   if(!origin)throw new Error('Appadresse fehlt. Die lokale Adresse der laufenden App als --url URL angeben.');
   if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))throw new Error('Nur ein lokaler Tafelraum-Server ist erlaubt.');
+  let archiveSession;
   async function request(route,{method='GET',body,stream,timeoutMs}={}){
     const deadline=AbortSignal.timeout(timeoutMs??(stream?600000:45000));
-    const response=await fetch(origin+route,{method,headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},
+    const response=await fetch(origin+route,{method,headers:{'X-Tafelraum-Agent':'1',...(archiveSession?{'X-Tafelraum-Session':archiveSession}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
       body:stream??(body===undefined?undefined:JSON.stringify(body)),...(stream?{duplex:'half'}:{}),signal:signal?AbortSignal.any([signal,deadline]):deadline,redirect:'error'});
+    if(route==='/api/archive/status')archiveSession=response.headers.get('x-tafelraum-session');
     const result=await response.json().catch(()=>null);
     if(!response.ok)throw new Error(result?.error??`Tafelraum antwortet mit ${response.status}; Anschluss gegebenenfalls noch nicht installiert.`);
     if(result===null)throw new Error('Tafelraum liefert keine gültige API-Antwort. Serveradresse und Appversion prüfen.');
@@ -76,7 +78,7 @@ export function createTeachingClient(origin, signal) {
     }
     throw new Error(`Ergebnis unbestätigt. Nicht blind wiederholen: job --url ${origin} --session ${target.id} --request-id ${requestId}`);
   }
-  return {request,command,session};
+  return {request,command,session,get generation(){return archiveSession}};
 }
 
 export async function runTeachingCommand(action,o={},log=()=>{},abortSignal) {
@@ -86,6 +88,11 @@ export async function runTeachingCommand(action,o={},log=()=>{},abortSignal) {
   const status=await request('/api/archive/status');
   if(!status.available||typeof status.archiveRoot!=='string'||!path.isAbsolute(status.archiveRoot))throw new Error('Aktive Archivbasis ist nicht verfügbar.');
   if(o['archive-root']&&path.resolve(o['archive-root'])!==path.resolve(status.archiveRoot))throw new Error('Aktiver Server verwendet eine andere Archivbasis. Keine Änderung.');
+  if(o['archive-session'] && o['archive-session']!==client.generation)throw Error('Das Archiv wurde gewechselt. Auftrag abgebrochen.');
+  if(client.generation && action!=='status' && !o['archive-session'] && !o['archive-root']){
+    if(!o.session)throw Error('Für diesen Auftrag --archive-session aus status oder --archive-root angeben.');
+    await client.session(o.session);
+  }
   const selectors=Object.fromEntries(['class','subject','series','lesson','query'].filter(k=>o[k]).map(k=>[k,o[k]]));
   const command=(value)=>client.command(value,{sessionId:o.session,requestId:o['request-id'],onRequest:info=>log(info)});
   if(action==='context'||action==='refresh')return {archiveRoot:status.archiveRoot,...await command({type:action})};
@@ -94,7 +101,7 @@ export async function runTeachingCommand(action,o={},log=()=>{},abortSignal) {
     return request(`${teachingAgentPrefix}/sessions/${encodeURIComponent(o.session)}/jobs/${encodeURIComponent(o['request-id'])}`);
   }
   const archive=await request('/api/archive');
-  if(action==='status')return {archiveRoot:status.archiveRoot,catalog:teachingCatalog(archive)};
+  if(action==='status')return {...(client.generation?{archiveSession:client.generation}:{}),archiveRoot:status.archiveRoot,catalog:teachingCatalog(archive)};
   if(action==='find')return {archiveRoot:status.archiveRoot,lessons:findTeachingLessons(archive,selectors)};
   if(action==='resolve')return {archiveRoot:status.archiveRoot,lesson:resolveTeachingLesson(archive,selectors)};
   async function finish(result){

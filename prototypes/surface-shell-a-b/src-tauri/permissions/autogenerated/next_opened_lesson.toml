@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-next-opened-lesson"
+description = "Enables the next_opened_lesson command without any pre-configured scope."
+commands.allow = ["next_opened_lesson"]
+
+[[permission]]
+identifier = "deny-next-opened-lesson"
+description = "Denies the next_opened_lesson command without any pre-configured scope."
+commands.deny = ["next_opened_lesson"]

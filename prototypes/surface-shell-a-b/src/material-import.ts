@@ -157,7 +157,8 @@ function encodePage(worker: Worker, bitmap: ImageBitmap) {
   });
 }
 
-async function pdfFileToAssets(file: File, preview?: ImportPreview): Promise<CanvasImageAsset[]> {
+export type ImportProgress = {signal?: AbortSignal; onPage?(page:number,total:number):void};
+async function pdfFileToAssets(file: File, preview?: ImportPreview, progress?: ImportProgress): Promise<CanvasImageAsset[]> {
   let worker: Worker | undefined;
   let supported = typeof OffscreenCanvas !== "undefined" && typeof Worker !== "undefined";
   async function encode(canvas: HTMLCanvasElement) {
@@ -178,13 +179,13 @@ async function pdfFileToAssets(file: File, preview?: ImportPreview): Promise<Can
     return canvasToPngDataUrl(canvas);
   }
   try {
-    return await renderPdfPages(file, encode);
+    return await renderPdfPages(file, encode, progress);
   } finally {
     worker?.terminate();
   }
 }
 
-async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) => Promise<string>): Promise<CanvasImageAsset[]> {
+async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) => Promise<string>, progress?: ImportProgress): Promise<CanvasImageAsset[]> {
   return withPdfDocument(await file.arrayBuffer(), async (document) => {
     if (document.numPages > maxPdfPages) {
       throw new MaterialImportError(t("Das PDF hat {0} Seiten. Bitte höchstens {1} Seiten auf einmal importieren.", document.numPages, maxPdfPages));
@@ -197,6 +198,8 @@ async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) =>
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
       let page: Awaited<ReturnType<typeof document.getPage>> | undefined;
       try {
+        progress?.signal?.throwIfAborted();
+        progress?.onPage?.(pageNumber,document.numPages);
         page = await document.getPage(pageNumber);
         const viewport = page.getViewport({ scale: pdfRenderScale });
         const canvas = window.document.createElement("canvas");
@@ -244,12 +247,12 @@ function isPdf(file: File) {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 }
 
-export async function materialFilesToCanvasImages(files: readonly File[], preview?: ImportPreview) {
+export async function materialFilesToCanvasImages(files: readonly File[], preview?: ImportPreview, progress?: ImportProgress) {
   const assets: CanvasImageAsset[] = [];
 
   for (const file of files) {
     if (isPdf(file)) {
-      assets.push(...await pdfFileToAssets(file, preview));
+      assets.push(...await pdfFileToAssets(file, preview, progress));
       continue;
     }
     if (supportedImageTypes.has(file.type)) {

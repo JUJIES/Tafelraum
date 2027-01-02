@@ -25,11 +25,11 @@ sent to an external service. Treat the reports as private.
 | --- | --- | --- |
 | Online demo | Temporary example state in the current tab; reload resets it | Do not use it as your lesson archive. |
 | Browser app from source | `local-data/public-lessons/` at the repository root, shared by `npm start` and `npm run dev` | Copy the complete archive before deleting the checkout. |
-| Official Public Mac app | `~/Library/Application Support/app.jujies.tafelraum.public/unterrichtsarchiv/` | Back up this folder separately from the application. |
+| Official Public Mac app | `~/Library/Application Support/app.jujies.tafelraum.public/` contains the first archive in `unterrichtsarchiv/` and additional archives in `archives/<id>/unterrichtsarchiv/` | Back up each teaching archive separately. |
 | Existing Public Windows installations | `%APPDATA%\app.jujies.tafelraum.public\unterrichtsarchiv\` | Use **Open local data folder** to confirm the actual Explorer-visible location; back up separately from the program. |
 
 In the desktop app, **Open local data folder** opens the containing app-data
-folder; `unterrichtsarchiv` is the lesson archive inside it. Self-built apps may
+folder. The original archive stays in `unterrichtsarchiv`. Self-built apps may
 use a different identity. The early Public 0.1.88 package used the older identity;
 the [0.1.98 installation guide](https://github.com/JUJIES/Tafelraum/blob/v0.1.98/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt)
 explains the separate archive and deliberate migration required.
@@ -43,6 +43,59 @@ During a session the teacher window can retain recent pen outlines and
 their stroke coordinates and pressures in memory to speed up return visits.
 This includes strokes from a lesson you have left or deleted until eviction
 or page reload. This cache creates no files and sends no data to the assistant.
+
+## Teaching archives on Mac (development builds)
+
+In **Settings → Teaching archives**, name an archive for a course, semester or
+other group. On Mac, the archive name beside the class in the sidebar opens
+the same dialog. Hover over a shortened name to see it in full.
+Creating one leaves the current archive open until you choose
+**Open and restart**. Finish work in other windows and stop external editing
+before switching. Only the active archive is served. Keep the same app identity
+when updating. The first launch registers the existing folder in place.
+`archives.json` and its mirror hold names, IDs and startup state. Neither is
+a lesson backup. Archives share device preferences and the same OS account.
+A program with broad disk permissions can still read other folders.
+
+If the active store is missing or its catalogue is invalid, the Mac app opens
+the archive picker in recovery mode. Open a different archive, create one or
+restore a backup as a new copy. The app preserves the original store. If the
+archive registry itself has an unsupported version or neither copy can be
+read, preserve the entire app-data folder before attempting repair.
+
+Close external tabs before switching. Registered windows pause during final
+saving where Web Locks and BroadcastChannel are supported. After a restart,
+reload any previously open external tab. Earlier media URLs and agent sessions
+expire. Local backup and archive copies still need the same privacy controls
+as the original.
+
+**Restore from backup** checks the encrypted file and installs a separate local
+copy under a fresh ID. The original stays open. After checking the restored
+archive you can move the backup elsewhere. Keep a safe independent copy.
+Each backup covers one selected archive, including its saved private chats.
+Use lesson packages for sharing across archives without those chats.
+
+## What can a lesson recipient see?
+
+[Local lesson exchange](LESSON_EXCHANGE.md) includes unplaced lesson material,
+covered solutions, editable source files and searchable text. A display name does
+not hide the original filename. Export removes archive folder names, assigns
+neutral HTML package roots and drops unknown canvas metadata. Paths within
+HTML resources, document metadata and visible labels can still identify people.
+Review file contents, link destinations and names
+before sharing. Only try or import interactive content from a source you trust.
+There is no separate permission prompt for HTML.
+New exports omit archive labels for the class, subject and unit. Names written
+in the lesson title, board or attached materials remain visible.
+An exchange file omits private notes and history and cannot restore an archive.
+For files opened from the desktop, the app streams directly to its local
+archive service. In packaged builds the app verifies the service on the
+upload connection using a fresh challenge and a key shared over the child
+process pipe. The teacher window receives the file size, progress and
+review data. It cannot choose an arbitrary local path for that operation.
+In the Mac app, **Share …** offers a temporary copy of the reviewed file to
+macOS. The service you choose may upload or retain that copy. Check the
+recipient and the service before sending.
 
 ## What does “private lesson notes” mean?
 
@@ -451,6 +504,60 @@ signed builds requires separate evidence.
   prerequisites for ordinary drawing, local material use or Room.
 
 ## How do I back up and restore?
+
+### Removing a teaching archive on Mac
+
+Only inactive archives can move to the system Trash. Close external editors
+first. **Back up first** creates and verifies a password-protected backup.
+Confirm **Delete archive** separately, even after a successful backup.
+Tafelraum sends the folder to macOS and returns to the list. It does not
+browse Trash or offer an undo action. Use **Restore from backup** to create
+a separate archive. A folder returned to its original location by Finder
+can still be recognised by its identity. Occupied paths are never overwritten.
+
+The folder in Trash contains private lesson materials and chats. Moving it
+does not securely erase data. The local registry and mirror retain the name,
+ID and folder identity to recognise a return, even after Trash is emptied.
+Browser caches, sibling workspaces and separate backups are outside that
+folder. Keep a verified backup before emptying Trash.
+
+### Encrypted Mac backups in builds with Archive backup
+
+Open **Settings → Teaching archives** in the teacher window. Choose **Back up**
+beside the archive you want to save. This also works without switching archives.
+Enter the same password twice (at least 12 characters). Store the
+`.tafelraum-backup` file outside the app data folder. Keep the password
+separately. Tafelraum cannot recover a lost password. Save another copy on
+a protected device in case the Mac fails.
+
+The snapshot includes saved materials, board history, private notes and
+archive chat data where present. It excludes external links' targets,
+unsaved browser drafts, native thread storage, credentials held outside
+the archive and app preferences. Finish editing in other windows and stop
+external file editors first. Keep Tafelraum running until completion.
+
+If saving is disabled for an interactive activity, choose **Keep content
+when reopened** in that material before backing up, or reset the input
+if you intend to discard it. Resolve pending inputs in other windows there.
+Switching archives can discard local input only after confirmation.
+
+On Mac, backups retain filenames such as `Wer bin ich?.pdf` in materials
+and their history. Use a destination that supports those names. The same
+backup may fail to extract on a filesystem that restricts those characters.
+
+Under **Backup file**, **Restore** creates a separate managed archive.
+**Verify** reads the encrypted file and checks its contents against the
+manifest without reserving space for extraction. Creation and extraction
+also check that board images and scan variants have a manifest entry and
+a nonempty file. This does not decode or visually validate the images.
+**Extract** creates a new, unencrypted `Unterrichtsarchiv`
+inside a folder you choose. Protect that destination. Tafelraum refuses to
+overwrite an existing folder and leaves the active archive unchanged.
+Treat extracted HTML and files as private content from their original author.
+On another volume an interrupted extraction can leave a hidden partial
+folder named `.tafelraum-incoming-…` on that device.
+
+### Manual folder backup and replacement
 
 1. Finish editing, wait for saving, resolve warnings, then close Tafelraum and
    other tabs or programs writing to that archive. For source use, stop its

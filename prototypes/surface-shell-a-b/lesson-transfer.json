@@ -1,0 +1,8 @@
+{
+  "maxPackageMiB": 256,
+  "maxTransfers": 8,
+  "maxReviewMiB": 32,
+  "reviewAckMs": 15000,
+  "ticketLifetimeMs": 600000,
+  "previewImageMiB": 24
+}

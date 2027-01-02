@@ -43,17 +43,21 @@ export function catalogHierarchyIssues(classes, { subjects, series, lessons }) {
   return issues;
 }
 
+const validIds = ids => Array.isArray(ids) && ids.every(id => typeof id === "string" && id.length > 0);
+const validOrders = map => map && typeof map === "object" && !Array.isArray(map) && Object.values(map).every(validIds);
+
 export function validCatalogShape(catalog) {
   return catalog
     && catalog.version === 1
     && Array.isArray(catalog.subjects)
     && Array.isArray(catalog.series)
     && Array.isArray(catalog.lessons)
-    && Array.isArray(catalog.hiddenLessonIds)
+    && validIds(catalog.hiddenLessonIds)
     && Array.isArray(catalog.trash)
-    && catalog.subjectOrderByClassId && typeof catalog.subjectOrderByClassId === "object"
-    && catalog.seriesOrderBySubjectId && typeof catalog.seriesOrderBySubjectId === "object"
-    && catalog.lessonOrderBySeriesId && typeof catalog.lessonOrderBySeriesId === "object";
+    // Older entries can lack display metadata. The merge requires a typed key.
+    && catalog.trash.every(item => ["class", "subject", "series", "lesson"].includes(item?.kind)
+      && typeof item.id === "string" && item.id.length > 0)
+    && orders.every(key => validOrders(catalog[key]));
 }
 
 // A browser draft owns only its explicit trash edits, including on restart.
@@ -107,4 +111,53 @@ export function mergeCatalogEntries(current, incoming, keys) {
     result[field] = merged;
   }
   return result;
+}
+
+// A draft stores the full browser projection, but owns only the rows and orders
+// changed by this editor. Reuse this projection during restart and server merge.
+const tables = ["subjects", "series", "lessons"];
+const trashKey = item => item.kind + ":" + item.id;
+
+export function catalogEdits(before, after) {
+  const edits = {};
+  for (const table of tables) {
+    const previous = new Map(before[table].map(row => [row.id, row]));
+    for (const row of after[table]) {
+      const old = previous.get(row.id);
+      if (!old) edits[table + ":" + row.id] = "insert";
+      else if (old !== row && JSON.stringify(old) !== JSON.stringify(row)) edits[table + ":" + row.id] = "edit";
+    }
+  }
+  for (const table of orders) {
+    for (const [id, order] of Object.entries(after[table])) {
+      if (JSON.stringify(before[table][id]) !== JSON.stringify(order)) edits[table + ":" + id] = "edit";
+    }
+  }
+  const removed = new Map(before.trash.map(row => [trashKey(row), row.deletedAt]));
+  const next = new Map(after.trash.map(row => [trashKey(row), row.deletedAt]));
+  for (const [key, date] of removed) if (!next.has(key)) edits["trash:" + key] = date;
+  for (const [key, date] of next) if (removed.get(key) !== date) edits["trash:" + key] = "delete";
+  return edits;
+}
+
+export function projectCatalogEdits(current, incoming, edits) {
+  const patch = { ...incoming };
+  for (const table of tables) {
+    const existing = new Set(current[table].map(row => row.id));
+    patch[table] = incoming[table].filter(row => {
+      const action = edits[table + ":" + row.id];
+      return action === "edit" || (action === "insert" && !existing.has(row.id));
+    });
+  }
+  for (const table of orders) {
+    patch[table] = Object.fromEntries(Object.entries(incoming[table])
+      .filter(([id]) => edits[table + ":" + id] === "edit"));
+  }
+  const deleted = new Map(current.trash.map(row => [trashKey(row), row.deletedAt]));
+  const trashChanges = Object.keys(edits).filter(key => key.startsWith("trash:")).map(key => key.slice(6))
+    .filter(key => {
+      const intent = edits["trash:" + key];
+      return intent === "delete" || deleted.get(key) === intent;
+    });
+  return {patch, trashChanges};
 }

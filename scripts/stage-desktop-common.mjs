@@ -26,7 +26,9 @@ await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {f
 const files = [
   'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'desktop-performance.mjs', 'build-assets.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
-  'archive-server.mjs', 'youtube-link.mjs', 'archive-material-paths.mjs', 'material-upload.mjs', 'lesson-notes-server.mjs',
+  'lesson-package-zip.mjs', 'lesson-package.mjs', 'lesson-package-elements.mjs',
+  'lesson-transfer-server.mjs', 'lesson-transfer.json',
+  'archive-backup-check.mjs', 'archive-backup-gate.mjs', 'archive-server.mjs', 'youtube-link.mjs', 'archive-material-paths.mjs', 'material-upload.mjs', 'lesson-notes-server.mjs',
   'lesson-notes-store.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',
   'interactive-html-state-bridge.mjs', 'interactive-html-playback.mjs',
   'interactive-material.mjs', 'interactive-html-sentence-check.mjs',
@@ -58,4 +60,10 @@ if (bundledHelper && (!runtimeDir || process.arch !== 'arm64')) {
 if (delivery.channel === 'qa-lesson-chat' || runtimeDir) {
   const {stageLessonChatDesktop} = await import('../experiments/agent-integration/stage-desktop.mjs');
   await stageLessonChatDesktop(resources, runtimeDir ? {runtimeDir, bundledHelper} : undefined);
+}
+
+// The local archive service runs outside the Vite bundle.
+const zip = 'node_modules/@zip.js/zip.js';
+for (const name of ['package.json','LICENSE','index.js','lib']) {
+  await cp(path.join(app,zip,name),path.join(server,zip,name),{recursive:true});
 }

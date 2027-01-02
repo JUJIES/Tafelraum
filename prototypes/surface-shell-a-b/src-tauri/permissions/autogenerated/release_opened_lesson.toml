@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-release-opened-lesson"
+description = "Enables the release_opened_lesson command without any pre-configured scope."
+commands.allow = ["release_opened_lesson"]
+
+[[permission]]
+identifier = "deny-release-opened-lesson"
+description = "Denies the release_opened_lesson command without any pre-configured scope."
+commands.deny = ["release_opened_lesson"]

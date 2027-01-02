@@ -1,0 +1,179 @@
+.shortcut-help:is(.archive-backup, .archive-manager) {
+  width: min(440px, calc(100vw - 32px));
+}
+:is(.archive-backup, .archive-manager) form {
+  padding: 0 22px 22px;
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+}
+.shortcut-help:is(.archive-backup, .archive-manager) form p {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+:is(.archive-backup, .archive-manager) label {
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
+}
+:is(.archive-backup, .archive-manager) input {
+  font: inherit;
+  color: var(--text);
+  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  padding: 10px 12px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+}
+:is(.archive-backup, .archive-manager) form button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 550;
+  background: var(--toolbar-strong);
+  color: var(--text);
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+:is(.archive-backup, .archive-manager) form svg {
+  flex: none;
+  stroke-width: calc(1.75 * 100% / 24);
+}
+:is(.archive-backup, .archive-manager) footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+:is(.archive-backup, .archive-manager) footer button:last-child,
+.archive-manager form button.archive-create {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.archive-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 4px;
+}
+.archive-files button {
+  flex: 1 0 auto;
+}
+.archive-manager .archive-files h3 {
+  width: 100%;
+  margin: 0 0 2px;
+}
+:is(.archive-backup, .archive-manager) [role='status'] {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  padding: 12px;
+}
+:is(.archive-backup, .archive-manager) progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+:is(.archive-backup, .archive-manager) [role='alert'] {
+  color: var(--danger);
+}
+
+.archive-backup-notice {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 96px);
+  width: max-content;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: var(--text);
+  background: var(--toolbar);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-soft);
+  text-align: left;
+}
+.settings-menu:has(.settings-popover) .archive-backup-notice {
+  display: none;
+}
+
+.shortcut-help.archive-manager {
+  width: min(554px, calc(100vw - 32px));
+  overflow: auto;
+  max-height: 90vh;
+}
+.archive-manager fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+:is(.archive-manager, .archive-backup) strong {
+  overflow-wrap: anywhere;
+}
+.archive-list {
+  max-height: 42vh;
+  overflow: auto;
+}
+.archive-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px 48px auto 80px;
+  gap: 6px;
+  padding: 6px 0;
+  align-items: center;
+  border-bottom: 1px solid var(--line-strong);
+  min-height: 56px;
+}
+.archive-manager .archive-list button {
+  min-height: 48px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 6px;
+}
+.archive-list span {
+  color: var(--accent-strong);
+  text-align: center;
+  font-weight: 600;
+}
+@media (max-width: 520px) {
+  .archive-list > div {
+    grid-template-columns: 48px 48px 1fr 80px;
+  }
+  .archive-list strong {
+    grid-column: 1/-1;
+  }
+  .archive-files button {
+    flex-basis: 100%;
+  }
+}
+.archive-manager fieldset:disabled {
+  opacity: 0.65;
+}
+
+:is(.archive-backup, .archive-manager) h2[tabindex='-1']:focus {
+  outline: none;
+}
+
+.archive-manager .archive-list button.archive-trash:is(:hover, :focus-visible),
+.archive-manager form footer button.is-destructive {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--toolbar));
+}

@@ -20,6 +20,12 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
+#[cfg(target_os = "macos")]
+mod archive_backup;
+#[cfg(target_os = "macos")]
+mod archives;
+mod lesson_package;
+mod lesson_open;
 mod ui_language;
 use ui_language::{UiLanguage, set_ui_language};
 mod persistence_exit;
@@ -342,13 +348,24 @@ fn confirm_update(app: AppHandle, update: Update) {
         tauri::async_runtime::spawn(async move {
             log_update(&install_app, "Updatedownload gestartet.");
             let mut owns_persistence = false;
+            #[cfg(target_os = "macos")]
+            let mut update_lease=None;
             let install_result: Result<(), String> = async {
                 let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
                 if install_app.state::<PersistenceExit>().busy.swap(true, Ordering::SeqCst) {
                     return Err("Ein Speicherabschluss läuft bereits.".into());
                 }
                 owns_persistence = true;
+                #[cfg(target_os = "macos")]
+                if install_app.try_state::<archives::Active>().is_some_and(|active|active.0==archives::RECOVERY){
+                    return Err("Bitte zunächst ein Unterrichtsarchiv öffnen.".into())
+                }
                 persistence_exit::flush(&install_app).await?;
+                #[cfg(target_os = "macos")]
+                if let Some(key)=install_app.try_state::<lesson_open::ServiceKey>() {
+                    let port=install_app.state::<DesktopRelease>().port;
+                    update_lease=Some(archive_backup::acquire(port,&key).map_err(|_|"Archiv wird noch gespeichert.")?);
+                }
                 let result = update.install(bytes).map_err(|e| e.to_string());
                 #[cfg(not(debug_assertions))]
                 if cfg!(windows) {
@@ -359,6 +376,8 @@ fn confirm_update(app: AppHandle, update: Update) {
                 result
             }.await;
             if let Err(error) = install_result {
+                #[cfg(target_os = "macos")]
+                drop(update_lease);
                 if owns_persistence {
                     persistence_exit::release(&install_app);
                     install_app.state::<PersistenceExit>().busy.store(false, Ordering::SeqCst);
@@ -380,6 +399,8 @@ fn confirm_update(app: AppHandle, update: Update) {
             }
             log_update(&install_app, "Update installiert; App wird neu gestartet.");
             install_app.state::<PersistenceExit>().approved.store(true, Ordering::SeqCst);
+            #[cfg(target_os = "macos")]
+            if update_lease.is_some(){stop_local_server(&install_app);}
             install_app.restart();
         });
     });
@@ -473,15 +494,20 @@ async fn room_display_transition(window: tauri::WebviewWindow, app: AppHandle, c
     { let _ = (app, channel, action, selection); Err("Displaysteuerung ist nur auf dem Mac verfügbar.".into()) }
 }
 
-fn room_url(app: &AppHandle, channel: &str) -> Result<Url, String> {
-    if channel.len() != 36 || !channel.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-        return Err("Ungültige Raumansicht.".into());
-    }
+fn desktop_origin(app: &AppHandle) -> Result<String, String> {
     #[cfg(debug_assertions)]
     let base = app.config().build.dev_url.as_ref().map(|url| url.origin().ascii_serialization())
         .ok_or("Die Entwicklungsadresse fehlt.")?;
     #[cfg(not(debug_assertions))]
     let base = format!("http://127.0.0.1:{}", app.state::<DesktopRelease>().port);
+    Ok(base)
+}
+
+fn room_url(app: &AppHandle, channel: &str) -> Result<Url, String> {
+    if channel.len() != 36 || !channel.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err("Ungültige Raumansicht.".into());
+    }
+    let base = desktop_origin(app)?;
     Url::parse(&format!("{base}/room.html?channel={channel}"))
         .map_err(|error| error.to_string())
 }
@@ -774,6 +800,10 @@ fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender
     let data_root = app.path().app_data_dir()?;
     let log_dir = app.path().app_log_dir()?;
     fs::create_dir_all(&data_root)?;
+    #[cfg(target_os = "macos")]
+    if archive_backup::recover_scratch(&data_root).is_err(){
+        eprintln!("Backup scratch cleanup deferred");
+    }
     fs::create_dir_all(&log_dir)?;
 
     let node_path = resource_dir.join(if cfg!(target_os = "windows") { "desktop-resources/runtime/node.exe" } else { "desktop-resources/runtime/node" });
@@ -782,6 +812,11 @@ fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender
         "desktop-resources/experiments/agent-integration/start.mjs"
     } else { "desktop-resources/server/desktop-server.mjs" });
     let web_root = resource_dir.join("desktop-resources/web");
+    #[cfg(target_os = "macos")]
+    let archive_id = archives::launch(&data_root,&resource_dir.join("desktop-resources"))?;
+    #[cfg(target_os = "macos")]
+    let archive_root = if archive_id==archives::RECOVERY {data_root.join("recovery-disabled")}else{archives::root(&data_root,&archive_id)?};
+    #[cfg(not(target_os = "macos"))]
     let archive_root = data_root.join("unterrichtsarchiv");
     let log_path = log_dir.join("tafelraum-desktop.log");
     let stderr = File::options().create(true).append(true).open(log_path)?;
@@ -806,7 +841,9 @@ fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender
         command.env("PATH", "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin");
         if local_port == desktop_release::LESSON_CHAT_LIVE_PORT { command.arg("--chatgpt"); }
     } else {
-        command.arg("--web-root").arg(web_root)
+        #[cfg(target_os = "macos")]
+        command.arg("--archive-id").arg(&archive_id).arg("--data-root").arg(&data_root);
+        command.args(["--lesson-session","pipe"]).arg("--web-root").arg(web_root)
             .arg("--archive-root").arg(archive_root)
             .arg("--native-ai-channel").arg(if native_ai { release.channel } else { "disabled" });
     }
@@ -840,12 +877,29 @@ fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let mut line = String::new();
-        let ready = reader.read_line(&mut line).is_ok()
-            && line.trim() == format!("TAFELRAUM_READY {local_port}");
+        let read = reader.read_line(&mut line).is_ok();
+        let ready = if lesson_chat_qa {
+            read && line.trim() == format!("TAFELRAUM_READY {local_port}")
+        } else {
+            let key = lesson_open::ServiceKey::from_ready(&line, local_port);
+            read && key.is_some_and(|key| {
+                #[cfg(target_os = "macos")]
+                { handle.manage(key) }
+                #[cfg(not(target_os = "macos"))]
+                { handle.state::<Mutex<Option<lesson_open::ServiceKey>>>().lock()
+                    .is_ok_and(|mut slot| { *slot = Some(key); true }) }
+            })
+        };
         // A recovery reply belongs only to its waiting updater. Never enqueue
         // a second navigation after a timeout has released the teacher view.
         if let Some(sender) = recovery {
             let _ = sender.send(ready);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if !lesson_chat_qa && !handle.manage(archives::Active(archive_id)) {
+            stop_local_server(&handle);
+            show_message(&handle,"Tafelraum","Archiv konnte nicht geöffnet werden.",MessageDialogKind::Error);
             return;
         }
         let window_handle = handle.clone();
@@ -866,6 +920,8 @@ fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender
             if let Some(window) = window_handle.get_webview_window("main") {
                 if let Ok(url) = format!("http://127.0.0.1:{local_port}/").parse() {
                     if window.navigate(url).is_ok() {
+                        #[cfg(target_os = "macos")]
+                        if window_handle.try_state::<archives::Active>().is_some_and(|a| a.0==archives::RECOVERY) {return}
                         window_handle.state::<PersistenceExit>().teacher_opened();
                     } else {
                         show_message(&window_handle, "Tafelraum konnte nicht starten",
@@ -916,7 +972,7 @@ fn start_local_server(_app: &AppHandle) -> Result<(), Box<dyn std::error::Error>
 fn stop_local_server(app: &AppHandle) {
     if let Some(server) = app.try_state::<ServerProcess>() {
         let release = app.state::<DesktopRelease>();
-        server.stop(release.channel == "qa-lesson-chat", release.supports_teacher_chat());
+        server.stop(release.channel == "qa-lesson-chat", cfg!(target_os = "macos") || release.supports_teacher_chat());
     }
 }
 
@@ -926,7 +982,9 @@ pub fn run() {
     release.lesson_chat_start_mode(std::env::args_os().any(|arg| arg == "--chatgpt"));
     let updates_enabled = release.updates_enabled();
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _| {
+            #[cfg(windows)]
+            lesson_open::enqueue(app, _args.into_iter().skip(1).map(std::path::PathBuf::from));
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.unminimize();
@@ -934,6 +992,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(lesson_open::Inbox::default())
+        .manage(std::sync::Mutex::new(None::<lesson_open::ServiceKey>))
         .manage(release)
         .manage(UpdateState::new())
         .manage(UiLanguage::default())
@@ -947,6 +1007,16 @@ pub fn run() {
             chat_audio::save_chat_audio,
             canvas_snapshot::capture_teacher_canvas,
             restore_pan_cursor,
+            #[cfg(target_os = "macos")]
+            archive_backup::archive_backup,
+            #[cfg(target_os = "macos")]
+            archives::manage_archives,
+            lesson_package::save_lesson_package,
+            #[cfg(target_os = "macos")]
+            lesson_package::share_lesson_package,
+            lesson_open::next_opened_lesson,
+            lesson_open::inspect_opened_lesson,
+            lesson_open::release_opened_lesson,
             open_external_web_url,
             open_feedback_email,
             room_display_inventory,
@@ -963,6 +1033,8 @@ pub fn run() {
                 room_display::observe_displays();
                 install_chat_dictation(app)?;
             }
+            #[cfg(windows)]
+            lesson_open::enqueue(app.handle(), std::env::args_os().skip(1).map(std::path::PathBuf::from));
             install_menu(app)?;
             start_local_server(app.handle()).map_err(|error| error.to_string())?;
             Ok(())
@@ -996,6 +1068,11 @@ pub fn run() {
         .build(context)
         .expect("Tafelraum konnte nicht aufgebaut werden");
     app.run(|handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            lesson_open::enqueue(handle, urls.iter().filter(|u| u.scheme()=="file" && u.host_str().is_none())
+                .filter_map(|u| u.to_file_path().ok()));
+        }
         match &event {
             RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
                 if label == "main" && handle.state::<PersistenceExit>().needs_saved_exit() => {
@@ -1045,7 +1122,9 @@ pub fn run() {
 }
 
 fn request_saved_exit(app: &AppHandle) {
-    if app.state::<PersistenceExit>().busy.swap(true, Ordering::SeqCst) { return; }
+    // Recovery can veto quit during archive work, but has no editor to acknowledge a flush.
+    let state = app.state::<PersistenceExit>();
+    if !state.has_teacher() || state.busy.swap(true, Ordering::SeqCst) { return; }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         match persistence_exit::flush(&app).await {

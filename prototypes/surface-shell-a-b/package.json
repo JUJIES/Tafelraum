@@ -55,13 +55,15 @@
     "test:button-states": "node ../../scripts/button-states-browser-test.mjs",
     "test:ui-language": "node ../../scripts/ui-language-browser-test.mjs",
     "test:update-channels": "node ../../scripts/desktop-update-channels-browser-test.mjs",
-    "test:source-browser": "node ../../scripts/source-browser-start-test.mjs"
+    "test:source-browser": "node ../../scripts/source-browser-start-test.mjs",
+    "test:archive-selection-browser": "node ../../scripts/archive-selection-browser-test.mjs chromium && node ../../scripts/archive-selection-browser-test.mjs webkit"
   },
   "dependencies": {
     "@cortex-js/compute-engine": "0.27.0",
     "@excalidraw/excalidraw": "file:../../third-party/excalidraw/r30.tgz",
     "@fluentui/svg-icons": "1.1.348",
     "@tauri-apps/api": "2.13.0",
+    "@zip.js/zip.js": "2.33.0",
     "lucide-react": "1.96.0",
     "marked": "16.4.2",
     "pdfjs-dist": "^6.5.438",

@@ -2156,3 +2156,48 @@ test("preparation accepts a bounded JPEG and ignores excessive bytes, file count
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual((await response.json()).files.map(item => item.id), ["normal"]);
 });
+
+test("catalog receipts identify one save and a stale restore leaves a later deletion intact", async t => {
+  const {api} = await openCanvasArchive(t);
+  const {catalogEdits} = await import("./catalog-hierarchy.mjs");
+  const initial = (await (await api("")).json()).catalog;
+  const item = {kind:"lesson",id:"lesson-start",deletedAt:"2026-01-01"};
+  initial.lessons.push({...initial.lessons[0],id:"other",materialBasis:undefined});
+  const first = {...initial,trash:[item]};
+  const second = {...initial,trash:[{...item,deletedAt:"2026-02-01"}]};
+  const writeId = crypto.randomUUID();
+  assert.equal((await api("","PUT",{catalog:first})).status,200);
+  const restore = catalogEdits(first,initial);
+  assert.equal((await api("","PUT",{catalog:initial,edits:restore,writeId})).status,200);
+  for (const id of [writeId,crypto.randomUUID()]) {
+    const probe=await api("","GET",undefined,{"X-Tafelraum-Write":id});
+    assert.equal((await probe.json()).confirmed,id===writeId);
+  }
+  assert.equal((await api("","PUT",{catalog:second})).status,200);
+  const replay=await api("","PUT",{catalog:initial,edits:restore});
+  assert.deepEqual((await replay.json()).catalog.trash,second.trash);
+});
+
+test("failed publication keeps staged copies editable and unavailable as material sources", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const { catalog } = await (await api("")).json();
+  const copy = { ...catalog.lessons[0], id: "copy", materialBasis: undefined };
+  const board = "/lessons/copy/board";
+  const materials = "/lessons/lesson-start/materials";
+  assert.equal((await api(materials + "/file?name=test.pdf", "PUT", "pdf")).status, 201);
+  assert.equal((await api(materials + "/copy", "POST", copy)).status, 200);
+  assert.equal((await api("/lessons/copy/materials/copy", "POST", { ...copy, id: "second" })).status, 404);
+  assert.equal((await api(board, "PUT", { value: "original" }, { "If-None-Match": "*" })).status, 200);
+  catalog.lessons.push(copy);
+  const history = path.join(root, "_history", "archive");
+  await mkdir(path.dirname(history), { recursive: true });
+  await writeFile(history, "block history");
+  assert.equal((await api("", "PUT", { catalog })).status, 500);
+  const staged = await api(board);
+  assert.equal((await staged.json()).value, "original");
+  assert.equal((await api(board, "PUT", { value: "edited" }, { "If-Match": staged.headers.get("etag") })).status, 200);
+  await unlink(history);
+  assert.equal((await api("", "PUT", { catalog })).status, 200);
+  assert.equal((await (await api(board)).json()).value, "edited");
+  assert.deepEqual((await (await api("/lessons/copy/materials")).json()).materials.map(item => item.path), ["test.pdf"]);
+});

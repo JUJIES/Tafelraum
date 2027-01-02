@@ -6,7 +6,7 @@ const args=process.argv.slice(2),action=args[0];
 const usage=`Tafelraum Canvas vorbereiten (geöffnete lokale Lehreransicht)
   sessions | inspect | validate --file auftrag.json
   apply --file auftrag.json --request-id ID | job --request-id ID
-Verbindung: --url URL (Pflicht, Adresse der laufenden App) [--session ID]
+Verbindung: --url URL (Pflicht, Adresse der laufenden App) [--session ID] [--archive-session Kennung]
 Hilfe und validate funktionieren ohne laufende App.
 Nur bestätigtes persisted:true ist gespeichert; nach Zeitüberschreitung dieselbe job-ID prüfen.`;
 if(!action||action==='--help'||action==='help'){process.stdout.write(usage+'\n');process.exit(0);}
@@ -21,19 +21,25 @@ try{
   const url=option('--url');
   if(!url)throw new Error('Appadresse fehlt. Die lokale Adresse der laufenden App als --url URL angeben.');
   if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url))throw new Error('Nur eine lokale Tafelraum-Adresse ist erlaubt.');
+  let generation=option('--archive-session');
+  const expected=generation;
   async function request(path,body){
    const response=await fetch(url+'/api/canvas-agent'+path,{
     method:body===undefined?'GET':'POST',
-    headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},
+    headers:{'X-Tafelraum-Agent':'1',...(generation?{'X-Tafelraum-Session':generation}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
     body:body===undefined?undefined:JSON.stringify(body),
    });
+   if(path==='/sessions'){
+     generation=response.headers.get('x-tafelraum-session');
+     if(expected && generation!==expected)throw Error('Das Archiv wurde gewechselt. Auftrag abgebrochen.');
+   }
    const value=await response.json();
    if(!response.ok)throw new Error(value.error??`HTTP ${response.status}`);
    return value;
   }
   const {sessions}=await request('/sessions');
   if(action==='sessions'){emit(sessions);process.exit(0);}
-  const selected=option('--session');if(!selected&&sessions.length!==1)throw new Error(`Genau eine Lehreransicht auswählen: --session <id>. Gefunden: ${sessions.length}.`);
+  const selected=option('--session');if(!selected&&(generation||sessions.length!==1))throw new Error(`Genau eine Lehreransicht auswählen: --session <id>. Gefunden: ${sessions.length}.`);
   const session=sessions.find(s=>s.id===(selected??sessions[0]?.id));if(!session)throw new Error('Lehreransicht fehlt. Tafelraum mit dieser Stunde öffnen.');
   if(action==='job'){emit(await request(`/sessions/${session.id}/jobs/${option('--request-id')}`));process.exit(0);}
   const file=option('--file');

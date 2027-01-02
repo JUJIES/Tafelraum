@@ -132,10 +132,11 @@ export async function buildInitialData(
   receiveStoredState: (clips: PresentationClip[], interactiveHtmlStates: StoredInteractiveHtmlStates) => void,
   resolveRecovery?: ResolveCanvasRecovery,
   opening?: OpeningScene,
+  onDraft?: () => void,
 ): Promise<ExcalidrawInitialDataState> {
   const prepared = opening?.take(lessonId);
   const removalRead = prepared?.removals ?? loadMaterialRemovals();
-  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals), prepared?.board);
+  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals), prepared?.board, onDraft);
   const removals = await removalRead;
   const snapshot = loadedSnapshot ? pruneRemovedMaterials(loadedSnapshot, removals, lessonId) : null;
   const snapshotElements = snapshot?.elements

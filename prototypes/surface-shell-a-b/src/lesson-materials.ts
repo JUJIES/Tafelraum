@@ -1,3 +1,4 @@
+import {materialUrl} from './archive-session.ts';
 import { t } from "./i18n/translate.ts";
 import type { MaterialRemoval } from "../material-removal.mjs";
 export const lessonMaterialDragMime = "application/x-tafelraum-lesson-material";
@@ -168,7 +169,7 @@ async function materialError(response: Response) {
 
 export function lessonMaterialFileUrl(lessonId: string, materialPath: string) {
   const query = new URLSearchParams({ path: materialPath });
-  return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/file?${query}`;
+  return materialUrl(`/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/file?${query}`);
 }
 
 export function lessonInteractivePackageUrl(lessonId: string, materialId: string) {
@@ -177,7 +178,7 @@ export function lessonInteractivePackageUrl(lessonId: string, materialId: string
 
 export function lessonInteractiveMaterialUrl(lessonId: string, materialId: string, resourcePath: string) {
   const resource = resourcePath.split("/").map(encodeURIComponent).join("/");
-  return `${lessonInteractivePackageUrl(lessonId, materialId)}/${resource}`;
+  return materialUrl(`${lessonInteractivePackageUrl(lessonId, materialId)}/${resource}`);
 }
 
 export async function loadLessonMaterials(lessonId: string, signal?: AbortSignal) {

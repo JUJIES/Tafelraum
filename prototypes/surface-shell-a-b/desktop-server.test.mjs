@@ -243,3 +243,106 @@ test("the desktop host interrupts an open turn before waiting for its HTTP respo
   const [reply] = await Promise.all([turn, closed, server.lessonChatShutdown]);
   assert.equal(reply, "interrupted");
 });
+
+test('managed A → B → A fences stale browser and agent requests on the same port', async t => {
+  const dataRoot = await mkdtemp(path.join(tmpdir(), 'tafelraum-switch-'));
+  t.after(() => rm(dataRoot, {recursive:true, force:true}));
+  const webRoot = path.join(dataRoot,'web');
+  await mkdir(webRoot);
+  await writeFile(path.join(webRoot,'index.html'),'<html><head></head></html>');
+  const b = 'b'.repeat(64);
+  const archives = {main:path.join(dataRoot,'unterrichtsarchiv'),[b]:path.join(dataRoot,'archives',b,'unterrichtsarchiv')};
+  await assert.rejects(createDesktopServer({archiveRoot:archives[b],webRoot,archiveId:b,dataRoot}),/ENOENT/);
+  for (const [id,dir] of Object.entries(archives)) {
+    assert(await initializeEmptyArchive(dir));
+    const file = path.join(dir,'archive.json');
+    const doc = JSON.parse(await readFile(file));
+    doc.catalog.lessons[0].title=id;
+    await writeFile(file,JSON.stringify(doc));
+  }
+  let port=0;
+  const previous=[];
+  const {runTeachingCommand}=await import('../../scripts/tafelraum-unterricht.mjs');
+  const {promisify}=await import('node:util');
+  const run=promisify((await import('node:child_process')).execFile);
+  const canvas=path.resolve(import.meta.dirname,'../../scripts/tafelraum-canvas-agent.mjs');
+  for(const archiveId of ['main',b,'main']){
+    const server=await createDesktopServer({webRoot,archiveId,archiveRoot:archives[archiveId],dataRoot,port});
+    try{
+      port=server.address().port;
+      const base='http://127.0.0.1:'+port;
+      const html=await fetch(base);
+      assert.equal(html.headers.get('cache-control'),'no-store');
+      const session=(await html.text()).match(/name="tafelraum-session" content="([^"]+)"/)[1];
+      assert.equal(session.split('.')[0],archiveId);
+      assert.equal((await fetch(base+'/api/archive/status')).headers.get('x-tafelraum-session'),session);
+      const headers={'X-Tafelraum-Session':session};
+      const status=await runTeachingCommand('status',{url:base});
+      assert.equal(status.archiveSession,session);
+      await assert.rejects(runTeachingCommand('find',{url:base}),/archive-session/);
+      await runTeachingCommand('find',{url:base,'archive-session':session});
+      await assert.rejects(run(process.execPath,[canvas,'inspect','--url',base]),err=>err.stderr.includes('--session'));
+      const media=base+'/api/archive/lessons/lesson-start/materials/';
+      const entry=media+'interactive/demo/index.html';
+      assert.equal((await fetch(entry,{redirect:'manual'})).status,409);
+      const htmlEntry=await fetch(entry+'?trSession='+session.split('.')[1]+'&tafelraum-playback=local',{redirect:'manual'});
+      assert.equal(htmlEntry.status,302);
+      assert(!htmlEntry.headers.get('location').includes('trSession'));
+      assert(htmlEntry.headers.get('location').endsWith('?tafelraum-playback=local'));
+      const archive=await (await fetch(base+'/api/archive',{headers})).json();
+      assert.equal(archive.catalog.lessons[0].title,archiveId);
+      for(const token of previous){
+        await assert.rejects(runTeachingCommand('find',{url:base,'archive-session':token}),/gewechselt/);
+        await assert.rejects(run(process.execPath,[canvas,'sessions','--url',base,'--archive-session',token]),err=>err.stderr.includes('gewechselt'));
+        const generation=token.split('.')[1];
+        assert.equal((await fetch(entry+'?trSession='+generation,{redirect:'manual'})).status,409);
+        assert.equal((await fetch(media+'file?path=Demo.mp4&trSession='+generation,{headers:{Range:'bytes=0-31'}})).status,409);
+        const stale={'X-Tafelraum-Session':token};
+        assert.equal((await fetch(base+'/api/archive',{headers:stale})).status,409);
+        assert.equal((await fetch(base+'/api/archive',{method:'PUT',headers:stale,body:'{}'})).status,409);
+      }
+      assert.equal((await fetch(base+'/api/archive',{method:'PUT',headers:{Origin:base},body:'{}'})).status,409);
+      previous.push(session);
+    }finally{
+      server.closeAllConnections();
+      await new Promise(resolve=>server.close(resolve));
+    }
+  }
+});
+
+test('Mac shutdown releases a live archive lease and the port for the next desktop process', {
+  timeout: 15000, skip:process.platform==='win32'
+}, async t=>{
+  const {spawn}=await import('node:child_process');
+  const {once}=await import('node:events');
+  const {createHmac,randomBytes}=await import('node:crypto');
+  const {createInterface}=await import('node:readline');
+  const data=await mkdtemp(path.join(tmpdir(),'tr-stop-'));
+  t.after(()=>rm(data,{recursive:true,force:true}));
+  const archiveRoot=path.join(data,'unterrichtsarchiv');
+  await initializeEmptyArchive(archiveRoot);
+  await writeFile(path.join(data,'index.html'),'<html><head></head></html>');
+  let port=0;
+  for(const archiveId of ['main','recovery','main']){
+    const child=spawn(process.execPath,[path.join(import.meta.dirname,'desktop-server.mjs'),
+      '--web-root',data,'--archive-root',archiveRoot,'--archive-id',archiveId,'--port',String(port),
+      '--parent-pid',String(process.pid),'--native-ai-channel','disabled','--lesson-session','pipe'],
+      {stdio:['ignore','pipe','inherit']});
+    const exit=once(child,'exit');
+    t.after(()=>{if(child.exitCode===null&&!child.signalCode)child.kill('SIGKILL')});
+    const reader=createInterface({input:child.stdout});
+    const [line]=await Promise.race([once(reader,'line'),exit.then(()=>{throw Error('server exited before READY')})]);
+    const [ready,address,key]=line.split(' ');
+    assert.equal(ready,'TAFELRAUM_READY');
+    port=Number(address);
+    if(archiveId==='main'){
+      const id=randomBytes(32).toString('hex');
+      const lock=await fetch('http://127.0.0.1:'+port+'/api/archive/backup-lock',{method:'POST',
+        headers:{'X-Backup-Id':id,'X-Backup-Signature':createHmac('sha256',key).update('lock:'+id).digest('hex')}});
+      assert.equal(lock.status,200);
+    }
+    child.kill('SIGTERM');
+    assert.deepEqual(await exit,[0,null]);
+    reader.close();
+  }
+});

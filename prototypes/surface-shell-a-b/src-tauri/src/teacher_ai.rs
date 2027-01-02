@@ -195,13 +195,13 @@ fn owns_child(app: &AppHandle, pid: u32) -> bool {
 }
 
 pub(super) fn teacher_origin(window: &WebviewWindow, port: u16) -> bool {
-    window.url().is_ok_and(|url| {
+    window.label() == "main" && window.url().is_ok_and(|url| {
         url.origin().ascii_serialization() == format!("http://127.0.0.1:{port}")
             && matches!(url.path(), "/" | "/index.html")
     })
 }
 
-fn teacher(window: &WebviewWindow, port: u16) -> bool {
+pub(super) fn teacher(window: &WebviewWindow, port: u16) -> bool {
     window.label() == "main"
         && window.is_focused().unwrap_or(false)
         && teacher_origin(window, port)

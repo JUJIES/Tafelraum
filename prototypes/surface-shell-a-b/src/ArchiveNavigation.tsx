@@ -1,3 +1,7 @@
+import { archiveKey } from "./archive-session.ts";
+import { useArchiveLessonSelection } from "./useArchiveLessonSelection";
+import { useFileDrop, type FileDropOptions } from "./useFileDrop";
+import { Upload, Download } from "lucide-react";
 import { beginPanelSlide } from "./panel-motion";
 import "./archive-path.css";
 import { ArchiveLessonWindow } from "./ArchiveLessonWindow";
@@ -231,7 +235,7 @@ function InlineLessonTitle({ initialValue = "", scheduledFor, onCancel, onSubmit
   );
 }
 
-const archiveStateStorageKey = "surface-lab-archive-state";
+const archiveStateStorageKey = archiveKey("surface-lab-archive-state");
 
 function initialArchiveOpen() {
   const stored = readBrowserCache(archiveStateStorageKey);
@@ -240,7 +244,7 @@ function initialArchiveOpen() {
 
 // A disclosure changes the panel and focus target. Keep the existing tree
 // and workspace mounted without rendering every lesson on each toggle.
-function ArchivePanel({ children }: { children: ReactNode }) {
+function ArchivePanel({ children, hovering, clear }: { children: ReactNode; hovering: boolean; clear():void }) {
   useUiLocale();
   const [archiveOpen, setArchiveOpen] = useState(initialArchiveOpen);
   const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
@@ -249,6 +253,7 @@ function ArchivePanel({ children }: { children: ReactNode }) {
   const toggleArchive = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const next = archiveOpen ? archiveEdgeRef : archiveToggleButtonRef;
     beginPanelSlide(event.currentTarget, "archive");
+    clear();
     setArchiveOpen(!archiveOpen);
     if (!event.detail) requestAnimationFrame(() => next.current?.focus({preventScroll: true}));
   };
@@ -262,7 +267,7 @@ function ArchivePanel({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!archiveOpen} inert={!archiveOpen}>
+      <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!archiveOpen && !hovering} inert={!archiveOpen && !hovering}>
         {children}
         <button
           ref={archiveToggleButtonRef}
@@ -288,7 +293,7 @@ function ArchivePanel({ children }: { children: ReactNode }) {
 }
 
 // Measure the rendered tree, including wrapped labels, editors and dates.
-function ArchiveTree({ children }: { children: ReactNode }) {
+function ArchiveTree({ children, selectAll }: { children: ReactNode; selectAll(event:KeyboardEvent):void }) {
   const ref = useRef<SVGSVGElement>(null);
   useLayoutEffect(() => {
     const svg = ref.current!;
@@ -439,7 +444,7 @@ function ArchiveTree({ children }: { children: ReactNode }) {
     };
   }, []);
   return (
-    <div className="archive-tree" onClick={event => {
+    <div className="archive-tree" onKeyDown={selectAll} onClick={event => {
       // Only animate an intentional disclosure, never the initial open tree.
       if (event.defaultPrevented || !(event.target instanceof Element)) return;
       const branch = event.target.closest("summary")?.parentElement;
@@ -456,6 +461,7 @@ function ArchiveTree({ children }: { children: ReactNode }) {
 }
 
 type LessonActions = {
+  mark:ReturnType<typeof useArchiveLessonSelection>["click"];
   onLessonSelect(lesson: TestLesson): Promise<boolean>;
   onLessonRename(lesson: TestLesson, title: string): void;
   setRenamingLessonId(id: string | null): void;
@@ -482,7 +488,7 @@ function archiveDragState(item: ArchiveDragItem, draggedItem: ArchiveDragItem | 
 
 // Subscribe once per series. Canvas and chat updates can reuse the whole list.
 const LessonRows = memo(function LessonRows({ series, windowed, menuLessonId, activeLessonId, archiveEditing, activities,
-  renamingLessonId, copiedId, draggedItem, dropTarget, actions }: {
+  renamingLessonId, markedIds, copiedIds, draggedItem, dropTarget, actions }: {
   series: LessonSeries;
   windowed: boolean;
   menuLessonId?: string;
@@ -490,7 +496,8 @@ const LessonRows = memo(function LessonRows({ series, windowed, menuLessonId, ac
   archiveEditing: boolean;
   activities: LessonActivities;
   renamingLessonId: string | null;
-  copiedId?: string;
+  markedIds: Set<string>;
+  copiedIds?: Set<string>;
   draggedItem: ArchiveDragItem | null;
   dropTarget: DropTarget | null;
   actions: React.RefObject<LessonActions>;
@@ -517,7 +524,7 @@ const LessonRows = memo(function LessonRows({ series, windowed, menuLessonId, ac
         }}/>
     );
     return <LessonRow key={lesson.id} lesson={lesson} series={series} actions={actions}
-      active={lesson.id === activeLessonId} copied={copiedId === lesson.id}
+      active={lesson.id === activeLessonId} copied={Boolean(copiedIds?.has(lesson.id))} marked={markedIds.has(lesson.id)} batch={markedIds.size>1}
       date={lesson.metadata.scheduledFor && formatLessonDate(lesson.metadata.scheduledFor)}
       activity={activities.get(lesson.id)} archiveEditing={archiveEditing}
       draggedItem={draggedItem} dropTarget={dropTarget}/>;
@@ -538,13 +545,14 @@ const LessonRows = memo(function LessonRows({ series, windowed, menuLessonId, ac
 
 // During a lesson switch only the old and new selection need fresh buttons.
 // The ref still supplies the latest committed handlers to unchanged rows.
-const LessonRow = memo(function LessonRow({lesson, series, actions, active, copied, date, activity,
+const LessonRow = memo(function LessonRow({lesson, series, actions, active, copied, marked, batch, date, activity,
   archiveEditing, draggedItem, dropTarget}: {
   lesson: TestLesson;
   series: LessonSeries;
   actions: React.RefObject<LessonActions>;
   active: boolean;
   copied: boolean;
+  marked:boolean; batch:boolean;
   date?: string | null;
   activity: ReturnType<LessonActivities['get']>;
   archiveEditing: boolean;
@@ -556,15 +564,16 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
   const state = archiveDragState(item, draggedItem, dropTarget);
   return (
     <button
-      className={`lesson-link archive-sortable${state.dragging ? " is-archive-dragging" : ""}${copied ? " is-copy-source" : ""}`}
+      aria-pressed={marked}
+      className={`lesson-link archive-sortable${marked ? " is-archive-selected" : ""}${state.dragging ? " is-archive-dragging" : ""}${copied ? " is-copy-source" : ""}`}
       type="button"
-      draggable={!archiveEditing}
+      draggable={!archiveEditing && !(marked && batch)}
       data-lesson-id={lesson.id}
       data-drop-position={state.dropPosition}
       aria-current={active ? "page" : undefined}
       aria-busy={opening || undefined}
-      onClick={async () => {
-        if (opening) return;
+      onClick={async event => {
+        if (actions.current.mark(event,lesson) || opening) return;
         setOpening(true);
         try { await actions.current.onLessonSelect(lesson); }
         finally { setOpening(false); }
@@ -578,6 +587,7 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
       onContextMenu={event => actions.current.openContextMenuFromPointer(event, { kind: "lesson", lesson })}
       onKeyDown={event => actions.current.openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
     >
+      {marked && <Check className="lesson-selection-check" size={15} aria-hidden="true"/>}
       <span className="lesson-link-title">{lesson.title}{activity && <AgentActivityMark compact item={activity}/>}</span>
       {lesson.metadata.scheduledFor && (
         <time className="lesson-link-date" dateTime={lesson.metadata.scheduledFor}>{date}</time>
@@ -587,6 +597,9 @@ const LessonRow = memo(function LessonRow({lesson, series, actions, active, copi
 });
 
 type ArchiveProps = {
+  fileDrop: FileDropOptions;
+  archivePicker?: {name:string;open():void};
+  onTransfer(transfer:import("./LessonPackageDialog").LessonTransfer):void;
   activities: LessonActivities;
   classesEditable: boolean;
   onClassSave(id: string, label: string, previousLabel?: string): Promise<void>;
@@ -595,12 +608,12 @@ type ArchiveProps = {
   lessonClasses: LessonClass[];
   onArchiveItemTrash(target: ArchiveMutableTarget): void;
   onClassSelect(classId: string): void;
-  onDuplicateArchiveItem(item: ArchiveClipboardItem, placement: ArchiveDuplicatePlacement): Promise<void>;
+  onDuplicateArchiveItem(item: ArchiveClipboardItem, placement: ArchiveDuplicatePlacement): Promise<boolean>;
   onLessonCreate(target: Extract<ArchiveCreateTarget, { kind: "lesson" }>, title: string): void;
   onLessonRename(lesson: TestLesson, title: string): void;
   onLessonSelect(lesson: TestLesson): Promise<boolean>;
   onOrderChange(level: CatalogOrderLevel, parentId: string, orderedIds: string[]): void;
-  onPasteArchiveItem(item: ArchiveClipboardItem, target: ArchivePasteTarget): Promise<void>;
+  onPasteArchiveItem(item: ArchiveClipboardItem, target: ArchivePasteTarget): Promise<boolean>;
   onSeriesCreate(target: Extract<ArchiveCreateTarget, { kind: "series" }>, label: string): void;
   onSeriesRename(series: LessonSeries, classId: string, subjectId: string, label: string): void;
   onSubjectCreate(target: Extract<ArchiveCreateTarget, { kind: "subject" }>, label: string): void;
@@ -616,6 +629,7 @@ export function ArchiveNavigation(props: ArchiveProps) {
   const latest = useRef(props);
   useLayoutEffect(() => { latest.current = props; });
   const actions = useMemo<Pick<ArchiveProps, `on${string}` & keyof ArchiveProps>>(() => ({
+    onTransfer: (...args) => latest.current.onTransfer(...args),
     onClassSave: (...args) => latest.current.onClassSave(...args),
     onArchiveItemTrash: (...args) => latest.current.onArchiveItemTrash(...args),
     onClassSelect: (...args) => latest.current.onClassSelect(...args),
@@ -631,10 +645,14 @@ export function ArchiveNavigation(props: ArchiveProps) {
     onSubjectRename: (...args) => latest.current.onSubjectRename(...args),
     onTrashRestore: (...args) => latest.current.onTrashRestore(...args),
   }), []);
-  return <ArchiveView {...props} {...actions} activities={props.activities.size ? props.activities : noActivities}/>;
+  const {fileDrop, archivePicker, ...view} = props;
+  const hover = useFileDrop(fileDrop);
+  const name = archivePicker?.name;
+  const picker = useMemo(() => name ? {name, open: () => latest.current.archivePicker?.open()} : undefined, [name]);
+  return <ArchiveView {...view} {...actions} hover={hover} archivePicker={picker} activities={props.activities.size ? props.activities : noActivities}/>;
 }
 
-const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: ArchiveProps) {
+const ArchiveView = memo(function ArchiveView({ hover, archivePicker, onTransfer, activities, classesEditable, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: Omit<ArchiveProps, "fileDrop"> & {hover: ReturnType<typeof useFileDrop>}) {
   useUiLocale();
   const [createTarget, setCreateTarget] = useState<ArchiveCreateTarget | null>(null);
   const [renamingLessonId, setRenamingLessonId] = useState<string | null>(null);
@@ -653,6 +671,20 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
   const activeClass = lessonClasses.find((lessonClass) => lessonClass.id === activeClassId) ?? lessonClasses[0];
   const windowed = useMemo(() => activeClass.subjects.reduce((sum, subject) =>
     sum + subject.series.reduce((n, series) => n + series.lessons.length, 0), 0) > 80, [activeClass]);
+  const [trashOpen,setTrashOpen] = useState(false);
+  const selection=useArchiveLessonSelection(activeClass);
+  useEffect(()=>{selection.clear();setAnchor(null);setTrashOpen(false);},[activeClass.id]);
+  function chooseLessonFile(seriesId?:string) {
+    const input = document.createElement("input");
+    input.type="file";
+    input.accept=".tafelraum";
+    input.onchange=()=>{
+      const file = input.files?.[0];
+      if (file) onTransfer({kind:"import",file,seriesId,activeClassId:activeClass.id,activeLessonId,classes:lessonClasses});
+    };
+    input.click();
+  }
+
   const archiveEditing = Boolean(createTarget || renamingLessonId || renamingFolder);
 
   useLayoutEffect(() => {
@@ -665,11 +697,10 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
 
   function dismissMenu() {
     setAnchor(null);
-    if (anchor?.keyboard) anchor.trigger.focus({preventScroll: true});
+    anchor?.trigger.focus({preventScroll: true});
   }
 
   useEffect(() => {
-    if (!contextMenu && !clipboardItem && selectedSubjectIds.length === 0) return;
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (contextMenu) {
@@ -682,6 +713,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
       if (document.querySelector("dialog[open], [data-owns-escape]")) return;
       if (event.target instanceof Element && (event.target.closest('input, textarea, select, [role="dialog"]')
         || event.target.closest(".class-picker")?.querySelector(".class-picker-popover"))) return;
+      selection.clear();
       setSelectedSubjectIds([]);
       subjectSelectionAnchorRef.current = null;
       setClipboardItem(null);
@@ -691,7 +723,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     return () => {
       window.removeEventListener("keydown", closeOnEscape, true);
     };
-  }, [clipboardItem, anchor, selectedSubjectIds.length]);
+  }, [clipboardItem, anchor, selectedSubjectIds.length, selection.ids.size]);
 
   useEffect(() => {
     const visibleSubjectIds = new Set(activeClass.subjects.map((subject) => subject.id));
@@ -722,13 +754,17 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     setCreateTarget(null);
     setRenamingLessonId(null);
     setRenamingFolder(null);
+    const target=menu.target;
+    if(target.kind==="lesson" && selection.ids.has(target.lesson.id)) {
+      if(selection.selected.length>1) menu={...menu,target:{...target,selected:selection.selected}};
+    } else selection.clear();
     setAnchor(menu);
   };
 
   const clipboardItemForContext = (context: ArchiveMutableTarget): ArchiveClipboardItem | null => {
     if (context.kind === "subject") return { kind: "subject", subject: context.subject };
     if (context.kind === "series") return { kind: "series", series: context.series };
-    if (context.kind === "lesson") return { kind: "lesson", lesson: context.lesson };
+    if (context.kind === "lesson") return context;
     return null;
   };
 
@@ -788,9 +824,11 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     return null;
   };
 
+  const pendingCopyMessage = "Kopie lokal vorgemerkt. Die Speicherung im Archiv ist noch nicht bestätigt.";
   const copyContextItem = (context: ArchiveMutableTarget) => {
     const item = clipboardItemForContext(context);
     if (!item) return;
+    selection.clear();
     setClipboardItem(item);
     setCopyModeError(null);
     dismissMenu();
@@ -803,7 +841,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     setCopyModeError(null);
     setIsPasting(true);
     try {
-      await onPasteArchiveItem(clipboardItem, target);
+      if (!await onPasteArchiveItem(clipboardItem, target)) setCopyModeError(pendingCopyMessage);
     } catch (error) {
       console.error(t("Archivkopie konnte nicht eingefügt werden."), error);
       setCopyModeError("Einfügen fehlgeschlagen");
@@ -820,7 +858,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
     setCopyModeError(null);
     setIsPasting(true);
     try {
-      await onDuplicateArchiveItem(item, placement);
+      if (!await onDuplicateArchiveItem(item, placement)) setCopyModeError(pendingCopyMessage);
     } catch (error) {
       console.error(t("Archivelement konnte nicht dupliziert werden."), error);
       setCopyModeError("Duplizieren fehlgeschlagen");
@@ -943,11 +981,17 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
 
   // Only event handlers read this ref. Use the latest committed canvas and
   // catalog callbacks even when the visible rows did not need a render.
-  const actions = { onLessonSelect, onLessonRename, setRenamingLessonId, beginArchiveDrag,
+  const actions = { mark:selection.click, onLessonSelect, onLessonRename, setRenamingLessonId, beginArchiveDrag,
     updateArchiveDropTarget, clearDropTarget, finishArchiveDrop, endArchiveDrag,
     openContextMenuFromPointer, openContextMenuFromKeyboard };
   const lessonActions = useRef<LessonActions>(actions);
   useLayoutEffect(() => { lessonActions.current = actions; });
+  useEffect(() => {
+    if (contextMenu?.kind !== "lesson") return;
+    if (contextMenu.selected && (contextMenu.selected.length !== selection.selected.length ||
+        contextMenu.selected.some(lesson => !selection.ids.has(lesson.id)))) setAnchor(null);
+  }, [contextMenu, selection.ids, selection.selected.length]);
+  const batch = contextMenu?.kind === "lesson" ? contextMenu.selected : undefined;
   const trashReason = contextMenu
     ? archiveTrashDecision(lessonClasses, contextMenu, activeLessonId).unavailableReason
     : undefined;
@@ -955,14 +999,16 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
   const contextDuplicatePlacement = contextMenu ? duplicatePlacementForContext(contextMenu) : null;
   const contextPasteTarget = contextMenu ? pasteTargetForContext(contextMenu) : null;
   const contextCanPaste = Boolean(clipboardItem && contextPasteTarget && canPasteArchiveItem(clipboardItem, contextPasteTarget));
+  const copiedLessonIds=useMemo(()=>clipboardItem?.kind==="lesson" ?
+    new Set((clipboardItem.selected??[clipboardItem.lesson]).map(item=>item.id)):undefined,[clipboardItem]);
   const isClipboardSource = (kind: ArchiveClipboardItem["kind"], id: string) => {
     if (!clipboardItem || clipboardItem.kind !== kind) return false;
     if (clipboardItem.kind === "subject") return clipboardItem.subject.id === id;
     if (clipboardItem.kind === "series") return clipboardItem.series.id === id;
-    return clipboardItem.lesson.id === id;
+    return copiedLessonIds?.has(id) ?? false;
   };
   const contextIsClipboardSource = Boolean(
-    contextCopyItem && (
+    contextCopyItem && (!batch || (copiedLessonIds?.size===batch.length && batch.every(l=>copiedLessonIds.has(l.id)))) && (
       (contextCopyItem.kind === "subject" && isClipboardSource("subject", contextCopyItem.subject.id))
       || (contextCopyItem.kind === "series" && isClipboardSource("series", contextCopyItem.series.id))
       || (contextCopyItem.kind === "lesson" && isClipboardSource("lesson", contextCopyItem.lesson.id))
@@ -971,9 +1017,17 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
 
   return (
     <>
-    <ArchivePanel>
+    <ArchivePanel hovering={!!hover} clear={selection.clear}>
       <div className="archive-panel-header">
-        <ClassPicker classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
+        {archivePicker && (
+          <button type="button" className="archive-picker-trigger" aria-haspopup="dialog"
+            aria-label={t("Unterrichtsarchive") + " · " + archivePicker.name}
+            title={archivePicker.name} onClick={archivePicker.open}>
+            <Archive size={17} aria-hidden="true"/>
+            <span dir="auto">{archivePicker.name}</span>
+          </button>
+        )}
+        <ClassPicker dragOpen={hover==="class"} classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
           getTrashUnavailableReason={() => archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason}
           onTrash={() => onArchiveItemTrash({ kind: "class", lessonClass: activeClass })}
           onSelect={(id) => {
@@ -997,13 +1051,13 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
 
       {copyModeError && <p className="archive-copy-error" role="alert">{t(copyModeError)}</p>}
 
-      <ArchiveTree>
+      <ArchiveTree selectAll={e=>{if(selection.selectAll(e))setSelectedSubjectIds([])}}>
         {activeClass.subjects.map((subject) => {
           const subjectDragItem: ArchiveDragItem = { level: "subject", id: subject.id, parentId: activeClass.id };
           const subjectDragState = archiveDragState(subjectDragItem, draggedItem, dropTarget);
           const subjectSelected = selectedSubjectIds.includes(subject.id);
           return (
-            <details className="archive-branch archive-subject" key={subject.id} open>
+            <details className="archive-branch archive-subject" data-import-subject={subject.id} key={subject.id} open>
               <summary
                 className={`archive-sortable${subjectDragState.dragging ? " is-archive-dragging" : ""}${subjectSelected ? " is-archive-selected" : ""}${isClipboardSource("subject", subject.id) ? " is-copy-source" : ""}`}
                 draggable={!archiveEditing}
@@ -1065,7 +1119,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
                   const seriesDragItem: ArchiveDragItem = { level: "series", id: series.id, parentId: subject.id };
                   const seriesDragState = archiveDragState(seriesDragItem, draggedItem, dropTarget);
                   return (
-                    <details className="archive-branch archive-series" key={series.id} open>
+                    <details className="archive-branch archive-series" data-import-series={series.id} key={series.id} open>
                       <summary
                         className={`archive-sortable${seriesDragState.dragging ? " is-archive-dragging" : ""}${isClipboardSource("series", series.id) ? " is-copy-source" : ""}`}
                         draggable={!archiveEditing}
@@ -1139,7 +1193,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
                           menuLessonId={contextMenu?.kind === "lesson" ? contextMenu.lesson.id : undefined}
                           activeLessonId={activeLessonId} archiveEditing={archiveEditing}
                           activities={activities}
-                          renamingLessonId={renamingLessonId} copiedId={clipboardItem?.kind === "lesson" ? clipboardItem.lesson.id : undefined}
+                          renamingLessonId={renamingLessonId} markedIds={selection.ids} copiedIds={copiedLessonIds}
                           draggedItem={draggedItem} dropTarget={dropTarget} actions={lessonActions}/>
                       </div>
                     </details>
@@ -1169,45 +1223,58 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
             <span>{t("Fach anlegen")}</span>
           </button>
         )}
-        {trashItems.length > 0 && (
-          <details className="archive-trash">
-            <summary>
-              <Trash2 aria-hidden="true" strokeWidth={1.8}/>
-              <span>{t("Papierkorb")}</span>
-            </summary>
-            <div className="archive-trash-list">
-              {[...trashItems].reverse().map((item) => (
-                <div className="archive-trash-item" key={`${item.kind}-${item.id}`}>
-                  <span className="archive-trash-copy">
-                    <span>{item.label}</span>
-                    <small>{item.kind === "class" ? t("Klasse / Kurs") : item.kind === "subject" ? t("Fach") : item.kind === "series" ? t("Reihe") : t("Unterricht")}</small>
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={t("{0} wiederherstellen", item.label)}
-                    title={t("Wiederherstellen")}
-                    onClick={() => onTrashRestore(item)}
-                  >
-                    <RotateCcw aria-hidden="true" strokeWidth={1.8}/>
-                  </button>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
       </ArchiveTree>
+      <div className="archive-footer">
+        {trashOpen && (
+          <div className="archive-trash-list" id="archive-trash-list">
+            {!trashItems.length && <span>{t("Der Papierkorb ist leer.")}</span>}
+            {[...trashItems].reverse().map((item) => (
+              <div className="archive-trash-item" key={`${item.kind}-${item.id}`}>
+                <span className="archive-trash-copy">
+                  <span>{item.label}</span>
+                  <small>{item.kind === "class" ? t("Klasse / Kurs") : item.kind === "subject" ? t("Fach") : item.kind === "series" ? t("Reihe") : t("Unterricht")}</small>
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("{0} wiederherstellen", item.label)}
+                  title={t("Wiederherstellen")}
+                  onClick={() => onTrashRestore(item)}
+                >
+                  <RotateCcw aria-hidden="true" strokeWidth={1.8}/>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {classesEditable && <button className="archive-import" type="button" onClick={()=>chooseLessonFile()}>
+          <Upload aria-hidden="true" strokeWidth={1.8}/>
+          <span className="import-default-label">{t("Stunde importieren")}</span>
+          <span className="import-drop-label">{t("Hier ablegen")}</span>
+        </button>}
+        <button type="button" className="archive-trash" aria-expanded={trashOpen}
+          aria-controls={trashOpen ? "archive-trash-list" : undefined} onClick={()=>setTrashOpen(!trashOpen)}>
+          <Trash2 aria-hidden="true" strokeWidth={1.8}/>
+          {t("Papierkorb")}
+          {trashItems.length>0 && <span>{trashItems.length}</span>}
+        </button>
+      </div>
     </ArchivePanel>
     {contextMenu && (
       <div
         ref={menuRef}
         className="archive-context-menu"
-        onKeyDown={navigateMenu}
+        onKeyDown={event=>{
+          if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="a"&&contextMenu.kind==="lesson"){
+            event.preventDefault();event.stopPropagation();selection.markClass();anchor?.trigger.focus({preventScroll:true});setAnchor(null);
+          }else navigateMenu(event);
+        }}
         onBlur={event => {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAnchor(null);
         }}
         role="menu"
         aria-label={t("Aktionen für {0}", contextLabel(contextMenu))}
       >
+        {batch && <strong className="archive-selection-count">{t("{0} Stunden ausgewählt", batch.length)}</strong>}
         {contextCanPaste && (
           <button
             type="button"
@@ -1241,7 +1308,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
             <span>{contextIsClipboardSource ? t("Kopieren beenden") : t("Kopieren")}</span>
           </button>
         )}
-        {contextCopyItem && contextDuplicatePlacement && (
+        {!batch && contextCopyItem && contextDuplicatePlacement && (
           <button
             type="button"
             role="menuitem"
@@ -1252,10 +1319,28 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
             <span>{t("Duplizieren")}</span>
           </button>
         )}
+        {classesEditable && contextMenu.kind === "lesson" && (
+          <button type="button" role="menuitem" disabled={isPasting} onClick={()=>{
+            dismissMenu();
+            onTransfer({kind:"export",id:contextMenu.lesson.id,ids:batch?.map(lesson => lesson.id),titles:batch?.map(lesson => lesson.title)});
+          }}>
+            <Download aria-hidden="true" strokeWidth={1.8}/>
+            <span>{batch ? t("Stunden exportieren …") : t("Stunde exportieren …")}</span>
+          </button>
+        )}
+        {classesEditable && contextMenu.kind === "series" && (
+          <button type="button" role="menuitem" disabled={isPasting} onClick={()=>{
+            setAnchor(null);
+            chooseLessonFile(contextMenu.series.id);
+          }}>
+            <Upload aria-hidden="true" strokeWidth={1.8}/>
+            <span>{t("Stunde importieren …")}</span>
+          </button>
+        )}
         {contextMenu.kind !== "class" && (
           <>
             <span className="archive-context-menu-divider" role="separator"/>
-            <button
+            {!batch && <button
               type="button"
               role="menuitem"
               onClick={() => {
@@ -1266,7 +1351,7 @@ const ArchiveView = memo(function ArchiveView({ activities, classesEditable, onC
             >
               <Pencil aria-hidden="true" strokeWidth={1.8}/>
               <span>{t("Umbenennen")}</span>
-            </button>
+            </button>}
             <button
               className="is-destructive"
               disabled={Boolean(trashReason)}

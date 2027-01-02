@@ -1,4 +1,5 @@
 import { measurePhase } from "../desktop-performance.ts";
+import { archiveKey } from "../archive-session.ts";
 import type { AppState, BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { FileId, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import {
@@ -14,6 +15,7 @@ import {
   queuePreparedCanvasScene,
   queueConfirmedView,
   encodeSnapshot,
+  readBoardForCopy,
   saveFileCanvasFiles,
   saveFileCanvasSnapshot,
   fileCanvasRevision,
@@ -37,7 +39,7 @@ export type StoredCanvasSnapshot = {
   viewport: Pick<AppState, "scrollX" | "scrollY" | "zoom">;
 };
 
-const databaseName = "tafelraum-surface-lab";
+const databaseName = archiveKey("tafelraum-surface-lab");
 const databaseVersion = 4;
 const snapshotStore = "canvas-snapshots";
 const statusStore = "canvas-snapshot-status";
@@ -181,6 +183,13 @@ function putSnapshot(transaction: IDBTransaction, lessonId: string, encoded: str
   transaction.objectStore(statusStore).put(status, lessonId);
 }
 
+// An inactive board can still have a scheduled or in-flight write after a switch.
+// Flush only this session's queued writes. A recovery-only draft still blocks export.
+export async function flushAndCheckForPendingDraft(lessonId: string) {
+  await flushFileCanvasSnapshot(lessonId);
+  return Boolean((await localRecord(lessonId))?.pending);
+}
+
 class LocalSnapshotChanged extends Error {}
 
 // A stale read can lose a newer draft on the editor's next autosave even
@@ -234,7 +243,7 @@ export async function loadCanvasSnapshot(
   lessonId: string,
   resolveConflict?: ResolveCanvasRecovery,
   beforeAdoption?: Promise<void>,
-  opening?: ReturnType<typeof beginSnapshotRead>,
+  opening?: ReturnType<typeof beginSnapshotRead>, onDraft?: () => void,
 ) {
   const localRead = opening?.local ?? localRecord(lessonId, true);
   const board = await loadFileCanvasSnapshotWithEncoding(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening?.board);
@@ -260,6 +269,7 @@ export async function loadCanvasSnapshot(
         if (revision === undefined && local.baseRevision !== undefined) restoreFileCanvasRevision(lessonId, local.baseRevision);
         if (conflict || local.preservePrevious) recoveryWrites.add(lessonId);
         stageFileCanvasFiles(lessonId, Object.values(files));
+        onDraft?.();
         return local.snapshot;
       }
       if (!fileSnapshot) {
@@ -569,7 +579,9 @@ export async function copyCanvasLessonState(
   sourceLessonId: string, targetLessonId: string, copiedPaths: ReadonlyMap<string, CopiedMaterialReference> = new Map(),
   copiedMaterialRoots: readonly string[] = [],
 ) {
-  const snapshot = await loadCanvasSnapshot(sourceLessonId);
+  if (await flushAndCheckForPendingDraft(sourceLessonId))
+    throw new Error("Bitte die Stunde vor dem Kopieren öffnen und speichern.");
+  const snapshot = await readBoardForCopy(sourceLessonId);
   if (!snapshot) return;
   const elements = copiedPaths.size || copiedMaterialRoots.length ? snapshot.elements.map(element => {
     const data = element.customData;

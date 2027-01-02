@@ -22,6 +22,15 @@ minisign-verify = "0.2"
 
 [dependencies]
 base64 = "0.22"
+# Stream an OS-opened lesson to the fixed loopback archive, without a proxy or redirects.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http-body-util = "0.1"
+ring = "0.17"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["fs", "io-util", "net", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tempfile = "3"
 # WKWebView media fullscreen; keep app.macOSPrivateApi enabled in tauri.conf.json.
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
@@ -33,15 +42,18 @@ serde = { version = "1", features = ["derive"] }
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
-tempfile = "3"
 webview2-com = "0.39"
 windows-core = "0.62"
 winreg = "0.55"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+archive-container = {path="src/archive-container"}
+anyhow="1"
+fs2="0.4"
+rustix={version="1.1",features=["fs"]}
 # Public WKFrameInfo/evaluateJavaScript API for the bounded Room fullscreen relay.
 # These framework bindings are already used transitively by Wry.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSCursor", "NSPrintInfo", "NSPrintOperation", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSProcessInfo", "NSString", "NSURL", "NSURLRequest"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSProcessInfo", "NSString", "NSURL", "NSURLRequest", "NSFileManager", "NSError"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentWorld", "WKFrameInfo", "WKScriptMessage", "WKScriptMessageHandler", "WKUserContentController", "WKWebView", "WKWebViewConfiguration"] }

@@ -459,3 +459,20 @@ test("local replacements keep the first position and respect hidden lessons befo
   assert.deepEqual(lessons.map(lesson => lesson.title), ["Latest", "Edited"]);
   assert.deepEqual(base[0].subjects[0].series[0].lessons, [hidden, first]);
 });
+
+test("copies selected lessons in tree order and resolves duplicate titles within the batch", () => {
+  const catalog = emptyCatalog();
+  const classes = buildLessonClasses(catalog);
+  const first = classes[0].subjects[0].series[0].lessons[0];
+  const second = { ...first, id: "another-lesson", seriesId: "another-series" };
+  let id = 0;
+  const result = copyArchiveItem(catalog, classes,
+    { kind: "lesson", lesson: second, selected: [first, second] },
+    { kind: "series", classId:first.classId, subjectId:first.subjectId, seriesId:first.seriesId },
+    prefix => prefix + ++id);
+  assert.deepEqual(result.catalog.lessons.map(lesson => lesson.title),
+    [first.title + " – Kopie", first.title + " – Kopie 2"]);
+  assert.deepEqual(result.lessonCopies.map(copy => copy.sourceLessonId), [first.id, second.id]);
+  assert.equal(result.rootCopyId, result.catalog.lessons[1].id);
+  assert.equal(catalog.lessons.length, 0);
+});
