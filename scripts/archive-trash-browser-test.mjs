@@ -186,6 +186,18 @@ try {
   assert.deepEqual((await catalog()).trash, []);
   assert.deepEqual(await strokes(aId), originalA);
 
+  async function checkLastLesson() {
+    await page.waitForFunction(() => {
+      const list = document.querySelector('.lesson-link[aria-current="page"]')?.closest('.lesson-list');
+      const row = list?.querySelector('.lesson-link:last-child');
+      const title = row?.querySelector('.lesson-link-title');
+      if(!title) return false;
+      const end = list.getBoundingClientRect().bottom - parseFloat(getComputedStyle(list,'::before').bottom);
+      const center = title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).lineHeight)/2;
+      return Math.abs(center - end - (row.hasAttribute('aria-current') ? 6 : 0)) < 1;
+    });
+  }
+  await checkLastLesson();
   await button("Neuer Unterricht in Meine Reihe").click();
   const title = page.getByRole("textbox", {name: "Titel des Unterrichts"});
   await title.fill(b);
@@ -204,9 +216,11 @@ try {
     });
   }
   await checkArchivePin();
+  await checkLastLesson();
   await row(a).click();
   await current(a);
   await checkArchivePin();
+  await checkLastLesson();
   // Native keyboard toggles must not change the active lesson. With reduced
   // motion the path ends at the closed series and resumes at its title.
   await page.emulateMedia({reducedMotion: "reduce"});

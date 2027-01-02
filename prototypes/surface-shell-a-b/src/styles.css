@@ -1906,10 +1906,10 @@ button {
   gap: inherit;
 }
 
-.lesson-list::before {
+.lesson-list:has(.lesson-link, .archive-lesson-window)::before {
   position: absolute;
   top: calc(-16px + var(--archive-folder-gap));
-  bottom: 0;
+  bottom: var(--lesson-line-gap, 24px);
   left: -1px;
   width: 1px;
   background: var(--line);

@@ -309,7 +309,23 @@ function ArchiveTree({ children }: { children: ReactNode }) {
       return probe.getTotalLength();
     }
 
+    // The muted trunk ends at the first line of the last title. The active
+    // path supplies its own rounded turn. Read before writing across lists.
+    function trimLessonLines() {
+      const ends = [...tree.querySelectorAll<HTMLElement>(".archive-series[open] .lesson-list")].map(list => {
+        const last = list.lastElementChild;
+        const row = last?.matches(".archive-lesson-window") ? last.lastElementChild : last;
+        const title = row?.querySelector(".lesson-link-title");
+        if (!title || !title.getClientRects().length) return {list, gap: 0};
+        const center = title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).lineHeight) / 2;
+        const turn = row?.matches('[aria-current="page"]') ? turnRadius : 0;
+        return {list, gap: list.getBoundingClientRect().bottom - center + turn};
+      });
+      for (const {list, gap} of ends) list.style.setProperty("--lesson-line-gap", gap + "px");
+    }
+
     function measure() {
+      trimLessonLines();
       const row = tree.querySelector<HTMLElement>('.lesson-link[aria-current="page"]');
       const series = row?.closest<HTMLDetailsElement>(".archive-series");
       const subject = series?.closest<HTMLDetailsElement>(".archive-subject");
