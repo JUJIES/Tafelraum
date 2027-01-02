@@ -47,10 +47,10 @@ windows-core = "0.62"
 winreg = "0.55"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-archive-container = {path="src/archive-container"}
-anyhow="1"
-fs2="0.4"
-rustix={version="1.1",features=["fs"]}
+archive-container = { path = "src/archive-container" }
+anyhow = "1"
+fs2 = "0.4"
+rustix = { version = "1.1", features = ["fs"] }
 # Public WKFrameInfo/evaluateJavaScript API for the bounded Room fullscreen relay.
 # These framework bindings are already used transitively by Wry.
 objc2 = "0.6"
