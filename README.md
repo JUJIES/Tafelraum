@@ -34,7 +34,7 @@ A **clip** is a numbered area of the board. Switch between clips to change what 
 
 ## Download Tafelraum
 
-**[Download for Mac · Apple Silicon · 1.0.2](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.2/Tafelraum-Public-1.0.2-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v1.0.2/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
+**[Download for Mac · Apple Silicon · 1.1.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.1.0/Tafelraum-Public-1.1.0-macOS-arm64.zip)** · [First-open guide](https://github.com/JUJIES/Tafelraum/blob/v1.1.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [All releases](https://github.com/JUJIES/Tafelraum/releases)
 
 Extract the ZIP, move **Tafelraum Public.app** to a permanent folder you can write to and open it there. The app is self-signed and has no Apple notarization. On a managed Mac, follow your school’s IT guidance.
 

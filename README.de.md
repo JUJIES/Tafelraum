@@ -34,7 +34,7 @@ Ein **Clip** ist ein nummerierter Tafelausschnitt. Du kannst zwischen den Aussch
 
 ## Tafelraum für Mac
 
-**[Für Mac laden · Apple Silicon · 1.0.2](https://github.com/JUJIES/Tafelraum/releases/download/v1.0.2/Tafelraum-Public-1.0.2-macOS-arm64.zip)** · [Anleitung zum ersten Start](https://github.com/JUJIES/Tafelraum/blob/v1.0.2/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [Alle Versionen](https://github.com/JUJIES/Tafelraum/releases)
+**[Für Mac laden · Apple Silicon · 1.1.0](https://github.com/JUJIES/Tafelraum/releases/download/v1.1.0/Tafelraum-Public-1.1.0-macOS-arm64.zip)** · [Anleitung zum ersten Start](https://github.com/JUJIES/Tafelraum/blob/v1.1.0/prototypes/surface-shell-a-b/distribution/public/INSTALLATIONSANLEITUNG.txt) · [Alle Versionen](https://github.com/JUJIES/Tafelraum/releases)
 
 Entpacke die ZIP-Datei und verschiebe **Tafelraum Public.app** in einen dauerhaften Ordner mit Schreibzugriff. Öffne sie dort. Die App ist selbstsigniert und nicht von Apple beglaubigt. Beachte auf Schulgeräten die Vorgaben deiner IT.
 
