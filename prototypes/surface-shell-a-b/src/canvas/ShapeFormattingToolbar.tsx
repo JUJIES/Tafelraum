@@ -1,14 +1,13 @@
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { Check, GripVertical } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { ShapeStrokePicker } from "./ShapeStrokePicker";
-import { ShapeFillButtons } from "./ShapeFillButtons";
+import { GripVertical } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { ShapeStyleControls } from "./ShapeStyleControls";
 import { t } from "../i18n";
 import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import type { ShapeFormattingContext } from "./canvas-formatting-context";
-import type { ShapeFillMode } from "./canvas-port";
-import { isBasicShapeElement, shapeBackgroundColor, shapeBorderPatch, shapeColorOptions, shapeStrokeColor } from "./shape-colors";
+import type { ShapeBorder, ShapeFillMode } from "./canvas-port";
+import { getShapeColor, isBasicShapeElement, shapeStylePatch, type ShapeStyleChange } from "./shape-colors";
 import { clampShapeToolbarPosition, shapeToolbarDockAt, shapeToolbarDockPosition, shapeToolbarHorizontalSize, shapeToolbarSideSize, type ShapeToolbarDock } from "./shape-toolbar-docking";
 
 type ShapeFormattingToolbarProps = {
@@ -17,12 +16,11 @@ type ShapeFormattingToolbarProps = {
   context: ShapeFormattingContext | null;
   onShapeColorChange(color: string): void;
   onShapeFillChange(fillMode: ShapeFillMode): void;
-  preferredStrokeWidth?: number;
-  onShapeStrokeChange?(width: number | undefined): void;
+  onShapeBorderChange?(border: ShapeBorder): void;
 };
 
 export function ShapeFormattingToolbar({
-  api, rootRef, context, onShapeColorChange, onShapeFillChange, preferredStrokeWidth, onShapeStrokeChange,
+  api, rootRef, context, onShapeColorChange, onShapeFillChange, onShapeBorderChange,
 }: ShapeFormattingToolbarProps) {
   const [shapeToolbarPosition, setShapeToolbarPosition] = useState<{ x: number; y: number } | null>(null);
   const [shapeToolbarDock, setShapeToolbarDock] = useState<ShapeToolbarDock | null>(null);
@@ -120,23 +118,13 @@ export function ShapeFormattingToolbar({
   useEffect(() => listenCanvasDrag(continueShapeToolbarDrag, finishShapeToolbarDrag, finishShapeToolbarDrag),
     [continueShapeToolbarDrag, finishShapeToolbarDrag]);
 
-  function applyShapeFormatting(change: { color: string } | { fillMode: ShapeFillMode } | { width: number | undefined }) {
+  function applyShapeFormatting(change: ShapeStyleChange) {
     if (!api || !context) return;
     const elements = api.getSceneElementsIncludingDeleted();
     const shapeElement = elements.find(element => element.id === context.elementId && isBasicShapeElement(element));
     if (!shapeElement || shapeElement.isDeleted || shapeElement.locked) return;
 
-    const color = "color" in change ? change.color : context.color;
-    const fillMode = "fillMode" in change ? change.fillMode : context.fillMode;
-    const hasBorder = context.fillMode === "solid" || context.strokeWidth === preferredStrokeWidth;
-    const patch = "width" in change
-      ? shapeBorderPatch(shapeElement, fillMode, change.width)
-      : {
-          backgroundColor: shapeBackgroundColor(fillMode, color),
-          strokeColor: shapeStrokeColor(fillMode, color, hasBorder ? context.strokeWidth : undefined),
-          fillStyle: "solid" as const,
-          roughness: 0,
-        };
+    const patch = shapeStylePatch(shapeElement, change);
     const nextShapeElement = newElementWith(shapeElement, patch);
     if (nextShapeElement === shapeElement) return;
     api.updateScene({
@@ -149,9 +137,10 @@ export function ShapeFormattingToolbar({
       },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-    onShapeColorChange(color);
-    if ("width" in change) onShapeStrokeChange?.(change.width);
-    if ("fillMode" in change) onShapeFillChange(fillMode);
+    onShapeColorChange(getShapeColor(nextShapeElement));
+    if ("border" in change) onShapeBorderChange?.(change.border);
+    if ("color" in change && context.fillMode === "empty") onShapeBorderChange?.({width: context.border.width});
+    if ("fillMode" in change) onShapeFillChange(change.fillMode);
   }
 
   const shapeDockedPosition = shapeToolbarDock && shapeToolbarViewport.width > 0
@@ -168,14 +157,16 @@ export function ShapeFormattingToolbar({
         <div
           className={`shape-toolbar-dock-preview${shapeToolbarDockPreview.side === "left" || shapeToolbarDockPreview.side === "right" ? " is-side" : ""}`}
           aria-hidden="true"
-          style={{ left: shapePreviewPosition.x, top: shapePreviewPosition.y }}
+          style={{ left: shapePreviewPosition.x, top: shapePreviewPosition.y,
+            ...(shapeToolbarDockPreview.side === "left" || shapeToolbarDockPreview.side === "right" ? shapeToolbarSideSize : shapeToolbarHorizontalSize) }}
         />
       )}
       <div
         className={`context-formatting-toolbar is-shape${shapeToolbarPosition || shapeDockedPosition ? " is-detached" : ` is-${context.placement}`}${shapeToolbarCompact ? " is-side-docked" : ""}${shapeToolbarDragging ? " is-dragging" : ""}`}
         role="toolbar"
         aria-label={t("Form formatieren")}
-        style={{ left: shapeDockedPosition?.x ?? shapeToolbarPosition?.x ?? context.x,
+        style={{ ...(shapeToolbarCompact ? shapeToolbarSideSize : shapeToolbarHorizontalSize),
+          left: shapeDockedPosition?.x ?? shapeToolbarPosition?.x ?? context.x,
           top: shapeDockedPosition?.y ?? shapeToolbarPosition?.y ?? context.y }}
         onPointerDown={(event) => {
           event.preventDefault();
@@ -191,31 +182,8 @@ export function ShapeFormattingToolbar({
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
-        <ShapeFillButtons className="context-formatting-button" shape={context.shape} fillMode={context.fillMode}
-          onSelect={fillMode => applyShapeFormatting({ fillMode })}/>
-        <ShapeStrokePicker className="context-formatting-button" solid={context.fillMode === "solid"}
-          width={context.strokeWidth} onSelect={width => applyShapeFormatting({ width })}/>
-        <span className="context-formatting-divider" aria-hidden="true"/>
-        <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
-          {shapeColorOptions.map((option) => {
-            const isSelected = context.color.toLowerCase() === option.value.toLowerCase();
-            return (
-              <button
-                className="tool-color-option"
-                type="button"
-                key={option.id}
-                role="radio"
-                aria-label={t("Formfarbe: {0}", t(option.label))}
-                aria-checked={isSelected}
-                title={t(option.label)}
-                style={{ "--swatch-color": option.value } as CSSProperties}
-                onClick={() => applyShapeFormatting({ color: option.value })}
-              >
-                {isSelected && <Check aria-hidden="true" strokeWidth={2.6}/>}
-              </button>
-            );
-          })}
-        </div>
+        <ShapeStyleControls selection shape={context.shape} color={context.color} fillMode={context.fillMode}
+          border={context.border} onChange={applyShapeFormatting}/>
       </div>
     </>
   );

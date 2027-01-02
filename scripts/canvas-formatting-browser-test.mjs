@@ -423,17 +423,26 @@ async function checkDrawingCursors(page) {
     const [outline] = await outlines(tool('shape'));
     assert.ok(outline && outline !== 'none');
     distinct.add(outline);
-    assert.deepEqual(await outlines(page.locator('.shape-options')), [outline, outline, outline]);
+    const fill = page.locator('.shape-options .shape-fill-trigger');
+    assert.deepEqual(await outlines(fill), [outline]);
+    await fill.click();
+    await expect(page.locator('.shape-fill-palette:popover-open')).toBeVisible();
+    assert.deepEqual(await outlines(page.locator('.shape-fill-palette:popover-open')), [outline, outline, outline]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.shape-fill-palette:popover-open')).toHaveCount(0);
+    await expect(fill).toBeVisible();
   }
   assert.equal(distinct.size, 3, 'Each fill preview follows the chosen geometry');
-  const expectedFillIcons = await outlines(page.locator('.shape-options'));
+  const expectedFillIcons = await outlines(page.locator('.shape-options .shape-fill-palette'));
   await page.locator('.shape-options .shape-stroke-trigger').click();
   await page.getByRole('button', {name:'Breit', exact:true}).click();
   const diamond = await drag('shape', 640);
   const selectedShape = page.getByRole('toolbar', { name: 'Form formatieren' });
   await expect(selectedShape).toBeVisible();
   await expect(selectedShape.getByRole('button', {name:'Rahmenstärke: Breit'})).toBeVisible();
-  assert.deepEqual(await outlines(selectedShape), expectedFillIcons, 'Selection shows the same three diamond previews');
+  await selectedShape.locator('.shape-fill-trigger').click();
+  assert.deepEqual(await outlines(selectedShape.locator('.shape-fill-palette:popover-open')), expectedFillIcons,
+    'Selection shows the same three diamond previews');
   assert.notEqual(diamond.ready, rectangle);
   assert.doesNotMatch(diamond.ready, /rotate\(/);
 
@@ -2227,6 +2236,7 @@ try {
   // "Testinhalt" places a synthetic worksheet rectangle at (100, 100), at 100% zoom.
   await page.mouse.click(surface.x + 105, surface.y + 110);
   const palette = page.getByRole('toolbar', {name: 'Form formatieren'});
+  await palette.locator('.shape-fill-trigger').click();
   await palette.getByRole('button', {name: 'Form ohne Füllung'}).click();
   const shapeHandle = palette.getByRole('button', {name: 'Formleiste verschieben'});
   const interruptShapeDrag = async reason => {
@@ -2267,6 +2277,7 @@ try {
   await expect.poll(() => palette.boundingBox()).toEqual(docked);
   await interruptShapeDrag('blur');
   await palette.getByRole('radio', {name: 'Formfarbe: Grün'}).click();
+  await palette.locator('.shape-fill-trigger').click();
   await palette.getByRole('button', {name: 'Form deckend gefüllt'}).click();
   await page.waitForFunction(() => {
     const shape = window.clipFixture.api.getSceneElements().find(element => element.type === 'rectangle' && element.x === 100);
@@ -2280,8 +2291,34 @@ try {
     return [rect.strokeWidth, rect.strokeColor, rect.backgroundColor];
   });
   await expect.poll(appearance).toEqual([7, '#385e4a', '#5b9878']);
+  const outline = name => palette.getByRole('button', {name, exact:true});
+  await border.click();
+  const colors = palette.locator('.shape-border-colors');
+  const widths = palette.locator('.shape-border-widths');
+  await expect(colors).toBeVisible();
+  assert.ok((await colors.boundingBox()).y < (await widths.boundingBox()).y);
+  await outline('Rahmenfarbe: Violett').click();
+  await expect.poll(appearance).toEqual([7, '#674882', '#5b9878']);
+  await border.click();
+  await expect(outline('Rahmenfarbe: Violett')).toHaveAttribute('aria-pressed','true');
+  await outline('Fein').click();
+  await expect.poll(appearance).toEqual([1, '#674882', '#5b9878']);
+  await palette.locator('.shape-fill-trigger').click();
+  await outline('Form transparent gefüllt').click();
+  await expect.poll(appearance).toEqual([1, '#674882', 'rgba(91, 152, 120, 0.24)']);
+  await palette.locator('.shape-fill-trigger').click();
+  await outline('Form deckend gefüllt').click();
+  await border.click();
+  await outline('Automatische Rahmenfarbe').click();
+  await expect.poll(appearance).toEqual([1, '#385e4a', '#5b9878']);
   await border.click();
   await palette.getByRole('button', {name:'Ohne Rahmen', exact:true}).click();
+  await expect.poll(appearance).toEqual([2, '#5b9878', '#5b9878']);
+  await border.click();
+  await outline('Rahmenfarbe: Weiß').click();
+  await expect.poll(appearance).toEqual([2, '#ffffff', '#5b9878']);
+  await border.click();
+  await outline('Ohne Rahmen').click();
   await expect.poll(appearance).toEqual([2, '#5b9878', '#5b9878']);
 
   await button('Stift').click();

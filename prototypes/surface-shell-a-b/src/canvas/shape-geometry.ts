@@ -7,26 +7,14 @@ export function shapeRadius(edge: number, roundness: Roundness) {
 }
 
 /** Match the midpoint of the quadratic corner with a circular CSS arc.
- * Keep CSS shadows on large rectangles to avoid WebKit SVG raster stalls. */
+ * Use this fast path only for subpixel differences at the current zoom. */
 export function rectangleShadowRadius(width: number, height: number, roundness: Roundness) {
   return shapeRadius(Math.min(width, height), roundness) * (2 + Math.SQRT2) / 4;
 }
 
-/** Native diamonds round their four vertices with two independent radii.
- * The engine snaps the axes in scene coordinates, even on unrounded diamonds. */
-export function diamondShadowPath(width: number, height: number, roundness: Roundness, zoom: number) {
-  const x = Math.floor(width / 2) + 1;
-  const y = Math.floor(height / 2) + 1;
-  const rx = shapeRadius(x, roundness);
-  const ry = shapeRadius(y, roundness);
-  const p = (a: number, b: number) => `${a * zoom} ${b * zoom}`;
-  const corner = (a: number, b: number, dx: number, dy: number) =>
-    roundness ? `C ${p(a, b)} ${p(a, b)} ${p(a + dx, b + dy)}` : "";
-  return [
-    `M ${p(x + rx, ry)}`,
-    `L ${p(width - rx, y - ry)}`, corner(width, y, -rx, ry),
-    `L ${p(x + rx, height - ry)}`, corner(x, height, -rx, -ry),
-    `L ${p(rx, y + ry)}`, corner(0, y, rx, -ry),
-    `L ${p(x - rx, ry)}`, corner(x, 0, rx, ry), "Z",
-  ].join(" ");
+// A midpoint-matched circular arc deviates from the native quadratic by
+// at most 1.49% of the CSS radius. Below 32 CSS px that is under half a
+// pixel. Larger corners need the actual contour to avoid a visible halo.
+export function needsExactRectangleShadow(projectedRadius: number) {
+  return projectedRadius > 32;
 }

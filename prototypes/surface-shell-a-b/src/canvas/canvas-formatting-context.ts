@@ -2,11 +2,12 @@ import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawTextElement, TextAlign } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { isBasicShapeType } from "./canvas-double-click";
-import type { BasicShape, ShapeFillMode } from "./canvas-port";
+import type { BasicShape, ShapeBorder, ShapeFillMode } from "./canvas-port";
 import { richTextAlignment } from "./rich-text";
 import { bulletSelection } from "./rich-text-selection";
 import { richTextOf } from "./rich-text-scene";
-import { getShapeColor, getShapeFillMode } from "./shape-colors";
+import { shapeToolbarHorizontalSize } from "./shape-toolbar-docking";
+import { getShapeBorder, getShapeColor, getShapeFillMode } from "./shape-colors";
 import { textBoxHandlePosition, textBoxResizeHandles } from "./text-box-geometry";
 
 export type TextFormattingContext = {
@@ -31,7 +32,7 @@ export type ShapeFormattingContext = {
   color: string;
   elementId: ExcalidrawElement["id"];
   fillMode: ShapeFillMode;
-  strokeWidth?: number;
+  border: ShapeBorder;
   placement: "above" | "below";
   x: number;
   y: number;
@@ -43,7 +44,7 @@ export function textFormattingToolbarWidth(bound: boolean) {
   const dividers = bound ? 5 : 4;
   return controls * 48 + dividers * 7 + (controls + dividers - 1) * 4 + 16;
 }
-const shapeFormattingToolbarWidth = 550;
+const shapeFormattingToolbarWidth = shapeToolbarHorizontalSize.width;
 export const contextFormattingToolbarHeight = 64;
 const contextFormattingToolbarGap = 12;
 export const contextFormattingToolbarViewportInset = 10;
@@ -160,7 +161,7 @@ export function getShapeFormattingContext(
     color: getShapeColor(element),
     elementId: element.id,
     fillMode: getShapeFillMode(element),
-    strokeWidth: element.strokeColor === element.backgroundColor ? undefined : element.strokeWidth,
+    border: getShapeBorder(element),
     ...position,
   };
 }
@@ -190,7 +191,8 @@ export function sameShapeFormattingContext(previous: ShapeFormattingContext | nu
   return previous.elementId === next.elementId
     && previous.shape === next.shape
     && previous.color === next.color
-    && previous.strokeWidth === next.strokeWidth
+    && previous.border.width === next.border.width
+    && previous.border.color === next.border.color
     && previous.fillMode === next.fillMode
     && previous.placement === next.placement
     && Math.abs(previous.x - next.x) < 0.1

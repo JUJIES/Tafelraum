@@ -56,3 +56,26 @@ test('shadow backing stores follow CSS pixels and stay bounded on large displays
   assert.ok(rotated.width <= 2048 && rotated.height <= 2048);
   assert.ok(Math.abs(rotated.width / rotated.height - 5001 / 6127) < 1 / 2048);
 });
+
+test('panning inside a tile reuses the same clipped mask and never loses blur support',()=>{
+ const viewport={width:1400,height:900};
+ const frame={centerX:700,centerY:450,width:8000,height:4000,angle:0};
+ const first=shapeShadowRegion(frame,viewport,192);
+ assert.deepEqual(first,shapeShadowRegion({...frame,centerX:703,centerY:451},viewport,192));
+ for(const angle of [0,0.42,Math.PI/2]){
+  const rect={...frame, angle};
+  const tight=shapeShadowRegion(rect,viewport);
+  const tiled=shapeShadowRegion(rect,viewport,192);
+  assert.ok(tiled.x<=tight.x&&tiled.y<=tight.y);
+  assert.ok(tiled.x+tiled.width>=tight.x+tight.width&&tiled.y+tiled.height>=tight.y+tight.height);
+  assert.ok(tiled.width<=tight.width+384&&tiled.height<=tight.height+384);
+ }
+});
+
+test("individual blur resolution tapers without resizing the visible contour or shared sheet", () => {
+  assert.deepEqual(shadowRaster(768, 430, "single"), {width:768, height:430, scale:1});
+  assert.deepEqual(shadowRaster(1024, 600, "single"), {width:768, height:450, scale:0.75});
+  assert.deepEqual(shadowRaster(901, 1581, "single"), {width:451, height:791, scale:0.5});
+  assert.deepEqual(shadowRaster(901, 1581, "sheet"), {width:901, height:1581, scale:1});
+  assert.equal(shadowRaster(6000, 3500, "single").width, 2048);
+});

@@ -20,7 +20,7 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await bindBrowserTestArchive(page.context(), origin);
-  for (const mode of ['bitmap','direct','direct','bitmap']) {
+  for (const mode of ['bitmap','native','native','bitmap']) {
     await page.goto(origin + '/src/live/clip.browser.html?shadows&lesson=shapes-' + Date.now() + '&shapes=' + mode);
     await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
     await page.getByRole('button',{name:'Testinhalt',exact:true}).click();
@@ -56,12 +56,18 @@ try {
       const timings = [];
       const measure = async (label,elements,action) => {
         await reset(elements);
+        if (action === 'pan') {
+          api.updateScene({appState:{zoom:{value:12}}});
+          await wait(350);
+        }
         const times = [];
         let last = await frame();
         for (let i=0;i<36;i++) {
           if (action==='wheel') {
             input.dispatchEvent(new WheelEvent('wheel',{clientX:bounds.left+25,clientY:bounds.top+25,
               ctrlKey:true,bubbles:true,cancelable:true,deltaY:-12}));
+          } else if (action === 'pan') {
+            api.updateScene({appState:{scrollX:Math.sin(i/6)*10,scrollY:Math.cos(i/6)*10}});
           } else {
             api.updateScene({appState:{zoom:{value:1+(i+1)/3}}});
           }
@@ -77,14 +83,27 @@ try {
         }
         await frame();
         timings.push({label,action,zoom,total:Math.round(times.reduce((a,b)=>a+b)),
-          p95:Math.round(times.sort((a,b)=>a-b)[34]),settle:Math.round(performance.now()-settle)});
+          p95:Math.round(times.sort((a,b)=>a-b)[34]),median:Math.round(times[17]),
+          over25:times.filter(t=>t>25).length,max:Math.round(times[35]),settle:Math.round(performance.now()-settle)});
       };
       for (const type of types) {
         await measure(type,[make(type,0)],'wheel');
         await measure(type,[make(type,0)],'steps');
+        await measure(type,[make(type,0)],'pan');
       }
-      await measure('300 rectangles',Array.from({length:300},(_,i)=>({...make('rectangle',i),
-        width:38,height:30,strokeWidth:2,x:12+60*(i%20),y:12+48*Math.floor(i/20)})),'wheel');
+      for (const [count,columns] of [[100,12],[300,20],[1000,40]]) {
+        const dx = Math.min(1200,bounds.width) / columns;
+        const dy = Math.min(720,bounds.height) / Math.ceil(count/columns);
+        await measure(count+' rectangles',Array.from({length:count},(_,i)=>({...make('rectangle',i),
+          width:dx * 0.65,height:dy * 0.65,strokeWidth:2,
+          x:dx * (i%columns + 0.17), y:dy * (Math.floor(i/columns) + 0.17)})),'wheel');
+      }
+
+      await measure('1000 varied',Array.from({length:1000},(_,i)=>({...make('rectangle',i),
+        width:30 * (0.33 + (i*27%163)/300),height:28.8 * (0.47+(i*9%99)/300),strokeWidth:1+i%3,
+        x:30 * (i%40 + 0.17), y:28.8 * (Math.floor(i/40) + 0.17)})),'wheel');
+      await measure('120 mixed',Array.from({length:120},(_,i)=>({...make(types[i%3],i),
+        width:70,height:46,strokeWidth:2,x:12+100*(i%12),y:12+72*Math.floor(i/12)})),'wheel');
 
       // Freeze the normal preview and settled states at identical coordinates.
       // Read pixels after timing, directly from the static scene canvas.
@@ -100,10 +119,29 @@ try {
         crop.getContext('2d').putImageData(ctx.getImageData(start,start,crop.width,crop.height),0,0);
         images[phase]=crop.toDataURL();
       }
+      // Near t=.18 the old circular shadow visibly separated from the
+      // quadratic corner. Check the real mask just inside and outside the
+      // wide stroke, independently of the shape renderer under test.
+      const shadow = document.querySelector('canvas.shape-shadow-frame');
+      if (!shadow || Math.max(shadow.width, shadow.height)>2048) throw Error('Missing or unbounded shadow mask');
+      const box = shadow.getBoundingClientRect();
+      const alpha = (t,offset) => {
+        const d = (7/2*12+offset)/Math.hypot(t,1-t);
+        const x = bounds.x + (10+48*t*t)*12 - (1-t)*d;
+        const y = bounds.y + (10+48*(1-t)*(1-t))*12 - t*d;
+        return shadow.getContext('2d').getImageData(
+          Math.floor((x-box.left)*shadow.width/box.width),Math.floor((y-box.top)*shadow.height/box.height),1,1
+        ).data[3];
+      };
+      for (const t of [.18,.5,.82]) {
+        if (alpha(t,-3)>1 || alpha(t,2)<3) throw Error('Shadow leaves a halo or covers the border at '+t);
+      }
       return {paths,timings,images};
     });
     console.log(JSON.stringify({engine,mode,paths:data.paths,timings:data.timings}));
-    assert.equal(data.paths >= 3, mode==='direct','Check the lab build and renderer selection');
+    if (mode === 'native') assert.ok(data.images.preview === data.images.settled,
+      'Identical camera positions should give identical shape pixels during and after zoom');
+    assert.equal(data.paths >= 3, mode==='native','Check the lab build and renderer selection');
     assert.ok(data.timings.every(t=>t.zoom>10));
     assert.deepEqual(errors,[]);
     if (output) for (const [phase,url] of Object.entries(data.images)) {

@@ -1,8 +1,18 @@
 # Public edition decisions
 
+## 2027-01-02 · Native shapes and independent borders
+
+[Editor R30](../ENGINE_LAB.md#native-basic-shapes) supersedes the R29
+experiment on the development branch. Share one native contour with
+export and the decorative mask to prevent a circular shadow separating
+from a quadratic corner. Batch repeated small shadows only. A single
+canvas for arbitrary unique masks regressed WebKit. Both shape palettes
+write the existing scene fields and keep the default border behaviour.
+Verify real desktop hardware before release.
+
 ## 2027-01-02 · Direct shape experiment
 
-[Editor R29](../ENGINE_LAB.md#direct-shape-prototype) adds an opt-in display path for plain shapes. Compare it with the R28 bitmap path in a lab build. Retain the shipped default until real-device checks cover dense scenes, Room and long editing sessions.
+[Editor R29](../ENGINE_LAB.md#native-basic-shapes) adds an opt-in display path for plain shapes. Compare it with the R28 bitmap path in a lab build. Retain the shipped default until real-device checks cover dense scenes, Room and long editing sessions.
 
 ## 2027-01-02 · Close-up shadow performance
 

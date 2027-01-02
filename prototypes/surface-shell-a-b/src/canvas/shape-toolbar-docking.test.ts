@@ -16,7 +16,7 @@ test("snaps only near an edge and chooses a stable corner or side slot", () => {
 
 test("side slots remain compact and bottom slots leave room for the main toolbar", () => {
   assert.deepEqual(shapeToolbarDockPosition({ side: "right", align: "start" }, viewport), { x: 844, y: 12 });
-  assert.deepEqual(shapeToolbarDockPosition({ side: "right", align: "end" }, viewport), { x: 844, y: 186 });
-  assert.deepEqual(shapeToolbarDockPosition({ side: "bottom", align: "end" }, viewport), { x: 462, y: 412 });
-  assert.deepEqual(clampShapeToolbarPosition({ x: 900, y: 550 }, viewport), { x: 462, y: 412 });
+  assert.deepEqual(shapeToolbarDockPosition({ side: "right", align: "end" }, viewport), { x: 844, y: 303 });
+  assert.deepEqual(shapeToolbarDockPosition({ side: "bottom", align: "end" }, viewport), { x: 573, y: 412 });
+  assert.deepEqual(clampShapeToolbarPosition({ x: 900, y: 550 }, viewport), { x: 573, y: 412 });
 });

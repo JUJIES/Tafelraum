@@ -80,8 +80,9 @@ export function FluentToolbarIcon({ name, className }: { name: FluentToolbarIcon
   );
 }
 
-export function FluentShapeIcon({ color, fillMode, shape }: {
+export function FluentShapeIcon({ color, fillMode, shape, strokeColor = color }: {
   color: string;
+  strokeColor?: string;
   fillMode: "empty" | "translucent" | "solid";
   shape: FluentShapeIconName;
 }) {
@@ -89,7 +90,7 @@ export function FluentShapeIcon({ color, fillMode, shape }: {
   return (
     <span
       className={`fluent-shape-icon is-${fillMode}`}
-      style={{ "--shape-tool-color": color } as CSSProperties}
+      style={{ "--shape-tool-color": color, "--shape-outline-color": strokeColor } as CSSProperties}
       aria-hidden="true"
     >
       {fillMode !== "empty" && <span className="fluent-shape-icon-fill" style={maskStyle(svgUrl(icon.filled))}/>}

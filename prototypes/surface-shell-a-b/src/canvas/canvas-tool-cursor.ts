@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { eraser, highlighterPaths, pencilPaths, shapeIcons, svgUrl, textFont } from "../icons/tool-art";
+import { shapeStrokeColor } from "./shape-colors";
 import type { CanvasTool, CanvasToolContext } from "./canvas-port";
 
 const ink = "#192531";
@@ -149,7 +150,9 @@ export function canvasToolCursor(tool: CanvasTool, context: CanvasToolContext) {
       const icon = shapeIcons[context.shape];
       const fill = context.shapeFill === "empty" ? "" :
         `<g opacity="${context.shapeFill === "solid" ? 1 : .24}">${icon.filled}</g>`;
-      const shape = uprightBadge(fill + icon.regular, paletteColor(context.shapeColor));
+      const stroke = context.shapeBorder?.color ?? shapeStrokeColor(context.shapeFill, context.shapeColor, context.shapeBorder?.width);
+      const outline = '<g fill="' + paletteColor(stroke) + '">' + icon.regular + '</g>';
+      const shape = uprightBadge(fill + outline, paletteColor(context.shapeColor));
       return styles(cursor(point + shape, target.x, target.y), cursor(cross, 7, 7));
     }
   }

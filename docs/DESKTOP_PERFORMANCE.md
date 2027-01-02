@@ -693,7 +693,11 @@ In the same 400-object WebKit scene, first-image drags measured 24 ms
 median with the object as origin and 13 ms using the camera instead
 (160 frame intervals per variant). The camera offset is rounded and
 rebased every 4,096 CSS pixels. Fractional offsets stay on the boxes.
-Rotated SVG filters continue to clip against the actual viewport.
+Current [R30 shape masks](ENGINE_LAB.md#native-basic-shapes) clip against the rotated viewport with bounded overscan.
+Test both Ctrl+wheel and explicit zoom changes. A full-size blurred mask
+can miss frames on explicit zoom changes in Chromium even if the wheel
+test stays smooth. Only the decorative buffer adapts its sampling. Compare
+a repeated grid with varying sizes before changing the batching threshold.
 
 At 1,280 CSS pixels wide, check that the resting width of the archive
 panel leaves integral canvas dimensions. In WebKit at scale 2, rounding

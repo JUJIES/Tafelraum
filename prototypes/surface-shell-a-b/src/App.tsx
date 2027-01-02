@@ -1,6 +1,5 @@
 import { HeaderWordmark } from "./HeaderWordmark";
-import { ShapeStrokePicker } from "./canvas/ShapeStrokePicker";
-import { ShapeFillButtons } from "./canvas/ShapeFillButtons";
+import { ShapeStyleControls } from "./canvas/ShapeStyleControls";
 import { restoreToolCursor } from "./tool-cursor";
 import { waitForPanelMotion } from "./panel-motion";
 import { clearNeighborImages, neighborIds, prepareNeighbors } from "./canvas/neighbor-images";
@@ -78,7 +77,7 @@ import { LiveCanvasControls, LiveClipTool, useLiveCanvas } from "./live/LiveCanv
 import { useLaserTool, LaserToolButton } from "./live/LaserTool";
 import { useHostPointer } from "./live/useHostPointer";
 import { persistArchiveCopy } from "./archive-copy";
-import type { BasicShape, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
+import type { BasicShape, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeBorder, ShapeFillMode } from "./canvas/canvas-port";
 import {
   defaultToolStrokeSizeId,
   toolStrokeWidth,
@@ -86,7 +85,7 @@ import {
   type ToolStrokeSizeId,
 } from "./canvas/tool-stroke-widths";
 import { emptyCanvasMaterialUsage, type CanvasMaterialUsage } from "./canvas/material-usage";
-import { shapeColorOptions, type ShapeColorId, type ShapeColorOption } from "./canvas/shape-colors";
+import { shapeColorOptions, shapeStrokeColor, type ShapeStyleChange } from "./canvas/shape-colors";
 import { hasCanvasClipboardData, materialFileKind, materialFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import";
 import { readImageClipboardScene, type ImageClipboardScene } from "./canvas/archive-image-paste";
 import { LessonMaterialPanel } from "./LessonMaterialPanel";
@@ -163,7 +162,7 @@ import {
 type ToolId = CanvasTool;
 
 type InsertMenuAnchor = { x: number; y: number };
-type ShapeToolAppearance = { color: string; fillMode: ShapeFillMode; shape: BasicShape };
+type ShapeToolAppearance = { color: string; strokeColor: string; fillMode: ShapeFillMode; shape: BasicShape };
 type PendingCanvasLink = {
   lessonId: string;
   anchor: { x: number; y: number };
@@ -342,8 +341,8 @@ function ToolInkIcon({ name }: { name: InkTool }) {
   );
 }
 
-function ShapeToolIcon({ color, fillMode, shape }: ShapeToolAppearance) {
-  return <FluentShapeIcon color={color} fillMode={fillMode} shape={shape}/>;
+function ShapeToolIcon(appearance: ShapeToolAppearance) {
+  return <FluentShapeIcon {...appearance}/>;
 }
 
 function ToolbarToolIcon({ id }: { id: Exclude<ToolId, InkTool | "shape"> }) {
@@ -475,14 +474,12 @@ function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }:
   );
 }
 
-function ShapeOptions({ activeShape, color, fillMode, strokeWidth, onStrokeSelect, onColorSelect, onFillSelect, onSelect }: {
+function ShapeOptions({ activeShape, color, fillMode, border, onChange, onSelect }: {
   activeShape: BasicShape;
-  color: ShapeColorId;
+  color: string;
   fillMode: ShapeFillMode;
-  strokeWidth?: number;
-  onStrokeSelect(width: number | undefined): void;
-  onColorSelect: (color: ShapeColorOption) => void;
-  onFillSelect: (fillMode: ShapeFillMode) => void;
+  border: ShapeBorder;
+  onChange(change: ShapeStyleChange): void;
   onSelect: (shape: BasicShape) => void;
 }) {
   useUiLocale();
@@ -508,26 +505,7 @@ function ShapeOptions({ activeShape, color, fillMode, strokeWidth, onStrokeSelec
         </button>
       ))}
       <span className="shape-options-divider" aria-hidden="true"/>
-      <ShapeFillButtons className="shape-option" shape={activeShape} fillMode={fillMode} onSelect={onFillSelect}/>
-      <ShapeStrokePicker className="shape-option" solid={fillMode === "solid"} width={strokeWidth} onSelect={onStrokeSelect}/>
-      <span className="shape-options-divider" aria-hidden="true"/>
-      <div className="shape-color-options" role="radiogroup" aria-label={t("Formfarbe")}>
-        {shapeColorOptions.map((option) => (
-          <button
-            className="tool-color-option"
-            type="button"
-            key={option.id}
-            role="radio"
-            aria-label={t("Formfarbe: {0}", t(option.label))}
-            aria-checked={color === option.id}
-            title={t(option.label)}
-            style={{ "--swatch-color": option.value } as CSSProperties}
-            onClick={() => onColorSelect(option)}
-          >
-            {color === option.id && <Check aria-hidden="true" strokeWidth={2.6}/>} 
-          </button>
-        ))}
-      </div>
+      <ShapeStyleControls shape={activeShape} color={color} fillMode={fillMode} border={border} onChange={onChange}/>
     </div>
   );
 }
@@ -632,9 +610,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [activeTool, setActiveTool] = useState<ToolId>("hand");
   const [temporaryHandActive, setTemporaryHandActive] = useState(false);
   const [activeShape, setActiveShape] = useState<BasicShape>("rectangle");
-  const [shapeStrokeWidth, setShapeStrokeWidth] = useState<number>();
+  const [shapeBorder, setShapeBorder] = useState<ShapeBorder>({});
   const [shapeFill, setShapeFill] = useState<ShapeFillMode>("empty");
-  const [shapeColorId, setShapeColorId] = useState<ShapeColorId>("blue");
+  const [shapeColor, setShapeColor] = useState(shapeColorOptions[0].value);
   const [penColorId, setPenColorId] = useState<ToolColorId>("neutral");
   const [markerColorId, setMarkerColorId] = useState<ToolColorId>("yellow");
   const [penStrokeSizeId, setPenStrokeSizeId] = useState<ToolStrokeSizeId>(defaultToolStrokeSizeId);
@@ -791,7 +769,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const canvasBackgroundColor = canvasBackgrounds[theme];
   const penColor = currentPenColors.find((color) => color.id === penColorId) ?? currentPenColors[0];
   const markerColor = markerColors.find((color) => color.id === markerColorId) ?? markerColors[0];
-  const shapeColor = shapeColorOptions.find((color) => color.id === shapeColorId) ?? shapeColorOptions[0];
   const laser = useLaserTool(liveApi, liveCanvas.creatingClip, temporaryHandActive);
   useEffect(()=>liveCanvas.room.attachPointer(laser.channel),[liveCanvas.room,laser.channel]);
   useHostPointer(laser.channel, liveApi, laser.active, "laser", "#08a9da", laser.style);
@@ -801,11 +778,11 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     penColor: penColor.value,
     penStrokeWidth: toolStrokeWidth("pen", penStrokeSizeId),
     shape: activeShape,
-    shapeColor: shapeColor.value,
+    shapeColor,
     shapeFill,
-    shapeStrokeWidth,
+    shapeBorder,
     theme,
-  }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor.value, shapeFill, shapeStrokeWidth, theme]);
+  }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor, shapeFill, shapeBorder, theme]);
 
   const { toolbar, dragPoint, gripHandlers, chooser, menu: dockMenu, closeMenu: closeDockMenu, previewLabel, restore } =
     useToolbarDock(initialToolbar, toolbarVisible, () => {
@@ -1222,23 +1199,18 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     canvasPort?.selectTool("shape", { ...toolContext, shape });
   };
 
-  const selectShapeFill = (fillMode: ShapeFillMode) => {
-    setShapeFill(fillMode);
+  const selectShapeStyle = (change: ShapeStyleChange) => {
+    const color = "color" in change ? change.color : shapeColor;
+    const fill = "fillMode" in change ? change.fillMode : shapeFill;
+    const border = "border" in change ? change.border
+      : "color" in change && fill === "empty" ? {width: shapeBorder.width} : shapeBorder;
+    setShapeFill(fill);
+    setShapeColor(color);
+    setShapeBorder(border);
     setActiveTool("shape");
     setOpenColorTool(null);
     canvasPort?.selectTool("shape", {
-      ...toolContext,
-      shapeFill: fillMode,
-    });
-  };
-
-  const selectShapeColor = (color: ShapeColorOption) => {
-    setShapeColorId(color.id);
-    setActiveTool("shape");
-    setOpenColorTool(null);
-    canvasPort?.selectTool("shape", {
-      ...toolContext,
-      shapeColor: color.value,
+      ...toolContext, shapeColor: color, shapeFill: fill, shapeBorder: border,
     });
   };
 
@@ -2183,19 +2155,19 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             laserControls={laser}
             onShapeColorChange={(color) => {
               const option = shapeColorOptions.find((candidate) => candidate.value.toLowerCase() === color.toLowerCase());
-              if (option) setShapeColorId(option.id);
+              if (option) setShapeColor(option.value);
             }}
             onTemporaryPanChange={setTemporaryHandActive}
             onToolChange={syncToolFromCanvas}
             onZoomChange={showDevControls ? setZoomPercent : undefined}
             penColor={penColor.value}
             penStrokeWidth={toolContext.penStrokeWidth}
-            shapeColor={shapeColor.value}
+            shapeColor={shapeColor}
             shapeFill={shapeFill}
             theme={theme}
             onShapeFillChange={setShapeFill}
-            shapeStrokeWidth={shapeStrokeWidth}
-            onShapeStrokeChange={setShapeStrokeWidth}
+            shapeBorder={shapeBorder}
+            onShapeBorderChange={setShapeBorder}
           />
         </div>}
         {pendingCanvasLink && (
@@ -2407,7 +2379,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
                 color={tool.id === "pen" ? penColor.value : tool.id === "marker" ? markerColor.value : undefined}
                 optionsOpen={openColorTool === tool.id}
                 shapeAppearance={tool.id === "shape"
-                  ? { color: shapeColor.value, fillMode: shapeFill, shape: activeShape }
+                  ? { color: shapeColor, fillMode: shapeFill, shape: activeShape,
+                      strokeColor: shapeBorder.color ?? shapeStrokeColor(shapeFill, shapeColor, shapeBorder.width) }
                   : undefined}
                 onSelect={(tool, trigger) => {covers.cancel();laser.cancel(); liveCanvas.setCreatingClip(false); selectTool(tool, trigger);}}
               />
@@ -2509,15 +2482,10 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         {activeTool === "shape" && !dragPoint && (
           <ShapeOptions
             activeShape={activeShape}
-            color={shapeColor.id}
+            color={shapeColor}
             fillMode={shapeFill}
-            onColorSelect={selectShapeColor}
-            onFillSelect={selectShapeFill}
-            strokeWidth={shapeStrokeWidth}
-            onStrokeSelect={width => {
-              setShapeStrokeWidth(width);
-              canvasPort?.selectTool("shape", { ...toolContext, shapeStrokeWidth: width });
-            }}
+            border={shapeBorder}
+            onChange={selectShapeStyle}
             onSelect={selectShape}
           />
         )} 

@@ -4,7 +4,7 @@ import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame, ShapeSh
 import { getElementFocusDimPanels } from "./element-focus";
 import { canGroupRectangles, minRectangleGroupSize, rectangleShadowTransform } from "./rectangle-shadow-transform";
 import { isWebKitCanvas } from "./webkit";
-import { ShapeShadow } from "./ShapeShadow";
+import { ShapeShadow, ShapeShadowSheet } from "./ShapeShadow";
 
 const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows, originX, originY }: {
   originX: number;
@@ -62,7 +62,7 @@ const SettlingRectangles = memo(function SettlingRectangles({ frames, theme, zoo
   const [{ basis, completed }, setPaint] = useState({ basis: frames, completed: 0 });
   // At most four composited groups, in the original stacking order.
   const size = Math.max(minRectangleGroupSize, Math.ceil(frames.length / 4));
-  const move = useMemo(() => basis !== frames ? rectangleShadowTransform(basis, frames) : null, [basis, frames]);
+  const move = useMemo(() => basis !== frames && basis.length === frames.length ? rectangleShadowTransform(basis, frames) : null, [basis, frames]);
   const scaling = move && move.scale !== 1 ? move : null;
   useEffect(() => {
     if (basis === frames) return;
@@ -127,7 +127,9 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
   const shadows = (
     <div style={{ position: "absolute", inset: 0, transform: `translate3d(${originX}px, ${originY}px, 0)` }}>
       <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows} originX={originX} originY={originY}/>
-      {canGroupRectangles(shapeShadowFrames) ? <div style={{
+      {shapeShadows.batch
+        ? <ShapeShadowSheet groups={shapeShadows.batch} originX={originX} originY={originY} theme={theme}/>
+        : canGroupRectangles(shapeShadowFrames) ? <div style={{
         position: "absolute", inset: 0, transformOrigin: "0 0",
         // Avoid rerasterising the blurred layer at every intermediate scale.
         willChange: zooming || (pan && pan !== resting) ? "transform" : undefined,
@@ -141,7 +143,7 @@ export const CanvasShadowLayer = memo(function CanvasShadowLayer({
       </div> : shapeShadowFrames.map(frame => {
         // Use the same native box-shadow path as image materials for boxes.
         // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
-        if (frame.shapeType === "rectangle") return rectangleShadow(frame, originX, originY, theme);
+        if (!frame.mask) return rectangleShadow(frame, originX, originY, theme);
         return <ShapeShadow maskRef={shadowMask} key={frame.elementId} frame={frame} originX={originX} originY={originY} theme={theme}/>;
       })}
     </div>

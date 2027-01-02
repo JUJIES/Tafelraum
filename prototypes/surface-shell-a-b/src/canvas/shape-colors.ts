@@ -1,7 +1,7 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { defaultToolStrokeSizeId, toolStrokeWidth } from "./tool-stroke-widths.ts";
 import { isPlainBasicShape } from "./canvas-double-click.ts";
-import type { ShapeFillMode } from "./canvas-port";
+import type { BasicShape, ShapeBorder, ShapeFillMode } from "./canvas-port";
 
 export type ShapeColorId = "blue" | "green" | "yellow" | "coral" | "neutral";
 
@@ -19,6 +19,16 @@ export const shapeColorOptions: readonly ShapeColorOption[] = [
   { id: "neutral", label: "Neutral", value: "#7f8995" },
 ];
 
+// Distinct from the five fills, their adaptive outlines and theme-following ink.
+export const shapeBorderColors = [
+  { label: "Anthrazit", value: "#293440" },
+  { label: "Dunkelblau", value: "#244f80" },
+  { label: "Petrol", value: "#17554e" },
+  { label: "Bordeaux", value: "#903e4d" },
+  { label: "Violett", value: "#674882" },
+  { label: "Weiß", value: "#ffffff" },
+] as const;
+
 export const defaultShapeWidth = toolStrokeWidth("pen", defaultToolStrokeSizeId);
 
 // Solid shapes historically have a same-colour edge. Only an explicit border
@@ -29,12 +39,24 @@ export function shapeStrokeColor(fill: ShapeFillMode, color: string, width?: num
     Math.round(parseInt(channel, 16) * 0.62).toString(16).padStart(2, "0"));
 }
 
-/** Changing only the border preserves imported fills and custom outlines. */
-export function shapeBorderPatch(
-  element: Pick<ExcalidrawElement, "strokeColor" | "backgroundColor">,
-  fill: ShapeFillMode,
-  width?: number,
-) {
+type ShapeColors = Pick<ExcalidrawElement, "strokeColor" | "backgroundColor">;
+
+// A transparent native colour retains the chosen fill while the outline is
+// independent. Plain empty shapes continue to use Excalidraw's "transparent".
+function emptyBackground(color: string, border: ShapeBorder) {
+  return border.color && /^#[0-9a-f]{6}$/i.test(color) ? color + "00" : "transparent";
+}
+
+export function shapePaint(fill: ShapeFillMode, color: string, border: ShapeBorder = {}) {
+  return {
+    backgroundColor: fill === "empty" ? emptyBackground(color, border) : shapeBackgroundColor(fill, color),
+    strokeColor: border.color ?? shapeStrokeColor(fill, color, border.width),
+    strokeWidth: border.width ?? defaultShapeWidth,
+  };
+}
+
+/** A width-only edit preserves imported colours and arbitrary fill formats. */
+export function shapeBorderPatch(element: ShapeColors, fill: ShapeFillMode, width?: number) {
   let strokeColor = element.strokeColor;
   if (fill === "solid") {
     if (width === undefined) strokeColor = element.backgroundColor;
@@ -89,24 +111,55 @@ export function shapeTextColor(fillMode: ShapeFillMode, shapeColor: string, canv
 const legacyTranslucentShapeColor = "rgba(98, 177, 230, 0.24)";
 const legacySolidShapeColor = "#6aa6c5";
 
-export function isBasicShapeElement(element: ExcalidrawElement | null | undefined): element is ExcalidrawElement {
+export function isBasicShapeElement(element: ExcalidrawElement | null | undefined): element is Extract<ExcalidrawElement, { type: BasicShape }> {
   return isPlainBasicShape(element);
 }
 
-export function getShapeColor(element: ExcalidrawElement) {
-  if (element.backgroundColor === legacyTranslucentShapeColor || element.backgroundColor === legacySolidShapeColor) {
+const tint = /^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*0\.24\s*\)$/i;
+const transparentHex = /^#[0-9a-f]{6}00$/i;
+
+export function getShapeColor({backgroundColor, strokeColor}: ShapeColors) {
+  if (backgroundColor === legacyTranslucentShapeColor || backgroundColor === legacySolidShapeColor) {
     return shapeColorOptions[0].value;
   }
-  if (shapeStrokeColor("solid", element.backgroundColor, element.strokeWidth) === element.strokeColor) {
-    return element.backgroundColor;
-  }
-  return element.strokeColor;
+  if (backgroundColor === "transparent") return strokeColor;
+  if (transparentHex.test(backgroundColor)) return backgroundColor.slice(0, 7);
+  const match = backgroundColor.match(tint);
+  return match ? "#" + match.slice(1).map(channel => Number(channel).toString(16).padStart(2, "0")).join("") : backgroundColor;
 }
 
-export function getShapeFillMode(element: ExcalidrawElement): ShapeFillMode {
-  if (element.backgroundColor === "transparent") return "empty";
-  if (element.backgroundColor === legacyTranslucentShapeColor || /^rgba\(.+,\s*0\.24\)$/i.test(element.backgroundColor)) {
-    return "translucent";
+export function getShapeFillMode({backgroundColor}: Pick<ShapeColors, "backgroundColor">): ShapeFillMode {
+  if (backgroundColor === "transparent" || transparentHex.test(backgroundColor)) return "empty";
+  return tint.test(backgroundColor) ? "translucent" : "solid";
+}
+
+// Derive selection state from the scene. The next tool's settings must
+// never decide whether a saved shape has an independent outline.
+export function getShapeBorder(element: ShapeColors & { strokeWidth: number }): ShapeBorder {
+  const fill = getShapeFillMode(element);
+  const color = getShapeColor(element);
+  const {strokeColor, strokeWidth} = element;
+  if (fill === "solid" && element.backgroundColor === strokeColor) return {};
+  if (strokeColor.toLowerCase() !== shapeStrokeColor(fill, color, strokeWidth).toLowerCase()) {
+    return { width: strokeWidth, color: strokeColor };
   }
-  return "solid";
+  return fill === "solid" || strokeWidth !== defaultShapeWidth ? {width: strokeWidth} : {};
+}
+
+export type ShapeStyleChange = { color: string } | { fillMode: ShapeFillMode } | { border: ShapeBorder };
+
+export function shapeStylePatch(element: Pick<ExcalidrawElement, "strokeWidth" | "strokeColor" | "backgroundColor">, change: ShapeStyleChange) {
+  const fill = "fillMode" in change ? change.fillMode : getShapeFillMode(element);
+  const color = "color" in change ? change.color : getShapeColor(element);
+  const current = getShapeBorder(element);
+  if ("border" in change) {
+    const { width, color: outline } = change.border;
+    if (current.color === outline || width === undefined) return shapeBorderPatch(element, fill, width);
+    const paint = shapePaint(fill, color, change.border);
+    if (fill === "empty") return paint;
+    return { strokeWidth: paint.strokeWidth, strokeColor: paint.strokeColor };
+  }
+  // With no visible fill the main swatches control the only visible colour.
+  const border = "color" in change && fill === "empty" ? {width: current.width} : current;
+  return { ...shapePaint(fill, color, border), fillStyle: "solid" as const, roughness: 0 };
 }

@@ -1,9 +1,9 @@
 diff --git a/TAFELRAUM.md b/TAFELRAUM.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..f8d554bfb4a12803e42fca7b9c54e6b14181da83
+index 0000000000000000000000000000000000000000..e8d64a84ade4e3e1ffe29f028f5b7518575d9461
 --- /dev/null
 +++ b/TAFELRAUM.md
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,433 @@
 +# Tafelraum engine lab
 +
 +Local fork of Excalidraw v0.18.1 (a2ec2889babf7d2295469c6d90ebe77fae57df84).
@@ -416,6 +416,27 @@ index 0000000000000000000000000000000000000000..f8d554bfb4a12803e42fca7b9c54e6b1
 +and patterned shapes, role-based widgets and exports use the existing path.
 +Keep R28 smoothing for bitmap fallbacks. Compare with the option off on
 +identical scenes, including active wheel zoom and the final settled frame.
++
++## Revision 30 · Native basic shapes
++
++With `directShapes` enabled, a plain rectangle, diamond or ellipse with
++full group opacity takes the native path before any Rough.js generation.
++The same closed contour serves fill and stroke at camera or export scale.
++`scene/basicShape.ts` owns the paths. Keep the existing quadratic rectangle
++and cubic diamond curves shared with the sketch generator. Ellipses use
++native Canvas and SVG geometry. Do not quantize camera coordinates.
++
++`ShapeCache` keeps local paths weakly by element and checks mutable
++geometry. Position, angle, zoom and paint are applied at draw time.
++Local static edits accept both path and drawable caches. Erasing,
++partial group opacity, roles, patterned fills and sketch styles retain
++the prior renderer and the R28 bitmap limit. Test with
++`tafelraumDirectShapes`, `tafelraumStaticEdits`, `tafelraumSmoothing`
++and the host shape benchmark before changing these boundaries.
++
++The host can borrow a read-only local contour with
++`getBasicShapeCanvasPath` for its shadow mask. Scale this path on the
++target context. Never append to the cached path or put it in custom data.
 diff --git a/packages/excalidraw/LICENSE b/packages/excalidraw/LICENSE
 new file mode 100644
 index 0000000000000000000000000000000000000000..8a844bc750a313db95d147bea9e4c9537b2cebc0
@@ -2167,7 +2188,7 @@ index e1da5fc44d4a6fa6ca2f354692d116d8f153fe77..ac5d246c157920369b3c1766e303ddc0
    if (lang.code.startsWith(TEST_LANG_CODE)) {
      currentLangData = {};
 diff --git a/packages/excalidraw/index.tsx b/packages/excalidraw/index.tsx
-index b4b8574bd3d6bb292512f6f8554c609e7e0ecf30..45ba57bc671f28c512e9e5fcf62506cb5a6f3419 100644
+index b4b8574bd3d6bb292512f6f8554c609e7e0ecf30..b929958d07dab31cb5bd1630cd7a30cc07baaa62 100644
 --- a/packages/excalidraw/index.tsx
 +++ b/packages/excalidraw/index.tsx
 @@ -46,6 +46,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
@@ -2203,11 +2224,12 @@ index b4b8574bd3d6bb292512f6f8554c609e7e0ecf30..45ba57bc671f28c512e9e5fcf62506cb
  export { convertToExcalidrawElements } from "./data/transform";
  export { getCommonBounds, getVisibleSceneBounds } from "./element/bounds";
 
-@@ -298,3 +301,6 @@ export { getDataURL } from "./data/blob";
+@@ -298,3 +301,7 @@ export { getDataURL } from "./data/blob";
  export { isElementLink } from "./element/elementLink";
 
  export { setCustomTextMetricsProvider } from "./element/textMeasurements";
 +
++export { getBasicShapeCanvasPath } from "./renderer/directShapes";
 +export { configureTafelraum } from "./tafelraum";
 +export { hasSharedSelectionBox } from "./groups";
 diff --git a/packages/excalidraw/laser-trails.ts b/packages/excalidraw/laser-trails.ts
@@ -2231,7 +2253,7 @@ index b7733baedf42686d6cb70008bbdf8e9ffcb6f9f4..ef5237cce32adca178fee7754bc92ea7
    }
 
 diff --git a/packages/excalidraw/package.json b/packages/excalidraw/package.json
-index 83e5dd7bdfb74d344c2fcc8b768c872d3c74d20f..e6a926195f3e85e89d8377405e3df24c1b7f13f5 100644
+index 83e5dd7bdfb74d344c2fcc8b768c872d3c74d20f..ba3eae70b7fcfcb9f38d9951329888b213121b6f 100644
 --- a/packages/excalidraw/package.json
 +++ b/packages/excalidraw/package.json
 @@ -119,5 +119,7 @@
@@ -2241,57 +2263,54 @@ index 83e5dd7bdfb74d344c2fcc8b768c872d3c74d20f..e6a926195f3e85e89d8377405e3df24c
 -  }
 +  },
 +  "private": true,
-+  "tafelraumRevision": 29
++  "tafelraumRevision": 30
  }
 diff --git a/packages/excalidraw/renderer/directShapes.ts b/packages/excalidraw/renderer/directShapes.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..08412ba4c98247f3ef1d5d59cfb2f049c0b4d796
+index 0000000000000000000000000000000000000000..eb1a593676a5de8adfa90849d1addcac7631f0d7
 --- /dev/null
 +++ b/packages/excalidraw/renderer/directShapes.ts
-@@ -0,0 +1,74 @@
-+import type { Drawable } from "roughjs/bin/core";
-+import type { RoughCanvas } from "roughjs/bin/canvas";
+@@ -0,0 +1,81 @@
++import { SVG_NS } from "../constants";
 +import type { ExcalidrawElement } from "../element/types";
++import { polygonPath, type BasicShape } from "../scene/basicShape";
++import { ShapeCache } from "../scene/ShapeCache";
++import { renderer } from "../tafelraum";
 +import type { StaticCanvasAppState } from "../types";
++import { isTransparent } from "../utils";
 +
-+// ShapeCache replaces the drawable on geometry/style edits. A zoom or pan
-+// only changes the transform, so keep paths in local scene coordinates.
-+const paths = new WeakMap<Drawable, { fill: boolean; path: Path2D }[]>();
-+
-+export function drawDirectShape(
++export function isDirectShape(
 +  element: ExcalidrawElement,
-+  shape: Drawable,
-+  rc: RoughCanvas,
++): element is BasicShape {
++  return (
++    !!renderer?.directShapes &&
++    (element.type === "rectangle" ||
++      element.type === "ellipse" ||
++      element.type === "diamond") &&
++    element.roughness === 0 &&
++    element.strokeStyle === "solid" &&
++    element.fillStyle === "solid" &&
++    !element.customData?.role &&
++    element.width > 0 &&
++    element.height > 0 &&
++    element.strokeWidth > 0
++  );
++}
++
++/** Borrow the local contour for painting a host shadow or mask. Keep it
++ * read-only. Never add segments to the shared path or store it in a scene. */
++export function getBasicShapeCanvasPath(element: BasicShape) {
++  return ShapeCache.getPath(element);
++}
++
++// One closed contour, stroked once. Never quantize scene coordinates or
++// allocate a bitmap proportional to the offscreen part of a zoomed shape.
++export function drawDirectShape(
++  element: BasicShape,
 +  ctx: CanvasRenderingContext2D,
 +  state: StaticCanvasAppState,
 +) {
-+  // Partial opacity (including erase previews) must composite the entire
-+  // group once. Let the bitmap renderer handle that and all special styles.
-+  if (
-+    ctx.globalAlpha !== 1 ||
-+    element.roughness !== 0 ||
-+    element.strokeStyle !== "solid" ||
-+    element.fillStyle !== "solid" ||
-+    element.customData?.role ||
-+    !(element.width > 0 && element.height > 0)
-+  ) {
-+    return false;
-+  }
-+
-+  let parts = paths.get(shape);
-+  if (!parts) {
-+    if (shape.sets.some((set) => set.type === "fillSketch")) {
-+      return false;
-+    }
-+    parts = shape.sets.map((set) => ({
-+      fill: set.type === "fillPath",
-+      path: new Path2D(
-+        rc.generator.opsToPath(set, shape.options.fixedDecimalPlaceDigits),
-+      ),
-+    }));
-+    paths.set(shape, parts);
-+  }
-+
++  const path = getBasicShapeCanvasPath(element);
 +  ctx.save();
 +  try {
 +    ctx.translate(element.x + state.scrollX, element.y + state.scrollY);
@@ -2300,28 +2319,38 @@ index 0000000000000000000000000000000000000000..08412ba4c98247f3ef1d5d59cfb2f049
 +      ctx.rotate(element.angle);
 +      ctx.translate(-element.width / 2, -element.height / 2);
 +    }
-+    ctx.lineJoin = ctx.lineCap = "round";
-+    ctx.setLineDash([]);
-+    ctx.lineWidth = shape.options.strokeWidth;
-+    ctx.strokeStyle =
-+      shape.options.stroke === "none" ? "transparent" : shape.options.stroke;
-+    ctx.fillStyle = shape.options.fill || "transparent";
-+    for (const part of parts) {
-+      if (part.fill) {
-+        ctx.fill(
-+          part.path,
-+          shape.shape === "path" || shape.shape === "polygon"
-+            ? "evenodd"
-+            : "nonzero",
-+        );
-+      } else {
-+        ctx.stroke(part.path);
-+      }
++    if (!isTransparent(element.backgroundColor)) {
++      ctx.fillStyle = element.backgroundColor;
++      ctx.fill(path);
++    }
++    if (element.strokeColor !== "none" && !isTransparent(element.strokeColor)) {
++      ctx.lineJoin = "round";
++      ctx.setLineDash([]);
++      ctx.lineWidth = element.strokeWidth;
++      ctx.strokeStyle = element.strokeColor;
++      ctx.stroke(path);
 +    }
 +  } finally {
 +    ctx.restore();
 +  }
-+  return true;
++}
++
++export function directShapeSvg(element: BasicShape, doc: Document) {
++  const ellipse = element.type === "ellipse";
++  const node = doc.createElementNS(SVG_NS, ellipse ? "ellipse" : "path");
++  if (ellipse) {
++    node.setAttribute("cx", String(element.width / 2));
++    node.setAttribute("cy", String(element.height / 2));
++    node.setAttribute("rx", String(element.width / 2));
++    node.setAttribute("ry", String(element.height / 2));
++  } else {
++    node.setAttribute("d", polygonPath(element));
++  }
++  node.setAttribute("fill", element.backgroundColor);
++  node.setAttribute("stroke", element.strokeColor);
++  node.setAttribute("stroke-width", String(element.strokeWidth));
++  node.setAttribute("stroke-linejoin", "round");
++  return node;
 +}
 diff --git a/packages/excalidraw/renderer/interactiveScene.ts b/packages/excalidraw/renderer/interactiveScene.ts
 index 9aa832770d8a4566e797919b7c02a8d0055d50d1..4ec727cca92d6ed0a4c99c427e562dd723f207bb 100644
@@ -2548,11 +2577,11 @@ index 0000000000000000000000000000000000000000..5373734b31140a8b2df84d10f4736ab3
 +  }
 +}
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
-index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec47231f4b120 100644
+index d93469c2d3b8fce8a4647d07406908c4bcad6358..56697d40f2b7ba004558fadb68d594704efbe7de 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
 +++ b/packages/excalidraw/renderer/renderElement.ts
 @@ -1,3 +1,5 @@
-+import { drawDirectShape } from "./directShapes";
++import { drawDirectShape, isDirectShape } from "./directShapes";
 +import { renderer } from "../tafelraum";
  import type {
    ExcalidrawElement,
@@ -2962,7 +2991,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
      );
    } else {
      // we translate context to element center so that rotation and scale
-@@ -703,6 +906,7 @@ export const renderElement = (
+@@ -703,19 +906,21 @@ export const renderElement = (
    context: CanvasRenderingContext2D,
    renderConfig: StaticCanvasRenderConfig,
    appState: StaticCanvasAppState,
@@ -2970,7 +2999,22 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
  ) => {
    const reduceAlphaForSelection =
      appState.openDialog?.name === "elementLinkSelector" &&
-@@ -757,10 +961,21 @@ export const renderElement = (
+     !appState.selectedElementIds[element.id] &&
+     !appState.hoveredElementIds[element.id];
+
+-  context.globalAlpha = getRenderOpacity(
++  const renderOpacity = getRenderOpacity(
+     element,
+     getContainingFrame(element, elementsMap),
+     renderConfig.elementsPendingErasure,
+     renderConfig.pendingFlowchartNodes,
+     reduceAlphaForSelection ? DEFAULT_REDUCED_GLOBAL_ALPHA : 1,
+   );
++  context.globalAlpha = renderOpacity;
+
+   switch (element.type) {
+     case "magicframe":
+@@ -757,10 +962,21 @@ export const renderElement = (
        break;
      }
      case "freedraw": {
@@ -2996,7 +3040,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
 
        if (renderConfig.isExporting) {
          const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
-@@ -775,12 +990,21 @@ export const renderElement = (
+@@ -775,12 +991,21 @@ export const renderElement = (
          drawElementOnCanvas(element, rc, context, renderConfig, appState);
          context.restore();
        } else {
@@ -3024,32 +3068,26 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
          if (!elementWithCanvas) {
            return;
          }
-@@ -809,6 +1033,24 @@ export const renderElement = (
-       // beforehand because math helpers (such as getElementAbsoluteCoords)
-       // rely on existing shapes
-       ShapeCache.generateElementShape(element, renderConfig);
-+      if (
-+        renderer?.directShapes &&
-+        !renderConfig.isExporting &&
-+        (element.type === "rectangle" ||
-+          element.type === "ellipse" ||
-+          element.type === "diamond") &&
-+        drawDirectShape(
-+          element,
-+          ShapeCache.get(element)!,
-+          rc,
-+          context,
-+          appState,
-+        )
-+      ) {
+@@ -805,9 +1030,15 @@ export const renderElement = (
+     case "text":
+     case "iframe":
+     case "embeddable": {
+-      // TODO investigate if we can do this in situ. Right now we need to call
+-      // beforehand because math helpers (such as getElementAbsoluteCoords)
+-      // rely on existing shapes
++      // Plain paths are also valid in the PNG exporter. Group opacity
++      // (including erase previews) needs a single composited bitmap.
++      if (renderOpacity === 1 && isDirectShape(element)) {
++        drawDirectShape(element, context, appState);
 +        // A previous erase preview may have left a group bitmap behind.
 +        elementWithCanvasCache.delete(element);
 +        break;
 +      }
++      // Linear geometry helpers rely on the generated shape.
+       ShapeCache.generateElementShape(element, renderConfig);
        if (renderConfig.isExporting) {
          const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
-         const cx = (x1 + x2) / 2 + appState.scrollX;
-@@ -934,21 +1176,16 @@ export const renderElement = (
+@@ -934,21 +1165,16 @@ export const renderElement = (
            // do not disable smoothing during zoom as blurry shapes look better
            // on low resolution (while still zooming in) than sharp ones
            !appState?.shouldCacheIgnoreZoom &&
@@ -3080,7 +3118,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
          }
 
          if (
-@@ -1005,8 +1242,9 @@ export const renderElement = (
+@@ -1005,8 +1231,9 @@ export const renderElement = (
  export const pathsCache = new WeakMap<ExcalidrawFreeDrawElement, Path2D>([]);
 
  export function generateFreeDrawShape(element: ExcalidrawFreeDrawElement) {
@@ -3092,7 +3130,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
    pathsCache.set(element, path);
    return path;
  }
-@@ -1015,7 +1253,55 @@ export function getFreeDrawPath2D(element: ExcalidrawFreeDrawElement) {
+@@ -1015,7 +1242,55 @@ export function getFreeDrawPath2D(element: ExcalidrawFreeDrawElement) {
    return pathsCache.get(element);
  }
 
@@ -3148,7 +3186,7 @@ index d93469c2d3b8fce8a4647d07406908c4bcad6358..b006856573c3b89ddc41073fa3cec472
    // If input points are empty (should they ever be?) return a dot
    const inputPoints = element.simulatePressure
      ? element.points
-@@ -1037,34 +1323,38 @@ export function getFreeDrawSvgPath(element: ExcalidrawFreeDrawElement) {
+@@ -1037,34 +1312,38 @@ export function getFreeDrawSvgPath(element: ExcalidrawFreeDrawElement) {
    return getSvgPathFromStroke(getStroke(inputPoints as number[][], options));
  }
 
@@ -3359,7 +3397,7 @@ index 0000000000000000000000000000000000000000..2ee8c3bc69b1e58db5714e26a8a3530e
 +}
 diff --git a/packages/excalidraw/renderer/staticEdits.ts b/packages/excalidraw/renderer/staticEdits.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..bcd05eec9e55f640498dc4fc3a3cfded7fa7f697
+index 0000000000000000000000000000000000000000..e503629d6e618af72c53c8dfea8b0f3fd4f89a67
 --- /dev/null
 +++ b/packages/excalidraw/renderer/staticEdits.ts
 @@ -0,0 +1,207 @@
@@ -3478,7 +3516,7 @@ index 0000000000000000000000000000000000000000..bcd05eec9e55f640498dc4fc3a3cfded
 +      before.nonce === element.versionNonce &&
 +      before.image === image &&
 +      previous?.scale === scale &&
-+      ShapeCache.get(element) !== undefined;
++      ShapeCache.has(element);
 +    if (unchanged && before.erasing === erasing) {
 +      entries.push(before);
 +      continue;
@@ -3570,6 +3608,36 @@ index 0000000000000000000000000000000000000000..bcd05eec9e55f640498dc4fc3a3cfded
 +  }
 +  return snapshot;
 +};
+diff --git a/packages/excalidraw/renderer/staticSvgScene.ts b/packages/excalidraw/renderer/staticSvgScene.ts
+index b14faf7f4401bbad09bc28ec86d5073949e63e19..5afdfe39f5b3112bcffeb68731ffd922fb8b15fb 100644
+--- a/packages/excalidraw/renderer/staticSvgScene.ts
++++ b/packages/excalidraw/renderer/staticSvgScene.ts
+@@ -1,3 +1,4 @@
++import { directShapeSvg, isDirectShape } from "./directShapes";
+ import type { Drawable } from "roughjs/bin/core";
+ import type { RoughSVG } from "roughjs/bin/svg";
+ import {
+@@ -140,12 +141,14 @@ const renderElementToSvg = (
+     case "rectangle":
+     case "diamond":
+     case "ellipse": {
+-      const shape = ShapeCache.generateElementShape(element, null);
+-      const node = roughSVGDrawWithPrecision(
+-        rsvg,
+-        shape,
+-        MAX_DECIMALS_FOR_SVG_EXPORT,
+-      );
++      const node =
++        opacity === 1 && isDirectShape(element)
++          ? directShapeSvg(element, root.ownerDocument!)
++          : roughSVGDrawWithPrecision(
++              rsvg,
++              ShapeCache.generateElementShape(element, null),
++              MAX_DECIMALS_FOR_SVG_EXPORT,
++            );
+       if (opacity !== 1) {
+         node.setAttribute("stroke-opacity", `${opacity}`);
+         node.setAttribute("fill-opacity", `${opacity}`);
 diff --git a/packages/excalidraw/scene/Renderer.ts b/packages/excalidraw/scene/Renderer.ts
 index 8048d20c166faf404f1f09d03db6fa316b0158d7..aa210292e25ad2c23bf137541b5a66da9c472c6a 100644
 --- a/packages/excalidraw/scene/Renderer.ts
@@ -3801,10 +3869,79 @@ index 99bb9e1e4ad554e25c8d6808500a9565a424a4a3..4ffbbf56742b3e4cf7c3e46e611d023c
      this.selectedElementsCache.elements = null;
      this.selectedElementsCache.cache.clear();
 diff --git a/packages/excalidraw/scene/Shape.ts b/packages/excalidraw/scene/Shape.ts
-index 9c49db0c21c20150bd90917513d49b310207d77b..26c80da169d3c75357f03a76e92775c997911a2e 100644
+index 9c49db0c21c20150bd90917513d49b310207d77b..95a0b3026bb4de1c0124f42316118cd0db61411a 100644
 --- a/packages/excalidraw/scene/Shape.ts
 +++ b/packages/excalidraw/scene/Shape.ts
-@@ -506,7 +506,10 @@ export const _generateElementShape = (
+@@ -24,7 +24,8 @@ import {
+ import { canChangeRoundness } from "./comparisons";
+ import type { EmbedsValidationStatus } from "../types";
+ import { pointFrom, pointDistance, type LocalPoint } from "@excalidraw/math";
+-import { getCornerRadius, isPathALoop } from "../shapes";
++import { diamondPath, roundedRectanglePath } from "./basicShape";
++import { isPathALoop } from "../shapes";
+ import { headingForPointIsHorizontal } from "../element/heading";
+
+ const getDashArrayDashed = (strokeWidth: number) => [8, 8 + strokeWidth];
+@@ -325,15 +326,8 @@ export const _generateElementShape = (
+       // when the src url is not set
+
+       if (element.roundness) {
+-        const w = element.width;
+-        const h = element.height;
+-        const r = getCornerRadius(Math.min(w, h), element);
+         shape = generator.path(
+-          `M ${r} 0 L ${w - r} 0 Q ${w} 0, ${w} ${r} L ${w} ${
+-            h - r
+-          } Q ${w} ${h}, ${w - r} ${h} L ${r} ${h} Q 0 ${h}, 0 ${
+-            h - r
+-          } L 0 ${r} Q 0 0, ${r} 0`,
++          roundedRectanglePath(element),
+           generateRoughOptions(
+             modifyIframeLikeForRoughOptions(
+               element,
+@@ -364,38 +358,14 @@ export const _generateElementShape = (
+     case "diamond": {
+       let shape: ElementShapes[typeof element.type];
+
+-      const [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY] =
+-        getDiamondPoints(element);
+       if (element.roundness) {
+-        const verticalRadius = getCornerRadius(Math.abs(topX - leftX), element);
+-
+-        const horizontalRadius = getCornerRadius(
+-          Math.abs(rightY - topY),
+-          element,
+-        );
+-
+         shape = generator.path(
+-          `M ${topX + verticalRadius} ${topY + horizontalRadius} L ${
+-            rightX - verticalRadius
+-          } ${rightY - horizontalRadius}
+-            C ${rightX} ${rightY}, ${rightX} ${rightY}, ${
+-            rightX - verticalRadius
+-          } ${rightY + horizontalRadius}
+-            L ${bottomX + verticalRadius} ${bottomY - horizontalRadius}
+-            C ${bottomX} ${bottomY}, ${bottomX} ${bottomY}, ${
+-            bottomX - verticalRadius
+-          } ${bottomY - horizontalRadius}
+-            L ${leftX + verticalRadius} ${leftY + horizontalRadius}
+-            C ${leftX} ${leftY}, ${leftX} ${leftY}, ${leftX + verticalRadius} ${
+-            leftY - horizontalRadius
+-          }
+-            L ${topX - verticalRadius} ${topY + horizontalRadius}
+-            C ${topX} ${topY}, ${topX} ${topY}, ${topX + verticalRadius} ${
+-            topY + horizontalRadius
+-          }`,
++          diamondPath(element),
+           generateRoughOptions(element, true),
+         );
+       } else {
++        const [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY] =
++          getDiamondPoints(element);
+         shape = generator.polygon(
+           [
+             [topX, topY],
+@@ -506,7 +476,10 @@ export const _generateElementShape = (
        let shape: ElementShapes[typeof element.type];
        generateFreeDrawShape(element);
 
@@ -3816,6 +3953,167 @@ index 9c49db0c21c20150bd90917513d49b310207d77b..26c80da169d3c75357f03a76e92775c9
          // generate rough polygon to fill freedraw shape
          const simplifiedPoints = simplify(element.points, 0.75);
          shape = generator.curve(simplifiedPoints as [number, number][], {
+diff --git a/packages/excalidraw/scene/ShapeCache.ts b/packages/excalidraw/scene/ShapeCache.ts
+index 39d388a7bf34ba368a07d1698bd59c1617bd936e..c99571530653803d5e71caa977197b9bd591b963 100644
+--- a/packages/excalidraw/scene/ShapeCache.ts
++++ b/packages/excalidraw/scene/ShapeCache.ts
+@@ -5,12 +5,56 @@ import type {
+   ExcalidrawSelectionElement,
+ } from "../element/types";
+ import { elementWithCanvasCache } from "../renderer/renderElement";
++import { buildBasicShapePath, type BasicShape } from "./basicShape";
+ import { _generateElementShape } from "./Shape";
+ import type { ElementShape, ElementShapes } from "./types";
+ import { COLOR_PALETTE } from "../colors";
+ import type { AppState, EmbedsValidationStatus } from "../types";
+
+ export class ShapeCache {
++  // The native path has no style or transform. Mutable resize/roundness
++  // edits can keep the element identity, so also check geometry primitives.
++  private static paths = new WeakMap<
++    ExcalidrawElement,
++    {
++      width: number;
++      height: number;
++      type: string;
++      rounding?: number;
++      radius?: number;
++      path: Path2D;
++    }
++  >();
++
++  public static getPath(element: BasicShape) {
++    const { width, height, type, roundness } = element;
++    const cached = ShapeCache.paths.get(element);
++    if (
++      cached &&
++      cached.width === width &&
++      cached.height === height &&
++      cached.type === type &&
++      cached.rounding === roundness?.type &&
++      cached.radius === roundness?.value
++    ) {
++      return cached.path;
++    }
++    const path = buildBasicShapePath(element);
++    ShapeCache.paths.set(element, {
++      width,
++      height,
++      type,
++      rounding: roundness?.type,
++      radius: roundness?.value,
++      path,
++    });
++    return path;
++  }
++
++  public static has(element: ExcalidrawElement) {
++    return ShapeCache.cache.has(element) || ShapeCache.paths.has(element);
++  }
++
+   private static rg = new RoughGenerator();
+   private static cache = new WeakMap<ExcalidrawElement, ElementShape>();
+
+@@ -33,10 +77,13 @@ export class ShapeCache {
+       : Drawable,
+   ) => ShapeCache.cache.set(element, shape);
+
+-  public static delete = (element: ExcalidrawElement) =>
+-    ShapeCache.cache.delete(element);
++  public static delete = (element: ExcalidrawElement) => {
++    const path = ShapeCache.paths.delete(element);
++    return ShapeCache.cache.delete(element) || path;
++  };
+
+   public static destroy = () => {
++    ShapeCache.paths = new WeakMap();
+     ShapeCache.cache = new WeakMap();
+   };
+
+diff --git a/packages/excalidraw/scene/basicShape.ts b/packages/excalidraw/scene/basicShape.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6566b40b9833ea966b123589000d1bc14a3da6b4
+--- /dev/null
++++ b/packages/excalidraw/scene/basicShape.ts
+@@ -0,0 +1,78 @@
++import { getDiamondPoints } from "../element/bounds";
++import type {
++  ExcalidrawDiamondElement,
++  ExcalidrawElement,
++  ExcalidrawEllipseElement,
++  ExcalidrawRectangleElement,
++} from "../element/types";
++import { getCornerRadius } from "../shapes";
++
++export type BasicShape =
++  | ExcalidrawDiamondElement
++  | ExcalidrawEllipseElement
++  | ExcalidrawRectangleElement;
++
++// Keep the same scene-space curves for the sketch generator, native canvas
++// and SVG. In particular a rounded rectangle is quadratic, not a circle.
++export function roundedRectanglePath(element: ExcalidrawElement) {
++  const w = element.width;
++  const h = element.height;
++  const r = getCornerRadius(Math.min(w, h), element);
++  return `M ${r} 0 L ${w - r} 0 Q ${w} 0, ${w} ${r} L ${w} ${
++    h - r
++  } Q ${w} ${h}, ${w - r} ${h} L ${r} ${h} Q 0 ${h}, 0 ${
++    h - r
++  } L 0 ${r} Q 0 0, ${r} 0`;
++}
++
++export function diamondPath(element: ExcalidrawDiamondElement) {
++  const [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY] =
++    getDiamondPoints(element);
++  if (!element.roundness) {
++    return `M${topX} 0 L${rightX} ${rightY} L${bottomX} ${bottomY} L0 ${leftY}`;
++  }
++  const verticalRadius = getCornerRadius(Math.abs(topX - leftX), element);
++
++  const horizontalRadius = getCornerRadius(Math.abs(rightY - topY), element);
++
++  return `M ${topX + verticalRadius} ${topY + horizontalRadius} L ${
++    rightX - verticalRadius
++  } ${rightY - horizontalRadius}
++    C ${rightX} ${rightY}, ${rightX} ${rightY}, ${rightX - verticalRadius} ${
++    rightY + horizontalRadius
++  }
++    L ${bottomX + verticalRadius} ${bottomY - horizontalRadius}
++    C ${bottomX} ${bottomY}, ${bottomX} ${bottomY}, ${
++    bottomX - verticalRadius
++  } ${bottomY - horizontalRadius}
++    L ${leftX + verticalRadius} ${leftY + horizontalRadius}
++    C ${leftX} ${leftY}, ${leftX} ${leftY}, ${leftX + verticalRadius} ${
++    leftY - horizontalRadius
++  }
++    L ${topX - verticalRadius} ${topY + horizontalRadius}
++    C ${topX} ${topY}, ${topX} ${topY}, ${topX + verticalRadius} ${
++    topY + horizontalRadius
++  }`;
++}
++
++export function polygonPath(element: Exclude<BasicShape, { type: "ellipse" }>) {
++  if (element.type === "diamond") {
++    return `${diamondPath(element)} Z`;
++  }
++  if (element.roundness) {
++    return `${roundedRectanglePath(element)} Z`;
++  }
++  return `M0 0 H${element.width} V${element.height} H0 Z`;
++}
++
++export function buildBasicShapePath(element: BasicShape) {
++  if (element.type !== "ellipse") {
++    return new Path2D(polygonPath(element));
++  }
++  const path = new Path2D();
++  const rx = element.width / 2;
++  const ry = element.height / 2;
++  path.ellipse(rx, ry, rx, ry, 0, 0, Math.PI * 2);
++  path.closePath();
++  return path;
++}
 diff --git a/packages/excalidraw/scene/inkPreview.ts b/packages/excalidraw/scene/inkPreview.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..f02ae8fef87c4e1b54dea4367cb8877f68a0e5b6
@@ -3940,7 +4238,7 @@ index 1343347c4b21fe1103c68feef1ea261cf0dd2d1a..e16dd871dc1f72fc5fc39aad3133455c
          // Element was already commited, but the snapshot version is lower than current current local version
 diff --git a/packages/excalidraw/tafelraum.ts b/packages/excalidraw/tafelraum.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..6d13515ca9ff5377f4e476e7c28c1247ddc96ac5
+index 0000000000000000000000000000000000000000..78f63632b64925f300dcb951c57b3a4fcef009bf
 --- /dev/null
 +++ b/packages/excalidraw/tafelraum.ts
 @@ -0,0 +1,28 @@
@@ -3963,7 +4261,7 @@ index 0000000000000000000000000000000000000000..6d13515ca9ff5377f4e476e7c28c1247
 +  smallRasterReadback?: boolean;
 +  /** Interpolate upscaled shape bitmaps after the renderer hits its size cap. */
 +  smoothCappedShapes?: boolean;
-+  /** Prototype: draw plain shapes from cached local paths at display resolution. */
++  /** Draw plain shapes from native local paths at camera and export scale. */
 +  directShapes?: boolean;
 +};
 +
@@ -4368,13 +4666,22 @@ index 0000000000000000000000000000000000000000..b187c2bebdccfdb2f2e77c53f878ac1a
 +});
 diff --git a/packages/excalidraw/tests/tafelraumDirectShapes.test.tsx b/packages/excalidraw/tests/tafelraumDirectShapes.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..36761322bae50ad473518784dc989b5e23208c66
+index 0000000000000000000000000000000000000000..e8f9100357663cad7abdca4fb27f318b2829805a
 --- /dev/null
 +++ b/packages/excalidraw/tests/tafelraumDirectShapes.test.tsx
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,155 @@
 +import React from "react";
 +import { vi } from "vitest";
-+import { configureTafelraum, Excalidraw } from "../index";
++import { diamondPath } from "../scene/basicShape";
++import { getBasicShapeCanvasPath } from "../index";
++import { ShapeCache } from "../scene/ShapeCache";
++import { mutateElement } from "../element/mutateElement";
++import {
++  configureTafelraum,
++  Excalidraw,
++  exportToSvg,
++  exportToCanvas,
++} from "../index";
 +import { elementWithCanvasCache } from "../renderer/renderElement";
 +import { API } from "./helpers/api";
 +import { render } from "./test-utils";
@@ -4403,12 +4710,14 @@ index 0000000000000000000000000000000000000000..36761322bae50ad473518784dc989b5e
 +  );
 +  const others = [
 +    { opacity: 50 },
++    { customData: { role: "cover" } },
 +    { roughness: 1 },
 +    { strokeStyle: "dashed" as const },
 +    { fillStyle: "hachure" as const },
-+  ].map((change) =>
-+    API.createElement({ ...style, type: "rectangle", ...change }),
-+  );
++  ].map((change) => ({
++    ...API.createElement({ ...style, type: "rectangle" }),
++    ...change,
++  }));
 +  const ctx = window.h.app.canvas.getContext("2d")!;
 +  const stroke = vi.spyOn(ctx, "stroke");
 +  try {
@@ -4419,10 +4728,14 @@ index 0000000000000000000000000000000000000000..36761322bae50ad473518784dc989b5e
 +        .filter((path) => path instanceof Path2D);
 +    const first = paths();
 +    expect(new Set(first).size).toBeGreaterThanOrEqual(3);
-+    for (const shape of shapes)
++    for (const shape of shapes) {
 +      expect(elementWithCanvasCache.has(shape)).toBe(false);
-+    for (const shape of others)
++      expect(ShapeCache.has(shape)).toBe(true);
++      expect(ShapeCache.get(shape)).toBeUndefined();
++    }
++    for (const shape of others) {
 +      expect(elementWithCanvasCache.has(shape)).toBe(true);
++    }
 +    stroke.mockClear();
 +    API.setAppState({ scrollX: 5 });
 +    const next = paths();
@@ -4433,6 +4746,84 @@ index 0000000000000000000000000000000000000000..36761322bae50ad473518784dc989b5e
 +  } finally {
 +    stroke.mockRestore();
 +  }
++});
++
++it("reuses geometry across style and position changes, never after resize, roundness changes or eviction", () => {
++  const box = API.createElement({ type: "rectangle", width: 300, height: 240 });
++  if (box.type !== "rectangle") {
++    throw new Error("Missing test rectangle");
++  }
++  const first = getBasicShapeCanvasPath(box);
++  expect(ShapeCache.getPath(box)).toBe(first);
++  mutateElement(box, { x: 70, strokeColor: "#002244" }, false);
++  expect(ShapeCache.getPath(box)).toBe(first);
++  mutateElement(box, { roundness: { type: 3, value: 48 } }, false);
++  const rounded = ShapeCache.getPath(box);
++  expect(rounded).not.toBe(first);
++  mutateElement(box, { width: 250 }, false);
++  const resized = ShapeCache.getPath(box);
++  expect(resized).not.toBe(rounded);
++  ShapeCache.delete(box);
++  expect(ShapeCache.has(box)).toBe(false);
++  expect(ShapeCache.getPath(box)).not.toBe(resized);
++  ShapeCache.destroy();
++  expect(ShapeCache.has(box)).toBe(false);
++});
++
++it("uses the same single contours in native PNG and SVG exports", async () => {
++  configureTafelraum({
++    inkPath: (element, outline) => new Path2D(outline(element)),
++    loadImage: (file, load) => load(file.dataURL),
++    remoteLasers: false,
++    directShapes: true,
++  });
++  const elements = (["rectangle", "diamond", "ellipse"] as const).map(
++    (type, i) => ({
++      ...API.createElement({
++        type,
++        x: 320 * i,
++        y: 0,
++        width: 300,
++        height: 240,
++        roughness: 0,
++        strokeWidth: 7,
++        strokeColor: "#244664",
++        fillStyle: "solid",
++        backgroundColor: "rgba(53, 142, 138, 0.24)",
++      }),
++      roundness: { type: 3 as const, value: 48 },
++    }),
++  );
++  const png = await exportToCanvas({ elements, files: null });
++  expect(png.width).toBeGreaterThan(900);
++  const svg = await exportToSvg({ elements, files: null });
++  const nodes = svg.querySelectorAll('[stroke="#244664"]');
++  expect(nodes).toHaveLength(3);
++  expect(nodes[0].getAttribute("d")).toMatch(/^M 48 0 .*Q .*Z$/);
++  expect(nodes[1].getAttribute("d")).toMatch(/C .*Z$/s);
++  expect(nodes[2].getAttribute("rx")).toBe("150");
++  for (const node of Array.from(nodes)) {
++    expect(node.getAttribute("stroke-width")).toBe("7");
++    expect(node.getAttribute("fill")).toBe("rgba(53, 142, 138, 0.24)");
++  }
++});
++
++it("snaps both diamond axes before scaling and rounds all four vertices", () => {
++  const shape = API.createElement({
++    type: "diamond",
++    width: 120,
++    height: 90,
++    roundness: null,
++  });
++  if (shape.type !== "diamond") {
++    throw new Error("Missing test diamond");
++  }
++  expect(diamondPath(shape)).toBe("M61 0 L120 46 L61 90 L0 46");
++  const rounded = diamondPath({ ...shape, roundness: { type: 2 } });
++  expect(rounded).toMatch(
++    /^M 76.25 11.5 L 104.75 34.5\s+C 120 46, 120 46, 104.75 57.5/,
++  );
++  expect(rounded.match(/C/g)).toHaveLength(4);
 +});
 diff --git a/packages/excalidraw/tests/tafelraumHistory.test.tsx b/packages/excalidraw/tests/tafelraumHistory.test.tsx
 new file mode 100644

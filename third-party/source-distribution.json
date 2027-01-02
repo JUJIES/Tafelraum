@@ -131,7 +131,7 @@
         },
         {
           "file": "prototypes/surface-shell-a-b/src/icons/FluentToolbarIcon.tsx",
-          "sha256": "3d7c65e8c00d48808c70cef1ae9a7ef2d180dbec040c15b1172b40fbc483bd36"
+          "sha256": "0a63de6af0c44fa0536eb0b9e9e7e79e31bb6f8d30c1c56521d2d55d5948ea93"
         },
         {
           "file": "prototypes/surface-shell-a-b/src/icons/ColoredPencilIcon.tsx",
@@ -168,16 +168,16 @@
       ]
     },
     {
-      "id": "excalidraw-r29",
+      "id": "excalidraw-r30",
       "description": "Excalidraw 0.18.1 with the Tafelraum editor changes, MIT. See docs/ENGINE_LAB.md.",
       "files": [
         {
-          "file": "third-party/excalidraw/r29.tgz",
-          "sha256": "14fc8dfc2f7f905f68c35ecc5dfe2e6d210e2a89f916138acb86ab0bc890dbcb"
+          "file": "third-party/excalidraw/r30.tgz",
+          "sha256": "8d0519db34bcf1eff14b504db0b0609fe60f702279fe503ca160881d63eb435e"
         },
         {
-          "file": "third-party/excalidraw/r29.patch",
-          "sha256": "efe3e7e8bc9474382ab5f8f0f451199e37bb695c72380604316f457775c6488c"
+          "file": "third-party/excalidraw/r30.patch",
+          "sha256": "2ab5b5dee3ae692289dcc98a0f222a1edf3957b639d14eeedab56a733749b549"
         }
       ]
     }

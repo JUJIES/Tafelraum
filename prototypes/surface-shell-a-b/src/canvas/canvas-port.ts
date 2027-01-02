@@ -14,6 +14,7 @@ export type CanvasTool =
   | "shape";
 
 export type BasicShape = "rectangle" | "ellipse" | "diamond";
+export type ShapeBorder = { width?: number; color?: string };
 export type ShapeFillMode = "empty" | "translucent" | "solid";
 export type CanvasRotationDirection = "left" | "right";
 
@@ -25,7 +26,7 @@ export type CanvasToolContext = {
   shape: BasicShape;
   shapeColor: string;
   shapeFill: ShapeFillMode;
-  shapeStrokeWidth?: number;
+  shapeBorder?: ShapeBorder;
   theme: CanvasTheme;
 };
 

@@ -69,3 +69,14 @@ test("only previously mounted rectangles can stay in the outer margin", () => {
   const mixed = base.map((frame, i) => i ? frame : { ...frame, shapeType: "diamond" as const });
   assert.deepEqual(retainShadowGroup(mixed, full), edge.slice(0, 200));
 });
+
+test("a zoom may omit a distant projected box but never a visible one or a changed mask", () => {
+  const distant = {...base[0], elementId:"gone", centerX: -450};
+  const projected = rectangleShadowTransform([distant, ...base], zoomed);
+  assert.deepEqual(projected, rectangleShadowTransform(base, zoomed));
+  assert.equal(rectangleShadowTransform([{...distant,centerX:20}, ...base],zoomed), null);
+  const next = zoomed.slice();
+  next[50] = {...next[50],mask:{path:{} as Path2D,zoom:1.24,roundness:null}};
+  assert.equal(rectangleShadowTransform(base,next), null);
+  assert.equal(rectangleShadowTransform([distant, ...base], base,"pan"), null);
+});

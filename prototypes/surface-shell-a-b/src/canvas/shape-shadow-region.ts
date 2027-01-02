@@ -3,6 +3,7 @@
 export function shapeShadowRegion(
   frame:{centerX:number;centerY:number;width:number;height:number;angle:number},
   viewport:{width:number;height:number},
+  tile = 0,
 ) {
   // Wide shadow: sigma 11, offset 8; 48px includes more than 3 sigma.
   const pad=48,c=Math.cos(frame.angle),s=Math.sin(frame.angle);
@@ -10,10 +11,14 @@ export function shapeShadowRegion(
     const dx=x-frame.centerX,dy=y-frame.centerY;
     return {x:dx*c+dy*s+frame.width/2,y:-dx*s+dy*c+frame.height/2};
   });
-  const x=Math.max(-pad,Math.min(...corners.map(p=>p.x))-pad);
-  const y=Math.max(-pad,Math.min(...corners.map(p=>p.y))-pad);
-  const right=Math.min(frame.width+pad,Math.max(...corners.map(p=>p.x))+pad);
-  const bottom=Math.min(frame.height+pad,Math.max(...corners.map(p=>p.y))+pad);
+  // Only snap the clip, never the silhouette. A large shadow can slide
+  // under the viewport for several pan frames before it needs a repaint.
+  const start = (value: number) => Math.max(-pad, (tile ? Math.floor(value / tile) * tile : value) - pad);
+  const end = (value: number, limit: number) => Math.min(limit, tile ? Math.ceil(value / tile) * tile : value) + pad;
+  const x = start(Math.min(...corners.map(p=>p.x)));
+  const y = start(Math.min(...corners.map(p=>p.y)));
+  const right = end(Math.max(...corners.map(p=>p.x)), frame.width);
+  const bottom = end(Math.max(...corners.map(p=>p.y)), frame.height);
   return {x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};
 }
 
@@ -46,9 +51,13 @@ export function usesFullShadowRegion(frame: {
     && frame.centerY + radius <= frame.viewportHeight;
 }
 
-// Blur only needs one sample per CSS pixel. Bound each backing store to
-// 16 MiB of RGBA even on rotated 4K boards. The element stays at CSS size.
-export function shadowRaster(width: number, height: number) {
-  const scale = Math.min(1, 2048 / Math.max(width, height));
+// The full sheet contains many small silhouettes. Preserve those details.
+// A large individual blur can use one sample per two CSS pixels. Ramp
+// down continuously, keeping the 2048px safety bound even on rotated 4K boards.
+// Neither the outline nor the fill passes through this decorative raster.
+export function shadowRaster(width: number, height: number, kind: "sheet" | "single" = "sheet") {
+  const edge = Math.max(width, height);
+  const target = kind === "single" ? Math.max(0.5, 768 / edge) : 1;
+  const scale = Math.min(1, target, 2048 / edge);
   return { width: Math.min(2048, Math.ceil(width * scale)), height: Math.min(2048, Math.ceil(height * scale)), scale };
 }

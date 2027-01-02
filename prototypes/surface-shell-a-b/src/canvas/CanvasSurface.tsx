@@ -104,6 +104,7 @@ import type {
   CanvasPort,
   CanvasTheme,
   CanvasTool,
+  ShapeBorder,
   ShapeFillMode,
 } from "./canvas-port";
 import { rotateElementAroundSelectionCenter } from "./selection-rotation";
@@ -250,8 +251,8 @@ type CanvasSurfaceProps = {
   penStrokeWidth: number;
   shapeColor: string;
   shapeFill: ShapeFillMode;
-  shapeStrokeWidth?: number;
-  onShapeStrokeChange?(width: number | undefined): void;
+  shapeBorder?: ShapeBorder;
+  onShapeBorderChange?(border: ShapeBorder): void;
   theme: CanvasTheme;
 };
 
@@ -328,7 +329,7 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
-export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, onInitialLoadError, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onShapeStrokeChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, shapeStrokeWidth, theme }: CanvasSurfaceProps) {
+export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, onCalculatorRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, openingBoard, onInitialLoadError, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onShapeBorderChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, shapeBorder, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
@@ -2298,8 +2299,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
 
   const toolContext = useMemo(() => ({
-    markerColor, markerStrokeWidth, penColor, penStrokeWidth, shape: activeShape, shapeColor, shapeFill, shapeStrokeWidth, theme,
-  }), [activeShape, markerColor, markerStrokeWidth, penColor, penStrokeWidth, shapeColor, shapeFill, shapeStrokeWidth, theme]);
+    markerColor, markerStrokeWidth, penColor, penStrokeWidth, shape: activeShape, shapeColor, shapeFill, shapeBorder, theme,
+  }), [activeShape, markerColor, markerStrokeWidth, penColor, penStrokeWidth, shapeColor, shapeFill, shapeBorder, theme]);
   useEffect(() => {
     toolCommands?.syncTool(activeTool, toolContext);
   }, [activeTool, toolCommands, toolContext]);
@@ -2496,8 +2497,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         context={shapeFormattingContext}
         onShapeColorChange={onShapeColorChange}
         onShapeFillChange={onShapeFillChange}
-        preferredStrokeWidth={shapeStrokeWidth}
-        onShapeStrokeChange={onShapeStrokeChange}
+        onShapeBorderChange={onShapeBorderChange}
 
       />
       {contextMenu}

@@ -8,7 +8,7 @@ import {
   restoreCanvasAnnotationsAfterEraser,
 } from "./image-annotation-groups";
 import { markerOpacity } from "./marker-stroke";
-import { defaultShapeWidth, shapeBackgroundColor, shapeStrokeColor } from "./shape-colors";
+import { shapePaint } from "./shape-colors";
 
 /** Explicit selections take effect immediately, including a deliberate re-selection.
  * Consume their matching React update once, within this engine instance. */
@@ -44,19 +44,20 @@ export function createCanvasToolCommands(
 
 function sameToolContext(a: CanvasToolContext, b: CanvasToolContext) {
   return a.theme === b.theme && a.shape === b.shape && a.shapeFill === b.shapeFill
-    && a.shapeStrokeWidth === b.shapeStrokeWidth && a.shapeColor === b.shapeColor && a.penColor === b.penColor && a.penStrokeWidth === b.penStrokeWidth
+    && a.shapeBorder?.width === b.shapeBorder?.width && a.shapeBorder?.color === b.shapeBorder?.color
+    && a.shapeColor === b.shapeColor && a.penColor === b.penColor && a.penStrokeWidth === b.penStrokeWidth
     && a.markerColor === b.markerColor && a.markerStrokeWidth === b.markerStrokeWidth;
 }
 
 function applyTool(api: ExcalidrawImperativeAPI, tool: CanvasTool, context: CanvasToolContext) {
-  const currentShapeBackgroundColor = shapeBackgroundColor(context.shapeFill, context.shapeColor);
+  const shape = shapePaint(context.shapeFill, context.shapeColor, context.shapeBorder);
   const standardStyle = {
     currentItemStrokeColor: tool === "shape"
-      ? shapeStrokeColor(context.shapeFill, context.shapeColor, context.shapeStrokeWidth)
+      ? shape.strokeColor
       : foregroundColor[context.theme],
-    currentItemStrokeWidth: tool === "shape" ? context.shapeStrokeWidth ?? defaultShapeWidth : 2,
+    currentItemStrokeWidth: tool === "shape" ? shape.strokeWidth : 2,
     currentItemOpacity: 100,
-    currentItemBackgroundColor: tool === "shape" ? currentShapeBackgroundColor : "transparent",
+    currentItemBackgroundColor: tool === "shape" ? shape.backgroundColor : "transparent",
     currentItemFillStyle: "solid" as const,
     currentItemFontFamily: FONT_FAMILY.Nunito,
     currentItemRoughness: tool === "shape" ? 0 : api.getAppState().currentItemRoughness,

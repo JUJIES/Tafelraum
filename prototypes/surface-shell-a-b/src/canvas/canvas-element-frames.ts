@@ -1,9 +1,11 @@
+import { planShadowBatch, type ShadowBatch } from "./shape-shadow-batch";
+import { isWebKitCanvas } from "./webkit";
 import { rectangleShadowTransform, retainShadowGroup, type ShadowTransform } from "./rectangle-shadow-transform";
-import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
+import { getBasicShapeCanvasPath, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { getImageCornerRadius } from "./material-appearance";
-import { diamondShadowPath, rectangleShadowRadius } from "./shape-geometry";
+import { needsExactRectangleShadow, rectangleShadowRadius } from "./shape-geometry";
 import { getShapeFillMode, isBasicShapeElement } from "./shape-colors";
 import { intersectsShadowViewport, usesFullShadowRegion } from "./shape-shadow-region";
 import type { FocusFrameGeometry } from "./element-focus";
@@ -22,7 +24,7 @@ type ShadowFrame = ElementFocusFrame & {
 
 export type ShapeShadowFrame = ShadowFrame & {
   strokeWidth: number;
-  diamondPath?: string;
+  mask?: { path: Path2D; zoom: number; roundness: ExcalidrawElement["roundness"] };
   shapeType: "rectangle" | "ellipse" | "diamond";
   retainOnly?: boolean;
 };
@@ -76,8 +78,9 @@ export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], app
     if (frame.width <= 0 || frame.height <= 0) continue;
     const retainOnly = !intersectsShadowViewport(frame);
     if (retainOnly && (element.type !== "rectangle" || !intersectsShadowViewport(frame, true))) continue;
-    const width = Math.abs(element.width);
-    const height = Math.abs(element.height);
+    const radius = element.type === "rectangle"
+      ? rectangleShadowRadius(Math.abs(element.width), Math.abs(element.height), element.roundness) * zoom : 0;
+    const exact = element.type !== "rectangle" || needsExactRectangleShadow(radius);
     frames.push({
       ...frame, origin, retainOnly,
       // Preserve the integer CSS pixels of clientWidth/clientHeight for shadow
@@ -85,10 +88,10 @@ export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], app
       viewportWidth: Math.round(bounds.width),
       viewportHeight: Math.round(bounds.height),
       strokeWidth,
-      diamondPath: element.type === "diamond" ? diamondShadowPath(width, height, element.roundness, zoom) : undefined,
-      cornerRadius: element.type === "rectangle" ? rectangleShadowRadius(width, height, element.roundness) * zoom + strokeWidth / 2 : 0,
+      mask: exact ? { path: getBasicShapeCanvasPath(element), zoom, roundness: element.roundness } : undefined,
+      cornerRadius: radius + strokeWidth / 2,
       opacity: element.opacity / 100,
-      shapeType: element.type as ShapeShadowFrame["shapeType"],
+      shapeType: element.type,
     });
   }
   return frames;
@@ -143,23 +146,27 @@ export function sameShapeShadowFrames(previous: readonly ShapeShadowFrame[], nex
   return sameFrameGeometry(previous, next, false) && previous.every((frame, index) =>
     frame.shapeType === next[index].shapeType
     && frame.strokeWidth === next[index].strokeWidth
-    && frame.diamondPath === next[index].diamondPath
+    && frame.mask?.path === next[index].mask?.path && frame.mask?.zoom === next[index].mask?.zoom
     && Math.abs(frame.cornerRadius - next[index].cornerRadius) < 0.1
     && frame.opacity === next[index].opacity
-    && (frame.shapeType === "rectangle"
+    && (!frame.mask
       || (frame.viewportWidth === next[index].viewportWidth && frame.viewportHeight === next[index].viewportHeight)
       || (usesFullShadowRegion(frame) && usesFullShadowRegion(next[index]))));
 }
 
-export type ShapeShadows = { frames: ShapeShadowFrame[]; transform: ShadowTransform | null };
+export type ShapeShadows = { frames: ShapeShadowFrame[]; transform: ShadowTransform | null; batch?: ShadowBatch };
 
 export function updateShapeShadows(
   previous: ShapeShadows, frames: ShapeShadowFrame[], motion: "zoom" | "pan" | null,
 ): ShapeShadows {
   frames = retainShadowGroup(previous.frames, frames);
-  const transform = motion && rectangleShadowTransform(previous.frames, frames, motion);
+  const sameViewport = !previous.batch || (previous.frames[0].viewportWidth === frames[0]?.viewportWidth
+    && previous.frames[0].viewportHeight === frames[0]?.viewportHeight);
+  if (!previous.transform && sameViewport && sameShapeShadowFrames(previous.frames, frames)) return previous;
+  // Chromium already composites repeated rectangular CSS shadows efficiently.
+  const batch = (isWebKitCanvas() || frames.some(frame => frame.shapeType !== "rectangle")) && planShadowBatch(frames);
+  if (batch) return { frames, transform: null, batch };
+  const transform = motion && !previous.batch && rectangleShadowTransform(previous.frames, frames, motion);
   if (transform) return { frames: previous.frames, transform };
-  // On the regular sharp pass restore exact CSS sizes and shadow radii.
-  if (!previous.transform && sameShapeShadowFrames(previous.frames, frames)) return previous;
   return { frames, transform: null };
 }

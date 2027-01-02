@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diamondShadowPath, rectangleShadowRadius, shapeRadius } from "./shape-geometry.ts";
+import { needsExactRectangleShadow, rectangleShadowRadius, shapeRadius } from "./shape-geometry.ts";
 
 test("native corner rules respect old shapes, explicit radii and small edges", () => {
   assert.equal(shapeRadius(300, null), 0);
@@ -16,11 +16,15 @@ test("CSS shadow and quadratic corner meet on the diagonal", () => {
   assert.ok(Math.abs(radius * (1 - Math.SQRT1_2) - 22.5 / 4) < 1e-10);
 });
 
-test("diamond corners use both snapped axes before zoom", () => {
-  const sharp = diamondShadowPath(120, 90, null, 2);
-  assert.match(sharp, /^M 122 0 L 240 92/);
-  assert.ok(!sharp.includes("C"));
-  const rounded = diamondShadowPath(120, 90, { type: 2 }, 2);
-  assert.match(rounded, /^M 152.5 23 L 209.5 69 C 240 92 240 92 209.5 115/);
-  assert.equal(rounded.match(/C/g)?.length, 4);
+test("switches to the engine mask before the arc approximation can leave a visible gap", () => {
+  const ratio = rectangleShadowRadius(400, 400, { type: 3, value: 1 });
+  for (let step = 0; step <= 1000; step++) {
+    const t = step / 1000;
+    const dx = Math.max(0, ratio - t * t);
+    const dy = Math.max(0, ratio - (1 - t) ** 2);
+    assert.ok((ratio - Math.hypot(dx, dy)) * 32 / ratio < 0.5);
+  }
+  assert.equal(needsExactRectangleShadow(32), false);
+  assert.equal(needsExactRectangleShadow(33), true);
+  assert.equal(needsExactRectangleShadow(rectangleShadowRadius(300, 240, {type:3, value:48}) * 12), true);
 });

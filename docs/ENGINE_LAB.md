@@ -1,12 +1,12 @@
 # Excalidraw editor dependency
 
-A normal checkout installs the [R29 package](../third-party/excalidraw/r29.tgz)
+A normal checkout installs the [R30 package](../third-party/excalidraw/r30.tgz)
 through the app's npm lockfile. No adjacent repository or GitHub token is required.
 The package retains the upstream version and MIT notice. Its private npm flag
 prevents accidental publishing. The fork revision is checked against the
 [web inventory](../prototypes/surface-shell-a-b/public/licenses/web-provenance.json).
 The [source manifest](../third-party/source-distribution.json) pins both the
-package and the [reviewable changes](../third-party/excalidraw/r29.patch).
+package and the [reviewable changes](../third-party/excalidraw/r30.patch).
 Keep the historical ignored engine-lab tarball out of new builds.
 
 | Source | Commit |
@@ -46,6 +46,7 @@ Keep the historical ignored engine-lab tarball out of new builds.
 | Revision 27, standalone editor configuration | 5abd26b55371d134001b60b99c64c09dcd28aeac |
 | Revision 28, capped shape smoothing | a46f731b759637cd107ef8bbed3d4d4e37bf19d3 |
 | Revision 29, optional direct shapes | 17dceb491489ee05bf736b5bb8e9ad51ca11f113 |
+| Revision 30, native basic shapes | 1a8e1e7f93208eeb573aa403561968a1ab620411 |
 
 The host opts into `smoothCappedShapes` in `configure-engine.ts`. Only enlarged rectangle, ellipse and diamond caches need interpolation on the settled, axis-aligned canvas. Preserve the raster budget and export path.
 The final display step is separate. Vite sets a minimum backing density of 2.
@@ -53,21 +54,49 @@ Below 2 dppx, `engine-raster.css` lets the browser average those samples
 on both the teacher and Room canvases, including the drawing preview.
 Check the real Vite app at 1x and 2x when changing either step.
 
-## Direct shape prototype
+## Native basic shapes
 
-R29 keeps the R28 bitmap path by default. In a development window append
-`?dev=1&shapes=direct` to opt in or `?dev=1&shapes=bitmap` for the control.
-The flag is local to the current window. A normal release ignores it.
-`configure-engine.ts` registers the option once before mounting.
-The fork's `renderer/directShapes.ts` compiles the existing ShapeCache
-drawable into local Path2D fill and stroke parts. The weak cache key is the
-drawable itself. Camera changes reuse paths while edits replace them.
-Partial group opacity, erasure, sketch or pattern styles, role-based objects
-and exports retain the original renderer. The host still owns shadows.
-The comparison uses identical geometry, native selection and scene data.
+R30 replaces the R29 display prototype. The host enables `directShapes`
+in `src/canvas/configure-engine.ts` for the teacher and Room. To compare
+locally, use `?dev=1` and `?dev=1&shapes=bitmap`. The bitmap override
+exists only in development and explicitly enabled lab builds. Never
+store renderer selection in a lesson.
 
-From the repo root, start the isolated production fixture, then run each
-browser sequentially in a second terminal without other build or test jobs.
+- The fork owns `scene/basicShape.ts`. A rectangle uses the original
+  quadratic corners, a diamond its snapped axes and cubics, and an ellipse
+  its true radii. Plain solid styles bypass Rough.js before generation.
+  `ShapeCache` reuses one local Path2D per element and checks dimensions
+  and rounding even for in-place changes. Pan, rotation and paint stay
+  outside that path. Static edit invalidation recognises both caches.
+- Canvas and PNG stroke the same closed contour once. SVG uses a path
+  or ellipse. Group opacity, erase previews, roles, patterned fills and
+  sketch strokes keep the established renderer. A translucent fill uses
+  colour alpha and can still take the native path.
+- Tafelraum owns decorative shadows. `getBasicShapeCanvasPath` lends the
+  same read-only path to `ShapeShadow.tsx`. Scale the drawing context,
+  leave scene coordinates intact and never persist the mask. Only small
+  projected rectangle corners use the circular CSS approximation. At
+  radii above 32 CSS pixels it can leave a visible gap. Clipped masks
+  extend to a 192 px grid so a short pan reuses the same blur.
+  An individual mask uses CSS resolution up to a 768 px long edge,
+  then tapers to half resolution at 1536 px. Its CSS box accounts for
+  raster rounding so the far edge stays aligned. The 2048 px hard cap
+  also protects the shared sheet. Never downsample the scene itself.
+- `shape-shadow-batch.ts` groups repeated small axis-aligned silhouettes
+  on a single viewport canvas. At least 32 frames, at most eight distinct
+  masks, 12 uses per mask on average, no edge above 512 px. Only the
+  scratch surfaces are reused across paints. Do not retain a texture
+  per element. Chromium keeps CSS for rectangle-only scenes. With varied
+  shapes the regular path avoids regenerating hundreds of masks per frame.
+- The teacher and selection palettes share `ShapeStyleControls.tsx`.
+  `shape-colors.ts` derives the visible fill and independent border from
+  native properties. A zero-alpha hex fill retains its hue when a shape
+  has an independent outline. Plain empty shapes keep `transparent`.
+  Automatic solid outlines darken the base colour. Equal solid edge and
+  fill still mean no contrasting border. No migration or custom data.
+
+Start the isolated production fixture at the repository root. In a second
+terminal run the browsers sequentially without other build or test jobs.
 
 ```sh
 VITE_TAFELRAUM_SHAPE_LAB=1 node scripts/ink-performance-production-server.mjs
@@ -75,13 +104,15 @@ node scripts/canvas-shape-renderer.mjs webkit
 node scripts/canvas-shape-renderer.mjs chromium
 ```
 
-Supply an optional second argument after the browser name for PNG crops.
-The script verifies the active path and alternates bitmap, direct, direct,
-bitmap. Compare 36 wheel inputs separately from 36 camera updates that
-request a fresh sharp render at every step. Frame intervals include waiting
-for display refresh. The settle time includes the editor's debounce.
-Pixel crops freeze the preview and settled states at 12x outside timed runs.
-These are canvas pixels before CSS shadows and display composition.
+An optional second argument after the browser name writes PNG crops.
+The script alternates bitmap, native, native, bitmap in the same build.
+It checks active paths, preview/settled pixel equality at 12x, the mask
+on both sides of the border and the raster limit. Compare 36 wheel steps
+with 36 direct zoom changes and a pan at 12x. Include repeated and varied
+sizes. A dense initial view loses visible elements while zooming. Frame
+intervals include display refresh, and settle time includes the debounce.
+Crops show the static canvas before decorative shadows. Cross-revision
+comparisons need a separate pinned host for each revision.
 
 ## Review or rebuild the fork
 
@@ -95,13 +126,13 @@ Reference environment is macOS with Node 22.18.0, npm 10.9.3 and Yarn Classic
 ```sh
 set -e
 node scripts/check-distribution.mjs public
-patch="$PWD/third-party/excalidraw/r29.patch"
+patch="$PWD/third-party/excalidraw/r30.patch"
 (
   cd ../excalidraw
   test "$(git rev-parse HEAD)" = a2ec2889babf7d2295469c6d90ebe77fae57df84
   test -z "$(git status --porcelain)"
   git apply --index "$patch"
-  test "$(git write-tree)" = 15e81e503f55b05689cf583737391565533e7ddc
+  test "$(git write-tree)" = 529445db821c1377ff0056f1db13a35c0c01e928
   yarn install --frozen-lockfile --ignore-scripts
   yarn test:typecheck
   yarn vitest run --minWorkers=1 --maxWorkers=1 packages/excalidraw
@@ -112,9 +143,23 @@ patch="$PWD/third-party/excalidraw/r29.patch"
 )
 ```
 
-For upgrades, review the package contents and licences, update the patch,
-tarball, web inventory, source manifest and npm lock together. Avoid embedding
-the hosted app environment. Verify the app against the committed package.
+For the next fork change, start from the last revision in the table.
+Update `TAFELRAUM.md` and `packages/excalidraw/package.json` in the fork.
+Test before building. Keep the upstream version and increment
+`tafelraumRevision`. Commit the sources and record both commit and tree.
+Generate the complete patch from the fork root using the new revision.
+
+```sh
+git -c diff.suppressBlankEmpty=true diff --binary --full-index a2ec2889babf7d2295469c6d90ebe77fae57df84 HEAD > /path/to/tafelraum/third-party/excalidraw/r30.patch
+```
+
+Verify the tree using the procedure above and review the package contents.
+
+In the same host change replace the patch and tarball, update the npm
+file specifier and lock integrity, `public/licenses/web-provenance.json`,
+`third-party/source-distribution.json`, `THIRD_PARTY_NOTICES.md` and the
+revision table. Verify a fresh install and build against the packaged
+editor. Keep the hosted application environment out of the editor.
 
 ```sh
 cd prototypes/surface-shell-a-b
@@ -137,7 +182,7 @@ npm run test:agent-onboarding
 Run Vitest in a clean source checkout before generating `dist`. Stats and
 Sidebar otherwise import two editors via relative directory imports.
 For a control run, pair the camera control host with revision 2 in separate directories
-and build their own tarball. This host pins revision 29 and needs the
+and build their own tarball. This host pins revision 30 and needs the
 getFreeDrawCanvasPath export introduced in revision 18. If a browser fixture still resolves the
 previous local package after rebuilding, clear only that fixture’s generated
 Vite dependency cache and rerun it. The upstream package version is unchanged.
@@ -351,7 +396,10 @@ without a new transform, drop that hint and retain the exact positions.
 For WebKit groups of 320 or more rectangles, restore the exact CSS boxes
 in up to four batches. Recheck all boxes before reusing a group.
 An incompatible edit replaces its geometry in the same render. Cancel a
-pending frame on interruption or disposal. Images keep CSS shadows. For ellipses and diamonds, `ShapeShadow.tsx`
+pending frame on interruption or disposal. During zoom a verified group
+can retain omitted boxes only when every projected omission is safely
+offscreen. Images keep CSS shadows. For ellipses, diamonds and large
+rounded rectangle corners, `ShapeShadow.tsx`
 intersects the rotated viewport with the shape plus 48 CSS pixels of blur
 support. Draw the filled and stroked silhouette into one reusable mask per
 layer. Offset the source outside the destination, paint both shadows and

@@ -3,8 +3,9 @@ export type ShapeToolbarDock = {
   align: "start" | "center" | "end";
 };
 
-export const shapeToolbarHorizontalSize = { width: 550, height: 64 };
-export const shapeToolbarSideSize = { width: 168, height: 290 };
+// Eight 48px controls, a divider and the shared toolbar gap and inset.
+export const shapeToolbarHorizontalSize = { width: 439, height: 64 };
+export const shapeToolbarSideSize = { width: 168, height: 173 };
 const inset = 12;
 const topChrome = 72;
 const bottomChrome = 100;

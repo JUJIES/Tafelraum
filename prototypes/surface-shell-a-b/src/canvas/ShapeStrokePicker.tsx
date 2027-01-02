@@ -1,52 +1,54 @@
-import { Check, ChevronDown, Minus, Slash } from "lucide-react";
-import { useId, useRef } from "react";
+import { Check, Minus, RotateCcw, Slash } from "lucide-react";
+import type { CSSProperties } from "react";
 import { t } from "../i18n";
+import type { ShapeBorder } from "./canvas-port";
 import { toolStrokeSizes } from "./tool-stroke-widths";
-import { defaultShapeWidth } from "./shape-colors";
+import { defaultShapeWidth, shapeBorderColors } from "./shape-colors";
+import { ShapePicker } from "./ShapePicker";
 import "../tool-ink-options.css";
 
 type Props = {
   className: string;
   solid: boolean;
-  width?: number;
-  onSelect(width: number | undefined): void;
+  border: ShapeBorder;
+  onSelect(border: ShapeBorder): void;
 };
 
-export function ShapeStrokePicker({ className, solid, width, onSelect }: Props) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const selected = solid ? width : width ?? defaultShapeWidth;
+export function ShapeStrokePicker({ className, solid, border, onSelect }: Props) {
+  const selected = solid ? border.width : border.width ?? defaultShapeWidth;
   const choices: { width?: number; label: string; preview: number }[] = toolStrokeSizes.map(size => ({
     width: size.widths.pen, label: t(size.label), preview: size.previewWidth,
   }));
   if (solid) choices.unshift({ label: t("Ohne Rahmen"), preview: 0 });
   const active = choices.find(choice => choice.width === selected);
   const title = t("Rahmenstärke: {0}", active?.label ?? String(selected));
-  return <>
-    <button ref={trigger} className={className + " shape-stroke-trigger"} type="button"
-      aria-label={title} title={title} popoverTarget={id}>
-      {selected === undefined ? <Slash aria-hidden="true"/> : <Minus aria-hidden="true" strokeWidth={active?.preview ?? 3}/>}
-      <ChevronDown aria-hidden="true"/>
-    </button>
-    <div id={id} popover="auto" className="shape-stroke-palette" role="group" aria-label={t("Rahmenstärke")}
-      onBeforeToggle={event => {
-        if (event.newState !== "open" || !trigger.current) return;
-        const box = trigger.current.getBoundingClientRect();
-        const style = event.currentTarget.style;
-        const width = choices.length * 52 + 8;
-        style.left = Math.max(8, Math.min(window.innerWidth - 8 - width, box.left + (box.width - width) / 2)) + "px";
-        style.top = (box.top >= 80 ? box.top - 74 : box.bottom + 14) + "px";
-      }}>
+  const preview = selected === undefined ? <Slash aria-hidden="true"/>
+    : <Minus aria-hidden="true" color={border.color} strokeWidth={active?.preview ?? 3}/>;
+  return <ShapePicker kind="stroke" className={className} label={t("Rahmenstärke")} title={title} preview={preview}>
+    <div className="shape-border-colors" role="group" aria-label={t("Rahmenfarbe")}>
+      <button type="button" className="tool-stroke-option shape-border-auto"
+        title={t("Automatische Rahmenfarbe")} aria-label={t("Automatische Rahmenfarbe")}
+        aria-pressed={!border.color} onClick={() => onSelect({ width: border.width })}>
+        <RotateCcw aria-hidden="true"/>
+      </button>
+      {shapeBorderColors.map(option => {
+        const chosen = border.color?.toLowerCase() === option.value;
+        const label = t("Rahmenfarbe: {0}", t(option.label));
+        return <button key={option.value} type="button" className="tool-color-option" aria-label={label} title={label}
+          aria-pressed={chosen} style={{ "--swatch-color": option.value } as CSSProperties}
+          onClick={() => onSelect({ width: selected ?? defaultShapeWidth, color: option.value })}>
+          {chosen && <Check aria-hidden="true" strokeWidth={2.6} style={{color: option.value === "#ffffff" ? "#293440" : "#ffffff"}}/>}
+        </button>;
+      })}
+    </div>
+    <div className="shape-border-widths">
       {choices.map(choice => <button key={choice.label} type="button" className="tool-stroke-option"
         aria-label={choice.label} title={choice.label} aria-pressed={choice.width === selected}
-        onClick={event => {
-          event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
-          onSelect(choice.width);
-        }}>
+        onClick={() => onSelect(choice.width === undefined ? {} : { ...border, width: choice.width })}>
         {choice.preview ? <span className="tool-stroke-option-sample" style={{ height: choice.preview }}/>
           : <Slash className="shape-no-stroke" aria-hidden="true"/>}
         {choice.width === selected && <Check aria-hidden="true"/>}
       </button>)}
     </div>
-  </>;
+  </ShapePicker>;
 }
