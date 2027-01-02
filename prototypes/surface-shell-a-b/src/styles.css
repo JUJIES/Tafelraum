@@ -3963,10 +3963,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
     animation: none;
   }
 
-  .image-cover-feedback-frame {
-    display: none;
-  }
-
   .image-crop-mode-menu {
     animation: none;
   }
@@ -3981,13 +3977,6 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--canvas) 72%, transparent);
   pointer-events: none;
   transform-origin: center;
-}
-
-.image-cover-feedback-frame {
-  position: absolute;
-  z-index: 12;
-  transform-origin: center;
-  pointer-events: none;
 }
 
 .image-cover-resize-handle {

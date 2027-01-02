@@ -1,10 +1,11 @@
+import {rollerFrame,rollerGroups} from "../canvas/roller-groups.ts";
 import { isFreeCover, roomMaterialElements } from "./room-material-elements.ts";
 import { freeCoverContains, freeCoverIntersection } from "../canvas/canvas-cover-geometry.ts";
 import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
 import {readHtmlPageOrientation} from "../canvas/interactive-html-pages";
-import { jadeAnchor } from "../canvas/jade-anchor.ts";
+import { rollerAnchor } from "../canvas/roller-anchor.ts";
 import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget, type TimerWidget } from "../widgets/timer.ts";
 import type { ExcalidrawElement, ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
@@ -30,7 +31,7 @@ export type PublicProjection = {
   assetIds: string[];
   viewport: PublicViewport;
   background: string;
-  jade?:Record<string,ReturnType<typeof jadeAnchor>>;
+  rollerAnchors?:Record<string,ReturnType<typeof rollerAnchor>>;
   coverTransition?: CoverTransition;
   materials: import("../canvas/interactive-html-live").RoomInteractiveMaterial[];
   /** Local host disclosure only. Do not include this field in a public snapshot. */
@@ -376,12 +377,16 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       roomObjects.sort((left,right)=>(order.get(left.sourceId)??-1)-(order.get(right.sourceId)??-1));
       const distinctAssets = [...new Map(assets.map(asset => [asset.id, asset])).values()];
       const assetIds = distinctAssets.map((asset) => asset.id);
+      const groups=rollerGroups(selected);
       previousCovers = currentCovers;
       return {
         elements, assets: distinctAssets, assetIds, viewport, background, unsupported: plan.unsupported,
         materials:htmlProjection.materials,
-        jade:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&renderedIds.has(e.id))
-          .map(e=>[renderedIds.get(e.id)![0],jadeAnchor(e,selected,undefined,!!material)])),
+        rollerAnchors:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&e.customData.roller===1&&renderedIds.has(e.id))
+          .map(e=>{
+            const owner=nativeById.get(e.customData?.imageId);
+            return [renderedIds.get(e.id)![0],rollerAnchor(e,selected,owner&&rollerFrame(owner,groups),!!material)];
+          })),
         roomObjects,roomTimers:roomObjects.filter(object => {
           const native = nativeById.get(object.sourceId);
           return native && isTimerWidget(native);
@@ -393,7 +398,6 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
   };
 }
 
-export type JadeScene = {
-  jade?: PublicProjection["jade"];
-  jadeReveal?: boolean;
+export type RollerScene = {
+  rollerAnchors?: PublicProjection["rollerAnchors"];
 };

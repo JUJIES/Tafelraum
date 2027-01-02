@@ -49,7 +49,7 @@ try {
   page.on("pageerror", (err) => errors.push(err.message));
   const coverButton = page.locator(".cover-tool");
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const covers = page.locator(".jade-layer .jade-mask:not(.leaving)");
+  const covers = page.locator(".roller-layer .roller-cloth");
   const key = (type) =>
     page.evaluate(
       (type) =>
@@ -108,7 +108,7 @@ try {
       const coverBoxes = () => {
         for (let i = 0; i < 5; i++) {
           const left = rect(".canvas-engine").left;
-          const mask = rect(".jade-mask:not(.leaving)"), hit = rect(".cover-hit");
+          const mask = rect(".roller-cloth"), hit = rect(".cover-hit");
           if (left === rect(".canvas-engine").left) return { mask, hit };
         }
         throw Error("Could not sample cover geometry at a single canvas position");
@@ -177,7 +177,7 @@ try {
   await expect(coverButton).toHaveAttribute("aria-label", "Aufdecken");
   await press();
   await expect(covers).toHaveCount(0);
-  await expect(page.locator(".cover-tab")).toHaveCount(2);
+  await expect(page.locator(".roller-open")).toHaveCount(2);
   await coverButton.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Alle wieder abdecken" }).click();
   await expect(covers).toHaveCount(2);
@@ -185,17 +185,17 @@ try {
   await expect(coverButton).toHaveAttribute("aria-label", "Abdecken");
   const mask = covers.first();
   const box = await mask.boundingBox();
-  const pane = await mask.locator(".jade-pane").elementHandle();
+  const pane = await mask.locator(".roller-window").elementHandle();
   await key("keydown");
   await expect(coverButton).toHaveAttribute("aria-pressed", "true");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
   await expect(page.locator(".cover-target")).toHaveCount(0);
   assert.ok(await pane.evaluate((el) => el.isConnected), "Hover preserves the original light animation");
   await page.mouse.click(box.x + 50, box.y + 50);
-  await expect(covers).toHaveCount(1);
-  await page.mouse.click(box.x + 50, box.y + 50);
+  await expect(page.locator(".roller-notice")).toContainText("schon ein Rollo");
   await key("keyup");
   await expect(covers).toHaveCount(2);
+  await page.keyboard.press("Escape");
   await expect(coverButton).toHaveAttribute("aria-pressed", "false");
   await page.locator(".cover-face").first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Abdeckung entfernen" }).click();
@@ -210,17 +210,51 @@ try {
   await button("Lange Textbox").click();
   await coverButton.click();
   await expect(covers).toHaveCount(1);
-  await page.locator(".cover-face").click();
-  await page.locator(".cover-tab.text-tab").click();
+  await page.locator(".roller-pull").click();
+  await expect(covers).toHaveCount(0);
+  await page.locator(".roller-pull").click();
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.coverRect?.height===1));
   await expect(covers).toHaveCount(1);
-  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+  // Load a real mixed snapshot: discard old masks and memories, never their owners.
+  const legacy=await page.evaluate(async()=>{
+    const {api}=window.clipFixture;
+    const {convertToExcalidrawElements}=await import("/@id/@excalidraw/excalidraw");
+    const {rememberImageCover,initialImageCoverRect:rect}=await import("/src/canvas/image-cover.ts");
+    const [owner,note,sheet,tab,free]=convertToExcalidrawElements(Array.from({length:5},(_,i)=>({
+      type:"rectangle",x:600+i*100,y:550,width:80,height:70,
+    })));
+    const group="tafelraum-canvas-cover:"+owner.id;
+    api.updateScene({elements:[...api.getSceneElements(),{...owner,groupIds:[group]},
+      {...note,customData:rememberImageCover({},rect,"left")},
+      {...sheet,groupIds:[group],customData:{role:"image-cover",imageId:owner.id,coverRect:rect}},
+      {...tab,customData:{role:"free-tab",freeFrame:tab,coverRect:rect}},
+      {...free,customData:{role:"image-cover",freeFrame:free,coverRect:rect}}],
+      appState:{selectedElementIds:{},selectedGroupIds:{}}});
+    return [owner.id,note.id,sheet.id,tab.id,free.id];
+  });
+  await page.evaluate(()=>window.clipFixture.port.flushPersistence());
   await page.reload();
+  await page.waitForFunction(()=>window.clipFixture?.port?.initialScene.ready);
   await button("Auswahl").click();
   await expect(covers).toHaveCount(1);
-  await page.locator(".cover-face").click();
+  const reopened=await page.evaluate(ids=>{
+    const scene=window.clipFixture.api.getSceneElements();
+    return ids.map(id=>{
+      const e=scene.find(el=>el.id===id);
+      return e?[e.groupIds.length,!!e.customData?.tafelraumImageCoverMemory]:null;
+    });
+  },legacy);
+  assert.deepEqual(reopened,[[0,false],[0,false],null,null,null]);
+  await page.evaluate(()=>window.clipFixture.port.flushPersistence());
+  await page.reload();
+  await page.waitForFunction(()=>window.clipFixture?.port?.initialScene.ready);
+  await button("Auswahl").click();
+  await expect(covers).toHaveCount(1);
+  console.log("Legacy masks discarded, owners and real roller survive reopen");
+  await page.locator(".roller-pull").click();
   await expect(covers).toHaveCount(0);
 
-  console.log("Text tab, reload and reveal passed");
+  console.log("Text roller, reload and reveal passed");
   await page.evaluate(async () => {
     const { api, port } = window.clipFixture;
     api.updateScene({ elements: [], appState: { selectedElementIds: {} } });
@@ -306,7 +340,7 @@ try {
   await expect(coverButton).toHaveAttribute("data-hint", "Abdecken");
   await coverButton.click();
   await expect(covers).toHaveCount(1);
-  await page.locator(".cover-face").click();
+  await page.locator(".roller-pull").click();
   await expect(covers).toHaveCount(0);
   await page.route("**/materials/interactive/live-canvas-html/index.html*", (route) =>
     route.fulfill({
@@ -323,7 +357,7 @@ try {
   await coverButton.click();
   await expect(frame).toHaveClass(/is-fully-covered/);
   await expect(covers).toHaveCount(1);
-  await page.locator(".cover-face").click();
+  await page.locator(".roller-pull").click();
   await expect(frame).not.toHaveClass(/is-fully-covered/);
   await expect(input).toHaveValue("42");
   await input.fill("43");
@@ -349,7 +383,7 @@ try {
   await select([0]);
   await coverButton.click();
   await expect(frame).toHaveClass(/is-fully-covered/);
-  await page.locator(".cover-face").click();
+  await page.locator(".roller-pull").click();
   await expect(input).toBeVisible();
   await button("Testinhalt").click();
   await page.evaluate(() => {
@@ -363,11 +397,15 @@ try {
   });
   await coverButton.click();
   await expect(covers).toHaveCount(1);
+  await coverButton.click();
+  await expect(covers).toHaveCount(0);
+  await page.locator(".roller-shaft").hover({position:{x:18,y:6}});
+  await page.locator(".roller-shaft button").click();
   await select([0, 1]);
   await expect(coverButton).toContainText("2");
   await coverButton.click();
   await expect(covers).toHaveCount(2);
-  await expect(page.locator(".jade-layer .shaped")).toHaveCount(2);
+  await expect(page.locator(".roller-cloth .roller-winding")).toHaveCount(2);
   await coverButton.click();
   await expect(covers).toHaveCount(0);
   await page.evaluate(() => window.clipFixture.port.undo());
@@ -397,6 +435,41 @@ try {
     await expect(covers).toHaveCount(0);
   }
   console.log("Rectangular roller on ellipse, diamond and text passed");
+  // A grouped drawing owns one roller, even when the pointer hits a small member.
+  const positions=await page.evaluate(async()=>{
+    const {api}=window.clipFixture;
+    const {convertToExcalidrawElements,sceneCoordsToViewportCoords}=await import("/@id/@excalidraw/excalidraw");
+    const items=convertToExcalidrawElements(["ellipse","diamond","rectangle","rectangle"].map((type,i)=>({
+      type, x:300+i*120,y:300+(i===1?80:0),width:i>1?30:100,height:i>1?30:100,backgroundColor:"#77aabb",fillStyle:"solid",
+    }))).map((e,i)=>({...e,groupIds:i<3?["figure"]:[]}));
+    api.updateScene({elements:items,appState:{selectedElementIds:{},selectedGroupIds:{},scrollX:0,scrollY:0}});
+    return items.map(e=>sceneCoordsToViewportCoords({sceneX:e.x+15,sceneY:e.y+15},api.getAppState()));
+  });
+  await coverButton.click();
+  const tiny=positions[3], member=positions[2];
+  await page.mouse.click(tiny.x,tiny.y);
+  await expect(page.locator(".roller-notice")).toContainText("zu klein");
+  await page.mouse.move(member.x+10,member.y);
+  await expect(page.locator('.image-roller.preview[data-edge="right"]')).toHaveCount(1);
+  await page.mouse.click(member.x+10,member.y);
+  await page.locator(".roller-pull").click();
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.coverRect?.width===1));
+  const figure = () => page.evaluate(()=>window.clipFixture.api.getSceneElements().map(e=>[e.x,e.y,e.width,e.height]));
+  const start=await figure();
+  assert.equal(start.length,5);
+  assert.ok(start[4][2]>=270&&start[4][3]>=180);
+  assert.equal(start[0][2],100);
+  await page.locator('.roller-area .cover-face').dblclick();
+  await page.mouse.move(member.x,member.y);
+  await page.mouse.down();
+  await page.mouse.move(member.x+35,member.y+40,{steps:6});
+  await page.mouse.up();
+  await expect.poll(figure).toEqual(start.map(([x,y,w,h],i)=>i===3?[x,y,w,h]:[x+35,y+40,w,h]));
+  await page.locator('.roller-shaft').hover();
+  await page.locator('.roller-shaft button').click();
+  await expect(covers).toHaveCount(0);
+  assert.equal((await figure()).length,4);
+  console.log("Group mount, move, removal and small-object feedback passed");
   // Use real pointer events, including the canvas marquee around a plain neighbour.
   const ownerId = await page.evaluate(async () => {
     const { api } = window.clipFixture;
@@ -483,12 +556,13 @@ try {
   await expect(covers).toHaveCount(0);
   await press();
   await expect(covers).toHaveCount(2);
-  await expect.poll(async () => (await free.boundingBox()).x).toBeCloseTo(ox + 360, 0);
+  await expect(free).toBeVisible();
+  await expect.poll(async () => (await free.boundingBox())?.x).toBeCloseTo(ox + 360, 0);
   await drag(ox + 145, oy + 140, -30, -20);
   await expect
     .poll(async () => (await geometry()).map(([x, y]) => [x, y]).sort())
     .toEqual(before.map(([x, y]) => [x + 15, y + 16]).sort());
-  await expect.poll(async () => (await free.boundingBox()).x).toBeCloseTo(ox + 330, 0);
+  await expect.poll(async () => (await free.boundingBox())?.x).toBeCloseTo(ox + 330, 0);
   await page.mouse.click(ox - 60, oy - 50);
   await free.dblclick();
   await expect(page.locator(".roller-corners")).toHaveCount(1);
@@ -567,6 +641,38 @@ try {
     await checkShape();
     console.log(placement,"roller blocks pen, marker and erasure; visible ink remains erasable");
   }
+  // Drive a full class set through the real toolbar and inspect native frames.
+  await button("Auswahl").click();
+  await page.evaluate(async()=>{
+    const {api}=window.clipFixture;
+    const {convertToExcalidrawElements}=await import("/@id/@excalidraw/excalidraw");
+    const items=convertToExcalidrawElements(Array.from({length:16},(_,i)=>({
+      type:"rectangle",x:200+i%4*240,y:160+Math.floor(i/4)*165,width:165,height:90,
+      backgroundColor:"#ecb567",fillStyle:"solid",
+    })));
+    api.updateScene({elements:items,appState:{selectedElementIds:Object.fromEntries(items.map(e=>[e.id,true])),selectedGroupIds:{}}});
+    const fractions=[];
+    const off=api.onChange(elements=>{
+      const masks=elements.filter(e=>!e.isDeleted&&e.customData?.roller===1);
+      if(masks.length===16) fractions.push(masks.map(e=>e.customData.coverRect.height));
+    });
+    window.stopSamples=()=>{off();return fractions;};
+  });
+  await expect(coverButton).toContainText("16");
+  await press();
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.coverRect?.height===1).length===16);
+  await expect(covers).toHaveCount(16);
+  const samples=await page.evaluate(()=>window.stopSamples());
+  assert.ok(samples.some(frame=>frame[0]>0&&frame[0]<1));
+  assert.ok(samples.every(frame=>frame.every(f=>f===frame[0])));
+  await press();
+  await expect(covers).toHaveCount(0);
+  await expect(page.locator(".roller-open")).toHaveCount(16);
+  await page.evaluate(()=>window.clipFixture.port.undo());
+  await expect(covers).toHaveCount(16);
+  await page.evaluate(()=>window.clipFixture.port.redo());
+  await expect(covers).toHaveCount(0);
+  console.log("16 simultaneous rollers, synchronous travel and one undo/redo passed");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

@@ -1,4 +1,9 @@
 {
+  "Rollo einrollen": "Roll up blind",
+  "Rollo ausrollen": "Unroll blind",
+  "Dieses Objekt hat schon ein Rollo.": "This object already has a roller blind.",
+  "Objekt zu klein für ein Rollo. Ziehe einen freien Bereich auf.": "Object too small for a blind. Drag out a free area.",
+  "Ziehe einen Bereich von mindestens 32 × 32 Pixeln auf.": "Drag out an area of at least 32 × 32 pixels.",
   "{0} Dateien": "{0} files",
   "Als Anhang hinzufügen": "Add as attachment",
   "Als Verweis hinzufügen": "Add as reference",

@@ -1,20 +1,22 @@
+import {rollerFrame,rollerGroups} from "./roller-groups.ts";
 import { penRenderedDiameter } from "./pen-stroke.ts";
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
 import { recallImageCover } from "./image-cover.ts";
 import { rig, rollerAxis } from "./roller-motion.ts";
 import { rollerFabrics, rollerFinish } from "./roller-material.ts";
 import { markerContainsPoint } from "./marker-stroke.ts";
-import type { jadeAnchor } from "./jade-anchor.ts";
-import { coverPolygonBounds } from "./cover-sweep-geometry.ts";
+import type { rollerAnchor } from "./roller-anchor.ts";
+import { coverPolygonBounds } from "./cover-polygon.ts";
 
 type Point = { x: number; y: number };
 type Shield = Point & { axis: Point; halfWidth: number; halfHeight: number };
-export type ProjectedRollers = Record<string, ReturnType<typeof jadeAnchor>>;
+export type ProjectedRollers = Record<string, ReturnType<typeof rollerAnchor>>;
 
 // Capture once per contact. The teacher uses native rectangles, Room only its
 // public anchors. A retracted shaft is visible on the teacher canvas alone.
 export function rollerShields(scene: readonly Element[], projected?: ProjectedRollers, includeOpen = true) {
   const shields: Shield[] = [];
+  const groups=projected?null:rollerGroups(scene);
   for (const e of scene) {
     if (e.isDeleted || e.opacity === 0) continue;
     const d = e.customData,
@@ -24,7 +26,7 @@ export function rollerShields(scene: readonly Element[], projected?: ProjectedRo
     if (!open && !(projected ? a?.roller : d?.role === "image-cover" && d.roller === 1)) continue;
     const edge = memory?.edge ?? a?.direction ?? d?.coverEdge;
     if (!edge) continue;
-    const base = open && d?.freeFrame ? d.freeFrame : e;
+    const base = open && d?.freeFrame ? d.freeFrame : open && groups ? rollerFrame(e,groups) : e;
     const width = a?.width ?? (open ? base.width : e.width / (d?.coverRect?.width || 1));
     const height = a?.height ?? (open ? base.height : e.height / (d?.coverRect?.height || 1));
     const { across, span, horizontal, hardware, axle, radius } = rig(width, height, edge);

@@ -190,7 +190,7 @@ test("cover previews preserve target order, duplicate and orphan covers, excludi
   assert.equal(covers.get("target"), scene[0]);
 });
 
-test("Jade keeps the crop and dock edge of earlier finishes when reopening a board", () => {
+test("legacy metadata stays readable before retired covers are filtered from a board", () => {
   const rect = { x: 0.25, y: 0, width: 0.75, height: 1 };
   for (const finish of [undefined, "glass", "opaque", "pigment"]) {
     const memory = { version: 1, edge: "right", rect, finish };

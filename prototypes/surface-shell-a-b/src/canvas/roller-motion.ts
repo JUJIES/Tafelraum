@@ -38,3 +38,8 @@ export function rig(width: number, height: number, edge: ImageCoverEdge) {
   const axle = radius(span, 1.06) + 3 * hardware;
   return { across, span, hardware, radius, axle, turn: turns[edge], horizontal };
 }
+
+export function rollerProgress(elapsed: number) {
+  const p = Math.max(0, Math.min(1, elapsed / 330));
+  return p * p * (3 - 2 * p);
+}

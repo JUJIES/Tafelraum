@@ -2,10 +2,10 @@ import "../canvas/configure-engine";
 import { restorePenProfile } from "../canvas/pen-stroke";
 import type { CalculatorWidget, CalculatorAction } from '../widgets/calculator/runtime';
 import { canvasUIOptions } from "../canvas/canvas-ui-options";
-import type { JadeScene } from "./public-projection";
+import type { RollerScene } from "./public-projection";
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
 import type {RoomVideoStatus} from './room-video-status';
-import { JadeLayer } from "../canvas/Jade";
+import { RollerLayer } from "../canvas/RollerLayer";
 import { CanvasWidgetLayer, type TimerGeometry } from "../widgets/CanvasWidgetLayer";
 import type { WheelWidget } from "../widgets/wheel/runtime";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
@@ -56,7 +56,7 @@ const viewerInitial = { appState: { activeTool: { type: "hand" as const, customT
 type PreparedFile = { file: BinaryFileData; decoded: HTMLImageElement };
 
 export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, hostPointer, previewAssets, onMaterialAction, roomInputReady=true, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomInkOverlay, onRoomApi, roomTimers=[], roomWheels=[], roomCalculators=[], onCalculatorAction, onWheelAction, onTimerAction, onTimerTransform }: {
-  scene: Scene & JadeScene;
+  scene: Scene & RollerScene;
   renderVersion?:number;
   isPreview?: boolean;
   hostPointer: HostPointerChannel; previewAssets: Record<string,string>;
@@ -392,7 +392,7 @@ export default function CanvasViewer({ isPreview=false, scene, renderVersion=0, 
       {api && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} api={api} onAction={onMaterialAction} inputReady={roomInputReady} playbackOutput={roomPlaybackOutput} onReadyChange={materialReadiness}/> : null}
       {/* RoomView gates input on its confirmed target. A cosmetic native
           re-render of that same scene must not unmount the active gesture. */}
-      {api && ready && <JadeLayer api={api} projected={scene.jade??{}} reveal={scene.jadeReveal}/>}
+      {api && ready && <RollerLayer api={api} projected={scene.rollerAnchors??{}}/>}
       {roomInkOverlay}
       {api&&ready&&(roomTimers.length>0||roomWheels.length>0||roomCalculators.length>0)&&<CanvasWidgetLayer api={api} widgets={roomTimers} wheels={roomWheels}
         calculators={roomCalculators} onCalculatorAction={onCalculatorAction}

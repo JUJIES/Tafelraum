@@ -1,12 +1,19 @@
-import { rollerColors, rollerFinish } from "./roller-material";
+import { rollerFrame, rollerGroups } from "./roller-groups";
+import { rollerColors, rollerFinish, type RollerFinish } from "./roller-material";
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry";
-import { coverBundleGroupId, getImageCoverEdge, isCoverTarget, shapedCoverElement } from "./canvas-cover-scene";
-import { canvasCoverShapeForTarget, canvasCoverStrokeWidth, canvasCoverTargetMembers, isPlainCanvasCoverTarget } from "./canvas-cover-target";
+
+import { coverBundleGroupId, getImageCoverEdge, isCoverTarget } from "./canvas-cover-scene";
+import { canvasCoverStrokeWidth, canvasCoverTargetMembers, isPlainCanvasCoverTarget } from "./canvas-cover-target";
 import {
-  forgetImageCover, freeCoverFrame, getImageCover, imageCoverRectToScene, imageCoverRole,
-  initialImageCoverEdge, initialImageCoverRect, recallImageCover, rememberImageCover,
+  forgetImageCover,
+  freeCoverFrame,
+  getImageCover,
+  imageCoverRectToScene,
+  imageCoverRole,
+  initialImageCoverRect,
+  recallImageCover,
+  rememberImageCover,
   type ImageCoverRect,
 } from "./image-cover";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
@@ -19,40 +26,38 @@ export function prepareCoverReset(elements: Scene, cover: ExcalidrawElement): Co
   const data = cover.customData;
   if (!data) return null;
   const rect = data.freeFrame ? initialImageCoverRect : data.closedRect;
-  const base = freeCoverFrame(cover) ?? elements.find((element) => element.id === data.imageId);
+  const owner = elements.find((e) => e.id === data.imageId);
+  const base = freeCoverFrame(cover) ?? (owner && rollerFrame(owner, rollerGroups(elements)));
   if (!base || !rect) return null;
-  return (scene) => scene.map((element) => {
-    if (element.id !== cover.id) return element;
-    if ("type" in base && !data.freeFrame && data.roller !== 1 && isShapedCoverTarget(base)) return shapedCoverElement(base, rect, element);
-    return newElementWith(element, {
-      ...imageCoverRectToScene(base, rect),
-      customData: { ...data, coverRect: rect },
+  return (scene) =>
+    scene.map((element) => {
+      if (element.id !== cover.id) return element;
+      return newElementWith(element, {
+        ...imageCoverRectToScene(base, rect),
+        customData: { ...data, coverRect: rect },
+      });
     });
-  });
 }
 
-export function prepareFreeCover(
-  cover: ExcalidrawElement,
-  options: { discard: boolean; reset: boolean; snapStart?: ExcalidrawElement },
-): CoverChange {
+export function prepareFreeCover(cover: ExcalidrawElement, options: { discard: boolean; reset: boolean }): CoverChange {
   const open = cover.customData?.role === "free-tab";
-  return (scene) => scene.map((element) => {
-    if (element.id !== cover.id || !element.customData?.freeFrame) return element;
-    if (options.discard) return newElementWith(element, { isDeleted: true });
-    const data = options.reset || (open && element.customData.roller === 1)
-      ? { ...element.customData, coverRect: initialImageCoverRect }
-      : (options.snapStart?.customData ?? element.customData);
-    const geometry = open
-      ? imageCoverRectToScene(data.freeFrame, data.coverRect)
-      : { x: element.x + element.width - 2, y: element.y + element.height / 2 - 2, width: 4, height: 4, angle: 0 };
-    const color = open ? (data.roller === 1 ? rollerColors[rollerFinish(data.finish).color] : "#255e54") : "transparent";
-    return newElementWith(element, {
-      ...geometry,
-      backgroundColor: color,
-      strokeColor: data.roller === 1 ? "transparent" : color,
-      customData: { ...data, freeFrame:freeCoverFrame(element), role: open ? "image-cover" : "free-tab" },
+  return (scene) =>
+    scene.map((element) => {
+      if (element.id !== cover.id || !element.customData?.freeFrame) return element;
+      if (options.discard) return newElementWith(element, { isDeleted: true });
+      const data =
+        options.reset || open ? { ...element.customData, coverRect: initialImageCoverRect } : element.customData;
+      const geometry = open
+        ? imageCoverRectToScene(data.freeFrame, data.coverRect)
+        : { x: element.x + element.width - 2, y: element.y + element.height / 2 - 2, width: 4, height: 4, angle: 0 };
+      const color = open ? rollerColors[rollerFinish(data.finish).color] : "transparent";
+      return newElementWith(element, {
+        ...geometry,
+        backgroundColor: color,
+        strokeColor: "transparent",
+        customData: { ...data, freeFrame: freeCoverFrame(element), role: open ? "image-cover" : "free-tab" },
+      });
     });
-  });
 }
 
 function plainMembers(scene: Scene, target: ExcalidrawElement) {
@@ -61,22 +66,26 @@ function plainMembers(scene: Scene, target: ExcalidrawElement) {
     : null;
 }
 
-export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElement, discard: boolean, snapStart?: ExcalidrawElement) {
-  const roller = cover.customData?.roller === 1 ? 1 : undefined;
-  const rect = roller ? initialImageCoverRect : coverRectForTarget(target, snapStart ?? cover);
-  const direction = getImageCoverEdge(cover, rect);
+export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElement, discard: boolean) {
+  const rect = initialImageCoverRect;
+  const direction = getImageCoverEdge(cover);
   const groupId = coverBundleGroupId(target);
   const apply: CoverChange = (scene) => {
     const members = plainMembers(scene, target);
     return scene.map((element) => {
       if (element.id === cover.id) return newElementWith(element, { isDeleted: true });
       if (element.id !== target.id && !members?.has(element.id)) return element;
-      const detach = members || element.customData?.materialKind === "audio" || element.customData?.materialKind === "link" || isYouTubeMaterialElement(element) || isInteractiveHtmlMaterialElement(element);
+      const detach =
+        members ||
+        element.customData?.materialKind === "audio" ||
+        element.customData?.materialKind === "link" ||
+        isYouTubeMaterialElement(element) ||
+        isInteractiveHtmlMaterialElement(element);
       let customData = element.customData;
       if (element.id === target.id) {
         customData = discard
           ? forgetImageCover(customData)
-          : rememberImageCover(customData, rect, direction, cover.customData?.closedRect, roller, cover.customData?.finish);
+          : rememberImageCover(customData, rect, direction, cover.customData?.closedRect, 1, cover.customData?.finish);
       }
       return newElementWith(element, {
         customData,
@@ -84,52 +93,55 @@ export function prepareReveal(target: ExcalidrawElement, cover: ExcalidrawElemen
       });
     });
   };
-  return { preview: cover, direction, apply };
+  return apply;
 }
 
-function createCover(target: ExcalidrawElement, rect: ImageCoverRect, roller?: 1) {
-  if (!roller && isShapedCoverTarget(target)) return shapedCoverElement(target, rect);
-  const shape = !roller && isPlainCanvasCoverTarget(target)
-    ? canvasCoverShapeForTarget(target)
-    : { roundness: null, type: "rectangle" as const };
-  const [cover] = convertToExcalidrawElements([{
-    type: shape.type,
-    ...imageCoverRectToScene(target, rect),
-    backgroundColor: "#3e4854",
-    fillStyle: "solid",
-    opacity: 100,
-    roughness: 0,
-    strokeColor: "#3e4854",
-    strokeWidth: canvasCoverStrokeWidth(target, rect),
-    customData: { imageId: target.id, role: imageCoverRole },
-  }]);
-  return newElementWith(cover, { roundness: shape.roundness ?? null });
+function createCover(target: ExcalidrawElement, rect: ImageCoverRect, finish: RollerFinish) {
+  const [cover] = convertToExcalidrawElements([
+    {
+      type: "rectangle",
+      ...imageCoverRectToScene(target, rect),
+      backgroundColor: rollerColors[finish.color],
+      fillStyle: "solid",
+      opacity: 100,
+      roughness: 0,
+      strokeColor: "transparent",
+      strokeWidth: canvasCoverStrokeWidth(target, rect),
+      customData: { imageId: target.id, role: imageCoverRole },
+    },
+  ]);
+  return newElementWith(cover, { roundness: null });
 }
 
-export function prepareBoundCover(target: ExcalidrawElement, reset: boolean) {
+export function prepareBoundCover(target: ExcalidrawElement, reset: boolean, style?: RollerFinish) {
   const memory = recallImageCover(target);
   const rect = (reset ? memory?.closedRect : undefined) ?? memory?.rect ?? initialImageCoverRect;
-  const direction = memory?.edge ?? initialImageCoverEdge;
-  const cover = createCover(target, rect, memory?.roller);
+  const direction = memory?.edge ?? "top";
+  const finish = rollerFinish(memory?.finish ?? style);
+  const cover = createCover(target, rect, finish);
   const preview = newElementWith(cover, {
     groupIds: [coverBundleGroupId(target)],
-    ...(memory?.roller ? { backgroundColor: rollerColors[memory.finish!.color], strokeColor: "transparent" } : {}),
-    customData: { ...cover.customData, ...(memory?.roller ? { roller: 1, finish: memory.finish } : {}), coverEdge: direction, coverRect: rect, closedRect: memory?.closedRect ?? rect },
+    customData: {
+      ...cover.customData,
+      roller: 1,
+      finish,
+      coverEdge: direction,
+      coverRect: rect,
+      closedRect: memory?.closedRect ?? rect,
+    },
   });
 
-  // The target may have moved or disappeared while the sweep was playing.
   const apply: CoverChange = (scene) => {
     const current = scene.find((element) => element.id === target.id);
     if (!current || !isCoverTarget(current) || getImageCover(scene, target.id)) return scene;
     const groupId = coverBundleGroupId(current);
     const members = plainMembers(scene, current);
-    const restored = !memory?.roller && isShapedCoverTarget(current)
-      ? shapedCoverElement(current, rect, preview)
-      : newElementWith(preview, {
-          ...imageCoverRectToScene(current, rect),
-          strokeWidth: canvasCoverStrokeWidth(current, rect),
-          groupIds: [groupId],
-        });
+    const frame = rollerFrame(current, rollerGroups(scene));
+    const restored = newElementWith(preview, {
+      ...imageCoverRectToScene(frame, rect),
+      strokeWidth: canvasCoverStrokeWidth(current, rect),
+      groupIds: [groupId],
+    });
     const grouped = scene.map((element) => {
       if (element.id !== current.id && !members?.has(element.id)) return element;
       return newElementWith(element, {
@@ -139,5 +151,5 @@ export function prepareBoundCover(target: ExcalidrawElement, reset: boolean) {
     });
     return [...grouped, restored];
   };
-  return { preview, direction, apply };
+  return apply;
 }

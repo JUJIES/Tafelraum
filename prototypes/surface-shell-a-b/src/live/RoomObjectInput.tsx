@@ -15,8 +15,8 @@ type Handle='move'|'size'|TextBoxHandle;
 type Drag={pointerId:number;object:RoomVisibleObject;start:{x:number;y:number};handle:Handle;moved:boolean};
 const geometry=(object:RoomVisibleObject):RoomObjectGeometry=>({x:object.x,y:object.y,width:object.width,height:object.height,angle:object.angle});
 
-export function RoomObjectInput({api,jade,mode,objects,onTransform,onErase,onErasePreview,onPreview,pendingPreview}:{
-  jade?:ProjectedRollers;
+export function RoomObjectInput({api,rollerAnchors,mode,objects,onTransform,onErase,onErasePreview,onPreview,pendingPreview}:{
+  rollerAnchors?:ProjectedRollers;
   api:ExcalidrawImperativeAPI;mode:'selection'|'eraser';objects:readonly RoomVisibleObject[];
   onTransform(object:RoomVisibleObject,next:RoomObjectGeometry):void;
   onErase(objects:RoomVisibleObject[]):void;
@@ -89,7 +89,7 @@ export function RoomObjectInput({api,jade,mode,objects,onTransform,onErase,onEra
     const current=point(event),margin=12/api.getAppState().zoom.value;
     if(mode==='eraser'){
       eraserPointer.current=event.pointerId;previousPoint.current=null;
-      const shields=rollerShields(api.getSceneElements(),jade);
+      const shields=rollerShields(api.getSceneElements(),rollerAnchors);
       protectedInk.current.clear();
       if(shields.length)for(const object of objects){
         if(object.erasable&&object.path&&coveredPath(shields,object,object.path,object.markerRibbon))

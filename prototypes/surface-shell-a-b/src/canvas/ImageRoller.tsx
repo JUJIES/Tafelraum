@@ -8,7 +8,7 @@ import { commitCanvasGesture } from "./commit-canvas-gesture";
 import { imageCoverRectToScene, freeCoverFrame, rollerRect, type ImageCoverEdge } from "./image-cover";
 import { pattern, createRoller, rollerSurfaces } from "./roller-render";
 import { rollerFinish, type RollerFinish } from "./roller-material";
-import { rig, cordTravel, movingRollers, rollerAxis } from "./roller-motion";
+import { rig, rollerProgress, cordTravel, movingRollers, rollerAxis } from "./roller-motion";
 import { createCord } from "./roller-cord";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 
@@ -60,6 +60,7 @@ export function RollerPreview({
 export function ImageRoller({
   api,
   image,
+  frame,
   cover,
   edge,
   style,
@@ -70,6 +71,7 @@ export function ImageRoller({
   interactive: boolean;
   api: ExcalidrawImperativeAPI;
   image: Element;
+  frame: import("./image-cover").ImageGeometry;
   cover: Element | null;
   edge: ImageCoverEdge;
   style: CSSProperties;
@@ -82,7 +84,7 @@ export function ImageRoller({
   const root = useRef<HTMLDivElement>(null);
   const cord = useRef<ReturnType<typeof createCord> | null>(null);
   const free = freeCoverFrame(image);
-  const frame = free ?? image;
+
   const { hardware, turn, axle, span, across, horizontal } = rig(frame.width, frame.height, edge);
   const zoom = api.getAppState().zoom.value;
   const length = cover ? (horizontal ? cover.width : cover.height) : 0;
@@ -124,7 +126,7 @@ export function ImageRoller({
     if (!g.mask && !g.cover) {
       scene = free
         ? prepareFreeCover(g.image, { discard: false, reset: true })(scene)
-        : prepareBoundCover(g.image, false).apply(scene);
+        : prepareBoundCover(g.image, false)(scene);
     }
     const mask = scene.find((el) =>
       free ? el.id === image.id : el.customData?.imageId === image.id && el.customData.role === "image-cover",
@@ -164,21 +166,34 @@ export function ImageRoller({
       ? scene
       : free
         ? prepareFreeCover(mask, { discard: false, reset: true })(scene)
-        : prepareReveal(g.image, mask, false).apply(scene);
+        : prepareReveal(g.image, mask, false)(scene);
     commitCanvasGesture(api, before, finalScene, {
       selectedElementIds: {},
       selectedGroupIds: {},
     });
   }
 
+  useLayoutEffect(() => {
+    function cancel() {
+      const g = pull.current;
+      if (g && !animation.current) {
+        root.current?.classList.remove("ready");
+        elastic(0);
+        cord.current?.release(0);
+        commit(g, true);
+      }
+    }
+    window.addEventListener("blur", cancel);
+    return () => window.removeEventListener("blur", cancel);
+  });
   function animate(g: Pull, to: number) {
     const from = g.length,
       start = performance.now();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const step = (now: number) => {
       if (pull.current !== g) return;
-      const p = reduced.matches ? 1 : Math.max(0, Math.min(1, (now - start) / 330));
-      show(g, from + (to - from) * p * p * (3 - 2 * p));
+      const p = reduced.matches ? 1 : rollerProgress(now - start);
+      show(g, from + (to - from) * p);
       if (p === 1) commit(g);
       else animation.current = requestAnimationFrame(step);
     };
@@ -288,7 +303,19 @@ export function ImageRoller({
           style={{ bottom: "calc(100% + " + axle + "px)", height: 2 * axle }}
           tabIndex={-1}
           onPointerEnter={(e) => {
-            if (e.pointerType === "mouse") e.currentTarget.dataset.hover = "";
+            const shaft = e.currentTarget;
+            const button = shaft.querySelector("button")!;
+            const board = shaft.closest(".cover-input")!.getBoundingClientRect();
+            delete shaft.dataset.inset;
+            const rect = button.getBoundingClientRect();
+            if (
+              rect.top < board.top ||
+              rect.left < board.left ||
+              rect.bottom > board.bottom ||
+              rect.right > board.right
+            )
+              shaft.dataset.inset = "";
+            if (e.pointerType === "mouse") shaft.dataset.hover = "";
           }}
           onPointerLeave={(e) => {
             delete e.currentTarget.dataset.hover;
@@ -337,7 +364,7 @@ export function ImageRoller({
             </svg>
             <button
               className="roller-pull"
-              aria-label={cover ? t("Aufdecken") : t("Abdecken")}
+              aria-label={cover ? t("Rollo einrollen") : t("Rollo ausrollen")}
               onClick={(e) => {
                 if (!e.detail) toggle(image.id);
               }}

@@ -1,3 +1,4 @@
+import { rollerGroups } from "./roller-groups";
 import { CaptureUpdateAction as Capture, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -58,7 +59,12 @@ export function useRollerSelection(api: ExcalidrawImperativeAPI, active: boolean
     for (const id of ids) {
       const target = elements.find((el) => el.id === id);
       if (!target || target.locked) continue;
-      const bundle = getMaterialMoveSelection(elements, target);
+      const bundle = getMaterialMoveSelection<Element>(elements, target);
+      const group=rollerGroups(elements).get(id);
+      if(group){
+        bundle.members=[...new Set([...bundle.members,...group.members])];
+        bundle.selectedGroupIds[group.id]=true;
+      }
       const remove = extend && state.selectedElementIds[id];
       for (const member of bundle.members) {
         if (member.type === "text" && member.containerId) continue;
@@ -140,7 +146,7 @@ export function useRollerSelection(api: ExcalidrawImperativeAPI, active: boolean
     if (!active || !e.isPrimary || e.button !== 0 || drag.current) return;
     e.preventDefault();
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if(e.isTrusted)e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = {
       id: e.pointerId,
       owner,

@@ -242,14 +242,14 @@ try {
   await button(host, 'Abdecken').click();
   await room.locator('.room-media.is-fully-covered').waitFor();
   assert.equal(await video.isVisible(), false);
-  await room.locator('.jade-layer .jade-mask').waitFor();
+  await room.locator('.roller-layer .roller-cloth').waitFor();
   await button(host, 'Aufdecken').click();
   await video.waitFor();
   await waitForTarget('material');
   record('The native MP4 cover hides and reveals the Room player in the same material view');
   await host.evaluate(()=>window.clipFixture.api.updateScene({appState:{selectedElementIds:{},selectedGroupIds:{}}}));
-  await host.locator('.cover-tab').click({button:'right'});
-  await host.getByRole('menuitem',{name:'Abdeckung entfernen'}).click();
+  await host.locator('.roller-shaft').hover();
+  await host.locator('.roller-shaft button').click();
   await host.locator('.cover-tool').click();
   const videoEdge = await host.evaluate(async()=>{
     const {api} = window.clipFixture;

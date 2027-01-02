@@ -1,3 +1,4 @@
+import { withoutRetiredCovers } from "./retired-covers";
 import { matchOpeningImages } from "./neighbor-images";
 import { markOpeningImages } from "./opening-images";
 import {markOpeningStroke} from "./opening-ink";
@@ -138,7 +139,7 @@ export async function buildInitialData(
   const removals = await removalRead;
   const snapshot = loadedSnapshot ? pruneRemovedMaterials(loadedSnapshot, removals, lessonId) : null;
   const snapshotElements = snapshot?.elements
-    ? normalizeInteractiveHtmlFrameGeometry(restoreCanvasAnnotationsAfterEraser(snapshot.elements).elements)
+    ? normalizeInteractiveHtmlFrameGeometry(withoutRetiredCovers(restoreCanvasAnnotationsAfterEraser(snapshot.elements).elements))
     : null;
   const elements = (snapshotElements ? applyThemeInk(snapshotElements, theme) : createSeedElements(theme, seed))
     .filter(element => !richTextImageSourceId(element));

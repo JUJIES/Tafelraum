@@ -3,7 +3,7 @@ import { annotationScrollProjection } from "../canvas/annotation-move.ts";
 import { movingRollers } from "../canvas/roller-motion.ts";
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
 import type { WheelState } from '../widgets/wheel/runtime.ts';
-import type { JadeScene } from "./public-projection";
+import type { RollerScene } from "./public-projection";
 import { canvasBackgrounds } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
@@ -43,7 +43,7 @@ import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playbac
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
 export type RoomPreview = {
-  roomWaiting?: boolean; scene: Scene & JadeScene; assets: {id:string;blob:Blob}[];
+  roomWaiting?: boolean; scene: Scene & RollerScene; assets: {id:string;blob:Blob}[];
   renderVersion:number; roomTimers?: TimerWidget[]; roomWheels?: WheelWidget[]; roomCalculators?: CalculatorWidget[]; roomMedia?: RoomMedia | null;
 };
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
@@ -1237,7 +1237,7 @@ export class RoomCanvasHost {
       const bounds:Viewport=target.kind==='clip'?target.clip:selected
         ? {x:selected.x,y:selected.y,width:selected.width,height:selected.height}:getPublicViewport(api);
       const revision=++this.revision;
-      const scene:Scene & JadeScene={jade:projection.jade,jadeReveal:projection.coverTransition?.type==="reveal",
+      const scene:Scene & RollerScene={rollerAnchors:projection.rollerAnchors,
         generation:this.generation,revision,elements:projection.elements as unknown as Scene['elements'],
         assetIds:projection.assetIds,viewport:bounds,background:projection.background,materials:projection.materials,
         presentation:target.kind==='canvas'?{mode:'free',clip:null,revision,reset:revision}

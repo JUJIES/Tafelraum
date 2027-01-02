@@ -8,13 +8,13 @@ import { QuickActionButton, MaterialFocusButton, MaterialPrintButton, ShowMateri
 import {CoverTool} from "./CoverTool";
 import type {CoverControls} from "./CoverButton";
 import { canvasToolCursor, eraserRadius, useToolContact } from "./canvas-tool-cursor";
-import { useImageCoverGrips } from "./ImageCoverControls";
+
 import {
   isCoverTarget,
   isVideoMaterialElement,
   reconcileCanvasCoverContours,
 } from "./canvas-cover-scene";
-import { JadeLayer } from "./Jade";
+import { RollerLayer } from "./RollerLayer";
 import { useCanvasCovers } from "./useCanvasCovers";
 import {
   getShapeFormattingContext, getTextFormattingContext, sameShapeFormattingContext, sameTextFormattingContext,
@@ -209,7 +209,7 @@ import {
 } from "./projected-media-gestures";
 import { isExternalTextPaste } from "../clipboard-import";
 import {
-  coverSceneElements, isImageCoverElement,
+  isImageCoverElement,
   isImageCoverFull,
 } from "./image-cover";
 import { coverRectForTarget } from "./canvas-cover-geometry";
@@ -415,8 +415,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const { startCoveredMaterialDrag, isCoveredMaterialMoving } =
     useCoveredMaterialMove(api, transformDragThreshold);
   const [activeYouTubePlayerId, setActiveYouTubePlayerId] = useState<ExcalidrawElement["id"] | null>(null);
-  const { toggleCanvasCover, coverAnimations } = useCanvasCovers(api, rootRef, setActiveYouTubePlayerId);
-  const { startImageCoverDrag, isCoverDragging } = useImageCoverGrips(api, transformDragThreshold, toggleCanvasCover);
+  const { toggleCanvasCover, isCoverDragging } = useCanvasCovers(api, setActiveYouTubePlayerId);
   const [textFormattingContext, setTextFormattingContext] = useState<TextFormattingContext | null>(null);
   const textFormatting = useCanvasTextFormatting(api, rootRef, textFormattingContext, setCanvasActionError);
   const [rotationGeometry, setImageControls] = useState<ImageControls | null>(null);
@@ -1124,7 +1123,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
 
     if (api && canUpdateImageGroups(appState, textBoxTransformActive.current, !!inkPreviewId.current, !!selectingCropImageId)) {
       if (covers.size && !isCoverDragging() && !isCoveredMaterialMoving() && !imageCoverRepairScheduled.current) {
-        scheduleSceneRepair(api, imageCoverRepairScheduled, coverSceneElements(elements, covers), repairCovers);
+        scheduleSceneRepair(api, imageCoverRepairScheduled, elements, repairCovers);
       }
       if (!imageGroupUpdateScheduled.current && ((!reuse && index.hasNewImage) || pendingNewAnnotationIds.current.size > 0)) {
         const annotationIds = new Set(pendingNewAnnotationIds.current);
@@ -2484,12 +2483,11 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         materialShadows={materialShadows}
         theme={theme}
       />
-      {api && <JadeLayer api={api}/>}
+      {api && <RollerLayer api={api}/>}
       {api && coverControls && <CoverTool api={api} controls={coverControls}
         active={activeTool==="selection"&&!coverControls.pan&&!coverControls.disabled&&!cropFrame}
         toggleCanvasCover={toggleCanvasCover} coverMenu={handleProjectedMediaContextMenu}
-        startImageCoverDrag={startImageCoverDrag} startCoveredMaterialDrag={startCoveredMaterialDrag}/>}
-      {coverAnimations}
+        />}
       <CanvasFocusLayer elementFocusFrames={elementFocusFrames} />
       {textFormattingContext && (
         <TextFormattingToolbar

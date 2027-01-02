@@ -1,5 +1,17 @@
 # Public edition decisions
 
+## 2027-01-02 · Roller-only covers and lesson connectors
+
+Retire all previous Jade masks, free tabs and their stored memories when a
+board opens. This deliberately reveals their contents. Preserve the underlying
+objects and every roller marked with version 1. Normal board saves persist
+the result. No archive-wide rewrite. Selected objects without rollers get
+closed top rollers, edge placement stays open. Use the outer frame of a
+drawing group and one undo operation per batch.
+
+The muted archive line ends at the final lesson title. The active path owns
+the final turn, including in single-lesson lists.
+
 ## 2027-01-02 · Roller protection for ink
 
 Stop pen and highlighter at the first roller edge in both views. Preserve

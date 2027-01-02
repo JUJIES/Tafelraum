@@ -232,17 +232,17 @@ try {
     const frame = {x:x-width/4,y,width,height,angle:0};
     const [mask] = convertToExcalidrawElements([{type:'rectangle',...frame,roughness:0,roundness:null,
       strokeWidth:1,strokeColor:'#255e54',backgroundColor:'#255e54',fillStyle:'solid',
-      customData:{role:'image-cover',freeFrame:frame,coverRect:{x:0,y:0,width:1,height:1},coverEdge:'top'}}]);
+      customData:{role:'image-cover',roller:1,freeFrame:frame,coverRect:{x:0,y:0,width:1,height:1},coverEdge:'top'}}]);
     api.updateScene({elements:[...api.getSceneElements(),mask]});
   });
-  const freeMask = room.locator('.jade-mask:not(.leaving)');
+  const freeMask = room.locator('.roller-cloth');
   await freeMask.waitFor();
   await host.evaluate(() => {
     const {api,room} = window.clipFixture;
     room.showMaterial(api.getSceneElements().find(e => e.customData?.materialKind === "interactive-html").id,'Synthetic worksheet');
   });
   await host.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='material');
-  await expect.poll(async()=> (await freeMask.boundingBox())?.width / (await iframe.boundingBox()).width).toBeCloseTo(.75,1);
+  await expect.poll(async()=> (await freeMask.boundingBox())?.width / (await iframe.boundingBox()).width).toBeCloseTo(1,1);
   await expect.poll(centrePixel).not.toEqual([255,0,255]);
   const content = iframe.contentFrame().locator('main');
   await content.evaluate(el => document.addEventListener('pointerdown',()=>el.dataset.hit='yes',true));
@@ -296,28 +296,13 @@ try {
   await expect.poll(async () => {
     const [red,green,blue] = await centrePixel();
     return green > red && blue > red && green < 245;
-  }, {message:'Opaque jade must replace the magenta worksheet in Room'}).toBe(true);
+  }, {message:'Opaque roller must replace the magenta worksheet in Room'}).toBe(true);
   await button(host, 'Aufdecken').click();
   await iframe.contentFrame().locator('main').waitFor();
   await expect.poll(centrePixel).toEqual([255,0,255]);
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');
 
-  // Exercise old archived bounds before scene normalization can convert them to a line.
-  const legacyCover = await host.evaluate(async () => {
-    const {createInteractiveMaterialSource} = await import('/src/canvas/interactive-html-live.ts');
-    const material = window.clipFixture.api.getSceneElements().find(element => element.customData?.materialKind === 'interactive-html');
-    const cover = {...material,id:'legacy-cover',type:'rectangle',width:material.width/2,
-      x:material.x+material.width/2,customData:{role:'image-cover',imageId:material.id}};
-    const source = createInteractiveMaterialSource(() => {});
-    try {
-      return (await source.read([material,cover])).materials[0].cover;
-    } finally {
-      source.stop();
-    }
-  });
-  assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
-  console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
-
+  console.log(engine.name()+': native HTML roller and reveal repaint the same Room clip.');
   const actions = host.locator('.interactive-material-quick-actions');
   const showMaterial = button(actions, 'Material zeigen');
   await showMaterial.press('Space');
@@ -427,7 +412,7 @@ try {
   await host.mouse.move(rollerGripBox.x+22,rollerGripBox.y+22+frameBox.height*.55,{steps:8});
   await host.mouse.up();
   await room.locator('.roller-cloth[data-direction="top"]').waitFor();
-  await host.waitForFunction(()=>Object.values(window.clipFixture.room.getPreviewSnapshot().scene.jade).some(a=>a.roller));
+  await host.waitForFunction(()=>Object.values(window.clipFixture.room.getPreviewSnapshot().scene.rollerAnchors).some(a=>a.roller));
   await expect.poll(centrePixel).not.toEqual([18,168,100]);
   await expect(room.locator('.roller-cloth .roller-hem')).toHaveCSS('background-color','rgb(110, 95, 72)');
   await expect(room.locator('.roller-cloth .roller-winding canvas')).toHaveCount(1);
@@ -445,10 +430,10 @@ try {
   await host.mouse.click(point.x,point.y+80);
   await expect(host.locator('.cover-tool')).toHaveAttribute('data-hint','Abdecken');
   await button(host, 'Abdecken').click();
-  const jade = room.locator('.jade-layer .jade-mask:not(.leaving)');
-  await jade.waitFor();
+  const roller = room.locator('.roller-layer .roller-cloth');
+  await roller.waitFor();
   await button(host, 'Aufdecken').click();
-  await jade.waitFor({state:'detached'});
+  await roller.waitFor({state:'detached'});
   await expect.poll(centrePixel).toEqual([18,168,100]);
   const initialURLs = await imageURL();
   assert.equal(initialURLs.length,1);

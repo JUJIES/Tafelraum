@@ -1,10 +1,12 @@
+.roller-layer { position:absolute; inset:0; pointer-events:none; z-index:12; overflow:hidden; }
+.live-view .roller-layer {z-index:4}
 .roller-body {
   position: absolute;
   left: 50%;
   top: 50%;
   pointer-events: none;
 }
-.jade-mask.roller-cloth {
+.roller-cloth {
   background: transparent;
   overflow: visible;
 }

@@ -1,7 +1,7 @@
 import { t } from "../i18n/translate.ts";
 import {canMirrorEmbeddedApp} from "../embedded-apps.ts";
 import { penRenderingProfile } from "../canvas/pen-stroke.ts";
-import { coverPolygonBounds } from "../canvas/cover-sweep-geometry.ts";
+import { coverPolygonBounds } from "../canvas/cover-polygon.ts";
 import type {
   ExcalidrawElement,
   ExcalidrawImageElement,
