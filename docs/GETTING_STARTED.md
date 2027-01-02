@@ -26,6 +26,12 @@ If upgrading from 0.1.88, read the migration note first. Its archive stays separ
 If controls appear in German, select **Einstellungen → Sprache → English**.
 Lesson and material titles keep their original language.
 
+In the desktop app, use **Settings → Appearance → App zoom** to resize the
+teacher window contents. Press **⌘ +** or **⌘ −** on Mac, **Ctrl +** or
+**Ctrl −** on Windows. Use **⌘ 0** or **Ctrl 0** to return to 100%.
+Larger windows offer higher zoom levels. To zoom just the board, hold
+the same modifier and use the mouse wheel over the board.
+
 ## 2. Open or create a lesson
 
 Expand the navigation on the left. A fresh local archive contains a starter

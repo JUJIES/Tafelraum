@@ -265,7 +265,7 @@
   overflow: visible;
   width: 22px;
   height: 22px;
-  stroke-width: 1.55;
+  stroke-width: calc(1.55 * 100% / 24);
 }
 .wand-gesture path,
 .camera circle,
@@ -284,16 +284,16 @@ nav.toolbar button svg:is(.clip-gesture, .puzzle-gesture) {
   overflow: visible;
   width: 22px;
   height: 22px;
-  stroke-width: 1.5;
+  stroke-width: calc(1.5 * 100% / 24);
 }
 nav.toolbar button svg.center-gesture {
   overflow: visible;
   width: 21px;
   height: 21px;
-  stroke-width: 1.75;
+  stroke-width: calc(1.75 * 100% / 24);
 }
 nav.toolbar button svg.camera {
-  stroke-width: 1.65;
+  stroke-width: calc(1.65 * 100% / 24);
 }
 .camera circle {
   vector-effect: non-scaling-stroke;
@@ -310,7 +310,7 @@ nav.toolbar button svg.camera {
   pointer-events: none;
   width: 22px;
   height: 22px;
-  stroke-width: 1.55;
+  stroke-width: calc(1.55 * 100% / 24);
 }
 .toolbar .tool-group [data-tool] > .primary-art {
   z-index: 0;
@@ -331,7 +331,7 @@ nav.toolbar button svg.material-gesture {
   overflow: visible;
   width: 22px;
   height: 22px;
-  stroke-width: 1.5;
+  stroke-width: calc(1.5 * 100% / 24);
 }
 .material-gesture g path {
   transform-box: fill-box;

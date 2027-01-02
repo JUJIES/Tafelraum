@@ -48,6 +48,15 @@ mod approved_app;
 mod desktop_release;
 use desktop_release::DesktopRelease;
 
+// Only the calling teacher window may change its own page zoom.
+#[tauri::command]
+async fn set_interface_zoom(window: tauri::WebviewWindow, percent: u16) -> Result<(), String> {
+    if window.label() != "main" || !(75..=200).contains(&percent) {
+        return Err("Invalid teacher window zoom".into());
+    }
+    window.set_zoom(f64::from(percent) / 100.0).map_err(|error| error.to_string())
+}
+
 fn official_updates_enabled(app: &AppHandle) -> bool {
     app.state::<DesktopRelease>().updates_enabled()
 }
@@ -1025,6 +1034,7 @@ pub fn run() {
             close_room_canvas,
             confirm_desktop_persistence,
             set_ui_language,
+            set_interface_zoom,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

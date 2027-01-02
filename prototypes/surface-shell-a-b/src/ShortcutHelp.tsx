@@ -1,4 +1,5 @@
 import { t, useUiLocale } from "./i18n";
+import { isTauri } from "@tauri-apps/api/core";
 import { Keyboard, X } from "lucide-react";
 import { useRef } from "react";
 import { desktopToolShortcuts } from "./tool-shortcuts";
@@ -25,6 +26,7 @@ export function ShortcutHelp() {
     ] },
     { title: t("Ansicht"), rows: [
       [t("Vollbild an / aus"), "V"],
+      ...(isTauri() ? [[t("App-Zoom"), `${command} + / −`], [t("App-Zoom zurücksetzen"), `${command} 0`]] : []),
       [t("Fläche zoomen"), t("{0} + Mausrad", command)], [t("Clip zeigen"), "1–9"],
       [t("Markiertes Material als Clip zuweisen"), mac ? "⌃ 1–9" : t("Strg 1–9")],
     ] },

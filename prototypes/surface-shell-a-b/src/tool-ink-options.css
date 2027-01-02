@@ -26,28 +26,43 @@
   background: var(--line);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .toolbar > .tool-ink-options {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+}
+
+/* Percentages in translate refer to the palette itself. Keep both ends
+   reachable when paging moves the trigger near a toolbar edge. */
+:root:is([data-toolbar="bottom"], [data-toolbar="top"]) .toolbar > .tool-ink-options {
+  left: 0;
+  transform: translateX(clamp(
+    0px,
+    var(--tool-color-anchor-x) - 50%,
+    100cqw - 100%
+  ));
+}
+
 :root[data-toolbar="bottom"] .toolbar > .tool-ink-options {
   bottom: calc(100% + 8px);
-  left: clamp(min(50%, 250px), var(--tool-color-anchor-x, 50%), max(50%, 100% - 250px));
-  transform: translateX(-50%);
 }
 
 :root[data-toolbar="top"] .toolbar > .tool-ink-options {
   top: calc(100% + 8px);
-  left: clamp(min(50%, 250px), var(--tool-color-anchor-x, 50%), max(50%, 100% - 250px));
-  transform: translateX(-50%);
+}
+
+:root:is([data-toolbar="left"], [data-toolbar="right"]) .toolbar > .tool-ink-options {
+  top: 0;
+  transform: translateY(clamp(12px, var(--tool-color-anchor-y) - 50%, 100cqh - 100% - 12px));
 }
 
 :root[data-toolbar="left"] .toolbar > .tool-ink-options {
-  top: clamp(140px, var(--tool-color-anchor-y, 50%), 100% - 140px);
   left: calc(100% + 8px);
-  transform: translateY(-50%);
 }
 
 :root[data-toolbar="right"] .toolbar > .tool-ink-options {
-  top: clamp(140px, var(--tool-color-anchor-y, 50%), 100% - 140px);
   right: calc(100% + 8px);
-  transform: translateY(-50%);
 }
 
 :root[data-toolbar="left"] .tool-ink-option-section,

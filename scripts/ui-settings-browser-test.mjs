@@ -364,6 +364,9 @@ try {
    window.testOverview={currentVersion:'settings-test',operatingSystem:'macOS 26.2.1',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>fn,invoke:async(cmd,args)=>{
     window.testCommands.push(cmd);
+    if(cmd==='plugin:window|inner_size')return {width:innerWidth*2,height:innerHeight*2};
+    if(cmd==='plugin:window|scale_factor')return 2;
+    if(cmd==='set_interface_zoom'){window.testZoom=args.percent;return;}
     if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
     if(cmd==='room_display_inventory')return {pair:'test',selected:'2',devices:[{id:'1',name:'Pult'},{id:'2',name:'Klasse'}]};
     if(cmd==='plugin:app|version')return 'settings-test';
@@ -381,12 +384,57 @@ try {
   if(process.platform==='darwin'){
    // The canvas takes initial focus on mount, which can interrupt the grip keypress in WebKit.
    await nativePage.locator('.excalidraw canvas').first().waitFor();
-   await nativePage.locator('.toolbar .drag-handle').press('ArrowUp');
+   await nativePage.getByRole('button',{name:'Inhalt finden',disabled:false}).waitFor();
+   const grip=nativePage.locator('.toolbar .drag-handle');
+   await grip.hover();
+   await grip.press('ArrowUp');
    await nativePage.locator('html[data-toolbar="top"]').waitFor();
    assert.equal(await nativePage.locator('.live-host-trigger').count(),1);
    await nativePage.getByRole('button',{name:'Raumansicht starten',exact:true}).waitFor();
   }
+  // Emulate the smaller CSS viewport produced by page zoom, including a
+  // switch to paged tools while the user is editing a note.
+  const large={width:1440,height:1000}, small={width:760,height:600};
+  await nativePage.locator('.lesson-notes-trigger').click();
+  const notes=nativePage.locator('.lesson-notes-popup');
+  await notes.locator('textarea').focus();
+  await nativePage.setViewportSize(small);
+  await nativePage.locator('.toolbar[data-pages]').waitFor();
+  const inside=el=>{
+   const box=el.getBoundingClientRect();
+   return box.left>=0 && box.top>=0 && box.right<=innerWidth && box.bottom<=innerHeight;
+  };
+  assert.ok(await notes.evaluate(inside),'notes stay inside the zoomed viewport');
+  assert.ok(await notes.locator('textarea').evaluate(el=>el===document.activeElement));
+  await nativePage.keyboard.press('Escape');
+  await nativePage.setViewportSize(large);
+  await nativePage.locator('.archive-toggle').click();
+  await nativePage.getByRole('button',{name:'Stift',exact:true}).click();
+  await nativePage.setViewportSize(small);
+  await nativePage.locator('.toolbar[data-pages]').waitFor();
+  assert.ok(await nativePage.locator('.tool-ink-options').evaluate(inside),'all pen colors remain reachable');
+  await nativePage.keyboard.press('Escape');
+  await nativePage.setViewportSize(large);
   await nativeSettings.click();
+  const zoom=nativePage.getByRole('combobox',{name:'App-Zoom'});
+  const expectZoom=async percent=>{
+   await nativePage.waitForFunction(value=>window.testZoom===value,percent);
+   // React commits the controlled selection after the native promise resolves.
+   await zoom.locator(`option[value="${percent}"]:checked`).waitFor({state:'attached'});
+   assert.equal(await zoom.inputValue(),String(percent));
+  };
+  const modifier=await nativePage.evaluate(()=>/Mac|iPhone|iPad/.test(navigator.platform)?'Meta':'Control');
+  await expectZoom(100);
+  await nativePage.keyboard.press(modifier+'+=');
+  await expectZoom(110);
+  await nativePage.keyboard.press(modifier+'+-');
+  await expectZoom(100);
+  await zoom.selectOption('150');
+  await expectZoom(150);
+  await nativePage.reload();await nativeSettings.click();await expectZoom(150);
+  await nativePage.setViewportSize({width:960,height:640});await expectZoom(100);
+  await nativePage.setViewportSize({width:1440,height:1000});await expectZoom(150);
+  await nativePage.keyboard.press(modifier+'+0');await expectZoom(100);
   if(process.platform==='darwin'){
    await nativePage.getByRole('region',{name:'Unterrichtsassistent',exact:true}).getByRole('button',{name:'Medien-API',exact:true}).waitFor();
    await nativePage.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');

@@ -303,6 +303,12 @@
           "markdownDescription": "Enables the save_lesson_package command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_interface_zoom command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-interface-zoom",
+          "markdownDescription": "Enables the set_interface_zoom command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_ui_language command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-ui-language",
@@ -439,6 +445,12 @@
           "type": "string",
           "const": "deny-save-lesson-package",
           "markdownDescription": "Denies the save_lesson_package command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_interface_zoom command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-interface-zoom",
+          "markdownDescription": "Denies the set_interface_zoom command without any pre-configured scope."
         },
         {
           "description": "Denies the set_ui_language command without any pre-configured scope.",

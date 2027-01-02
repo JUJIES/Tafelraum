@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2027-01-02 · Desktop teacher window zoom
+
+App zoom uses native page zoom in the main window. Keep the preferred percentage
+in the device cache across lessons and archives. Limit the applied level to the
+available window size and restore the preference when space returns. Canvas
+camera commands, wheel gestures and the Room window keep their own zoom.
+Browser builds continue to use browser zoom.
+
 ## 2027-01-02 · Teaching archives, backups and lesson exchange
 
 Keep one active archive per desktop process. Register the legacy root in place

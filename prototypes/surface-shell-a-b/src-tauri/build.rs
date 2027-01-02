@@ -46,6 +46,7 @@ fn main() {
                     "close_room_canvas",
                     "confirm_desktop_persistence",
                     "set_ui_language",
+                    "set_interface_zoom",
                 ]),
         ),
     )

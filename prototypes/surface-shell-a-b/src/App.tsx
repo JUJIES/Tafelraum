@@ -26,6 +26,7 @@ import { NativeUiLanguage } from "./NativeUiLanguage";
 import {UnsavedInteractiveInput,useArchiveBackupFlush} from "./useArchiveBackupFlush";
 import {ArchiveManager,confirmArchive,type ArchiveControl} from "./ArchiveManager";
 import {backupAvailable} from "./ArchiveBackup";
+import { useInterfaceZoom } from "./useInterfaceZoom";
 import { LanguageSettings } from "./LanguageSettings";
 import { t, useUiLocale } from "./i18n";
 import { DistributionSettings } from "./DistributionSettings";
@@ -47,6 +48,7 @@ import {
   AlertTriangle,
   CalendarDays,
   Check,
+  ChevronDown,
   Circle,
   CircleCheck,
   CloudOff,
@@ -410,6 +412,7 @@ function SettingsMenu({ archivesDialog, onActiveName, flushBackup, onTheme, them
   theme: Theme;
 }) {
   useUiLocale();
+  const zoom = useInterfaceZoom();
   const [open, setOpen] = useState(lessonChatSettingsReturn);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -464,6 +467,15 @@ function SettingsMenu({ archivesDialog, onActiveName, flushBackup, onTheme, them
           <section className="settings-section" aria-labelledby="settings-appearance-title">
             <h2 id="settings-appearance-title">{t("Darstellung")}</h2>
             <ThemeSwitch theme={theme} onTheme={onTheme}/>
+            {zoom && <label className="settings-select-row">
+              <span>{t("App-Zoom")}</span>
+              <span className="settings-select-control">
+                <select value={zoom.percent} onChange={event => zoom.select(Number(event.target.value))}>
+                  {zoom.options.map(percent => <option key={percent} value={percent}>{percent} %</option>)}
+                </select>
+                <ChevronDown aria-hidden="true"/>
+              </span>
+            </label>}
             <LanguageSettings/>
           </section>
           <section className="settings-section" aria-labelledby="settings-assistant-title">
@@ -2544,9 +2556,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
           <button type="button" className="lesson-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
             onClick={event => {
-              const anchor = event.currentTarget.getBoundingClientRect();
+              const trigger = event.currentTarget;
               closeMaterialPanel();
-              setNotesAnchor(current => current ? null : {left:anchor.left,top:anchor.top,right:anchor.right,bottom:anchor.bottom,dock:toolbar});
+              setNotesAnchor(current => current ? null : { trigger, dock: toolbar });
             }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
           <ActionButton icon="undo" shortcut={{aria:`${mac?"Meta":"Control"}+Z`,display:`${command} Z`}} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
           <ActionButton icon="redo" shortcut={{aria:`${mac?"Meta":"Control"}+Shift+Z`,display:`${command} ⇧ Z`}} label={t("Wiederholen")} disabled={!canvasPort} onClick={() => canvasPort?.redo()} />

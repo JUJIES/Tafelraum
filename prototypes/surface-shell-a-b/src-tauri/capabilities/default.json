@@ -32,6 +32,7 @@
     "allow-room-display-transition", "allow-open-room-canvas",
     "allow-close-room-canvas",
     "allow-confirm-desktop-persistence",
-    "allow-set-ui-language"
+    "allow-set-ui-language",
+    "allow-set-interface-zoom"
   ]
 }

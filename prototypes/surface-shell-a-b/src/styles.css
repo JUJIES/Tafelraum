@@ -2,6 +2,17 @@
 @import "./button-states.css";
 @import "./dialogs.css";
 
+/* WebKit scales numeric strokes inherited from the outer SVG twice at
+   page zoom. Percentages stay relative to Lucide’s 24 × 24 viewBox.
+   Keep zero specificity so component styles still set their own weight. */
+:where(.lucide[stroke-width="1.7"]) { stroke-width: calc(1.7 * 100% / 24); }
+:where(.lucide[stroke-width="1.8"]) { stroke-width: calc(1.8 * 100% / 24); }
+:where(.lucide[stroke-width="1.9"]) { stroke-width: calc(1.9 * 100% / 24); }
+:where(.lucide[stroke-width="2"]) { stroke-width: calc(2 * 100% / 24); }
+:where(.lucide[stroke-width="2.4"]) { stroke-width: calc(2.4 * 100% / 24); }
+:where(.lucide[stroke-width="2.5"]) { stroke-width: calc(2.5 * 100% / 24); }
+:where(.lucide[stroke-width="2.6"]) { stroke-width: calc(2.6 * 100% / 24); }
+
 :root {
   --control-hover: 100ms ease-out;
   --control-press: 70ms;
@@ -3652,7 +3663,7 @@ button:is(.image-focus-button, .timer-widget__show)[aria-pressed="true"] svg {
 }
 button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-visible, :active) svg {
   color: var(--highlight-ink);
-  stroke-width: 2.5;
+  stroke-width: calc(2.5 * 100% / 24);
 }
 .image-focus-button[aria-pressed="true"]:disabled {
   cursor: default;
@@ -4636,7 +4647,7 @@ button:is(.image-focus-button, .timer-widget__show):enabled:is(:hover, :focus-vi
 .canvas-history-actions > button svg {
   width: 20px;
   height: 20px;
-  stroke-width: 1.8;
+  stroke-width: calc(1.8 * 100% / 24);
 }
 
 .canvas-history-actions > button:hover:not(:disabled),

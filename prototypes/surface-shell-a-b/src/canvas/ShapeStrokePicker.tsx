@@ -21,9 +21,11 @@ export function ShapeStrokePicker({ className, solid, border, onSelect }: Props)
   }));
   if (solid) choices.unshift({ label: t("Ohne Rahmen"), preview: 0 });
   const active = choices.find(choice => choice.width === selected);
+  // Lucide uses a 24-unit viewBox. A relative stroke avoids double scaling in WebKit.
+  const previewStroke = `${(active?.preview ?? 3) * 100 / 24}%`;
   const title = t("Rahmenstärke: {0}", active?.label ?? String(selected));
   const preview = selected === undefined ? <Slash aria-hidden="true"/>
-    : <Minus aria-hidden="true" color={border.color} strokeWidth={active?.preview ?? 3}/>;
+    : <Minus aria-hidden="true" color={border.color} strokeWidth={previewStroke}/>;
   return <ShapePicker kind="stroke" className={className} label={t("Rahmenstärke")} title={title} preview={preview}>
     <div className="shape-border-colors" role="group" aria-label={t("Rahmenfarbe")}>
       <button type="button" className="tool-stroke-option shape-border-auto"

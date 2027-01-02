@@ -22,6 +22,10 @@ A single **Add material** button is enough when its effect is clear. A confirmat
 
 The teacher header centers the decorative G0 folder wordmark independently of the grid. Keep at least 28 px clear on each side at rest. Fade the entire mark out when space runs short and hide it immediately on overlap. The date, lesson title and actions keep their normal layout. Respect reduced motion and keep the mark out of Room and keyboard navigation.
 
+For 24 × 24 UI icons, express strokes inherited from the outer SVG as percentages of the viewBox, e.g. `calc(1.8 * 100% / 24)`. Keep fixed Lucide weights in the matching rules in `src/styles.css`. For variable weights, pass the percentage directly as in `ShapeStrokePicker.tsx` and check every width. Check the settings gear at 100% and 200% page zoom in macOS WKWebView. Numeric strokes can scale twice there even when CSS zoom looks correct.
+
+Check open controls while zooming from a wide window to a 760 × 600 CSS viewport. Keep every ink swatch reachable with the archive open and closed. Recalculate the notes popup from its live trigger after toolbar paging and preserve text focus. Check both the narrow layout and native page zoom.
+
 Use `lucide-react` for shell and contextual actions. The teacher toolbar combines Fluent icons and colour previews with purpose-built SVGs for gestures that require separate moving parts. Teacher dock icons use 20–22 px base artwork at 108% scale. Scale gesture layers with their icons and preserve the separate active-state transform.
 
 The active teacher tool has a short indicator on the canvas-facing edge. Preserve ink and shape previews. The indicator follows exclusive tools, including the pointer, clip and cover modes. One-shot actions leave it in place. Respect reduced motion. Room keeps its own controls.

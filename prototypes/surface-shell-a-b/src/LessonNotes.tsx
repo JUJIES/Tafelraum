@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { changeNote, flushNotes, noteDraft, notesRequest, recoverNotes, retryNote, subscribeNotes, type LessonNotes as NotesData } from './lesson-notes';
 import './lesson-notes.css';
 
-export type NotesAnchor = { left: number; top: number; right: number; bottom: number; dock?: "left"|"right"|"top"|"bottom" };
+export type NotesAnchor = { trigger: HTMLButtonElement; dock: "left"|"right"|"top"|"bottom" };
 function Popup({ anchor, title, onClose, children }: { anchor: NotesAnchor; title: string; onClose(): void; children: React.ReactNode }) {
   useUiLocale();
   const root = useRef<HTMLDivElement>(null);
@@ -13,17 +13,29 @@ function Popup({ anchor, title, onClose, children }: { anchor: NotesAnchor; titl
   const [position, setPosition] = useState<React.CSSProperties>({ left: 0, top: 0, maxHeight: 500 });
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    const { trigger, dock } = anchor;
+    const strip = trigger.closest(".toolbar-items");
     const place = () => {
-      const width = Math.min(360, window.innerWidth - 24);
-      const side = anchor.dock === "left" || anchor.dock === "right";
-      const left = anchor.dock === "left" ? anchor.right+8 : anchor.dock === "right" ? anchor.left-width-8 : anchor.right-width;
-      const maxHeight = Math.min(500, window.innerHeight-24, anchor.dock==="bottom"?anchor.top-20:window.innerHeight);
-      const top = side ? Math.max(12, Math.min(anchor.top,window.innerHeight-maxHeight-12)) : anchor.bottom+8;
-      setPosition({ left: Math.max(12, Math.min(left, window.innerWidth-width-12)),
-        ...(anchor.dock==="bottom"?{bottom:window.innerHeight-anchor.top+8,top:undefined}:{top,bottom:undefined}),
-        maxHeight: anchor.dock==="bottom"?maxHeight:Math.min(maxHeight,window.innerHeight-top-12) });
+      const button = trigger.getBoundingClientRect();
+      const side = dock === "left" || dock === "right";
+      // CSS viewport units keep the popup inside the window even between
+      // native page zoom and the next toolbar layout.
+      const rightEdge = dock === "right" ? button.left - 8 : button.right;
+      const left = dock === "left" ? `${button.right + 8}px` : `${rightEdge}px - var(--notes-width)`;
+      const inset = dock === "bottom" ? window.innerHeight - button.top + 8 : button.bottom + 8;
+      setPosition({
+        left: `clamp(12px, ${left}, 100vw - var(--notes-width) - 12px)`,
+        ...(side
+          ? { top: `clamp(12px, ${button.top}px, 100vh - 512px)` }
+          : { [dock]: inset, maxHeight: `min(500px, 100vh - ${inset + 12}px)` }),
+      });
     };
-    place(); window.addEventListener('resize', place);
+    // Paging can move the trigger after the window resize event.
+    const observer = new ResizeObserver(place);
+    if (strip) observer.observe(strip);
+    strip?.addEventListener("scroll", place);
+    window.addEventListener("resize", place);
+    place();
     const outside = (e: PointerEvent) => {
       // The trigger toggles on click. Closing on pointerdown would reopen it.
       if (e.target instanceof Element && e.target.closest('.lesson-notes-trigger[aria-expanded="true"]')) return;
@@ -32,7 +44,14 @@ function Popup({ anchor, title, onClose, children }: { anchor: NotesAnchor; titl
     // Opening pointer must finish before installing the outside-click handler.
     const timer = setTimeout(() => document.addEventListener('pointerdown', outside), 0);
     root.current?.querySelector<HTMLButtonElement>('.dialog-close')?.focus();
-    return () => { clearTimeout(timer); document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', place); previous?.focus(); };
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", outside);
+      window.removeEventListener("resize", place);
+      strip?.removeEventListener("scroll", place);
+      observer.disconnect();
+      previous?.focus();
+    };
   }, [anchor]);
   return createPortal(<div ref={root} className="lesson-notes-popup" role="dialog" aria-label={title} tabIndex={-1}
     style={position} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>

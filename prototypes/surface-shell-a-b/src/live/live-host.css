@@ -70,7 +70,7 @@
 .live-host-footer { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .live-host-primary { flex: 1; }
 .live-host-session-action { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
-.live-host-session-action svg { width: 18px; height: 18px; stroke-width: 2; }
+.live-host-session-action svg { width: 18px; height: 18px; stroke-width: calc(2 * 100% / 24); }
 .live-host-error { font-size: 13px; color: var(--danger); margin-top: 12px; line-height: 1.5; }
 .live-host-error button { display: block; min-height: 48px; padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; }
 .live-switch-dialog { width: min(420px, calc(100vw - 40px)); }
