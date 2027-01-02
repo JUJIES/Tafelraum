@@ -322,3 +322,18 @@ export function rollerRect(edge: ImageCoverEdge, fraction: number): ImageCoverRe
     ? { x: 0, y: edge === "top" ? 0 : 1 - length, width: 1, height: length }
     : { x: edge === "left" ? 0 : 1 - length, y: 0, width: length, height: 1 };
 }
+
+// Native moves, paste and multi-selection transforms change the visible rectangle.
+// Recover the full mounting frame before a pull, reset or material projection.
+export function freeCoverFrame(e: ImageGeometry & Pick<ExcalidrawElement, "customData">): ImageGeometry | undefined {
+  const d = e.customData,
+    stored = d?.freeFrame;
+  if (!stored || d?.roller !== 1 || d.role !== "image-cover" || !d.coverRect) return stored;
+  const r = d.coverRect;
+  if (!(r.width > 0 && r.height > 0)) return stored;
+  const width = e.width / r.width,
+    height = e.height / r.height;
+  const frame = { x: 0, y: 0, width, height, angle: e.angle };
+  const visible = imageCoverRectToScene(frame, r);
+  return { ...frame, x: e.x - visible.x, y: e.y - visible.y };
+}

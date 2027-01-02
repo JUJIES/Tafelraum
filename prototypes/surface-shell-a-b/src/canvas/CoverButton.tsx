@@ -147,10 +147,12 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
   useUiLocale();
   const ref = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState({ x: 0, y: 0 });
+  const editor = c.armed ? undefined : c.action?.edit;
+  const palette = c.armed || !!editor;
   const bar = ref.current?.closest("nav.toolbar");
   useLayoutEffect(() => {
     const button = ref.current;
-    if (!button || !bar || !c.armed) return;
+    if (!button || !bar || !palette) return;
     const align = () => {
       const b = bar.getBoundingClientRect(),
         r = button.getBoundingClientRect();
@@ -164,8 +166,9 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
       observer.disconnect();
       window.removeEventListener("resize", align);
     };
-  }, [bar, c.armed]);
-  const { color, fabric } = c.finishStyle;
+  }, [bar, palette]);
+  const { color, fabric } = editor?.finish ?? c.finishStyle;
+  const setFinish = editor?.set ?? c.setFinishStyle;
   const reveal = c.action?.reveal;
   const label = reveal ? t("Aufdecken") : t("Abdecken");
   const count = c.action?.count ?? 0;
@@ -206,7 +209,7 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
           </span>
         )}
       </button>
-      {c.armed &&
+      {palette &&
         ref.current &&
         createPortal(
           <div
@@ -230,7 +233,7 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
                   title={t(label)}
                   aria-label={t(label)}
                   style={{ "--swatch-color": rollerColors[i] } as CSSProperties}
-                  onClick={() => c.setFinishStyle({ color: i, fabric })}
+                  onClick={() => setFinish({ color: i, fabric })}
                 >
                   {color === i && <Check size={16} />}
                 </button>
@@ -247,7 +250,7 @@ export function CoverButton({ controls: c }: { controls: CoverControls }) {
                   aria-label={t(name)}
                   role="radio"
                   aria-checked={fabric === i}
-                  onClick={() => c.setFinishStyle({ color, fabric: i })}
+                  onClick={() => setFinish({ color, fabric: i })}
                 >
                   <span
                     style={{ backgroundImage: pattern({ color, fabric: i }).bg, backgroundColor: rollerColors[color] }}

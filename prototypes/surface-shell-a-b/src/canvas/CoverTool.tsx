@@ -1,5 +1,6 @@
 import { freeRollerEdge, movingRollers } from "./roller-motion";
-import { rollerColors } from "./roller-material";
+import { useRollerSelection } from "./useRollerSelection";
+import { rollerColors, rollerFinish, type RollerFinish } from "./roller-material";
 import { createRoller } from "./roller-render";
 import { ImageRoller, RollerPreview } from "./ImageRoller";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
@@ -33,7 +34,7 @@ import { imageCoverHandles } from "./ImageCoverControls";
 import { topmostElementAtPoint } from "./canvas-hit-test";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 import {
-  getImageCover,
+  getImageCover, freeCoverFrame,
   imageCoverRectToScene,
   recallImageCover,
   initialImageCoverRect,
@@ -139,7 +140,7 @@ const CoverHit = memo(function CoverHit({
   );
 });
 
-export type CoverAction = { mixed: boolean; count: number; reveal: boolean; run: () => void };
+export type CoverAction = { edit?:{finish:RollerFinish; set:(value:RollerFinish)=>void}; mixed: boolean; count: number; reveal: boolean; run: () => void };
 function canClose(el: Element) {
   const d = el.customData;
   if (recallImageCover(el) || d?.role === "free-tab") return true;
@@ -272,11 +273,23 @@ export function CoverTool({
     return blocked;
   }
   const selected = Object.keys(state.selectedElementIds).length ? all.filter((el) => state.selectedElementIds[el.id]) : [];
+  const rollers = useRollerSelection(api, active && !armed);
   const current = active && !armed && picked ? coverFor(byId().get(picked)) : null;
   const show = new Set<string>(),
     hide = new Set<string>();
+  const editing = rollers.edited.length ? rollers.edited : rollers.scale ? [rollers.scale] : [];
+  const selection = editing.length ? all.filter((e) => editing.includes(e.id)) : current ? [current] : selected;
+  const mounted = selection.filter(
+    (e) => e.customData?.roller === 1 || rollerMasks.has(e.id) || recallImageCover(e)?.roller,
+  );
+  const single = rollers.palette && editing.length === 1 ? mounted[0] : undefined;
+  const finish = single
+    ? rollerFinish(
+        recallImageCover(single)?.finish ?? single.customData?.finish ?? rollerMasks.get(single.id)?.customData?.finish,
+      )
+    : undefined;
   if (active && !armed)
-    for (const el of current ? [current] : selected) {
+    for (const el of mounted.length ? mounted : selection) {
       const d = el.customData;
       const target =
         d?.imageId && d.role === "image-cover"
@@ -288,24 +301,36 @@ export function CoverTool({
       const closed = target.customData?.role === "image-cover" || getImageCover(all, target.id);
       (closed ? show : hide).add(target.id);
     }
-  const selectionKey = JSON.stringify([[...show], [...hide]]);
+  const partial = [...show].filter((id) => {
+    const mask = rollerMasks.get(id) ?? byId().get(id);
+    return mask?.customData?.roller === 1 && canClose(mask);
+  });
+  const selectionKey = JSON.stringify([[...show], [...hide], partial, current?.id, single?.id, finish]);
+  // The scene is external to React. Compare the toolbar with the committed
+  // selection even when an intermediate render was discarded.
+  const reported = useRef<{ api: typeof api; key: string; toggle: ToggleCanvasCover } | null>(null);
   useLayoutEffect(() => {
+    const previous = reported.current;
+    if (previous?.api === api && previous.key === selectionKey && previous.toggle === toggleCanvasCover) return;
+    reported.current = { api, key: selectionKey, toggle: toggleCanvasCover };
     if (!show.size && !hide.size) {
       report(null);
       return;
     }
-    const reveal = hide.size === 0;
+    const reveal = hide.size === 0 && (show.size === 1 || !partial.length);
     const ids = [...(reveal ? show : hide)];
     report({
+      edit: single && finish ? { finish, set: (value) => rollers.restyle(single.id, value) } : undefined,
       mixed: !!show.size && !!hide.size,
       count: show.size + hide.size,
       reveal,
       run: () => {
-        pick(null);
-        toggleCanvasCover(ids, { reveal });
+        if (current) pick(null);
+        rollers.closePalette();
+        toggleCanvasCover([...ids, ...(!reveal ? partial : [])], { reveal, reset: !reveal && partial.length > 0 });
       },
     });
-  }, [api, current?.id, selectionKey, report, toggleCanvasCover]);
+  });
   useLayoutEffect(() => {
     function clear(e: PointerEvent) {
       if (
@@ -383,7 +408,7 @@ export function CoverTool({
     };
     if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
     if (original) {
-      pick(original.customData?.freeFrame ? original.id : null);
+      pick(original.customData?.freeFrame && original.customData.roller!==1 ? original.id : null);
     }
   }
   function move(e: Pointer) {
@@ -438,24 +463,22 @@ export function CoverTool({
       gesture.current = null;
       return;
     }
-    const f = d.freeFrame,
+    const f = freeCoverFrame(cover)!,
       dx = pt.x - g.start.x,
       dy = pt.y - g.start.y;
     if (d.roller === 1) {
       const resized = { ...f };
-      if (!g.handle) {
-        resized.x += dx;
-        resized.y += dy;
-      } else {
-        const west = g.handle.includes("west"),
-          north = g.handle.includes("north");
-        resized.width = Math.max(20 / z, f.width + (west ? -dx : dx));
-        resized.height = Math.max(20 / z, f.height + (north ? -dy : dy));
-        if (west) resized.x += f.width - resized.width;
-        if (north) resized.y += f.height - resized.height;
-      }
+      if (!g.handle) return;
+      const west = g.handle.includes("west"),
+        north = g.handle.includes("north");
+      resized.width = Math.max(20 / z, f.width + (west ? -dx : dx));
+      resized.height = Math.max(20 / z, f.height + (north ? -dy : dy));
+      if (west) resized.x += f.width - resized.width;
+      if (north) resized.y += f.height - resized.height;
       g.last = newElementWith(cover, {
-        ...imageCoverRectToScene(resized, d.coverRect),
+        ...(d.role === "free-tab"
+          ? { x: resized.x + resized.width - 2, y: resized.y + resized.height / 2 - 2 }
+          : imageCoverRectToScene(resized, d.coverRect)),
         customData: { ...d, freeFrame: resized },
       });
       movingRollers.add(api);
@@ -538,16 +561,23 @@ export function CoverTool({
     focus(null);
   }
   const handleCoverKey = useEffectEvent((e: KeyboardEvent) => {
-    if (!active || (e.target instanceof HTMLElement && e.target.closest("input,textarea,[contenteditable=true]"))) return;
+    if (!active || (e.target instanceof HTMLElement && e.target.closest("input,textarea,[contenteditable=true]")))
+      return;
     if (e.key === "Escape") {
       cancel();
+      rollers.cancel();
+      rollers.clear();
       done();
       pick(null);
       return;
     }
     if (!gesture.current && ["Delete", "Backspace"].includes(e.key) && !armed) {
       const hover = root.current?.querySelector<HTMLElement>("[data-cover-id]:hover")?.dataset.coverId;
-      const el = current ?? (!selected.length && hover ? byId().get(hover) : null);
+      if (editing.length > 1) return;
+      const el =
+        (editing.length === 1 ? byId().get(editing[0]) : null) ??
+        current ??
+        (!selected.length && hover ? byId().get(hover) : null);
       if (el?.customData?.freeFrame) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -563,11 +593,17 @@ export function CoverTool({
     <div
       ref={root}
       className={"cover-input" + (armed ? " armed" : "")}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={cancel}
+      onPointerMove={(e) => {
+        if (!rollers.move(e)) move(e);
+      }}
+      onPointerUp={(e) => {
+        if (!rollers.end(e)) end(e);
+      }}
+      onPointerCancel={(e) => {
+        if (!rollers.end(e, true)) cancel();
+      }}
       onLostPointerCapture={(e) => {
-        if (gesture.current?.id === e.pointerId) cancel();
+        if (!rollers.end(e, true) && gesture.current?.id === e.pointerId) cancel();
       }}
       onPointerDown={(event) => {
         if (armed) {
@@ -575,6 +611,15 @@ export function CoverTool({
           return;
         }
         const node = event.target as HTMLElement;
+        const owner = node.closest<HTMLElement>("[data-roller-owner]")?.dataset.rollerOwner;
+        if (owner && (node.closest(".cover-face") || node.matches(".roller-shaft"))) {
+          const target = byId().get(owner);
+          if (target) {
+            pick(null);
+            rollers.begin(event, target);
+          }
+          return;
+        }
         const e = byId().get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
         if (!e) return;
         const handle = node.closest<HTMLElement>("[data-grip]")?.dataset.grip as ImageCoverHandle | undefined;
@@ -589,7 +634,9 @@ export function CoverTool({
         if (event.detail !== 0) return;
         const node = event.target as HTMLElement;
         const e = byId().get(node.closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
-        if (e && node.matches(".cover-face")) e.customData?.roller === 1 ? pick(e.id) : toggle(e);
+        if (!e || !node.matches(".cover-face")) return;
+        if (e.customData?.roller === 1) rollers.choose(e.customData.imageId ?? e.id, event.shiftKey);
+        else toggle(e);
       }}
       onContextMenu={(event) => {
         const e = byId().get((event.target as HTMLElement).closest<HTMLElement>(".cover-hit")?.dataset.coverId ?? "");
@@ -612,61 +659,39 @@ export function CoverTool({
       {all.map((e) => {
           const d = e.customData;
           const mem = recallImageCover(e);
-          if (d?.freeFrame && d.roller === 1) {
-            const open = d.role === "free-tab";
-            const frame = d.freeFrame;
+          const free = d?.freeFrame && d.roller === 1;
+          const mask = free ? (d.role === "free-tab" ? null : e) : rollerMasks.get(e.id);
+          if (free || mem?.roller || mask) {
+            const frame = free ? freeCoverFrame(e)! : e;
+            const kind = free ? " free" : state.selectedElementIds[e.id] ? " movable" : "";
             return (
               <Fragment key={e.id}>
-                {active && !armed && !open && (
+                {active && !armed && mask && (
                   <div
-                    className={"cover-hit free roller-area" + (current?.id === e.id ? " hot" : "")}
-                    data-cover-id={e.id}
-                    style={position(frame)}
+                    className={"cover-hit roller-area" + kind}
+                    data-roller-owner={e.id}
+                    data-cover-id={mask.id}
+                    style={position(mask)}
                   >
-                    <button
-                      className="cover-face"
-                      aria-label={t("Rollo auswählen")}
-                      style={{
-                        left: d.coverRect.x * 100 + "%",
-                        top: d.coverRect.y * 100 + "%",
-                        width: d.coverRect.width * 100 + "%",
-                        height: d.coverRect.height * 100 + "%",
-                      }}
-                    />
+                    <button className="cover-face" aria-label={t("Rollo auswählen")} />
                   </div>
                 )}
                 <ImageRoller
                   interactive={active && !armed}
                   api={api}
                   image={e}
-                  cover={open ? null : e}
-                  edge={d.coverEdge}
+                  cover={mask ?? null}
+                  edge={free ? d.coverEdge : mem?.edge ?? mask!.customData!.coverEdge}
                   style={position(frame)}
-                  finish={d.finish}
+                  finish={free ? d.finish : mem?.finish ?? mask?.customData?.finish}
                   toggle={toggleCanvasCover}
                 />
-                {current?.id === e.id && !open && (
+                {free && rollers.scale === e.id && (
                   <div className="cover-hit hot roller-corners" data-cover-id={e.id} style={position(frame)}>
                     <Grips cornersOnly />
                   </div>
                 )}
               </Fragment>
-            );
-          }
-          const mask = rollerMasks.get(e.id);
-          if (mem?.roller || mask) {
-            return (
-              <ImageRoller
-                interactive={active && !armed}
-                key={e.id}
-                api={api}
-                image={e}
-                cover={mask ?? null}
-                edge={mem?.edge ?? mask!.customData!.coverEdge}
-                style={position(e)}
-                finish={mem?.finish ?? mask?.customData?.finish}
-                toggle={toggleCanvasCover}
-              />
             );
           }
           if (!active || armed || d?.roller === 1) return null;

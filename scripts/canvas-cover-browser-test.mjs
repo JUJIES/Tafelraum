@@ -142,6 +142,8 @@ try {
   await page.mouse.move(area.x+110,area.y+110,{steps:5});
   await page.mouse.up();
   await expect.poll(async()=> (await face.boundingBox()).x).toBeCloseTo(area.x+30,0);
+  await expect(page.locator(".roller-corners")).toHaveCount(0);
+  await face.dblclick();
   const corner = await page.locator(".roller-corners .is-south-east").boundingBox();
   await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);
   await page.mouse.down();
@@ -395,6 +397,114 @@ try {
     await expect(covers).toHaveCount(0);
   }
   console.log("Rectangular roller on ellipse, diamond and text passed");
+  // Use real pointer events, including the canvas marquee around a plain neighbour.
+  const ownerId = await page.evaluate(async () => {
+    const { api } = window.clipFixture;
+    const { convertToExcalidrawElements } = await import("/@id/@excalidraw/excalidraw");
+    const elements = convertToExcalidrawElements(
+      [360, 1000].map((x) => ({
+        type: "rectangle",
+        x,
+        y: 280,
+        width: 220,
+        height: 180,
+        backgroundColor: "#ffcc00",
+        fillStyle: "solid",
+      })),
+    );
+    api.updateScene({
+      elements,
+      appState: { selectedElementIds: {}, selectedGroupIds: {}, scrollX: 0, scrollY: 0, zoom: { value: 1 } },
+    });
+    return elements[0].id;
+  });
+  const drag = async (x, y, dx, dy) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  const geometry = () =>
+    page.evaluate(() => {
+      const { api } = window.clipFixture;
+      return api.getSceneElements().map((e) => [e.x, e.y, !!api.getAppState().selectedElementIds[e.id]]);
+    });
+  const bound = page.locator(".roller-area:not(.free) .cover-face");
+  const free = page.locator(".roller-area.free .cover-face");
+  await coverButton.click();
+  const originPoint = await page.evaluate(async () => {
+    const { sceneCoordsToViewportCoords } = await import("/@id/@excalidraw/excalidraw");
+    return sceneCoordsToViewportCoords({ sceneX: 360, sceneY: 280 }, window.clipFixture.api.getAppState());
+  });
+  const { x: ox, y: oy } = originPoint;
+  await page.mouse.click(ox + 110, oy + 6);
+  await page.locator(".roller-pull").click();
+  await page.waitForFunction(() =>
+    window.clipFixture.api.getSceneElements().some((e) => e.customData?.coverRect?.height === 1),
+  );
+  await bound.click();
+  await expect(page.locator(".roller-options")).toBeVisible();
+  await expect(page.locator("[data-roller-picked]")).toHaveCount(1);
+  await page.getByRole("radio", { name: "Sand", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.clipFixture.api.getSceneElements().find((e) => e.customData?.roller)?.customData.finish.color,
+      ),
+    )
+    .toBe(3);
+  await drag(ox + 90, oy + 80, 40, 25);
+  assert.deepEqual((await geometry())[0], [360, 280, false]);
+  await bound.dblclick();
+  await expect(page.locator(".roller-options")).toHaveCount(0);
+  await expect.poll(async () => (await geometry())[0][2]).toBe(true);
+  await drag(ox + 90, oy + 80, 40, 25);
+  await expect.poll(async () => (await geometry())[0][0]).toBe(400);
+  await page.mouse.click(ox - 60, oy - 50);
+  await coverButton.click();
+  await drag(ox + 315, oy, 240, 165);
+  await bound.click();
+  await free.click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-roller-picked]")).toHaveCount(2);
+  await expect(coverButton).toContainText("2");
+  await press();
+  await expect(covers).toHaveCount(0);
+  await coverButton.click();
+  await expect(covers).toHaveCount(2);
+  await drag(ox - 60, oy - 60, 1000, 340);
+  await expect.poll(async () => (await geometry()).filter((e) => e[2]).length).toBe(4);
+  await expect(coverButton).toContainText("2");
+  const before = await geometry();
+  await drag(ox + 395, oy + 70, 45, 36);
+  await expect
+    .poll(async () => (await geometry()).map(([x, y]) => [x, y]))
+    .toEqual(before.map(([x, y]) => [x + 45, y + 36]));
+  await press();
+  await expect(covers).toHaveCount(0);
+  await press();
+  await expect(covers).toHaveCount(2);
+  await expect.poll(async () => (await free.boundingBox()).x).toBeCloseTo(ox + 360, 0);
+  await drag(ox + 145, oy + 140, -30, -20);
+  await expect
+    .poll(async () => (await geometry()).map(([x, y]) => [x, y]).sort())
+    .toEqual(before.map(([x, y]) => [x + 15, y + 16]).sort());
+  await expect.poll(async () => (await free.boundingBox()).x).toBeCloseTo(ox + 330, 0);
+  await page.mouse.click(ox - 60, oy - 50);
+  await free.dblclick();
+  await expect(page.locator(".roller-corners")).toHaveCount(1);
+  await expect(page.locator(".roller-options")).toHaveCount(0);
+  await bound.tap();
+  await bound.tap();
+  await expect.poll(async () => (await geometry())[0][2]).toBe(true);
+  await expect(page.locator(".roller-corners")).toHaveCount(0);
+  await expect(covers).toHaveCount(2);
+  await press();
+  await expect(covers).toHaveCount(1);
+  await expect(free).toBeVisible();
+  await press();
+  await expect(covers).toHaveCount(2);
+  await expect(page.locator('[data-roller-owner="' + ownerId + '"].roller-area')).toHaveCount(1);
+  console.log("Fabric, double-click, Shift, mixed marquee movement and repeated batch toggle passed");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

@@ -5,7 +5,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { t } from "../i18n";
 import { prepareBoundCover, prepareFreeCover, prepareReveal } from "./canvas-cover-changes";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
-import { imageCoverRectToScene, rollerRect, type ImageCoverEdge } from "./image-cover";
+import { imageCoverRectToScene, freeCoverFrame, rollerRect, type ImageCoverEdge } from "./image-cover";
 import { rig, pattern, createRoller, rollerSurfaces } from "./roller-render";
 import { rollerFinish, type RollerFinish } from "./roller-material";
 import { cordTravel, movingRollers, rollerAxis } from "./roller-motion";
@@ -81,7 +81,7 @@ export function ImageRoller({
   const animation = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const cord = useRef<ReturnType<typeof createCord> | null>(null);
-  const free = image.customData?.freeFrame;
+  const free = freeCoverFrame(image);
   const frame = free ?? image;
   const { hardware, turn, axle, span, across, horizontal } = rig(frame.width, frame.height, edge);
   const zoom = api.getAppState().zoom.value;
@@ -266,6 +266,7 @@ export function ImageRoller({
       inert={!interactive}
       style={style}
       data-edge={edge}
+      data-roller-owner={image.id}
       data-cover-id={cover?.id ?? image.id}
     >
       <div

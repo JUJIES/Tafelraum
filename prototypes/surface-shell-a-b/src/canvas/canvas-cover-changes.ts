@@ -5,7 +5,7 @@ import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry
 import { coverBundleGroupId, getImageCoverEdge, isCoverTarget, shapedCoverElement } from "./canvas-cover-scene";
 import { canvasCoverShapeForTarget, canvasCoverStrokeWidth, canvasCoverTargetMembers, isPlainCanvasCoverTarget } from "./canvas-cover-target";
 import {
-  forgetImageCover, getImageCover, imageCoverRectToScene, imageCoverRole,
+  forgetImageCover, freeCoverFrame, getImageCover, imageCoverRectToScene, imageCoverRole,
   initialImageCoverEdge, initialImageCoverRect, recallImageCover, rememberImageCover,
   type ImageCoverRect,
 } from "./image-cover";
@@ -19,11 +19,11 @@ export function prepareCoverReset(elements: Scene, cover: ExcalidrawElement): Co
   const data = cover.customData;
   if (!data) return null;
   const rect = data.freeFrame ? initialImageCoverRect : data.closedRect;
-  const base = data.freeFrame ?? elements.find((element) => element.id === data.imageId);
+  const base = freeCoverFrame(cover) ?? elements.find((element) => element.id === data.imageId);
   if (!base || !rect) return null;
   return (scene) => scene.map((element) => {
     if (element.id !== cover.id) return element;
-    if (!data.freeFrame && data.roller !== 1 && isShapedCoverTarget(base)) return shapedCoverElement(base, rect, element);
+    if ("type" in base && !data.freeFrame && data.roller !== 1 && isShapedCoverTarget(base)) return shapedCoverElement(base, rect, element);
     return newElementWith(element, {
       ...imageCoverRectToScene(base, rect),
       customData: { ...data, coverRect: rect },
@@ -50,7 +50,7 @@ export function prepareFreeCover(
       ...geometry,
       backgroundColor: color,
       strokeColor: data.roller === 1 ? "transparent" : color,
-      customData: { ...data, role: open ? "image-cover" : "free-tab" },
+      customData: { ...data, freeFrame:freeCoverFrame(element), role: open ? "image-cover" : "free-tab" },
     });
   });
 }

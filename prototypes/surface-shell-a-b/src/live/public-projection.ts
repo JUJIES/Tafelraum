@@ -11,7 +11,7 @@ import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidra
 import { createInteractiveMaterialSource, type LiveMaterialStateChange } from "../canvas/interactive-html-live";
 import { imageAnnotationGroupId } from "../canvas/image-annotation-selection";
 import { isErasableInk, withoutTemporaryEraserState } from "../canvas/eraser-policy";
-import { imageCoverBelongsTo, initialImageCoverRect } from "../canvas/image-cover";
+import { imageCoverBelongsTo, freeCoverFrame, initialImageCoverRect } from "../canvas/image-cover";
 import { restorePenProfile } from "../canvas/pen-stroke";
 import { LIMITS, parseViewport, sanitizeElement, type CoverTransition, type JsonValue, type PublicElement } from "../../../../shared/live-canvas/protocol";
 import {
@@ -100,6 +100,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       if (material) {
         plan.elements = plan.elements.flatMap((element): ExcalidrawElement[] => {
           if (!free(element) || element.type !== "rectangle") return [element];
+          if (element.customData?.roller===1) element={...element,customData:{...element.customData,freeFrame:freeCoverFrame(element)}};
           const { empty, ...geometry } = freeCoverIntersection(element, material);
           if (empty) return [];
           if (!material.angle && !element.angle) {

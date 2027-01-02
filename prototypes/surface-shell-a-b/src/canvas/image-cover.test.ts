@@ -4,6 +4,7 @@ import {
   constrainImageCoverRect,
   constrainImageCoverGeometry,
   forgetImageCover,
+  freeCoverFrame,
   imageCoverRectToScene,
   imagePointToNormalized,
   indexImageCover,
@@ -226,5 +227,20 @@ test("rollers keep their mounted edge on rotated images and when reopened from J
     assert.equal(recallImageCover(saved)?.edge, edge);
     saved.customData.tafelraumImageCoverMemory.roller = 2;
     assert.equal(recallImageCover(saved)?.roller, undefined);
+  }
+});
+
+test("native selection moves and scales a partly rolled free sheet without losing its mounting edge", () => {
+  for (const edge of ["left","right","top","bottom"] as const) {
+    const frame = { x: 804, y: -11, width: 312, height: 118, angle: -0.65 };
+    const rect = rollerRect(edge, 0.35);
+    const mask = imageCoverRectToScene(frame, rect);
+    const actual = freeCoverFrame({...mask, customData: {
+      role: "image-cover", roller: 1, coverRect: rect, freeFrame: image,
+    }});
+    assert.ok(actual);
+    for(const key of Object.keys(frame) as (keyof ImageGeometry)[]) {
+      assert.ok(Math.abs(frame[key] - actual[key]) < 1e-8, edge+" "+key);
+    }
   }
 });

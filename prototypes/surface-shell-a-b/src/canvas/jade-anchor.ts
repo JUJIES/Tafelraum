@@ -1,3 +1,4 @@
+import { freeCoverFrame } from "./image-cover.ts";
 import { rollerFinish } from "./roller-material.ts";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { coverPolygonBounds } from "./cover-sweep-geometry.ts";
@@ -7,7 +8,7 @@ export function jadeAnchor(
   knownTarget?: ExcalidrawElement,
   materialView = false,
 ) {
-  const target = e.customData!.freeFrame ?? knownTarget ?? scene.find((t) => t.id === e.customData!.imageId);
+  const target = (materialView ? e.customData!.freeFrame : freeCoverFrame(e)) ?? knownTarget ?? scene.find((t) => t.id === e.customData!.imageId);
   const poly = e.type === "line" ? coverPolygonBounds(e.points) : null;
   const dx = target ? target.x + target.width / 2 - e.x - (poly?.x ?? 0) - e.width / 2 : 0;
   const dy = target ? target.y + target.height / 2 - e.y - (poly?.y ?? 0) - e.height / 2 : 0;

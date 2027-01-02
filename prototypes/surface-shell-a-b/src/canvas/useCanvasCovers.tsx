@@ -92,6 +92,11 @@ export function useCanvasCovers(
         if (!isCoverTarget(image)) continue;
         if (isYouTubeMaterialElement(image)) setActiveYouTubePlayerId(null);
         const existingCover = getImageCover(elements, image.id);
+        if (reset && existingCover?.customData?.roller === 1) {
+          const change = prepareCoverReset(elements, existingCover);
+          if (change) changes.push(change);
+          continue;
+        }
         if (discard && !existingCover) {
           if (recallImageCover(image))
             changes.push((scene) =>
