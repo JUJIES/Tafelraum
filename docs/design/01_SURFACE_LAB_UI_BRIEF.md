@@ -258,7 +258,7 @@ Ohne Auswahl aktiviert die Aktion den Augencursor. Bei Bildern, PDF-Seiten, HTML
 
 Raum und Vorschau zeigen bei ausgezogener Bahn den Stoff, die Walze und die Abschlussleiste. Die Schnur, das elastische Nachgeben und die Bedienelemente bleiben im Lehrerfenster. Bei `Material zeigen` bleibt der überlappende Teil jeder freien Abdeckung sichtbar. Die freie Abdeckung bleibt auf der Tafel verankert.
 
-Freies Ziehen zeigt eine halbtransparente Vorschau und erzeugt ein ausgefahrenes Rollo, auch über mehreren Materialien. Die längere Zugachse bestimmt die Richtung. Die Walze sitzt an der Startseite. Ein freies Rollo lässt sich am Stoff oder an der Walze verschieben.
+Freies Ziehen zeigt eine halbtransparente Vorschau und erzeugt ein ausgefahrenes Rollo, auch über mehreren Materialien. Die längere Zugachse bestimmt die Richtung. Die Walze sitzt an der Startseite. Ein freies Rollo lässt sich am Stoff oder an der Walze verschieben. Auch eingerollt folgt es einer gemeinsamen Objektauswahl. Eine neue Aktion schließt das automatische Aufrollen oder Ausfahren zuerst als eigenen Rückgängig-Schritt ab.
 
 Stift und Textmarker stoppen an der ersten Kante von Stoff, Walze oder Abschlussleiste. Wer auf dem Rollo ansetzt, erzeugt keinen Strich. Auf der anderen Seite muss man neu ansetzen. Das gilt auch für schnelle Bewegungen, gedrehte Rollos und die Raumansicht.
 

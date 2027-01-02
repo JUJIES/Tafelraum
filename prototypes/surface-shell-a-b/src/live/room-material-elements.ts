@@ -1,6 +1,6 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { imageAnnotationGroupId } from "../canvas/image-annotation-selection.ts";
-import { imageCoverBelongsTo } from "../canvas/image-cover.ts";
+import { imageCoverTarget } from "../canvas/image-cover.ts";
 
 export const isFreeCover = (e: ExcalidrawElement) => e.customData?.role === "image-cover" && !!e.customData.freeFrame;
 
@@ -9,6 +9,11 @@ export const isFreeCover = (e: ExcalidrawElement) => e.customData?.role === "ima
 export function roomMaterialElements(source: readonly ExcalidrawElement[], materialId?: string) {
   if (!materialId) return source;
   const groupId = imageAnnotationGroupId(materialId);
-  return source.filter(e => e.id === materialId || isFreeCover(e)
-    || e.groupIds.includes(groupId) || imageCoverBelongsTo(e, materialId));
+  // A note owns its roller even when the note itself belongs to a page.
+  const owners = new Set([materialId]);
+  for (const e of source) if (!e.isDeleted && e.groupIds.includes(groupId)) owners.add(e.id);
+  return source.filter(e => {
+    const target = imageCoverTarget(e);
+    return owners.has(e.id) || isFreeCover(e) || (target !== undefined && owners.has(target));
+  });
 }

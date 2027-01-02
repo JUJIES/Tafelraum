@@ -29,3 +29,12 @@ test("opening removes old closed, free and retracted sheets without deleting own
   assert.deepEqual(withoutRetiredCovers(scene), scene);
   assert.equal(old[0].groupIds.length, 3);
 });
+
+test("old retracted rollers keep their mount instead of the last partial endpoint", () => {
+  const tab = {groupIds:[], x:123, y:234, customData:{role:"free-tab", roller:1, coverRect:initialImageCoverRect,
+    freeFrame:{x:50,y:60,width:200,height:100,angle:0}}};
+  const [restored] = withoutRetiredCovers([tab]);
+  assert.deepEqual([restored.x,restored.y],[248,108]);
+  assert.ok(!("coverRect" in restored.customData));
+  assert.deepEqual(withoutRetiredCovers([restored]),[restored]);
+});

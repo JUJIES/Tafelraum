@@ -10,7 +10,7 @@ import { createPenSampler, createStrokeSampler, samplePenPoint, sampleStrokePoin
 import { panelTransitions } from "../panel-motion";
 import { penDiameter, penGeometry } from "./pen-stroke";
 import { markerElement, penElement } from "./ink-elements";
-import { rollerInkLimit, rollerShields, type ProjectedRollers } from "./roller-ink";
+import { rollerInkLimit, rollerShields, type Shield } from "./roller-ink";
 import { inkExitFraction, materialContainsPoint, type InkBounds } from "./material-annotation-targets";
 import type { CanvasTool } from "./canvas-port";
 
@@ -98,7 +98,7 @@ export function useInkInput(
   },
   resolveStartColor?: (event: ReactPointerEvent<HTMLDivElement>, color: string) => string,
   bounds?: InkBounds,
-  projected?: ProjectedRollers,
+  roomShields?: () => Shield[],
 ) {
   const enabled = tool !== null;
   const onExternalCommit = external?.commit;
@@ -334,7 +334,7 @@ export function useInkInput(
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
     const width = tool === "pen" ? penDiameter(strokeWidth) : markerWidth(strokeWidth);
     const zoom = api.getAppState().zoom.value;
-    const shields = rollerShields(api.getSceneElements(), projected);
+    const shields = roomShields?.() ?? rollerShields(api.getSceneElements(), undefined, true, interactiveHtmlScrollOffsets?.current);
     const contactWidth = tool === "marker" ? markerContactWidth(width) : width;
     if (rollerInkLimit(shields, [point.x,point.y], point, contactWidth) === 0) return true;
     const sampler = tool === "pen"
@@ -356,7 +356,7 @@ export function useInkInput(
     if (!onExternalCommit) api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();
     return true;
-  }, [api, color, enabled, finish, tool, onExternalCommit, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds, projected]);
+  }, [api, color, enabled, finish, tool, onExternalCommit, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds, roomShields, interactiveHtmlScrollOffsets]);
 
   const finishInkBeforeToolChange = useCallback((nextTool: CanvasTool) => {
     if (gesture.current && gesture.current.kind !== nextTool) finish();

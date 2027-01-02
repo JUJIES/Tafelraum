@@ -451,6 +451,10 @@ try {
   await expect(page.locator(".roller-notice")).toContainText("zu klein");
   await page.mouse.move(member.x+10,member.y);
   await expect(page.locator('.image-roller.preview[data-edge="right"]')).toHaveCount(1);
+  const previewBody = await page.locator(".image-roller.preview .roller-body").elementHandle();
+  await page.mouse.move(member.x+10,member.y+9,{steps:9});
+  await page.mouse.move(member.x+10,member.y,{steps:9});
+  assert.ok(await previewBody.evaluate(el=>el.isConnected),"same group keeps the preview subtree");
   await page.mouse.click(member.x+10,member.y);
   await page.locator(".roller-pull").click();
   await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>e.customData?.coverRect?.width===1));
@@ -494,7 +498,12 @@ try {
   const drag = async (x, y, dx, dy) => {
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + dx, y + dy, { steps: 8 });
+    // Send real, frame-paced samples. WebKit can deliver all eight synthetic
+    // moves in one tick, of which the native marquee handles only the first.
+    for (let step=1; step<=8; step++) {
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      await page.mouse.move(x+dx*step/8, y+dy*step/8);
+    }
     await page.mouse.up();
   };
   const geometry = () =>
@@ -536,12 +545,48 @@ try {
   await page.mouse.click(ox - 60, oy - 50);
   await coverButton.click();
   await drag(ox + 315, oy, 240, 165);
+  const pullBound = page.locator(`.image-roller[data-roller-owner="${ownerId}"] .roller-pull`);
+  await pullBound.click();
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>
+    e.customData?.imageId && e.customData?.coverRect?.height < 1));
+  await page.evaluate(()=>window.clipFixture.port.undo());
+  await expect(bound).toBeVisible();
+  await expect(free).toBeVisible();
+  await page.evaluate(()=>window.clipFixture.port.redo());
+  await expect(bound).toHaveCount(0);
+  await expect(free).toBeVisible();
+  await pullBound.click();
+  await page.mouse.click(ox+750,oy+80);
+  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().some(e=>
+    e.customData?.imageId && e.customData?.coverRect?.height === 1));
+  assert.equal((await geometry())[1][2],true,"finishing the grip keeps the next selection");
+  await page.mouse.click(ox-60,oy-50);
+
   await bound.click();
   await free.click({ modifiers: ["Shift"] });
   await expect(page.locator("[data-roller-picked]")).toHaveCount(2);
   await expect(coverButton).toContainText("2");
   await press();
   await expect(covers).toHaveCount(0);
+  const tabId=await page.evaluate(()=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.role==="free-tab").id);
+  const tab=page.locator(`.image-roller[data-roller-owner="${tabId}"]`);
+  const originalTab=await tab.boundingBox();
+  await drag(ox-60,oy-60,1000,340);
+  // Native selection drags may coalesce pointer samples. The visible shaft
+  // must track the actual neighbour and the native tab by exactly the same delta.
+  await expect.poll(async()=> (await geometry()).filter(e=>e[2]).length).toBe(3);
+  const previous = await geometry();
+  await drag(ox+750,oy+80,40,25);
+  await expect.poll(async()=> (await geometry())[1][0]).toBeGreaterThan(previous[1][0]);
+  const moved = await geometry();
+  const dx = moved[1][0] - previous[1][0], dy = moved[1][1] - previous[1][1];
+  assert.ok(dy>0);
+  assert.deepEqual(moved.map(([x,y])=>[x,y]),previous.map(([x,y])=>[x+dx,y+dy]));
+  await expect.poll(async()=> (await tab.boundingBox()).x).toBeCloseTo(originalTab.x+dx,0);
+  await expect.poll(async()=> (await tab.boundingBox()).y).toBeCloseTo(originalTab.y+dy,0);
+  await page.evaluate(()=>window.clipFixture.port.undo());
+  await expect.poll(async()=> (await tab.boundingBox()).x).toBeCloseTo(originalTab.x,0);
+  await drag(ox-60,oy-60,1000,340);
   await coverButton.click();
   await expect(covers).toHaveCount(2);
   await drag(ox - 60, oy - 60, 1000, 340);
@@ -641,16 +686,21 @@ try {
     await checkShape();
     console.log(placement,"roller blocks pen, marker and erasure; visible ink remains erasable");
   }
-  // Drive a full class set through the real toolbar and inspect native frames.
+  // Drive a mixed class set through the actual toolbar with Room open.
   await button("Auswahl").click();
   await page.evaluate(async()=>{
     const {api}=window.clipFixture;
     const {convertToExcalidrawElements}=await import("/@id/@excalidraw/excalidraw");
+    const {penGeometry}=await import("/src/canvas/pen-stroke.ts");
+    const {penElement}=await import("/src/canvas/ink-elements.ts");
     const items=convertToExcalidrawElements(Array.from({length:16},(_,i)=>({
-      type:"rectangle",x:200+i%4*240,y:160+Math.floor(i/4)*165,width:165,height:90,
+      type:["rectangle","diamond","ellipse"][(i+Math.floor(i/4))%3],
+      x:200+i%4*240,y:160+Math.floor(i/4)*165,width:140+i*4,height:80+i%5*7,
       backgroundColor:"#ecb567",fillStyle:"solid",
     })));
-    api.updateScene({elements:items,appState:{selectedElementIds:Object.fromEntries(items.map(e=>[e.id,true])),selectedGroupIds:{}}});
+    const strokes=Array.from({length:120},(_,i)=>penElement("#407080",2,penGeometry(
+      Array.from({length:100},(_,j)=>[200+i%10*115+j,110+Math.floor(i/10)*63+8*Math.sin(.1*j+i)]))));
+    api.updateScene({elements:[...strokes,...items],appState:{selectedElementIds:Object.fromEntries(items.map(e=>[e.id,true])),selectedGroupIds:{}}});
     const fractions=[];
     const off=api.onChange(elements=>{
       const masks=elements.filter(e=>!e.isDeleted&&e.customData?.roller===1);
@@ -658,21 +708,84 @@ try {
     });
     window.stopSamples=()=>{off();return fractions;};
   });
+  const popup=page.waitForEvent("popup");
+  await page.evaluate(()=>{const {room}=window.clipFixture;room.setCanvas();return room.start();});
+  const room=await popup;
+  room.on("pageerror",err=>errors.push(err.message));
+  const remote=room.locator(".roller-layer .roller-cloth");
+  await room.locator(".roller-layer").waitFor({state:"attached"});
   await expect(coverButton).toContainText("16");
-  await press();
-  await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.coverRect?.height===1).length===16);
-  await expect(covers).toHaveCount(16);
+  const heights=target=>target.locator(".roller-hem").evaluateAll(nodes=>nodes.map(el=>Math.round(new DOMMatrix(el.style.transform).m42)).sort((a,b)=>a-b));
+  const track=target=>target.evaluate(()=>{
+    const trace=[];
+    let frame;
+    function tick(t){
+      const rail=document.querySelector(".roller-cloth .roller-hem");
+      const y=rail?.style.transform;
+      if(y!==trace.at(-1)?.y)trace.push({t,y});
+      frame=requestAnimationFrame(tick);
+    }
+    frame=requestAnimationFrame(tick);
+    window.stopTracking=()=>{cancelAnimationFrame(frame);return trace;};
+  });
+  const finish=target=>target.evaluate(()=>window.stopTracking());
+  const updates=[];
+  for(let pass=0;pass<3;pass++){
+    await Promise.all([track(page),track(room)]);
+    await press();
+    await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.coverRect?.height===1).length===16);
+    await expect(covers).toHaveCount(16);
+    const final=await heights(covers);
+    await expect.poll(()=>heights(remote),{timeout:10000}).toEqual(final);
+    const traces=await Promise.all([finish(page),finish(room)]);
+    const positions=traces.map(t=>t.filter(f=>f.y).length);
+    updates.push(positions[1]);
+    console.log("Mixed board, distinct rail positions on teacher / Room",positions);
+    await press();
+    await expect(covers).toHaveCount(0);
+    await expect(remote).toHaveCount(0);
+    await expect(page.locator(".roller-open")).toHaveCount(16);
+  }
+  assert.ok(updates.some(n=>n>1),"Room must show motion, not only the endpoint");
   const samples=await page.evaluate(()=>window.stopSamples());
   assert.ok(samples.some(frame=>frame[0]>0&&frame[0]<1));
   assert.ok(samples.every(frame=>frame.every(f=>f===frame[0])));
-  await press();
-  await expect(covers).toHaveCount(0);
-  await expect(page.locator(".roller-open")).toHaveCount(16);
   await page.evaluate(()=>window.clipFixture.port.undo());
   await expect(covers).toHaveCount(16);
+  await expect(remote).toHaveCount(16);
   await page.evaluate(()=>window.clipFixture.port.redo());
   await expect(covers).toHaveCount(0);
-  console.log("16 simultaneous rollers, synchronous travel and one undo/redo passed");
+  await expect(remote).toHaveCount(0);
+  assert.equal(await page.evaluate(()=>window.clipFixture.api.getSceneElements().filter(e=>e.type==="freedraw").length),120);
+  console.log("16 varied rollers, 120 strokes, Room sync and one undo/redo passed");
+  // The text editor reveals the complete original, even for a partial mask.
+  await button("Lange Textbox").click();
+  await page.evaluate(()=>{
+    const {api}=window.clipFixture;
+    const template=api.getSceneElements().find(e=>e.type==="text");
+    const note={...template,x:400,y:310,width:350,height:54,fontSize:40,lineHeight:1.35,
+      text:"Antwort 123",originalText:"Antwort 123",customData:{},groupIds:[]};
+    api.updateScene({elements:[note],appState:{selectedElementIds:{[note.id]:true},selectedGroupIds:{}}});
+  });
+  await expect(coverButton).toHaveAccessibleName("Abdecken");
+  await coverButton.click();
+  await expect(remote).toHaveCount(1);
+  await expect.poll(()=>heights(remote)).toEqual([54]);
+  const b=await remote.boundingBox();
+  const x=b.x+b.width/3,y=b.y+b.height/2;
+  const dialog=room.getByRole("dialog");
+  await room.mouse.dblclick(x,y);
+  await room.touchscreen.tap(x,y);
+  await room.touchscreen.tap(x,y);
+  await expect(dialog).toHaveCount(0);
+  await coverButton.click();
+  await expect(remote).toHaveCount(0);
+  await room.mouse.dblclick(x,y);
+  await expect(dialog.getByRole("textbox")).toHaveValue("Antwort 123");
+  await coverButton.click();
+  await expect(remote).toHaveCount(1);
+  await expect(dialog).toHaveCount(0);
+  console.log("Room protects closed notes, visible notes remain editable");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

@@ -244,3 +244,12 @@ test("native selection moves and scales a partly rolled free sheet without losin
     }
   }
 });
+
+test("native moves, undo and reload of a retracted free roller use the tab centre", () => {
+  const frame = {x: 675, y: 280, width: 240, height: 165, angle: 0};
+  const tab = {x:913, y:360.5, width:4, height:4, angle:0,
+    customData:{role:"free-tab", roller:1, freeFrame:frame}};
+  const moved = JSON.parse(JSON.stringify({...tab,x:953,y:385.5}));
+  assert.deepEqual(freeCoverFrame(moved), {...frame,x:715,y:305});
+  assert.deepEqual(freeCoverFrame(tab),frame);
+});

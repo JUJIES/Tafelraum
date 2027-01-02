@@ -3,6 +3,10 @@ import type { ImageCoverEdge } from "./image-cover.ts";
 // Only the moving teacher canvas gets the shorter Room sampling interval.
 export const movingRollers = new WeakSet<object>();
 
+// Single pulls and batch commands share one interruptible animation per board.
+// Finish the current history entry before another input or a programmatic undo.
+export const rollerAnimations = new WeakMap<object, { finish(): void; stop(): void }>();
+
 export function freeRollerEdge(dx: number, dy: number): ImageCoverEdge {
   if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "left" : "right";
   return dy > 0 ? "top" : "bottom";

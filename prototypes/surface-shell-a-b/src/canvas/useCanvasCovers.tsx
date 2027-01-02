@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
@@ -24,7 +24,7 @@ import {
 } from "./image-cover";
 import { isCoverTarget } from "./canvas-cover-scene";
 import { rollerFrame, rollerGroups } from "./roller-groups";
-import { movingRollers, rollerProgress } from "./roller-motion";
+import { rollerAnimations, movingRollers, rollerProgress } from "./roller-motion";
 import type { RollerFinish } from "./roller-material";
 
 type CoverOptions = { discard?: boolean; reveal?: boolean; reset?: boolean; finish?: RollerFinish };
@@ -119,16 +119,17 @@ function batchMotion(
 }
 
 export function useCanvasCovers(api: ExcalidrawImperativeAPI | null, setActiveYouTubePlayerId: (id: null) => void) {
-  const motion = useRef<ReturnType<typeof batchMotion>>(undefined);
-  const settle = useCallback(() => motion.current?.finish(), []);
+  const settle = useCallback(() => { if (api) rollerAnimations.get(api)?.finish(); }, [api]);
   const isCoverDragging = useCallback(() => !!api && movingRollers.has(api), [api]);
   useLayoutEffect(() => {
     window.addEventListener("pointerdown", settle, true);
     window.addEventListener("keydown", settle, true);
     window.addEventListener("blur", settle);
     return () => {
-      motion.current?.stop();
-      motion.current = undefined;
+      if (api) {
+        rollerAnimations.get(api)?.stop();
+        rollerAnimations.delete(api);
+      }
       window.removeEventListener("pointerdown", settle, true);
       window.removeEventListener("keydown", settle, true);
       window.removeEventListener("blur", settle);
@@ -151,7 +152,7 @@ export function useCanvasCovers(api: ExcalidrawImperativeAPI | null, setActiveYo
           continue;
         }
         if (image.customData?.freeFrame) {
-          if (!batch || discard || !!existing === reveal) changes.push(prepareFreeCover(image, { discard, reset }));
+          if (!batch || discard || !!existing === reveal) changes.push(prepareFreeCover(image, { discard }));
           continue;
         }
         if (!isCoverTarget(image)) continue;
@@ -171,7 +172,7 @@ export function useCanvasCovers(api: ExcalidrawImperativeAPI | null, setActiveYo
         changes.reduce<readonly Element[]>((scene, apply) => apply(scene), elements),
       ).elements;
       const commit = (before: Element[] = [], scene: readonly Element[] = next) => {
-        motion.current = undefined;
+        rollerAnimations.delete(api);
         const selected = api.getAppState().selectedElementIds;
         const selectionMoved = batch && !request.some((id) => selected[id]) && Object.values(selected).some(Boolean);
         const appState = selectionMoved
@@ -180,11 +181,12 @@ export function useCanvasCovers(api: ExcalidrawImperativeAPI | null, setActiveYo
         if (before.length) commitCanvasGesture(api, before, scene, appState);
         else api.updateScene({ appState, elements: next, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
       };
-      if (batch && !discard && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-        motion.current = batchMotion(api, elements, next, commit);
-      if (!motion.current) commit();
+      const motion = batch && !discard && !matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? batchMotion(api, elements, next, commit) : undefined;
+      if (motion) rollerAnimations.set(api, motion);
+      else commit();
     },
     [api, settle, setActiveYouTubePlayerId],
   );
-  return { toggleCanvasCover, isCoverDragging };
+  return { toggleCanvasCover, isCoverDragging, finishRollerMotion: settle };
 }

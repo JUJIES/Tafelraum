@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2027-01-02 · Roller interaction and Room projection
+
+A moving roller finishes before a new gesture or history command. A retracted
+free roller follows its native tab even during a mixed selection move.
+Room keeps covers attached to notes in material view and blocks opening even
+partly hidden notes. Docking a covered YouTube player would reveal it, so
+check the free cloth intersection too. Keep rendering and ink protection in
+sync with HTML scrolling. Stress coverage uses mixed widths, 120 native
+strokes and a second window. Check intermediate motion as well as end poses.
+
 ## 2027-01-02 · Roller-only covers and lesson connectors
 
 Retire all previous Jade masks, free tabs and their stored memories when a

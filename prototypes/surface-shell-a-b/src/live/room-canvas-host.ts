@@ -1,4 +1,5 @@
-import { roomMaterialElements } from "./room-material-elements.ts";
+import { freeCoverIntersection } from "../canvas/canvas-cover-geometry.ts";
+import { isFreeCover, roomMaterialElements } from "./room-material-elements.ts";
 import { annotationScrollProjection } from "../canvas/annotation-move.ts";
 import { movingRollers } from "../canvas/roller-motion.ts";
 import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
@@ -8,7 +9,7 @@ import { canvasBackgrounds } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
-import { coveredInk, rollerShields } from "../canvas/roller-ink.ts";
+import { coveredInk, rollerShields, overlapsRoller } from "../canvas/roller-ink.ts";
 import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
@@ -116,6 +117,7 @@ export class RoomCanvasHost {
   private sceneTracker = new SceneChangeTracker();
   private lastFiles: Map<string,{version?:number;dataURL:string}> | null = null;
   private inspectionTimer:ReturnType<typeof setTimeout>|undefined;
+  private rollerFrameId:number|undefined;
   private cameraInspection=false;
   private lastInspectionAt:number|null=null;
   private markerDraft?:ExcalidrawElement;
@@ -739,29 +741,30 @@ export class RoomCanvasHost {
             throw new Error('Der gezeigte Ausschnitt hat sich geändert.');
           const visible=new Map(this.roomObjects.map(object=>[object.id,object]));
           const source=withoutTemporaryEraserState(api.getSceneElementsIncludingDeleted());
-          const shields=command.action==="erase"
-            ?rollerShields(roomMaterialElements(source,target.kind==="material"?target.id:undefined),undefined,false):[];
           const htmlIds=new Set(this.roomObjects.map(object=>object.sourceId));
           const scrollOffsets=new Map((command.htmlScroll??[]).map(entry=>{
             if(!htmlIds.has(entry.materialId)||!source.some(element=>element.id===entry.materialId&&element.customData?.materialKind==='interactive-html'))
               throw new Error('Das Arbeitsblatt ist nicht mehr sichtbar.');
             return [entry.materialId,entry.offset] as const;
           }));
+          const shields=rollerShields(roomMaterialElements(source,target.kind==="material"?target.id:undefined),undefined,false,scrollOffsets);
           const changes=command.objects.flatMap(({id,version})=>{
             const projected=visible.get(id);
             const original=projected&&source.find(element=>element.id===projected.sourceId&&!element.isDeleted);
             if(!projected||!original||original.version!==version||projected.version!==version)
               throw new Error('Das Objekt wurde inzwischen verändert. Bitte erneut auswählen.');
+            const delta=shields.length&&projected.annotation?.materialId
+              ?annotationScrollProjection(original,source,scrollOffsets).translation:null;
+            const displayed=delta?{...original,x:original.x+delta.x,y:original.y+delta.y}:original;
+            if(original.type==='text'&&overlapsRoller(shields,displayed))
+              throw new Error('Diese Textnotiz kann nicht bearbeitet werden.');
             if(command.action==='text'){
               if(original.type!=='text'||original.containerId||original.locked||!projected.textContent)
                 throw new Error('Diese Textnotiz kann nicht bearbeitet werden.');
               return [{original,updated:newElementWith(original,editedTextNote(original,command.text!))}];
             }
             if(command.action==='erase'){
-              const delta=shields.length&&projected.annotation?.materialId
-                ?annotationScrollProjection(original,source,scrollOffsets).translation:null;
-              const ink=delta?{...original,x:original.x+delta.x,y:original.y+delta.y}:original;
-              if(!projected.erasable||!isErasableInk(original)||coveredInk(shields,ink))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
+              if(!projected.erasable||!isErasableInk(original)||coveredInk(shields,displayed))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
               return [{original,updated:newElementWith(original,{isDeleted:true})}];
             }
             const targets=source.filter(element=>!isMaterialAnnotationTarget(element)||htmlIds.has(element.id));
@@ -803,14 +806,14 @@ export class RoomCanvasHost {
           }
           if(pending.marker===null)throw new Error('Der Strich konnte nicht übernommen werden.');
           const element=roomInkElement(command,pending.marker==='fallback'?undefined:pending.marker);
-          if(coveredInk(rollerShields(roomMaterialElements(source,material?.id),undefined,false),element))
-            throw new Error('Der Strich liegt unter einem Rollo.');
           const scrollOffsets=new Map<string,{x:number;y:number}>();
           if(material?.customData?.materialKind==='interactive-html')
             scrollOffsets.set(material.id,getInteractiveHtmlScroll(material.id));
           // Attachment resolves the actual owner against the canonical scene.
           // Only that owner's entry can become the persisted scroll anchor.
           if(command.htmlScroll)scrollOffsets.set(command.htmlScroll.materialId,command.htmlScroll.offset);
+          if(coveredInk(rollerShields(roomMaterialElements(source,material?.id),undefined,false,scrollOffsets),element))
+            throw new Error('Der Strich liegt unter einem Rollo.');
           const next=attachNewAnnotationsToCanvasTargets([...source,element],new Set([element.id]),scrollOffsets).elements;
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.record(next.find(candidate=>candidate.id===element.id)!);
@@ -1039,6 +1042,8 @@ export class RoomCanvasHost {
   }
 
   private cancelInspection() {
+    if(this.rollerFrameId!==undefined)cancelAnimationFrame(this.rollerFrameId);
+    this.rollerFrameId=undefined;
     clearTimeout(this.inspectionTimer);
     this.inspectionTimer=undefined;
     this.cameraInspection=false;
@@ -1050,6 +1055,23 @@ export class RoomCanvasHost {
     // file bytes periodically, including after the final pan. An edit always
     // preempts a deferred check and a camera cannot delay a scheduled edit.
     const defer=cameraOnly && this.lastFiles!==null && !hasActiveCanvasEdit(this.api.getAppState());
+    // Coalesce a moving rail into one inspection per paint. Two chained
+    // timers can defer moving geometry beyond the next scene revision.
+    if(!defer && movingRollers.has(this.api) && !document.hidden){
+      if(this.rollerFrameId!==undefined)return;
+      this.cancelInspection();
+      this.rollerFrameId=requestAnimationFrame(()=>{
+        this.rollerFrameId=undefined;
+        this.lastInspectionAt=Date.now();
+        this.inspectChanged(0);
+        if(this.dirty){
+          clearTimeout(this.timer);
+          this.timer=undefined;
+          void this.publish();
+        }
+      });
+      return;
+    }
     if(this.inspectionTimer!==undefined){
       if(!this.cameraInspection||defer)return;
       this.cancelInspection();
@@ -1229,7 +1251,9 @@ export class RoomCanvasHost {
         &&(target.kind!=='canvas'||currentMedia?.kind==='youtube'));
       // A docked YouTube embed must stay visible. Do not reveal an intentional
       // cover just to move the player into the dock.
-      const canShowMedia=currentMedia&&!(outsideTarget&&currentMedia.kind==='youtube'&&currentMedia.cover);
+      const hiddenDock=outsideTarget&&currentMedia?.kind==='youtube'&&
+        (currentMedia.cover||elements.some(e=>!e.isDeleted&&isFreeCover(e)&&!freeCoverIntersection(e,currentMedia).empty));
+      const canShowMedia=currentMedia&&!hiddenDock;
       const media=canShowMedia?{...currentMedia,attempt:this.mediaAttempt,outsideTarget}:null;
       this.selectMedia(media?.id??null);
       if(selected && ['audio','video','youtube'].includes(String(selected.customData?.materialKind)) && media?.id!==selected.id)

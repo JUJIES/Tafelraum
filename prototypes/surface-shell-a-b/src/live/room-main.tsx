@@ -17,6 +17,9 @@ import { ColoredPencilIcon } from '../icons/ColoredPencilIcon';
 import { ToolInkOptions, markerColors, penColors, type ToolColorId } from '../ToolInkOptions';
 import { defaultToolStrokeSizeId, toolStrokeWidth, type ToolStrokeSizeId } from '../canvas/tool-stroke-widths';
 import { FluentHighlighterIcon, FluentToolbarIcon } from '../icons/FluentToolbarIcon';
+import { overlapsRoller, rollerShields } from "../canvas/roller-ink";
+import { getInteractiveHtmlAnnotationScrollTranslation, normalizeInteractiveHtmlContentZoom } from "../canvas/interactive-html-embed";
+import { htmlPageProjection } from "../canvas/interactive-html-pages";
 import type { RollerScene } from './public-projection';
 import CanvasViewer from './LiveViewerCanvas';
 import {discardCommittedInkPreviews} from './viewer-elements';
@@ -270,7 +273,7 @@ function RoomView() {
     const command:RoomObjectCommand={type:'object-edit',channel:channelId,generation:current.generation,
       revision:current.revision,target:current.presentation?.mode==='clip'
         ?{mode:'clip',id:current.presentation.clip?.id??''}:{mode:'free',id:null},
-      action,...(text!==undefined?{text}:{}),objects:objects.map(({id,version})=>({id,version})),...(geometry||action==='erase'?{geometry,htmlScroll:[...(current.materials as RoomInteractiveMaterial[]??[])].filter(material=>material.roomLocalId).slice(0,64).map(material=>({materialId:material.roomLocalId!,offset:roomScroll.current.get(material.roomLocalId!)??scroll.current.get(material.roomLocalId!)??{x:0,y:0}}))}:{})};
+      action,...(text!==undefined?{text}:{}),objects:objects.map(({id,version})=>({id,version})),...(geometry||action==='erase'||action==='text'?{geometry,htmlScroll:[...(current.materials as RoomInteractiveMaterial[]??[])].filter(material=>material.roomLocalId).slice(0,64).map(material=>({materialId:material.roomLocalId!,offset:roomScroll.current.get(material.roomLocalId!)??scroll.current.get(material.roomLocalId!)??{x:0,y:0}}))}:{})};
     if(command.target.mode==='clip'&&!command.target.id)return;
     if(action==='erase'){
       const timer=setTimeout(()=>{
@@ -608,6 +611,30 @@ function RoomView() {
     setNoteDraft(changed?saved!.original:note);
   };
   const cameraIndependent=!mediaFullscreen&&toolsOpen&&scene?.presentation?.mode==='clip';
+  function roomShields(){
+    const shields=rollerShields(viewerApi?.getSceneElements()??[],scene?.rollerAnchors??{});
+    // HTML text masks travel in the scrolling SVG instead of the native layer.
+    for(const m of (scene?.materials??[]) as RoomInteractiveMaterial[]){
+      for(const a of m.annotations??[]){
+        const mask=a.roomRoller;
+        if(!mask)continue;
+        const id=m.roomLocalId??"";
+        const delta=getInteractiveHtmlAnnotationScrollTranslation(a.roomScrollAnchor,
+          roomScroll.current.get(id)??scroll.current.get(id)??{x:0,y:0},
+          normalizeInteractiveHtmlContentZoom(m.roomContentZoom),
+          m.roomPageOrientation?htmlPageProjection(m.width,m.height,m.roomPageOrientation).scale:undefined);
+        const c=Math.cos(m.angle),s=Math.sin(m.angle);
+        shields.push({...mask,x:mask.x+delta.x*c-delta.y*s,y:mask.y+delta.x*s+delta.y*c});
+      }
+    }
+    return shields;
+  }
+  useEffect(()=>{
+    if(!noteDraft||!viewerApi)return;
+    const note=editableObjects.find(o=>o.id===noteDraft.id);
+    if(!note||overlapsRoller(roomShields(),visibleRoomObject(note,scene?.materials??[],new Map([...scroll.current,...roomScroll.current]))))
+      dismissNote();
+  },[noteDraft,viewerApi,editableObjects,scene,renderVersion]);
   function noteAt(event:React.MouseEvent<HTMLDivElement>){
     if(!viewerApi||!roomReady||noteDraft||(toolsOpen&&tool!=="selection"&&tool!=="hand")||
       (event.target as Element).closest("dialog,.room-tools,.room-fullscreen"))return;
@@ -616,7 +643,7 @@ function RoomView() {
     const visible=editableObjects.map(o=>visibleRoomObject(o,scene?.materials??[],offsets));
     const id=(event.target as Element).closest("[data-room-text-note]")?.getAttribute("data-room-text-note");
     const note=id?visible.find(o=>o.id===id):roomObjectAtPoint(visible,point,0);
-    return note?.textContent&&!note.locked?note:undefined;
+    return note?.textContent&&!note.locked&&!overlapsRoller(roomShields(),note)?note:undefined;
   }
   return <div onPointerDownCapture={event=>{
     if(!event.isPrimary||event.pointerType==="mouse")return;
@@ -670,10 +697,10 @@ function RoomView() {
       roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} onRoomApi={setViewerApi}
       roomInkOverlay={toolsOpen&&roomReady&&viewerApi
         ?tool==='pen'||tool==='marker'
-          ?<RoomInkInput rollerAnchors={scene.rollerAnchors} bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
+          ?<RoomInkInput roomShields={roomShields} bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
             pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit}/>
           :tool==='eraser'||tool==='selection'
-            ?<RoomObjectInput rollerAnchors={scene.rollerAnchors} pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}
+            ?<RoomObjectInput roomShields={roomShields} pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}
               onErase={objects=>objectCommand('erase',objects)}
               onTransform={(object,geometry)=>objectCommand('transform',[object],geometry)}/>:null:null}/>
       :<div className="room-wait" role="status">{t("Wird vorbereitet …")}</div>}

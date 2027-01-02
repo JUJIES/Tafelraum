@@ -323,12 +323,22 @@ export function rollerRect(edge: ImageCoverEdge, fraction: number): ImageCoverRe
     : { x: edge === "left" ? 0 : 1 - length, y: 0, width: length, height: 1 };
 }
 
+// A retracted free roller has only a small native selection target. Its
+// centre is the right midpoint of the frame, independent of the last pull.
+export function freeTabGeometry(frame: ImageGeometry) {
+  return {x:frame.x + frame.width - 2, y:frame.y + frame.height / 2 - 2, width:4, height:4, angle:0};
+}
+
 // Native moves, paste and multi-selection transforms change the visible rectangle.
 // Recover the full mounting frame before a pull, reset or material projection.
 export function freeCoverFrame(e: ImageGeometry & Pick<ExcalidrawElement, "customData">): ImageGeometry | undefined {
   const d = e.customData,
     stored = d?.freeFrame;
-  if (!stored || d?.roller !== 1 || d.role !== "image-cover" || !d.coverRect) return stored;
+  if (!stored || d?.roller !== 1) return stored;
+  if (d.role === "free-tab") {
+    return { ...stored, x:e.x + e.width / 2 - stored.width, y:e.y + (e.height - stored.height) / 2 };
+  }
+  if (d.role !== "image-cover" || !d.coverRect) return stored;
   const r = d.coverRect;
   if (!(r.width > 0 && r.height > 0)) return stored;
   const width = e.width / r.width,

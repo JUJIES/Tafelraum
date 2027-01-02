@@ -438,11 +438,13 @@ try {
     const source = elements.find(e => e.customData?.materialKind === 'youtube');
     const rectangle = elements.find(e => e.type === 'rectangle' && !e.customData);
     api.updateScene({elements:[...elements,{...rectangle,id:'youtube-test-cover',x:source.x,y:source.y,
-      width:source.width,height:source.height,customData:{role:'image-cover',imageId:source.id}}]});
+      width:source.width,height:source.height,angle:source.angle,backgroundColor:'#2d695c',roughness:0,fillStyle:'solid',
+      customData:{role:'image-cover',roller:1,coverEdge:'top',coverRect:{x:0,y:0,width:1,height:1},
+        freeFrame:{x:source.x,y:source.y,width:source.width,height:source.height,angle:source.angle}}}]});
   });
   await iframe.waitFor({state:'detached'});
   await waitForTarget('clip','worksheet');
-  record('Covering YouTube removes the docked player without leaving the worksheet');
+  record('A free roller over YouTube removes the docked player without leaving the worksheet');
 
   await button(host,/^Room Canvas,/).click();
   await button(host,'Beenden').click();

@@ -36,7 +36,7 @@ import { topmostElementAtPoint } from "./canvas-hit-test";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 import {
   getImageCover,
-  freeCoverFrame,
+  freeCoverFrame, freeTabGeometry,
   imageCoverRectToScene,
   recallImageCover,
   initialImageCoverRect,
@@ -389,7 +389,10 @@ export function CoverTool({ api, active, controls, toggleCanvasCover, coverMenu 
       if (armed) {
         const hit = targetAt(pt);
         if (hit) setEdge(nearest(hit, pt));
-        focus(hit && !coverFor(hit) && Math.min(hit.width, hit.height) >= minimumObjectSide ? hit : null);
+        const next = hit && !coverFor(hit) && Math.min(hit.width, hit.height) >= minimumObjectSide ? hit : null;
+        if (!next || !candidate || next.id !== candidate.id || next.x !== candidate.x || next.y !== candidate.y ||
+            next.angle !== candidate.angle || next.width !== candidate.width || next.height !== candidate.height)
+          focus(next);
       }
       return;
     }
@@ -435,7 +438,7 @@ export function CoverTool({ api, active, controls, toggleCanvasCover, coverMenu 
     if (north) resized.y += f.height - resized.height;
     g.last = newElementWith(cover, {
       ...(d.role === "free-tab"
-        ? { x: resized.x + resized.width - 2, y: resized.y + resized.height / 2 - 2 }
+        ? freeTabGeometry(resized)
         : imageCoverRectToScene(resized, d.coverRect)),
       customData: { ...d, freeFrame: resized },
     });

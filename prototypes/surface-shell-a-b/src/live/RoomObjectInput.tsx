@@ -1,4 +1,4 @@
-import { coveredPath, rollerShields, type ProjectedRollers } from "../canvas/roller-ink";
+import { coveredPath, overlapsRoller, rollerInkLimit, type Shield } from "../canvas/roller-ink";
 import { t, useUiLocale } from "../i18n";
 import {resizeHtmlPageGeometry} from "../canvas/interactive-html-pages";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
@@ -15,8 +15,8 @@ type Handle='move'|'size'|TextBoxHandle;
 type Drag={pointerId:number;object:RoomVisibleObject;start:{x:number;y:number};handle:Handle;moved:boolean};
 const geometry=(object:RoomVisibleObject):RoomObjectGeometry=>({x:object.x,y:object.y,width:object.width,height:object.height,angle:object.angle});
 
-export function RoomObjectInput({api,rollerAnchors,mode,objects,onTransform,onErase,onErasePreview,onPreview,pendingPreview}:{
-  rollerAnchors?:ProjectedRollers;
+export function RoomObjectInput({api,roomShields,mode,objects,onTransform,onErase,onErasePreview,onPreview,pendingPreview}:{
+  roomShields:()=>Shield[];
   api:ExcalidrawImperativeAPI;mode:'selection'|'eraser';objects:readonly RoomVisibleObject[];
   onTransform(object:RoomVisibleObject,next:RoomObjectGeometry):void;
   onErase(objects:RoomVisibleObject[]):void;
@@ -87,9 +87,14 @@ export function RoomObjectInput({api,rollerAnchors,mode,objects,onTransform,onEr
     if(event.button!==0||!event.isPrimary||activePointer()!==undefined||keyboard.current)return;
     event.preventDefault();event.stopPropagation();event.currentTarget.focus();
     const current=point(event),margin=12/api.getAppState().zoom.value;
+    const shields=roomShields();
+    if(mode!=='eraser' && rollerInkLimit(shields,[current.x,current.y],current,0)===0){
+      setSelectedId(null);
+      return;
+    }
     if(mode==='eraser'){
       eraserPointer.current=event.pointerId;previousPoint.current=null;
-      const shields=rollerShields(api.getSceneElements(),rollerAnchors);
+
       protectedInk.current.clear();
       if(shields.length)for(const object of objects){
         if(object.erasable&&object.path&&coveredPath(shields,object,object.path,object.markerRibbon))
@@ -104,6 +109,7 @@ export function RoomObjectInput({api,rollerAnchors,mode,objects,onTransform,onEr
       const selected=handle?objects.find(object=>object.id===selectedId):null;
       if(textGrip&&handle)event.currentTarget.querySelector<HTMLButtonElement>(`[data-text-box-handle="${handle}"]`)?.focus({preventScroll:true});
       const hit=selected??roomObjectAtPoint(objects,current,margin);
+      if(hit?.textContent&&overlapsRoller(shields,hit)){setSelectedId(null);return;}
       setSelectedId(hit?.id??null);setPreview(null);latestPreview.current=null;
       drag.current=hit?{pointerId:event.pointerId,object:hit,start:current,handle:handle??'move',moved:false}:null;
     }

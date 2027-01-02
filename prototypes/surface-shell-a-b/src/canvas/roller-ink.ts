@@ -1,7 +1,10 @@
+import { annotationScrollProjection } from "./annotation-move.ts";
+import { freeCoverIntersection } from "./canvas-cover-geometry.ts";
+import type { ImageGeometry } from "./image-cover.ts";
 import {rollerFrame,rollerGroups} from "./roller-groups.ts";
 import { penRenderedDiameter } from "./pen-stroke.ts";
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
-import { recallImageCover } from "./image-cover.ts";
+import { freeCoverFrame, recallImageCover } from "./image-cover.ts";
 import { rig, rollerAxis } from "./roller-motion.ts";
 import { rollerFabrics, rollerFinish } from "./roller-material.ts";
 import { markerContainsPoint } from "./marker-stroke.ts";
@@ -9,14 +12,17 @@ import type { rollerAnchor } from "./roller-anchor.ts";
 import { coverPolygonBounds } from "./cover-polygon.ts";
 
 type Point = { x: number; y: number };
-type Shield = Point & { axis: Point; halfWidth: number; halfHeight: number };
+export type Shield = Point & { axis: Point; halfWidth: number; halfHeight: number };
 export type ProjectedRollers = Record<string, ReturnType<typeof rollerAnchor>>;
 
 // Capture once per contact. The teacher uses native rectangles, Room only its
 // public anchors. A retracted shaft is visible on the teacher canvas alone.
-export function rollerShields(scene: readonly Element[], projected?: ProjectedRollers, includeOpen = true) {
+export function rollerShields(scene: readonly Element[], projected?: ProjectedRollers, includeOpen = true,
+  scroll?: ReadonlyMap<string, Point>) {
   const shields: Shield[] = [];
   const groups=projected?null:rollerGroups(scene);
+  const targets = scroll && !projected && scene.some(e=>e.customData?.materialKind==="interactive-html")
+    ? new Map(scene.map(e=>[e.id,e])) : undefined;
   for (const e of scene) {
     if (e.isDeleted || e.opacity === 0) continue;
     const d = e.customData,
@@ -26,7 +32,7 @@ export function rollerShields(scene: readonly Element[], projected?: ProjectedRo
     if (!open && !(projected ? a?.roller : d?.role === "image-cover" && d.roller === 1)) continue;
     const edge = memory?.edge ?? a?.direction ?? d?.coverEdge;
     if (!edge) continue;
-    const base = open && d?.freeFrame ? d.freeFrame : open && groups ? rollerFrame(e,groups) : e;
+    const base = open && d?.freeFrame ? freeCoverFrame(e)! : open && groups ? rollerFrame(e,groups) : e;
     const width = a?.width ?? (open ? base.width : e.width / (d?.coverRect?.width || 1));
     const height = a?.height ?? (open ? base.height : e.height / (d?.coverRect?.height || 1));
     const { across, span, horizontal, hardware, axle, radius } = rig(width, height, edge);
@@ -46,6 +52,12 @@ export function rollerShields(scene: readonly Element[], projected?: ProjectedRo
       x += (polygon?.x ?? 0) + dx * Math.cos(e.angle) - dy * Math.sin(e.angle);
       y += (polygon?.y ?? 0) + dx * Math.sin(e.angle) + dy * Math.cos(e.angle);
     }
+    const owner = targets?.get(d?.imageId);
+    if (owner?.type === "text" && scroll) {
+      const delta = annotationScrollProjection(owner, scene, scroll).translation;
+      x += delta.x;
+      y += delta.y;
+    }
     const offset = (start + end - (open || a?.clippedLength !== undefined ? span : length)) / 2;
     shields.push({
       x: x + axis.x * offset,
@@ -56,6 +68,14 @@ export function rollerShields(scene: readonly Element[], projected?: ProjectedRo
     });
   }
   return shields;
+}
+
+// Editing even a partially hidden note exposes its entire original text.
+export function overlapsRoller(shields: readonly Shield[], box: ImageGeometry) {
+  return shields.some(s => !freeCoverIntersection({
+    x:s.x-s.halfWidth, y:s.y-s.halfHeight, width:s.halfWidth*2, height:s.halfHeight*2,
+    angle:Math.atan2(-s.axis.x,s.axis.y),
+  },box).empty);
 }
 
 // Segment vs. oriented rectangle, inflated by the brush radius. Testing
@@ -102,6 +122,26 @@ export function coveredPath(
     s = Math.sin(e.angle),
     w = e.width / 2,
     h = e.height / 2;
+  // Native points can be negative relative to the first point. Bound the
+  // actual path in local coordinates before rotating the conservative box.
+  if (points.length > 3) {
+    let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity;
+    for (const point of points) {
+      left=Math.min(left,point[0]); right=Math.max(right,point[0]);
+      top=Math.min(top,point[1]); bottom=Math.max(bottom,point[1]);
+    }
+    const dx=(left+right)/2-w, dy=(top+bottom)/2-h;
+    const x=e.x+w+dx*c-dy*s, y=e.y+h+dx*s+dy*c;
+    const rx=(Math.abs(c)*(right-left)+Math.abs(s)*(bottom-top))/2;
+    const ry=(Math.abs(s)*(right-left)+Math.abs(c)*(bottom-top))/2;
+    const pad=diameter/2;
+    shields=shields.filter(r=>{
+      const a=Math.abs(r.axis.x), b=Math.abs(r.axis.y);
+      return Math.abs(x-r.x)<=rx+a*(r.halfHeight+pad)+b*(r.halfWidth+pad)
+        && Math.abs(y-r.y)<=ry+b*(r.halfHeight+pad)+a*(r.halfWidth+pad);
+    });
+    if (!shields.length) return false;
+  }
   const from = [0, 0],
     to = { x: 0, y: 0 };
   for (let i = 0; i < points.length; i++) {

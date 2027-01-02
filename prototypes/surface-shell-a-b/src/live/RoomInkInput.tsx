@@ -9,10 +9,10 @@ import type { InkBounds } from "../canvas/material-annotation-targets";
 
 type InkElement = ExcalidrawFreeDrawElement | ExcalidrawLinearElement;
 
-export function RoomInkInput({bounds,rollerAnchors,api,tool,color,width,materials,pendingInkIds,onCommit}:{
+export function RoomInkInput({bounds,roomShields,api,tool,color,width,materials,pendingInkIds,onCommit}:{
   api:ExcalidrawImperativeAPI|null;
   bounds?:InkBounds;
-  rollerAnchors?:import("../canvas/roller-ink").ProjectedRollers;
+  roomShields:()=>import("../canvas/roller-ink").Shield[];
   tool:'pen'|'marker';
   color:string;
   width:number;
@@ -104,7 +104,7 @@ export function RoomInkInput({bounds,rollerAnchors,api,tool,color,width,material
     activeId.current=id;
     if(!id)paint();
   },[paint]);
-  const { startInkStroke } = useInkInput(api,tool,color,width,previewId,handlePreviewChange,undefined,{commit:onCommit,preview:onTransient},undefined,bounds,rollerAnchors);
+  const { startInkStroke } = useInkInput(api,tool,color,width,previewId,handlePreviewChange,undefined,{commit:onCommit,preview:onTransient},undefined,bounds,roomShields);
 
   useEffect(()=>{
     const keep=new Set(pendingInkIds);

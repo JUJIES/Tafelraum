@@ -5,6 +5,7 @@ import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { materialAnnotationGroupIds } from "./image-annotation-selection";
+import { rollerShields, type Shield } from "./roller-ink.ts";
 import { getImageCover } from "./image-cover";
 import { coverRectForTarget } from "./canvas-cover-geometry";
 import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation, type MaterialTextFormatting } from "./interactive-html-annotations";
@@ -28,6 +29,7 @@ type PackageDescriptor = {
 export type RoomMaterialAnnotation = LiveMaterialAnnotation & {
   roomTextFormatting?: MaterialTextFormatting;
   nativeInk?: InteractiveHtmlStrokeAnnotation["nativeInk"];
+  roomRoller?: Shield;
   roomScrollAnchor?: {x:number;y:number}; roomObjectId?: string;
 };
 
@@ -341,6 +343,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
   return {
     async read(elements:readonly ExcalidrawElement[], roomAnnotationId:(id:string)=>string=id=>id) {
       const materials:RoomInteractiveMaterial[] = []; const projectedElementIds = new Set<string>();
+      const masks = new Map(elements.filter(e=>e.customData?.role==="image-cover" && e.customData.roller===1).map(e=>[e.id,e]));
       for (const element of elements.filter(candidate => candidate.customData?.materialKind === "interactive-html" || canMirrorEmbeddedApp(candidate))) {
         const app=canMirrorEmbeddedApp(element)?appMirrorDescriptor(element.id):null;
         const entry = frames.get(element.id);
@@ -357,6 +360,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
           kind:"stroke",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
           opacity:annotation.opacity,strokeColor:annotation.strokeColor,strokeWidth:annotation.strokeWidth,
           points:annotation.points.map(point => [point.x,point.y]),...(annotation.fillColor?{fillColor:annotation.fillColor}:{}),
+          ...(masks.has(annotation.id)?{roomRoller:rollerShields([masks.get(annotation.id)!])[0]}:{}),
           ...(annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
           ...(annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
           roomObjectId:roomAnnotationId(annotation.id),

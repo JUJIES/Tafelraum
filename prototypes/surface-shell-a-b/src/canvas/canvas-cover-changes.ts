@@ -7,7 +7,7 @@ import { coverBundleGroupId, getImageCoverEdge, isCoverTarget } from "./canvas-c
 import { canvasCoverStrokeWidth, canvasCoverTargetMembers, isPlainCanvasCoverTarget } from "./canvas-cover-target";
 import {
   forgetImageCover,
-  freeCoverFrame,
+  freeCoverFrame, freeTabGeometry,
   getImageCover,
   imageCoverRectToScene,
   imageCoverRole,
@@ -39,23 +39,21 @@ export function prepareCoverReset(elements: Scene, cover: ExcalidrawElement): Co
     });
 }
 
-export function prepareFreeCover(cover: ExcalidrawElement, options: { discard: boolean; reset: boolean }): CoverChange {
+export function prepareFreeCover(cover: ExcalidrawElement, options: { discard: boolean }): CoverChange {
   const open = cover.customData?.role === "free-tab";
   return (scene) =>
     scene.map((element) => {
       if (element.id !== cover.id || !element.customData?.freeFrame) return element;
       if (options.discard) return newElementWith(element, { isDeleted: true });
-      const data =
-        options.reset || open ? { ...element.customData, coverRect: initialImageCoverRect } : element.customData;
-      const geometry = open
-        ? imageCoverRectToScene(data.freeFrame, data.coverRect)
-        : { x: element.x + element.width - 2, y: element.y + element.height / 2 - 2, width: 4, height: 4, angle: 0 };
+      const frame = freeCoverFrame(element)!;
+      const { coverRect, ...data } = element.customData;
+      const geometry = open ? imageCoverRectToScene(frame, initialImageCoverRect) : freeTabGeometry(frame);
       const color = open ? rollerColors[rollerFinish(data.finish).color] : "transparent";
       return newElementWith(element, {
         ...geometry,
         backgroundColor: color,
         strokeColor: "transparent",
-        customData: { ...data, freeFrame: freeCoverFrame(element), role: open ? "image-cover" : "free-tab" },
+        customData: { ...data, freeFrame: frame, ...(open ? {role:"image-cover",coverRect:initialImageCoverRect} : {role:"free-tab"}) },
       });
     });
 }

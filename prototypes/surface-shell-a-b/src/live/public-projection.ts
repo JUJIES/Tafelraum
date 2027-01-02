@@ -79,6 +79,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
   const cache = new Map<string, CachedRaster>();
   const decodedSources = new Map<string, { dataURL: string; dimensions: Promise<{ width: number; height: number }> }>();
   let previousCovers: Map<string, PublicCoverFrame> | undefined;
+  let engine: typeof import("@excalidraw/excalidraw") | undefined;
   const html = createInteractiveMaterialSource(onMaterialChange);
 
   return {
@@ -149,7 +150,10 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         }
         files[element.fileId!] = { ...file };
       }
-      const { convertToExcalidrawElements, exportToBlob, getCommonBounds } = await import("@excalidraw/excalidraw");
+      // Re-entering the dynamic loader on each frame can make a moving
+      // projection obsolete before it reaches the Room revision check.
+      engine ??= await import("@excalidraw/excalidraw");
+      const { convertToExcalidrawElements, exportToBlob, getCommonBounds } = engine;
       const htmlProjection = await html.read(plan.elements,id=>publicId('element',id));
       // Fully covered HTML must also leave keyboard navigation. Multiple partial
       // rectangles stay independent so a gap between them remains interactive.

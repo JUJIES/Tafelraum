@@ -415,7 +415,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
   const { startCoveredMaterialDrag, isCoveredMaterialMoving } =
     useCoveredMaterialMove(api, transformDragThreshold);
   const [activeYouTubePlayerId, setActiveYouTubePlayerId] = useState<ExcalidrawElement["id"] | null>(null);
-  const { toggleCanvasCover, isCoverDragging } = useCanvasCovers(api, setActiveYouTubePlayerId);
+  const { toggleCanvasCover, isCoverDragging, finishRollerMotion } = useCanvasCovers(api, setActiveYouTubePlayerId);
   const [textFormattingContext, setTextFormattingContext] = useState<TextFormattingContext | null>(null);
   const textFormatting = useCanvasTextFormatting(api, rootRef, textFormattingContext, setCanvasActionError);
   const [rotationGeometry, setImageControls] = useState<ImageControls | null>(null);
@@ -1184,7 +1184,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
     }
     const scene = api.getSceneElementsIncludingDeleted();
     if (phase === "down") {
-      const shields = rollerShields(scene);
+      const shields = rollerShields(scene, undefined, true, interactiveHtmlScrollOffsets.current);
       protectedInk.current.clear();
       if (shields.length) {
         const canonical = withoutTemporaryEraserState(scene);
@@ -2194,8 +2194,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         if (snapshot) await saveCanvasSnapshot(lessonId, snapshot);
         await flushFileCanvasSnapshot(lessonId);
       },
-      undo: api.history.undo,
-      redo: api.history.redo,
+      undo: () => { finishRollerMotion(); api.history.undo(); },
+      redo: () => { finishRollerMotion(); api.history.redo(); },
       ...canvasCameraCommands(api, rootRef),
       countArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length,
       hasArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length > 0,
@@ -2226,7 +2226,7 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         }
       },
     };
-  }, [api, confirmedScenes, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, confirmedScenes, initialScene, finishRollerMotion, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.

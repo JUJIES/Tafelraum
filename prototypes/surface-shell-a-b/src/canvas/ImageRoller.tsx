@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 import { CaptureUpdateAction as Capture, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement as Element } from "@excalidraw/excalidraw/element/types";
@@ -8,7 +9,7 @@ import { commitCanvasGesture } from "./commit-canvas-gesture";
 import { imageCoverRectToScene, freeCoverFrame, rollerRect, type ImageCoverEdge } from "./image-cover";
 import { pattern, createRoller, rollerSurfaces } from "./roller-render";
 import { rollerFinish, type RollerFinish } from "./roller-material";
-import { rig, rollerProgress, cordTravel, movingRollers, rollerAxis } from "./roller-motion";
+import { rig, rollerProgress, cordTravel, rollerAnimations, movingRollers, rollerAxis } from "./roller-motion";
 import { createCord } from "./roller-cord";
 import type { ToggleCanvasCover } from "./useCanvasCovers";
 
@@ -44,11 +45,11 @@ export function RollerPreview({
   finish: RollerFinish;
 }) {
   const node = useRef<HTMLDivElement>(null);
+  const render = useRef<ReturnType<typeof createRoller> | null>(null);
   useLayoutEffect(() => {
-    const el = node.current!;
-    createRoller(el)(image.width, image.height, edge, 0, finish);
-    return () => el.replaceChildren();
-  }, [image, edge, finish]);
+    render.current ??= createRoller(node.current!);
+    render.current(image.width, image.height, edge, 0, finish);
+  }, [image.width, image.height, edge, finish.color, finish.fabric]);
   return (
     <div className="image-roller preview" data-edge={edge} style={style}>
       <div ref={node} style={{ position: "absolute", inset: 0, transform: "scale(" + zoom + ")" }} />
@@ -81,6 +82,7 @@ export function ImageRoller({
   const removing = useRef(false);
   const pull = useRef<Pull | null>(null);
   const animation = useRef(0);
+  const activeMotion = useRef<ReturnType<typeof rollerAnimations.get>>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const cord = useRef<ReturnType<typeof createCord> | null>(null);
   const free = freeCoverFrame(image);
@@ -106,6 +108,7 @@ export function ImageRoller({
       elastic(0);
       instance.stop();
       cancelAnimationFrame(animation.current);
+      if (activeMotion.current && rollerAnimations.get(api) === activeMotion.current) rollerAnimations.delete(api);
       if (pull.current) movingRollers.delete(api);
     };
   }, [api]);
@@ -125,7 +128,7 @@ export function ImageRoller({
     let scene: readonly Element[] = api.getSceneElements();
     if (!g.mask && !g.cover) {
       scene = free
-        ? prepareFreeCover(g.image, { discard: false, reset: true })(scene)
+        ? prepareFreeCover(g.image, { discard: false })(scene)
         : prepareBoundCover(g.image, false)(scene);
     }
     const mask = scene.find((el) =>
@@ -165,9 +168,11 @@ export function ImageRoller({
     const finalScene = !open
       ? scene
       : free
-        ? prepareFreeCover(mask, { discard: false, reset: true })(scene)
+        ? prepareFreeCover(mask, { discard: false })(scene)
         : prepareReveal(g.image, mask, false)(scene);
-    commitCanvasGesture(api, before, finalScene, {
+    const selected = api.getAppState().selectedElementIds;
+    const movedOn = Object.keys(selected).some(id => selected[id] && id !== image.id && id !== mask.id);
+    commitCanvasGesture(api, before, finalScene, movedOn ? undefined : {
       selectedElementIds: {},
       selectedGroupIds: {},
     });
@@ -190,12 +195,27 @@ export function ImageRoller({
     const from = g.length,
       start = performance.now();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const stop = () => {
+      cancelAnimationFrame(animation.current);
+      if (rollerAnimations.get(api) === activeMotion.current) rollerAnimations.delete(api);
+      activeMotion.current = undefined;
+    };
+    const finish = () => {
+      if (pull.current !== g) return;
+      stop();
+      flushSync(() => {
+        show(g, to);
+        commit(g);
+      });
+    };
+    activeMotion.current = { finish, stop };
+    rollerAnimations.set(api, activeMotion.current);
     const step = (now: number) => {
       if (pull.current !== g) return;
       const p = reduced.matches ? 1 : rollerProgress(now - start);
+      if (p === 1) return finish();
       show(g, from + (to - from) * p);
-      if (p === 1) commit(g);
-      else animation.current = requestAnimationFrame(step);
+      animation.current = requestAnimationFrame(step);
     };
     animation.current = requestAnimationFrame(step);
   }
@@ -204,10 +224,7 @@ export function ImageRoller({
     if (!e.isPrimary || e.button !== 0 || (pull.current && !animation.current)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (animation.current) {
-      cancelAnimationFrame(animation.current);
-      commit(pull.current!);
-    }
+    activeMotion.current?.finish();
     const grip = (e.target as HTMLElement).closest(".roller-cord") ? cord.current!.grab() : null;
     e.currentTarget.setPointerCapture(e.pointerId);
     pull.current = {

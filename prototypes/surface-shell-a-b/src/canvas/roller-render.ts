@@ -115,7 +115,7 @@ export function createRoller(parent: HTMLElement) {
       ctx.clearRect(0, 0, band.width, band.height);
       return;
     }
-    const strip = windingStrip(material.tile, band.width);
+    const strip = windingStrip(material.tile, band.width, finish);
     for (let row = 0; row < angles.length; row++) {
       const source = ((Math.round(2 * (r * angles[row] - length)) % 360) + 360) % 360;
       ctx.drawImage(strip, 0, source, band.width, 1, 0, row, band.width, 1);
@@ -123,11 +123,19 @@ export function createRoller(parent: HTMLElement) {
   };
 }
 
-// A bounded cache shares the source strip across matching rollers and releases old sizes.
-const strips = new Map<HTMLCanvasElement, HTMLCanvasElement>();
-function windingStrip(tile: HTMLCanvasElement, width: number) {
-  const cached = strips.get(tile);
-  if (cached?.width === width) return cached;
+// Do not evict each other's textures when neighbouring rolls differ in width.
+// Keep the least recently used strip first and cap RGBA source pixels per window.
+const strips = new Map<string, HTMLCanvasElement>();
+const pixelBudget = 4 * 1024 * 1024;
+let stripPixels = 0;
+function windingStrip(tile: HTMLCanvasElement, width: number, finish: RollerFinish) {
+  const key = [finish.fabric, finish.color, width].join("/");
+  const cached = strips.get(key);
+  if (cached) {
+    strips.delete(key);
+    strips.set(key, cached);
+    return cached;
+  }
   const strip = document.createElement("canvas");
   strip.width = width;
   strip.height = 360;
@@ -139,6 +147,12 @@ function windingStrip(tile: HTMLCanvasElement, width: number) {
     paint.fillStyle = "#fff4d9a8";
     for (let y = 0; y < 360; y += 18) paint.fillRect(x, y, 2, 11);
   }
-  strips.set(tile, strip);
+  stripPixels += strip.width * strip.height;
+  for (const [id, old] of strips) {
+    if (stripPixels <= pixelBudget) break;
+    strips.delete(id);
+    stripPixels -= old.width * old.height;
+  }
+  strips.set(key, strip);
   return strip;
 }
